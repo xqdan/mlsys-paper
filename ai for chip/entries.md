@@ -1,6 +1,52 @@
 # AI for Chip 条目清单
 
-截至 2026-11-23（Asia/Shanghai）。用于每周追加，不必先改叙述页。
+截至 2026-11-30（Asia/Shanghai）。用于每周追加，不必先改叙述页。
+
+## 2026-11-30 周报新增
+
+- **2026-11-25** · 论文 · 前端 · Kolpona（arXiv:2611.33973）
+  BUET：无梯度神经元编程改进开源 RTL 模型。Qwen3.8-27B 在 VerilogEval v2 上 pass@1 从 73.1% 到 94.9%，在 RTLLM v2.1 上从 66.0% 到 92.0%。
+  https://arxiv.org/abs/2611.33973
+
+- **2026-11-25** · 论文 · 前端 · REFORGE（DATE 2027 / arXiv:2611.33748）
+  堪萨斯大学与佛罗里达大学：为 LLM RTL 修复积累结构化验证证据。CirFix 上已检查修复从 32/63 提到 51/63；仅用测试台会报出相当于全部适用检查 3.9 倍的修复。
+  https://arxiv.org/abs/2611.33748
+
+- **2026-11-25** · 论文 · 后端 · DiversePlace（NeurIPS 2026 / arXiv:2611.34472）
+  香港科技大学：课程 PPO 做质量受控的多样宏块放置。ISPD2005 全部八个设计上档案多样性提升，HPWL 更低或几乎持平。
+  https://arxiv.org/abs/2611.34472
+
+- **2026-11-24** · 论文 · 前端 · AIChipBench（arXiv:2611.33093）
+  Mila / Princeton 等：智能体实现量化解码器 RTL。状态失配反馈在 12 个格子里把接受率提高 25.0 至 46.9 个百分点；69 个已接受设计中 45 个再评分于 32 步内失败。
+  https://arxiv.org/abs/2611.33093
+
+- **2026-11-24** · 论文 · 前端 · CPU-Eval（DATE 2027 / arXiv:2611.32405）
+  名古屋大学：339 道实用 CPU 子模块生成题。七个前沿 LLM 的平均 pass@1 比 VerilogEval v2 Spec-to-RTL 低 45.14 个百分点。
+  https://arxiv.org/abs/2611.32405
+
+- **2026-11-24** · 论文 · 后端 · AgentDRC（arXiv:2611.31876）
+  明尼苏达大学双子城分校：多智能体自动修 DRC。pass@5 相对最强基线在 GPT5-mini / Gemini-2.0 / DeepSeek-V3.1 上分别 +13.8% / +9.3% / +8.6%。
+  https://arxiv.org/abs/2611.31876
+
+- **2026-11-23** · 论文 · 前端 · RTLDetective（arXiv:2611.31709）
+  加州大学圣地亚哥分校：仿真引导的多智能体 RTL 调试。MEIC 修复率 86.1%，比最强基线高 13.9 个百分点。
+  https://arxiv.org/abs/2611.31709
+
+- **2026-11-23** · 创业公司 · 跨层 · ChipAgents 与瑞萨电子扩大采用
+  官方稿称采用范围扩到日、美、欧、印团队，下一阶段做 PPA 优化的 RTL 收敛与模拟设计。无独立量化结果。
+  https://chipagents.ai/newsroom/chipagents-renesas-ai-native-chip-design
+
+- **2026-11-23** · 论文 · 前端 · Layered Formal Guidance（arXiv:2611.30766）
+  港科广：用形式属性做规格到 RTL 的中间语义层。论文称提高功能正确性；摘要未给出具体通过率。
+  https://arxiv.org/abs/2611.30766
+
+- **2026-11-22** · 论文 · 前端 · RTL 与综合算法的协同优化（arXiv:2611.29582）
+  港科广：16 个 RTL 设计上相对初始设计，WNS / 面积 / 功耗平均改善 103.27% / 1.23% / 13.26%。
+  https://arxiv.org/abs/2611.29582
+
+- **2026-11-22** · 论文 · 前端 · LLM-Assisted RTL Clock Gating（ASP-DAC 2027 / arXiv:2611.29461）
+  KAIST：五个 RTL 设计上平均 FGE +12.1 个百分点，平均功耗 -23.6%（最高 59.3%）。
+  https://arxiv.org/abs/2611.29461
 
 ## 2026-11-23 周报新增
 
