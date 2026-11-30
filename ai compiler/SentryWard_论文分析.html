@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SentryWard 论文分析 | 形式化验证 warp 特化 GPU kernel</title>
+<style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.PL · 2026-11-25</span>
+      <span class="badge">arXiv:2611.33817v1</span>
+      <span class="badge">AI 编译器 · GPU kernel 验证</span>
+      <span class="badge ok">开源 · gpu-verifier/sentryward</span>
+      <span class="badge warn">固定形状与 launch；只覆盖数据无关控制流</span>
+    </div>
+    <h1>SentryWard：把 warp 特化 kernel 的同步，从“测过了”变成“调度无关”</h1>
+    <p class="subtitle">Formal Verification of Warp-Specialized GPU Kernels</p>
+    <p class="meta">
+      <strong>作者：</strong>Mengdi Wu、Sreeram Vennam、Stephen Mell、Ziwei Zhou、Advay Kadam、Xinhao Cheng、Francois Costa、Alex Aiken、Oded Padon、Zhihao Jia<br />
+      <strong>单位：</strong>卡内基梅隆大学、伊利诺伊大学厄巴纳-香槟分校、斯坦福大学、魏茨曼科学研究所<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2611.33817" target="_blank" rel="noopener">arXiv:2611.33817</a>
+      · <a href="https://arxiv.org/pdf/2611.33817" target="_blank" rel="noopener">PDF</a>
+      · <a href="https://github.com/gpu-verifier/sentryward" target="_blank" rel="noopener">代码</a><br />
+      提交时间 2026-11-25 13:47（Asia/Shanghai）。本文是阅读笔记，不是译文。图是根据论文结构重画的示意，不是原文插图。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：测得过，不等于同步是对的</a></li>
+      <li><a href="#s3">方法：先证明同步与调度无关</a></li>
+      <li><a href="#s4">评测覆盖与总账</a></li>
+      <li><a href="#s5">真正修进上游的例子</a></li>
+      <li><a href="#s6">验证引导的同步删除</a></li>
+      <li><a href="#s7">部署可行性</a></li>
+      <li><a href="#s8">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">SentryWard 从 PTX 出发，验证 warp 特化 GPU kernel 的四件事：同步是否与调度无关、有没有数据竞争、资源生命周期是否安全、以及（在给定参考实现时）输出是否与参考在实数算术下代数等价。核心不是枚举所有异步交错，而是先证明所有执行对 barrier 的<strong>相位指派</strong>一致，再从一份 happens-before 图上做竞争与等价检查。它补的是编译器和 LLM 写 kernel 都缺的那一层：发出去的 PTX，能不能在现代 mbarrier / TMA / tensor core 协议下被证明是安全的。</p>
+    <div class="kpi">
+      <div><div class="n">105 / 64 / 17 / 2 / 1</div><div class="k">189 个配置里：验证通过 / 标出潜在正确性问题 / 不支持（动态控制流） / 未能证明与参考等价 / 分析预算耗尽</div></div>
+      <div><div class="n">14.9 s</div><div class="k">验证成功时的端到端中位耗时；超时上限 2,000 s</div></div>
+      <div><div class="n">37.7%</div><div class="k">95 个已通过检查的 kernel 上，删除的已执行同步点占比；83 个有删除，B200 上运行时间中位下降 1.0%，最高约 15%</div></div>
+      <div><div class="n">12 个库</div><div class="k">CUTLASS、FlashAttention、FlashInfer、FlashMLA、vLLM、Triton、TileLang、TIRx 等；评测全部面向 Blackwell</div></div>
+    </div>
+    <div class="callout warn">64 条是“潜在正确性问题”，不是 64 个都已在硬件上复现。其中生命周期类 33 条，有 22 条只是“无法证明访问在释放前结束”。Table&nbsp;4 里点名的那些，CUTLASS / FlashMLA / FlashInfer / vLLM 由开发者确认并修复，PyTorch 与 TensorRT-LLM 的对应问题是独立修复的。读成绩时要把“工具报了”和“上游认了”分开。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：测得过，不等于同步是对的</h2>
+    <p>今天的高性能 GPU kernel，无论是专家手写、编译器生成，还是 AI agent 写出来的，都在用 tiling、软件流水和 warp 特化，把数据搬运、CUDA 核心计算和 tensor core 计算重叠起来。NVIDIA 上这套重叠靠的是异步指令：TMA 搬数据、tensor core 做矩阵运算，发起的线程不必等它们做完。一个 producer warp 可以在搬下一块 tile，consumer warp 同时对当前 tile 做 MMA。正确性要求很窄：数据就绪才能用，未完成的异步访问结束之前不能重用或释放那块内存。</p>
+    <p>用随机输入去对参考实现，能抓住不少计算错误，但抓不住依赖调度的同步错误。动态 race detector 和 sanitizer 也只对观察到的执行负责。论文里 FlashMLA 的 Blackwell 稀疏 decode 是一个清楚的例子：在 B200 上 1,534 个测试全过；只是在伙伴 warp 最后一次读之前人为插入测试延迟，就有 637 个用例算出错误结果。SentryWard 指出的问题是循环退出后重用行最大值缓冲区，入口 barrier 保护了迭代之间的重用，却没有保护循环后的写。</p>
+    <p>已有的 GPU 形式化工具在这套现代协议上不够用。GPUVerify、Faial 主要查内存安全；WEFT 处理的是命名 barrier 的 well-synchronization；Volta 用符号执行做等价。新的难点有三个：</p>
+    <div class="grid-3">
+      <div class="tile">
+        <h4>mbarrier 的计数不是单调的</h4>
+        <p>一个 phase 同时看 pending-arrival 和 pending-byte。宣布传输会增加 byte 计数，完成时再减少。两个计数都到零，phase 就结束并复位。更新的顺序会改变 phase 边界：该属于这一轮的完成如果来晚了，可能被算进下一轮，consumer 就可能在 TMA 写完之前读共享内存。</p>
+      </div>
+      <div class="tile">
+        <h4>异步访问在发起之后还继续</h4>
+        <p>线程往下走了，TMA 或 tensor core 仍可能在读写下一级存储。查竞争和生命周期必须对着真实的执行与完成事件，而不是发起点。功能正确还要求不同调度下读到的值一致。</p>
+      </div>
+      <div class="tile">
+        <h4>线程数和张量都很大</h4>
+        <p>把每个线程的每个事件、每个标量运算都展开，验证开销会爆。相同的同步和计算模式在线程和张量元素上重复出现，需要紧凑表示，而不是按展开后的规模付钱。</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 方法：先证明同步与调度无关</h2>
+    <p>输入是 NVIDIA PTX、给定的张量形状、grid / thread-block 的 launch 配置，以及可选的输入约束和参考实现（评测里 180 个配置用 PyTorch 作功能规格）。SentryWard 在它建模的 PTX 语义下讨论所有调度，而不是抽样执行。控制流被要求与输入数据无关，循环在分析前按固定边界展开。</p>
+    <div class="fig">
+      <svg viewBox="0 0 860 220" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="SentryWard 分析流水线示意">
+        <style>
+          .bx { fill:#fff7ed; stroke:#c2410c; stroke-width:1.2; }
+          .lb { font: 13px "Segoe UI","PingFang SC","Microsoft YaHei",sans-serif; fill:#1c1917; text-anchor:middle; }
+          .sm { font: 11px "Segoe UI","PingFang SC","Microsoft YaHei",sans-serif; fill:#57534e; text-anchor:middle; }
+          .ar { stroke:#9a3412; stroke-width:1.6; fill:#9a3412; }
+        </style>
+        <rect class="bx" x="10" y="50" width="130" height="70" rx="6"/>
+        <text class="lb" x="75" y="82">PTX + 形状</text>
+        <text class="sm" x="75" y="102">+ launch 配置</text>
+        <rect class="bx" x="180" y="30" width="150" height="50" rx="6"/>
+        <text class="lb" x="255" y="60">事件视图</text>
+        <rect class="bx" x="180" y="95" width="150" height="50" rx="6"/>
+        <text class="lb" x="255" y="125">值视图</text>
+        <rect class="bx" x="370" y="50" width="140" height="70" rx="6"/>
+        <text class="lb" x="440" y="78">well-sync</text>
+        <text class="sm" x="440" y="98">相位一致</text>
+        <rect class="bx" x="550" y="30" width="140" height="50" rx="6"/>
+        <text class="lb" x="620" y="60">竞争 / 生命周期</text>
+        <rect class="bx" x="550" y="95" width="140" height="50" rx="6"/>
+        <text class="lb" x="620" y="125">符号输出</text>
+        <rect class="bx" x="730" y="50" width="120" height="70" rx="6"/>
+        <text class="lb" x="790" y="78">代数等价</text>
+        <text class="sm" x="790" y="98">对参考实现</text>
+        <path d="M140 85 L178 85" stroke="#9a3412" stroke-width="1.6" marker-end="url(#a)"/>
+        <path d="M330 55 L368 75" stroke="#9a3412" stroke-width="1.6"/>
+        <path d="M330 120 L368 95" stroke="#9a3412" stroke-width="1.6"/>
+        <path d="M510 85 L548 55" stroke="#9a3412" stroke-width="1.6"/>
+        <path d="M510 85 L548 120" stroke="#9a3412" stroke-width="1.6"/>
+        <path d="M690 55 L728 75" stroke="#9a3412" stroke-width="1.6"/>
+        <path d="M690 120 L728 95" stroke="#9a3412" stroke-width="1.6"/>
+        <defs><marker id="a" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#9a3412"/></marker></defs>
+        <text class="sm" x="430" y="200">通过 well-synchronization 之后，只需维护一张与调度无关的 happens-before 图</text>
+      </svg>
+    </div>
+    <p class="figcap">图 1：分析流水线示意。事件视图记录发起、异步执行、barrier 与完成；值视图记录访存和符号计算。二者通过 <code>eventOf</code> 对齐。</p>
+    <h3>3.1 well-synchronization 扩到 mbarrier</h3>
+    <p>沿用 WEFT 的想法：如果所有执行对每个更新和每次等待的相位指派都相同，并且没有非法使用 barrier（未初始化、计数变负、永远等不到等），程序就是 well-synchronized。命名 barrier 的计数只减不增，WEFT 用“相邻相位有序”就够了。mbarrier 做不到这一点，因为同一 phase 里 transaction 计数可增可减，可能在并非所有预期更新都到齐时提前归零。</p>
+    <p>SentryWard 从一次参考执行构造候选 happens-before 图，记下这次执行的相位指派，再检查这组指派在所有执行下是否仍然成立。关键是一条完成条件：一个 phase 不能在指派给它的全部更新发生之前结束。论文给出这些条件在其执行模型下刻画 well-synchronization，并用图可达性和最小割来做高效检查。论文中的反例 SplitTx 把两次 TMA 拷贝分开宣布，不同调度会把第二次拷贝的完成划进不同 phase，MMA 就可能在 <code>sB</code> 写完之前读取它。</p>
+    <h3>3.2 竞争、生命周期，然后才是等价</h3>
+    <p>通过 well-sync 之后，把 happens-before 与符号地址合在一起查冲突访存和资源生命周期。地址依赖运行时值时，用 SMT 判断在给定输入约束下是否可能重叠。内存安全成立后，中间访存可以被消掉，输出写成输入的确定性符号表达式，再与参考比较。</p>
+    <p>等价检查不是逐比特对照浮点，而是实数算术上的代数恒等。张量累加往往把同一组乘加拆成不同的求和顺序：论文用指数多项式的恒等测试，对求和比较求和体，再用生成函数检查每个下标被覆盖的次数。图 10 的例子里，参考直接对 <code>0 ≤ k &lt; K</code> 求和，kernel 拆成 <code>k = 64i + k'</code>，匹配体之后生成函数相等，就说明每项恰好出现一次。在线 softmax 这类更复杂的折叠加，则依赖预先写好的归纳不变量，只覆盖这些不变量能描述的递推，不是任意递推。</p>
+    <p>为了让代价跟紧凑表示走而不是跟展开后的操作数走，第 7 节用带下标的模板刻画跨线程、跨张量元素的重复结构。宽度（batch 或输出维，如 GEMM 的 M）增大 8 倍时，GEMM、attention decode 和 softmax 的验证时间变化不到 10%；深度（归约或序列维）增加会拉长等价检查的累加链，GEMM 和 attention decode 大致线性增长，MLA prefill 与状态空间 chunk scan 的 log–log 斜率分别是 1.6 和 1.3。</p>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 评测覆盖与总账</h2>
+    <p>基准是 189 个配置，来自 12 个 GPU 库和编译器，全部面向 Blackwell。算子分布：矩阵乘 77、attention 56、线性 attention / 状态空间 27，其余 29 个是归一化、softmax、RoPE、量化、top-k 和 copy。其中 142 个用 mbarrier，130 个用 TMA，121 个用 <code>tcgen05</code>，38 个跨 cluster 里的多个 CTA。库侧 kernel 多半用 CUDA 13.0–13.4 的 nvcc 编到 PTX，Triton / Gluon 走 Triton 编译器；形状和 launch 参数尽量取自附带的 example 或测试。实验跑在 AWS <code>m8azn.6xlarge</code>（24 核 EPYC 9R05，92&nbsp;GiB 内存）上，单次端到端超时 2,000 秒。成功验证的中位时间是 14.9 秒。</p>
+    <p>189 = 105 验证通过（55.6%）+ 64 潜在正确性问题（33.9%）+ 17 不支持 + 2 未证明等价 + 1 预算耗尽。64 条发现的构成是：8 个 well-synchronization 违反、18 个潜在竞争、33 个生命周期问题、5 个未定义行为。2 个未能证明等价的配置，手工检查后确认 kernel 在分析所允许的某些输入上与参考不一致，属于功能错误。17 个不支持的配置，检查后全部是动态控制流。</p>
+    <p>按来源拆开（论文 Table&nbsp;5）如下。Findings 仍是“潜在问题”，Unsup. 是动态控制流，Not proven 是未证明等价，Budget 是分析预算耗尽。</p>
+    <div class="fig" style="overflow-x:auto;">
+      <table style="width:100%;border-collapse:collapse;font-size:13.5px;">
+        <thead>
+          <tr style="text-align:left;border-bottom:1px solid var(--line);">
+            <th style="padding:6px 8px;">来源</th>
+            <th style="padding:6px 8px;">总计</th>
+            <th style="padding:6px 8px;">通过</th>
+            <th style="padding:6px 8px;">Findings</th>
+            <th style="padding:6px 8px;">Unsup.</th>
+            <th style="padding:6px 8px;">Not proven</th>
+            <th style="padding:6px 8px;">Budget</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td style="padding:5px 8px;">CUTLASS</td><td>30</td><td>18</td><td>9</td><td>3</td><td>0</td><td>0</td></tr>
+          <tr><td style="padding:5px 8px;">DeepGEMM</td><td>2</td><td>0</td><td>2</td><td>0</td><td>0</td><td>0</td></tr>
+          <tr><td style="padding:5px 8px;">FlashAttention</td><td>21</td><td>2</td><td>16</td><td>3</td><td>0</td><td>0</td></tr>
+          <tr><td style="padding:5px 8px;">FlashInfer</td><td>54</td><td>32</td><td>15</td><td>5</td><td>1</td><td>1</td></tr>
+          <tr><td style="padding:5px 8px;">FlashMLA</td><td>12</td><td>7</td><td>5</td><td>0</td><td>0</td><td>0</td></tr>
+          <tr><td style="padding:5px 8px;">PyTorch</td><td>11</td><td>8</td><td>3</td><td>0</td><td>0</td><td>0</td></tr>
+          <tr><td style="padding:5px 8px;">TensorRT-LLM</td><td>13</td><td>9</td><td>2</td><td>1</td><td>1</td><td>0</td></tr>
+          <tr><td style="padding:5px 8px;">ThunderKittens</td><td>1</td><td>0</td><td>1</td><td>0</td><td>0</td><td>0</td></tr>
+          <tr><td style="padding:5px 8px;">TileLang</td><td>7</td><td>5</td><td>2</td><td>0</td><td>0</td><td>0</td></tr>
+          <tr><td style="padding:5px 8px;">TIRx</td><td>10</td><td>2</td><td>3</td><td>5</td><td>0</td><td>0</td></tr>
+          <tr><td style="padding:5px 8px;">Triton</td><td>13</td><td>11</td><td>2</td><td>0</td><td>0</td><td>0</td></tr>
+          <tr><td style="padding:5px 8px;">vLLM</td><td>15</td><td>11</td><td>4</td><td>0</td><td>0</td><td>0</td></tr>
+          <tr style="border-top:1px solid var(--line);font-weight:600;"><td style="padding:5px 8px;">合计</td><td>189</td><td>105</td><td>64</td><td>17</td><td>2</td><td>1</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="figcap">表 1：按来源的结果。数字来自论文 Table&nbsp;5，经分列核对后加总与全文 189 / 105 / 64 / 17 / 2 / 1 一致。</p>
+    <div class="callout">FlashAttention 21 个配置里只有 2 个通过、16 个被标问题，看起来很刺眼。Table&nbsp;4 把 forward 的 10 个变体和 backward 的 3 个变体单独列出：前者是开发者确认，后者是其他开发者独立报告的。同一模式重复出现在多个变体上时，按配置计数会放大问题面，但不等于 16 个互不相关的新 bug。</div>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 真正修进上游的例子</h2>
+    <p>Table&nbsp;4 列了若干被点名的 kernel 及修复状态。下面四条是论文第 9.4 节写得最清楚的案例，也最能说明这类工具比“再跑一遍测试”多出来的价值。</p>
+    <div class="grid-2">
+      <div class="tile">
+        <h4>PyTorch 2.8：原地更新没有排好序</h4>
+        <p>MultiMarginLoss 反向里，线程各写各的梯度条目，但线程 0 对 target 位置的写，会和该条目所有者稍后的原地缩放打架。PyTorch 2.9.0 用一次 <code>__syncthreads()</code> 独立修好。SentryWard 给出的 witness 走的是每个类别都违反 margin 的那条路径。</p>
+      </div>
+      <div class="tile">
+        <h4>CUTLASS：释放发生在异步读结束前</h4>
+        <p>Blackwell 低延迟 GQA 的 epilogue 从 tensor memory 异步加载累加器，随即在守护释放的 mbarrier 上 arrive。这次 arrive 并不等待那次异步 load，寄存器依赖也只在本线程内有效。修复是补上 <code>tcgen05.wait::ld</code>——同一 kernel 对另一块累加器已经这么写了。用 CUDA 13.2 时，编译器已经会插入这次 wait，生成代码不变。也就是说，原 kernel 只是在一种编译器调度选择下碰巧正确，程序本身并没有保证。</p>
+      </div>
+      <div class="tile">
+        <h4>FlashMLA：循环出口重用缓冲区</h4>
+        <p>稀疏 decode 用共享缓冲交换行最大值，循环入口有 barrier，循环后的写没有。B200 上 1,534 个测试全过；在伙伴 warp 最后一次读之前插入测试延迟后，637 个用例出错。补上重用前的 barrier 后，同样延迟下 1,534 个用例全部通过。</p>
+      </div>
+      <div class="tile">
+        <h4>FlashInfer：warp shuffle 期间重用槽位</h4>
+        <p>fused add-RMSNorm 分两段归约行的平方和。第二段里，warp 0 的每条 lane 都往 <code>smem[0]</code> 写总和，而这个槽位在 shuffle 之前被 lane 0 读过。PTX 为 <code>bar.warp.sync</code> 提供跨 lane 的内存序，但不为 <code>shfl.sync</code> 或经过它的数据依赖提供同样的序。修复是只让 lane 0 写归约结果。</p>
+      </div>
+    </div>
+    <p>同一张表里，FlashInfer 的单 decode / merge-state、vLLM 的 fused KDA decode，以及另外两个 CUTLASS 例子（FP16 FMHA forward、SSD），状态都是“开发者确认并已修复”。TileLang 的流水线 <code>tcgen05</code> GEMM 和 Triton 3.8 的 warp 特化 matmul 是开发者确认。TensorRT-LLM 的 legacy KDA decode、PyTorch 的 <code>kthvalue</code> 则是独立修复。这些说明工具确实打到了生产库，但也说明一部分“发现”是在别人已经修过的问题上对上的。</p>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 验证引导的同步删除</h2>
+    <p>通过同步、竞争和生命周期检查之后，SentryWard 还可以用来找给定配置下多余的同步。它按程序顺序贪心尝试删除 barrier、mbarrier 操作、异步拷贝 wait，以及 <code>tcgen05</code> 的 commit 与 wait，删完仍能通过上述检查才保留。</p>
+    <p>评测挑了 95 个含同步且在选定配置上通过检查的 kernel，并尽量选能跑到一般执行模式的形状，以降低“只在特例里才多余”的风险。循环外的同步算静态，循环内算动态，轮询循环除外。83 个 kernel 能删掉同步，合计去掉 37.7% 的已执行同步点：静态点 52.2%，动态点 32.9%。这 83 个在 B200 上的运行时间中位下降是 1.0%；53 个至少快 0.5%；引言里给出的上限是约 15%。删得多，不等于一定明显更快——中位数只有一个百分点，更像是正确性工具附带的优化，不是一项新的性能工作。</p>
+    <div class="callout warn">删除是针对<strong>给定形状和 launch</strong> 成立的。换一个更大的 tile、另一条控制路径，被删掉的同步可能重新变成必要。论文自己也写了选形状时的规避，但这仍然是部署时最需要小心的一点：不能把一次验证通过的删除，直接当成对所有形状都安全的编译器变换。</div>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 部署可行性</h2>
+    <p>这篇文章和仓库里已有的算子生成笔记（KernelOPT、CompoundingKernel、KernelShift、CAKE 等）是互补的：那些工作负责把 kernel 写出来、跑得更快，SentryWard 负责在发出的 PTX 上查同步和计算，而且不依赖源语言、编译器或生成它的 agent。对正在用 LLM / agent 产 CUDA 或 Triton 的团队，这比再加一个 KernelBench 分数更接近“能不能进主线”。代码在 <a href="https://github.com/gpu-verifier/sentryward" target="_blank" rel="noopener">gpu-verifier/sentryward</a>，成功验证中位 14.9 秒，作为单配置的 CI 门禁是够用的。</p>
+    <p>但落地条件很硬，不宜写成“已经可以代替测试”：</p>
+    <ul>
+      <li><strong>形状和 launch 是分析的前提。</strong>换一批 seqlen 或 CTA 形状就要再跑一遍。它证明的是这个配置，不是这个 kernel 的全部用法。</li>
+      <li><strong>只要数据无关的控制流。</strong>17 个配置因此直接退出，TIRx 10 个配置里有 5 个落在这里。动态形状、数据相关分支、以及许多生产注意力 kernel 的边路，仍在范围外。</li>
+      <li><strong>评测只打在 Blackwell 上</strong>，协议也围绕 mbarrier、TMA、<code>tcgen05</code> 展开。对 Hopper 的 wgmma / TMA 或 AMD 后端，不能从这篇论文直接外推。</li>
+      <li><strong>输入是 PTX，不是源码。</strong>CUTLASS 那个例子已经说明：CUDA 13.2 的 nvcc 会自行插入 wait，源码里的问题在生成代码里可能消失。门禁必须钉住编译器版本，并且接受“源码不安全、某次编译碰巧安全”这种分裂。</li>
+      <li><strong>发现要人工定性。</strong>64 条里有相当一部分是“证明不了”，尤其是生命周期。拿它当自动关 PR 的红灯之前，先要有人能区分误报和真 bug。</li>
+      <li><strong>等价检查覆盖有限。</strong>在线 softmax 靠预置归纳不变量；参考是 PyTorch、比较的是实数算术，不是必须与某次 CUDA 运行逐比特一致。</li>
+    </ul>
+    <p>综合判断：适合作为库维护者和算子生成流水线的<strong>配置级</strong>验证器，优先跑那些静态、warp 特化、已经能编出 PTX 的核心 kernel。不适合当成对任意新 kernel、任意形状的全自动放行。和 TxVerify、ProofWright、TensorLean 那条“让 LLM 写证明”的路线相比，SentryWard 更像可自动化的静态分析，工程上更好接 CI，但给出的保证也更窄——绑在固定配置和数据无关控制流上。</p>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 数字速查</h2>
+    <ul>
+      <li>189 个配置，12 个来源，全部面向 Blackwell；77 GEMM / 56 attention / 27 线性 attention 或 SSM / 29 其他。</li>
+      <li>142 个用 mbarrier，130 个用 TMA，121 个用 <code>tcgen05</code>，38 个跨 cluster 多 CTA。</li>
+      <li>105 通过（55.6%），64 潜在问题（8 well-sync / 18 竞争 / 33 生命周期 / 5 UB），17 不支持，2 未证明等价，1 预算耗尽。</li>
+      <li>生命周期 33 条中，22 条是“无法证明访问在释放前完成”。</li>
+      <li>成功验证中位 14.9 秒；机器是 24 核 EPYC 9R05 + 92&nbsp;GiB；超时 2,000 秒。</li>
+      <li>宽度扩大 8 倍时，GEMM、attention decode、softmax 验证时间变化不到 10%；MLA prefill 与 SSM chunk scan 随深度的 log–log 斜率为 1.6 和 1.3。</li>
+      <li>同步删除：95 个候选，83 个有删除；去掉 37.7% 已执行同步点（静态 52.2%，动态 32.9%）；B200 中位加速 1.0%，53 个至少 0.5%，上限约 15%。</li>
+      <li>FlashMLA 案例：1,534 测试全过；插入延迟后 637 个失败；补 barrier 后同样延迟下全部通过。</li>
+    </ul>
+    <p>相关工作里，论文把自己放在 WEFT（命名 barrier 的 well-sync）、Volta / Racer（PTX 等价与竞争）之后，并明确写了与 kernel 生成工作的关系：编译器、超优化器和 LLM agent 生成 kernel，SentryWard 检查发出的 PTX。仓库里已有的 CAKE、KernelOPT、CompoundingKernel、KernelShift 笔记不必重写；这篇补的是验证层。</p>
+  </section>
+</div>
+</body>
+</html>
