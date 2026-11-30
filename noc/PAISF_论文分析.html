@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PAISF 论文分析 | 不规则 NoC、chiplet 与晶圆级网络上，保序不必放弃路径多样性</title>
+  <style>
+
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+
+  </style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv:2611.22772</span>
+      <span class="badge">2026-11-17</span>
+      <span class="badge">选择函数 · 保序 · 不规则拓扑</span>
+      <span class="badge ok">ETH Zurich</span>
+      <span class="badge warn">覆盖片上 NoC、封装内 ICI 与晶圆级互连，不是机柜级 scale-up</span>
+    </div>
+    <h1>PAISF：保序转发不必把流量捆死在一条路上</h1>
+    <p class="subtitle">PAISF: A Partially Adaptive In-Order Selection Function for Routing in On-Chip, Inter-Chiplet, and Wafer-Scale Networks</p>
+    <p class="meta">
+      <strong>作者：</strong>Patrick Iff、Luca Oertig、Andrin Weber、Luca Benini、Torsten Hoefler；ETH Zurich<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2611.22772" target="_blank" rel="noopener">arXiv:2611.22772</a>
+      · <a href="https://arxiv.org/pdf/2611.22772" target="_blank" rel="noopener">PDF</a>
+      · <a href="https://arxiv.org/html/2611.22772v1" target="_blank" rel="noopener">HTML</a>（笔记依据 v1，提交于 2026-11-17）
+      · 代码与补充图：<a href="https://github.com/spcl/PAISF" target="_blank" rel="noopener">github.com/spcl/PAISF</a><br />
+      本文是阅读笔记，不是译文。图是根据论文结构重画的示意，不是原文插图。数字均来自摘要、引言、第 IV–V 节和第 VI 节收束，未在原文出现的数不写。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：RF 找到合法下一跳之后，SF 还要不要保序</a></li>
+      <li><a href="#s3">三种已有的保序办法</a></li>
+      <li><a href="#s4">ISF 与 PAISF 怎么选下一跳</a></li>
+      <li><a href="#s5">实验设置与结果</a></li>
+      <li><a href="#s6">和 LASH-PAT、已有条目的关系</a></li>
+      <li><a href="#s7">局限</a></li>
+      <li><a href="#s8">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">路由算法可以拆成两段：路由函数（RF）给出无死锁、无活锁的下一跳集合；选择函数（SF）从中挑一条，既要躲开拥塞，有时还要保证同一消息的包按序到达。ETH 的 Iff、Oertig、Weber、Benini 与 Hoefler 指出，不规则的片上 NoC、封装内 chiplet 互联（ICI）和晶圆级集成（WSI）拓扑上，已有 SF 大多只讨论 mesh、也不管保序。他们提出 ISF 和能看局部拥塞的 PAISF：每个包携带一个熵值，路由器用本机哈希把它映射到合法的（通道, VC）对；同一消息若需保序就赋相同熵，从而走同一路径、同一虚通道。相对确定性 RF（评估里用 LASH-TOR）、确定性 SF（DET）以及 Multi 这三种保序方案，平均饱和吞吐提高 15.2%，每包能量和负载下延迟分别降低 12.1% 与 11.3%，代价是零负载延迟升高 3.3%。这是片上 / 封装内 / 晶圆级网络的选路论文，不是 NVLink、UALink 一类机柜级 scale-up。</p>
+    <div class="kpi">
+      <div><div class="n">+15.2%</div><div class="k">相对三种已有保序方案的平均饱和吞吐提升（跨负载与拓扑）</div></div>
+      <div><div class="n">−12.1%</div><div class="k">同样口径下每包能量的平均下降</div></div>
+      <div><div class="n">−11.3%</div><div class="k">负载下延迟的平均下降；零负载延迟则升高 3.3%</div></div>
+      <div><div class="n">约 400 GE</div><div class="k">64 路由器、最多 16 个合法下一跳时，ISF 哈希在每个输入端口的门当量</div></div>
+    </div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：RF 找到合法下一跳之后，SF 还要不要保序</h2>
+    <p>作者把背景放在机器学习对片上数据搬运的压力上：算力单元变多，2D mesh 不再是唯一拓扑，chiplet 系统和晶圆级集成又带来一批专用、常常不规则的互连。路由在这种网上被调用的方式很标准——包到达路由器后，先由 RF 给出合法下一跳，再由 SF 选定其中一个。mesh 上的 RF 和 SF 已经很多，但「面向这些新的不规则 NoC / ICI / WSI 拓扑的路由」仍相对少。</p>
+    <div class="callout navy">
+      先把层次划清。文中的 ICI 是 <strong>inter-chip interconnect / inter-chiplet interconnect</strong>，指封装内（无源基板或有源中介层）chiplet 之间的网络；WSI 评估的是计算晶圆加一块专用互连晶圆的<strong>间接</strong>网络。它们都可以收进本目录的「封装内 chiplet 网络」范围，但不要写成机柜级 scale-up，也不要和 Google TPU 文档里的片间 ICI 混为一谈。片上 NoC 在本文里是单独一类直接网络，没有把每颗 chiplet 内部再抽象掉。
+    </div>
+    <p>网络模型同样标准：虫孔路由，基于 credit 的流控，每条物理通道多条虚通道（VC）。消息拆成包，包再拆成 flit；一个包内的 flit 沿同一路径、不被其他包插队，但同一消息的不同包可以走不同路径。自适应 SF 可借 credit 观察下游路由器输入缓冲的占用。一个关键推论是：同一物理通道上、不同 VC 里的包可以互相超车，从而打乱到达顺序。如果网络自己不保序，每个端点都要做重排序缓冲（ROB）；缓冲一满就要丢包重传，复杂度和性能都会受损。</p>
+    <p>ISF / PAISF 的一个设计点是：发送方可以按消息决定这次要 in-order（io）还是允许 out-of-order（ooo）。保序由 SF 保证，不依赖底下用的是哪一种 RF。作者写明，用熵值来绑定路径的做法，类似于 Ultra Ethernet 的思路。</p>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 三种已有的保序办法</h2>
+    <p>他们用来对照的保序策略有三条，对应摘要里的「a deterministic RF, a deterministic SF, and Multi」：</p>
+    <div class="grid-3">
+      <div class="tile">
+        <h4>确定性 RF：LASH-TOR</h4>
+        <p>评估里把 LASH-TOR 配成层数等于可用 VC 数，并把路径均衡到各层。源–目的对走确定路径，因此不必再靠 SF 保序，但也不利用路径多样性。</p>
+      </div>
+      <div class="tile">
+        <h4>确定性 SF：DET</h4>
+        <p>RF 仍可给出多个（通道, VC）候选，DET 却总是挑同一个（假设候选列表顺序固定）。同一路径、同一 VC，包不会被重排，但多样性和拥塞自适应都没有。</p>
+      </div>
+      <div class="tile">
+        <h4>Multi 中间层</h4>
+        <p>插在 RF 和 SF 之间，从 RF 的无死锁路径里抽出一组通道与 VC 都互不相交的路径；目的路由器按序号从输入缓冲出队，端点不必自备 ROB。源端仍可用随机或自适应 SF 在这些不相交路径里挑选。</p>
+      </div>
+    </div>
+    <p>Multi 的代价是可能出现<strong>消息级死锁</strong>：两个发往同一目的地的多包消息，各自有包在对方所占用的缓冲前堵住。论文用图 2 说明了这种情况，并提到共享缓冲、VC 或 multiplane 或许能缓解，但评估里只要十次换随机种子仍解不开，就记为 DL。后来在 CPU / GPU trace 上，Multi 在多数运行里确实陷入这类死锁。</p>
+    <p>Table II 把五种 SF 的能力写在一起：DET 保序但不利用多样性、不自适应；RND 有多样性、不保序、不自适应；ADP 按下游缓冲占用自适应，有多样性、不保序；ISF 有多样性且保序，但不自适应；PAISF 三项都要——多样性、自适应、保序。</p>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. ISF 与 PAISF 怎么选下一跳</h2>
+    <h3>ISF：用包熵做哈希，相同熵走同一条路</h3>
+    <p>每个路由器 <code>r</code> 有自己的哈希函数 <code>h<sub>r</sub></code>，每个包在头里带一个熵 <code>e<sub>p</sub></code>。包到达后，路由器调用 RF 或查预先算好的路由表，得到有序的 <code>valid_next_hops</code> 列表，里面是合法的（通道, VC）对。ISF 取下标 <code>h<sub>r</sub>(e<sub>p</sub>)</code> 对应的那一项。所有具有相同 <code>e<sub>p</sub></code> 的包走同一路径、同一 VC，因此保持顺序；熵不同的包可以走不同路径，从而利用多样性。</p>
+    <p>分组层（packetization layer）的赋值规则是：不要求保序的消息，每个包随机赋熵，以吃满路径多样性；要求保序的消息，同一消息的全部包赋相同熵，不同消息赋不同熵。这样，保序发生在消息内部，多样性发生在消息之间。</p>
+    <div class="callout teal">
+      消融（§V-I6）表明，每个包用 <strong>3 bit 熵</strong> 在典型片上网络里已经够用：从 0 bit（退化成确定性选择）加到 2 bit，吞吐明显上升；超过 3 bit 几乎不再涨。作者的解释是 3 bit 能区分 8 个值，而多数拓扑每个路由器的邻居数不到 8。哈希本身很轻：先算 <code>z = r ⊕ e<sub>p</sub></code>，乘一个常数做混合，再映射到 <code>[0, |valid_next_hops|)</code>。对 64 个路由器、最多 16 个合法下一跳，文中估计大约是每个输入端口 400 门当量，相对输入缓冲和交叉开关可以忽略。
+    </div>
+    <h3>PAISF：只在注入点按拥塞选第一跳</h3>
+    <p>PAISF 沿用同一套哈希来保证保序，但在<strong>注入路由器</strong>上额外看拥塞：选下游输入缓冲占用最低的（通道, VC）对，占用情况来自 credit。为了不破坏保序，每个路由器为每个所连接的端点记下「最近一次收到的包熵」以及当时选中的（通道, VC）。新包到来时，若熵与记录相同，就复用那一对；否则按拥塞重新选，并更新记录。于是：需要保序的消息不会在第一跳被拆开；不同消息之间，以及不保序消息的各个包之间，仍可以做负载均衡。</p>
+    <p>相对 ISF，PAISF 为每个端点多两个寄存器，选择过程也更复杂。后文会看到，这点自适应在直接网络上能再挤出几个百分点的吞吐，但在跳数大约高三倍的间接 WSI 上几乎帮不上忙——第一跳的局部拥塞，看不到远处下游。</p>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 实验设置与结果</h2>
+    <p>评估在周期精确的 BookSim2 里进行。Multi、DET 和 (PA)ISF 都跑在六种 RF 上：XY、SCB、Up*/Down*、L-Turn、Left/Right、Prefix；XY 只适用于 mesh，其他拓扑记为 N/A。LASH 和 DFSSSP 被排除，因为在所评拓扑上分别最多需要 6 条和 8 条 VC，超过本文默认的 4 条 VC。每组仿真跑三次；延迟报算术平均，吞吐报调和平均，相对性能报几何平均，并用 bootstrap 给出非参数 95% 置信区间。吞吐的平均相对半宽是 15.80%，延迟是 2.82%——读「平均 +15.2% 吞吐」时，要把这条不确定性放在旁边。</p>
+    <p>除非另有说明：每条消息 16 个包、每包 4 个 flit，50% 的消息要求保序；网络 1 GHz；NoC 与 ICI 用 64-bit flit，WSI 用 16-kbit flit，作者写这相当于 Tesla Dojo 那种 2 TB/s 带宽口径。路由器延迟 3 拍；每条物理通道 4 条 VC；NoC / ICI / WSI 的 VC 缓冲分别是 8、16、32 flit（更长的链路需要更深的缓冲）。通道能量取 0.1 pJ/bit/mm，通道延迟按每 2 mm 一拍；ICI 再加 4 拍 PHY 延迟。路由器功率用 Orion3，再按 DeepScaleTool 从 45 nm 缩放到 7 nm。合成流量的负载下延迟，分域结果都标明注入率为 0.1 flit/端点/周期。</p>
+    <p>合成流量三种：均匀（U，作者用来代表 MoE 训练里的 all-to-all）、随机置换（RP，对应 FFT / 排序一类 shuffle）、非对称（A，生产者–消费者）。trace 截断到 10 万个事件：CPU 用 Netrace 的 blackscholes；GPU 用 ATLAHS 工具链，从 Llama-7B 训练生成 GOAL trace。trace 实验固定 64 个端点，包数按 trace 动态决定，并假设<strong>全部消息都要保序</strong>；因为吞吐由 trace 事件决定而不是网络容量，这里主要看延迟。</p>
+    <h3>拓扑覆盖</h3>
+    <p>Table III 把拓扑按域分开，规模大约 64 个端点；除 WSI 外，每个路由器一个端点。WSI 是间接网络：计算晶圆加一块只放路由器、不放端点的互连晶圆，路由器数明显多于端点数（例如 Mesh-Like 316 个路由器 / 64 个端点）。</p>
+    <table>
+      <thead>
+        <tr><th>域</th><th>拓扑（路由器数；网络直径）</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>NoC（直接）</td><td>Mesh / Torus / Folded Torus / Hypercube / Flattened Butterfly（均为 64 路由器；直径 14 / 8 / 8 / 6 / 2）</td></tr>
+        <tr><td>ICI-P 无源基板</td><td>Mesh、Folded Torus（64）；HexaMesh、FoldedHexaTorus（61；直径 8 / 5）</td></tr>
+        <tr><td>ICI-A 有源中介层</td><td>Mesh、Double Butterfly、ButterDonut、Kite Small、Kite Large（均为 64；直径 14 / 8 / 6 / 7 / 8）</td></tr>
+        <tr><td>WSI 间接网络</td><td>Mesh-Like（316 路由器 / 64 端点，直径 31）、Aligned 与 Interleaved（188 / 64，直径 25）、Rotated（318 / 66，直径 17）</td></tr>
+      </tbody>
+    </table>
+    <h3>分域结果</h3>
+    <p>下面这些相对值，都是「最好的 (PA)ISF 配置」对「该拓扑 × 流量上最好的基线（Multi、LASH-TOR 或 DET 之一）」而言，不要把它们再和摘要里跨域总平均混成同一行。</p>
+    <ul>
+      <li><strong>NoC：</strong>饱和吞吐平均 +18.9%，每包能量 −17.0%，零负载延迟 +3.6%，注入率 0.1 时延迟 −8.9%。PAISF 相对 ISF 的额外吞吐只有 2.7%。mesh 上 XY 常常比「面向任意拓扑的 RF」更高吞吐；任意拓扑 RF 里，LASH-TOR 与 SCB 整体较好。</li>
+      <li><strong>ICI-P：</strong>吞吐 +15.1%，每包能量 −11.9%，零负载延迟 +2.9%，注入率 0.1 时延迟 −11.9%。PAISF 相对 ISF 多 4.6% 吞吐。</li>
+      <li><strong>ICI-A：</strong>吞吐 +18.9%，每包能量 −12.1%，零负载延迟 +4.2%，注入率 0.1 时延迟 −25.6%（分域里最大的负载下延迟收益）。SCB 在这一域很强，只在 2D mesh 上被 XY、在 ButterDonut 上被 LASH-TOR 超过。</li>
+      <li><strong>WSI：</strong>吞吐收益最低，平均只有 +7.8%，每包能量 −7.3%；零负载延迟 +2.3%，注入率 0.1 时延迟反而 +1.2%。ISF 与 PAISF 几乎打平。作者把原因归于间接 WSI 的平均跳数大约是直接 NoC / ICI 的三倍，只在第一跳做局部自适应不够，看不到更远处的拥塞。</li>
+    </ul>
+    <p>CPU trace 上，最好的 (PA)ISF 配置相对最好基线，平均包延迟降 12.2%。GPU trace 上，(PA)ISF 与 LASH-TOR 都明显好于 Multi 和 DET，(PA)ISF 相对 LASH-TOR 再降 3.8% 平均延迟。两类 trace 里 Multi 都大量出现消息级死锁。</p>
+    <h3>几条消融里用得上的结论</h3>
+    <ul>
+      <li>网络从 16 扩到 256 个端点时，(PA)ISF 仍最好；LASH-TOR 在大规模 ICI-A 上能跟上。Multi 随规模明显变差。</li>
+      <li>提高保序消息比例，(PA)ISF 吞吐会略降——保序消息必须走同一路径，多样性被吃掉。DET 和 LASH-TOR 对这个比例不敏感；Multi 在比例到 0.25 之后吞吐掉一截，之后一直偏低。</li>
+      <li>消息变长，所有方法吞吐都下降。单包消息时 Multi 还能跟上 (PA)ISF，更长之后掉得很快，作者据此判断 Multi 的主瓶颈是目的路由器输入缓冲里的重排序。</li>
+      <li>链路 / 路由器故障场景里，多数情况下 LASH-TOR 吞吐最高，(PA)ISF 紧随其后。作者的解释是路径多样性不足会限制 (PA)ISF。XY 在故障下不评，因为它依赖完好的 2D mesh。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 和 LASH-PAT、已有条目的关系</h2>
+    <p>这篇与本目录已经收录的 <a href="https://arxiv.org/abs/2611.22937">LASH-PAT</a>（arXiv:2611.22937）在同一天提交，第一作者和 Hoefler 相同，PAISF 还加上了 Benini 以及 Oertig、Weber。两篇正好互补：</p>
+    <ul>
+      <li>LASH-PAT 做的是 <strong>RF</strong>：在不规则封装内 ICI 上，把分层最短路和多条最短下一跳、局部拥塞自适应放在一起，并讨论虚层怎么切。</li>
+      <li>PAISF 做的是 <strong>SF</strong>：RF 已经给出合法下一跳之后，怎样在「保序」和「吃路径多样性 / 躲拥塞」之间折中。评估里 LASH-TOR 是确定性 RF 基线，不是 LASH-PAT 本身。</li>
+    </ul>
+    <p>覆盖面也不一样。LASH-PAT 主要评封装内 ICI（Mesh / Torus / Folded Torus / HexaMesh / FoldedHexaTorus）。PAISF 把同一套选择函数放到片上 NoC（含 Hypercube、Flattened Butterfly）、无源与有源两类 ICI（再加 Double Butterfly、ButterDonut、Kite），以及带专用互连晶圆的 WSI。WSI 的 flit 宽度和 2 TB/s 口径明确对标 Tesla Dojo 的公开数字，但评的仍是拓扑与路由，不是 Dojo 的实现还原。</p>
+    <p>对做 AI 芯片或 GPU 封装的人，这篇最有用的不是又一个新拓扑，而是把「保序」从端点 ROB 里拿回到网络内部，并且说明它不必以牺牲多样性为代价。若底层 RF 已经能给出多条合法下一跳（LASH-PAT 正是朝这个方向），SF 用 3 bit 熵把同一消息钉在一条路上，把不同消息散开，硬件开销按文中估计只有每端口约 400 门当量。反过来，间接、长跳数的晶圆级织物上，只在注入点做自适应是不够的——那是这篇自己给出的边界，而不是读者需要另外猜想的。</p>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 局限</h2>
+    <ul>
+      <li>全部是 BookSim2 的 flit 级仿真，没有硅上测量。能量是 Orion3 从 45 nm 缩放到 7 nm，再加固定的 0.1 pJ/bit/mm 通道模型；相对排序有参考价值，绝对值要和具体工艺、封装通道再校准。</li>
+      <li>吞吐结果的平均相对半宽达到 15.80%（延迟为 2.82%）。摘要里 +15.2% 的平均吞吐提升，和这条置信区间是同一套实验报出来的，不宜读成非常窄的点估计。</li>
+      <li>WSI 的 16-kbit flit、2 TB/s 是「按 Dojo 口径」的建模假设；ICI 的 4 拍 PHY 延迟也是统一参数，不是某款商用 die-to-die 的实测。</li>
+      <li>trace 截断到 10 万事件，且全部按保序消息来跑。GPU 结果来自 Llama-7B 训练的 GOAL trace，不是某款商用加速器上的端到端应用数字。</li>
+      <li>PAISF 的自适应只发生在注入路由器的第一跳。作者已经说明，这在平均跳数约高三倍的间接 WSI 上收益有限；故障场景里它也往往略逊于 LASH-TOR。</li>
+      <li>评估排除了需要超过 4 条 VC 的 LASH 与 DFSSSP。换一套 VC 预算，基线排序可能变化。</li>
+      <li>论文致谢写明工作由 ETH Future Computing Laboratory（华为捐赠资助）与 ERC Project PSAP（No. 101002047）支持。这不影响对方法的阅读，但引用时宜一并注明。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 数字速查</h2>
+    <table>
+      <thead>
+        <tr><th>项目</th><th>数值</th><th>出处与条件</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>相对三种已有保序方案的饱和吞吐</td><td>+15.2%</td><td>摘要、引言与第 VI 节；跨负载与拓扑的平均</td></tr>
+        <tr><td>同样口径的每包能量 / 负载下延迟</td><td>−12.1% / −11.3%</td><td>同上；摘要称为 energy per packet 与 latency under load</td></tr>
+        <tr><td>同样口径的零负载延迟</td><td>+3.3%</td><td>摘要与第 VI 节</td></tr>
+        <tr><td>NoC：吞吐 / 每包能量 / 零负载延迟 / 负载下延迟</td><td>+18.9% / −17.0% / +3.6% / −8.9%</td><td>§V-E；负载下延迟注入率 0.1；相对每组最好基线</td></tr>
+        <tr><td>ICI-P：吞吐 / 每包能量 / 零负载延迟 / 负载下延迟</td><td>+15.1% / −11.9% / +2.9% / −11.9%</td><td>§V-F1</td></tr>
+        <tr><td>ICI-A：吞吐 / 每包能量 / 零负载延迟 / 负载下延迟</td><td>+18.9% / −12.1% / +4.2% / −25.6%</td><td>§V-F2</td></tr>
+        <tr><td>WSI：吞吐 / 每包能量 / 零负载延迟 / 负载下延迟</td><td>+7.8% / −7.3% / +2.3% / +1.2%</td><td>§V-G；负载下延迟是升高，不是下降</td></tr>
+        <tr><td>PAISF 相对 ISF 的额外吞吐（NoC / ICI-P）</td><td>+2.7% / +4.6%</td><td>§V-E、§V-F1；WSI 上两者非常接近</td></tr>
+        <tr><td>CPU trace 平均包延迟</td><td>−12.2%</td><td>§V-H1；Netrace blackscholes，相对最好基线</td></tr>
+        <tr><td>GPU trace 平均包延迟</td><td>相对 LASH-TOR −3.8%</td><td>§V-H2；ATLAHS / GOAL，Llama-7B 训练 trace</td></tr>
+        <tr><td>默认消息与保序比例</td><td>16 包 × 4 flit；50% 消息保序</td><td>§V-B；trace 实验改为全部保序</td></tr>
+        <tr><td>仿真器与微结构参数</td><td>BookSim2，三次重复；1 GHz；4 VC；路由器 3 拍</td><td>§V-A、§V-B</td></tr>
+        <tr><td>Flit 宽度</td><td>NoC / ICI：64-bit；WSI：16-kbit（文中称对应 Dojo 的 2 TB/s 口径）</td><td>§V-B</td></tr>
+        <tr><td>VC 缓冲深度</td><td>NoC 8 / ICI 16 / WSI 32 flit</td><td>§V-B</td></tr>
+        <tr><td>能量与链路延迟</td><td>Orion3（45 nm→7 nm）+ 0.1 pJ/bit/mm；1 拍/2 mm；ICI PHY 再加 4 拍</td><td>§V-B</td></tr>
+        <tr><td>置信区间平均相对半宽</td><td>吞吐 15.80%；延迟 2.82%</td><td>§V-A，bootstrap 非参数 95% CI</td></tr>
+        <tr><td>建议熵位数</td><td>3 bit；超过 3 bit 几乎不再涨吞吐</td><td>§V-I6</td></tr>
+        <tr><td>哈希硬件开销</td><td>约 400 门当量 / 输入端口</td><td>§IV；64 路由器、最多 16 个合法下一跳</td></tr>
+        <tr><td>PAISF 额外状态</td><td>每个端点两个寄存器（上次熵 + 选中的下一跳）</td><td>§IV</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>
+    笔记写入 mlsys-paper 的 noc/ 目录，依据 arXiv:2611.22772v1。若与原文冲突，以原文为准。
+  </footer>
+
+</div>
+</body>
+</html>

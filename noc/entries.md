@@ -1,6 +1,6 @@
 # AI 芯片 / GPU 片上网络（NoC）条目清单
 
-截至 2026-11-22（Asia/Shanghai）。用于持续追加，不必先改综述页。本清单只收与**片上网络**直接相关的材料；片间 / 机柜级互联（NVLink、NVSwitch、UALink、TPU ICI、NeuronLink、Cerebras SwarmX、Dojo 的 Tile 间与 Z-plane 等）仅在条目里作界限说明，不作为主体。
+截至 2026-11-30（Asia/Shanghai）。用于持续追加，不必先改综述页。本清单只收与**片上网络**直接相关的材料；片间 / 机柜级互联（NVLink、NVSwitch、UALink、TPU ICI、NeuronLink、Cerebras SwarmX、Dojo 的 Tile 间与 Z-plane 等）仅在条目里作界限说明，不作为主体。
 
 摘要中的事实与数字均来自已打开的公开源（论文摘要或正文、官方文档、Hot Chips 报道、公司技术文），并标明出处。未核实的数字不写。
 
@@ -109,6 +109,10 @@
 - **2026-11** · 论文 · 加速器 · Pistil: A Decoupled Pipeline Architecture for Sustained Memory Bandwidth across a 20-Chiplet 2.5D SiP for Edge SLM Inference（MICRO 2026）
   Harvard 流片并测试的边缘 SLM 推理 SiP：四个 Flower，各含 1 颗 Pistil 计算芯片和 4 颗 RPC-DRAM，共 20 个 chiplet、封装容量 512 MB。对比表写明本工作逻辑工艺 16 nm、4 颗逻辑芯片、SiP 逻辑面积 25 mm²、0.8 V、25–800 MHz。片上把存储、计算和网络流水线解耦；封装内相邻 Pistil 走 A/B 链路，出封装走 X 链路（scale-up，不要和封装内链路混为一谈）。A/B/X 是自定义并行接口 XLX，最高 600 MB/s，链路层为打包的 AXI。文中 800 MHz 的 Energy Summary 给出 Die-to-Die Link 15.8 pJ/b。设计意图是计算芯片紧挨本地 DRAM，Pistil 间只传较小张量。代表稠密 SLM 上 decode 维持峰值存储带宽的 98% 以上，在 5 W 边缘系统功耗和面积预算内达到 80–250 tokens/s，相对 Jetson Nano 延迟和每 token 能量最高分别低 7.6 倍和 7.8 倍。多封装扩展仿真中，高封装数下瓶颈从存储带宽转到 chiplet 间集合通信。注意：流片原型的 RPC-DRAM 接口因物理设计问题未能跑到目标 800 MHz。
   https://sites.harvard.edu/vlsiarch/files/2026/10/adiletta-micro2026-pistil-decoupled-pipeline.pdf
+
+- **2026-11-17** · 论文 · 路由 · PAISF: A Partially Adaptive In-Order Selection Function for Routing in On-Chip, Inter-Chiplet, and Wafer-Scale Networks（arXiv:2611.22772）
+  与 LASH-PAT 同日提交、同一组作者（Iff、Oertig、Weber、Benini、Hoefler；ETH Zurich）。路由算法拆成保证无死锁的路由函数（RF）和负责选路、有时还要保序的选择函数（SF）。本文提出 ISF 与 PAISF：用包头里的熵值做哈希来选定下一跳（通道, VC）；同一消息若需保序就赋相同熵，从而走同一路径、同一 VC。PAISF 只在注入路由器按下游输入缓冲占用选第一跳，并记住每个端点最近一次的熵与下一跳，以免同一消息被拆到不同路径。相对确定性 RF（评估里用 LASH-TOR）、确定性 SF（DET）以及 Multi 这三种保序方案，平均饱和吞吐提高 15.2%，每包能量和负载下延迟分别降 12.1% 与 11.3%，零负载延迟升高 3.3%。评估覆盖片上 NoC、无源基板与有源中介层 ICI，以及带专用互连晶圆的间接 WSI；仿真器为 BookSim2。GPU trace 来自 Llama-7B 训练。这是片上 / 封装内 / 晶圆级网络的路由选择，不是机柜级 scale-up。本目录另有深度笔记。
+  https://arxiv.org/abs/2611.22772
 
 - **2022-09-01** · 经验分享 · 加速器 · Hot Chips 34 – Tesla’s Dojo Microarchitecture（Chips and Cheese）
   基于 HC34 演讲的独立整理：mesh「每个方向 2×64B 链路」、节点 5 个 64B SRAM 端口、D1 无片上 HBM/PCIe，经 DIP 出系统，die 边延迟约 100 ns。适合与 IEEE Micro 正文对照；数字以演讲原片和正式论文为准，这篇是可读的工程转述。
