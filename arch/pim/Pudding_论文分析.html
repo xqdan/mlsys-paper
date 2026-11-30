@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pudding 论文分析 | 面向 Processing-Using-DRAM 的可重定向编译器</title>
+  <style>
+
+
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  
+  
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge">arXiv:2611.30446v1</span>
+      <span class="badge">cs.AR · 未标注会议</span>
+      <span class="badge hot">存内计算 · Processing-Using-DRAM</span>
+      <span class="badge ok">TU Darmstadt / Huawei Hilbert × FAU × TU Dresden × Paderborn</span>
+      <span class="badge warn">gem5-CIMD 编译与仿真评测，不是本文在真实 DRAM 上测的墙钟</span>
+    </div>
+    <h1>Pudding：把架构描述做成一等对象的 Processing-Using-DRAM 编译器</h1>
+    <p class="subtitle">不是近 bank PIM 核心的统一编译，而是面向阵列内布尔运算（PUD）的可重定向端到端编译流程：换后端主要改描述文件，而不是重写一遍编译通道。</p>
+    <p class="meta">
+      <strong>作者：</strong>Tianrui Zheng（共同一作）、João Paulo Cardoso de Lima（共同一作）、Alexander Kusnezoff、Asif Ali Khan、Jeronimo Castrillon<br />
+      <strong>单位：</strong>Zheng：TU Darmstadt、Huawei Hilbert Research Center；de Lima：Friedrich-Alexander-Universität Erlangen-Nürnberg；Kusnezoff：TU Dresden；Khan：Paderborn University；Castrillon：TU Dresden, ScaDS.AI。脚注写明 Zheng、de Lima 与 Khan 的部分工作在 TU Dresden 完成。<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2611.30446">arXiv:2611.30446</a> · 2026-11-23 提交 · 14 页 · 预印本注释仅写 “14 pages, 12 figures”，未标注会议<br />
+      <strong>评测口径：</strong>在已对 SIMDRAM 等目标校验过的 gem5-CIMD 上仿真 HBM3-4Gb-x64 与 DDR4-2400-x64。逻辑层对照 PIMsynth 和 mockturtle；张量层把 OptiPIM 的代码生成从 Ramulator 移植到同一套 gem5 控制器后再比。SIFT1M 端到端用全系统模式；调度对比在内存控制器上直接执行命令流。C3 的 16 条全加器命令与该文手写、并在硅片上验证过的序列一致，但 Pudding 自己的工作负载数字是仿真，不是新的 DRAM 芯片实测。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：PUD 后端各写一套编译器</a></li>
+      <li><a href="#s3">做法：架构描述贯穿张量层和逻辑层</a></li>
+      <li><a href="#s4">实验怎么做的</a></li>
+      <li><a href="#s5">结果怎么读</a></li>
+      <li><a href="#s6">和已有近存笔记的关系</a></li>
+      <li><a href="#s7">落地可能性</a></li>
+      <li><a href="#s8">局限</a></li>
+      <li><a href="#s9">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">Processing-Using-DRAM（PUD）利用 DRAM 阵列物理做布尔运算，各家原语、行分配和代价模型都不一样，现有编译器往往把这些差异写死在后端里。Pudding 基于 MLIR，把架构描述当成编译流水线的一等对象：张量层做 bit-slicing、混合精度和 ILP 放置，逻辑层用 equality saturation，改写规则与代价由描述导出。同一套 pass 评了三个后端——SIMDRAM、PRADA，以及作为未改 COTS DDR4 的 FCDRAM——并另外把 C3（SK hynix 相关、在商品 DDR4 上验证过的基板）写成一份描述做重定向实验。引言写逻辑层最高 1.92× 的成本效率、张量层相对解耦映射最高 3.25×、相对 OptiPIM 的映射加速 1.06–1.38×；SIFT1M 向量检索上，从内核级编译做到 PyTorch 端到端，相对 CPU 基线的加速从 2.9× 提到 5.8×。这些都是编译加 gem5-CIMD 仿真，不是 Pudding 在真实 DRAM 上新测的墙钟。</p>
+    <div class="kpi">
+      <div><div class="n">1.92× / 25%</div><div class="k">逻辑层相对解耦或未改写基线的峰值：FCDRAM 成本可降到约 0.52×（即 1.92× 效率），compile-off 最多降 25% 延迟/成本</div></div>
+      <div><div class="n">1.06–1.38×</div><div class="k">HBM3 上相对修正后 OptiPIM 的 makespan；8 bank 最大 1.38×，128 bank 为 1.06–1.34×</div></div>
+      <div><div class="n">1.34–3.25×</div><div class="k">逻辑–张量交互映射相对解耦代价模型；分析模型慢 1.37–3.25×，电路模型慢 1.34–1.78×</div></div>
+      <div><div class="n">2.93× → 5.84×</div><div class="k">SIFT1M ANNS 相对 CPU：只卸载内核 2.93×，加上广播特化与内核串联后 5.84×；DRAM 能量从 39.0 mJ 降到 8.1 mJ（4.79×）</div></div>
+    </div>
+    <div class="callout warn">评测是仿真。Fig. 10–12 的调度比较在内存控制器上直接跑编译出的命令流，不含 host 侧代码布局；Table 4 才用 gem5-CIMD 全系统模式。能量来自 Micron/DRAMPower 模型，一次行操作按三行激活计费。不要把“匹配 C3 手写全加器、而 C3 曾在硅片上验证”写成“Pudding 的 5.84× 是在真实 DDR4 上测得”。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：PUD 后端各写一套编译器</h2>
+    <p>商品 DDR4 已经被实验证明能做功能完备的布尔原语（NOT 以及多输入 AND/OR/MAJ），工业界也出现了 SK hynix 相关的 PUD 工作。同时还有一批对阵列做少量修改、以换更丰富原语的设计。问题不在于“有没有原语”，而在于原语集合、行角色和代价差得太远。SIMDRAM 类目标暴露 MAJ3、NOT、RowCopy，并且在同一子阵列里把计算行和数据行分开；COTS DDR4 目标的原语更宽，还带有原语相关的行使用规则。同一程序在两边需要完全不同的实现，现有工具往往为每个目标单独做映射。</p>
+    <p>编译要在两层同时做决定。张量层决定算子顺序与融合、张量在 bank/子阵列上的划分，以及每个算子的位宽——PUD 命令数随操作数位宽线性甚至平方增长。逻辑层要把算术拆成目标原语、把比特映射到存储行，并生成命令序列。位宽决定逻辑网络要占多少行，逻辑层的布局约束又会反馈回张量划分。换一套原语、行预算或译码方案，两层会一起改。Table 1 把现有工作分成硬件框架（SIMDRAM、Proteus）、逻辑层编译器（CHOPPER、PIMsynth）和张量层 PIM 编译器（OptiPIM、Meta-PIM、CINM、OCC、CIM-MLC）：没有一列同时覆盖多目标、任意操作综合、行分配、破坏性语义、张量映射和位宽分析。Pudding 给自己填的是这一整行，入口是 PyTorch。</p>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 做法：架构描述贯穿张量层和逻辑层</h2>
+    <p>中心想法是：把目标的原语、命令代价、计算行预算、bank/子阵列结构写成一份描述，让它参数化改写规则、代价、布局约束和调度。重定向主要改这份文件，而不是重写 pass。正文说 SIMDRAM、PRADA、Ambit 以及未改的 COTS DDR4（FCDRAM）都可以在 20 行以内描述完；相对 PIMsynth，前端、bit-slicing、张量映射和规则可以复用，拷贝图、命令序列和代价从描述推导（Table 3）。</p>
+    <div class="grid-2">
+      <div class="tile">
+        <h4>张量层</h4>
+        <p>从 ML 框架经 MLIR / torch-mlir 下降，做 bit-slicing、混合精度，再用 ILP 做算子到 bank 的放置与调度。ILP 同时看并行度和跨 bank 搬运，并计入不同算术/逻辑操作的延迟，而不是只按一种乘法代价来排。</p>
+      </div>
+      <div class="tile">
+        <h4>逻辑层</h4>
+        <p>用 egg 做 equality saturation，在 e-graph 里保留等价实现，再按目标代价抽取。规则按原语过滤：只有 MAJ 就只开 MAJ 相关规则。拷贝图由指令类型自动导出，用来给破坏性操作和行角色限制计价。</p>
+      </div>
+    </div>
+    <p>抽取有三种：把真实代码生成器当代价神谕的贪心抽取；把架构代价局部化后交给 egg 的 ILP；以及 compile-off——先廉价生成一批候选网络，再让真实代码生成器在完整程序上比，留下命令代价最低的那个。后一种能看到跨输出共享和全局分配引入的拷贝，正文把它当作可扩展且不回退到基线以下的主策略；ILP 局部代价在 PRADA 上有时更好，但大内核会在 300 s 超时。</p>
+    <p>可表达的目标要满足：原语对整行做 AND/OR/MAJ<sub>k</sub>/XOR（可带输入输出反相）或写常数；约束能用每个操作数可用的单元、极性以及被覆盖的输入来写。这覆盖了专用计算行（SIMDRAM、Ambit）、行角色灵活（PRADA）和未改 COTS DDR4（FCDRAM）。CINM 被明确写成互补而不是竞争：CINM 把技术相关后端留给器件厂商，Pudding 提供的是 PUD 这一端的后端，两边都从 linalg 进入 MLIR。</p>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 实验怎么做的</h2>
+    <p>仿真基础设施是 gem5-CIMD（正文称已对文献中的 SIMDRAM 等目标做过校验），模拟 HBM3-4Gb-x64 和 DDR4-2400-x64。三个评测后端是 SIMDRAM、PRADA 和 FCDRAM，都只加架构描述、不改优化 pass。两种执行模式分开用：Table 4 需要计入 host 阶段，走全系统模式，由 2 GHz 乱序 x86 核（32 KB L1、1 MB L2）发射行命令；Fig. 10–12 的调度比较则把 Pudding 和 OptiPIM 的命令流直接下到内存控制器，排除 host 侧代码布局，也迁就 OptiPIM 只输出命令流这一事实。</p>
+    <p>张量层对照是 OptiPIM（公开仓库 commit 9be8f9a）。作者认为直接比不公平，于是做了三处修正：(i) 把 OptiPIM 的代码生成从 Ramulator 移植到 gem5，走同一套 DRAM 控制器；(ii) 把 SIMDRAM 上 n-bit 整数乘的代价建成约 13n<sup>2</sup> 次操作，而 OptiPIM 的 7n<sup>2</sup>+1 漏掉了 RowClone；(iii) ILP 代价上界改用浮点，因为 64-bit 整数在超过 2<sup>32</sup> 次 MAC 时会溢出。OptiPIM 默认只仿真一个代表性 bank、并假设其余 N−1 个完全锁步；他们的 gem5 模型则计入 tRRD 流水和 tFAW 窗口。逻辑层对照是只支持 SIMDRAM 的 PIMsynth，以及 mockturtle 上的切分改写与代数 MIG 优化（也是 SIMDRAM 一类工具所用的 ASIC/FPGA 风格优化器）。这些基线最小化门数和深度，但不看行分配和拷贝代价。</p>
+    <p>对 SIMDRAM 的“忠实性”有一段需要一起读：作者按原文复现行分配和 μProgram 生成，字面执行得不到正确程序，因此对照的是在其命令集下做穷尽分配搜索的最优重构。它能对上 SIMDRAM 公布的 add、sub、比较、if-else 和 max/min 计数，但对不上 equal 和 ReLU。这个重构对给定 MIG 是最优的，于是成本由 MIG 本身决定，而 SIMDRAM 选 MIG 时并不考虑分配。</p>
+    <div class="callout warn">主评测后端是 SIMDRAM、PRADA、FCDRAM 三个。C3 出现在重定向案例和 SIFT1M 的算法结构对照里：Pudding 用一份描述自动导出 16 条全加器命令（10 次拷贝、2 次反相拷贝、4 次 MAJ3），与 C3 文中手写、并在硅片上验证的序列一致；向量检索的 filter-then-rerank 也是 C3 曾手工映射到商品 DRAM 的结构。不要把 C3 算成第四个完整工作负载后端，也不要漏掉这次重定向。</div>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 结果怎么读</h2>
+    <h3>逻辑层：同一套抽取，三个基板上的表现不一样</h3>
+    <p>Fig. 8 在 14 个内核上看程序成本（指令数或延迟）和优化时间。基线是先用 mockturtle 预优化、再交给同一个列表调度器，中间不做 e-graph 改写。在 SIMDRAM 上，PIMsynth 的几何平均成本比这个基线还高 1.47×——门数更优并不等于命令更少。贪心和代码生成引导的抽取，在 SIMDRAM 和 PRADA 上常常不比“不改写”更好。ILP 局部代价和受扰动的 compile-off 平均最好；前者是唯一在 PRADA 上胜过 compile-off 的策略，但更大内核会超时。compile-off 质量不差于 ILP、不超时，也不掉到基线以下。</p>
+    <p>相对解耦方法，compile-off 最多把成本降 25%；相对不改写，FCDRAM 改善 48%，SIMDRAM 和 PRADA 为 4–6%。FCDRAM 未改写网络本来就大，各种策略都能降到 0.52×–0.60×，也就是引言“最高 1.92× 成本效率”的来源（1/0.52≈1.92）。PRADA 用延迟而不是指令数做质量指标，因为各指令延迟差得大，拷贝大约是一次计算的两倍，拷贝不敏感的优化器会直接反映到延迟上。compile-off 的编译时间从数秒到每内核数分钟，随候选数增长。</p>
+    <p>重定向到 C3 时，前端、张量映射和改写规则复用，拷贝图和代价从描述推导。自动得到的 16 条全加器命令与 C3 手写序列一致。作者强调：PIMsynth 只按计算行数量描述、并假设每行都能取反，写不进 C3 那种固定行三元组和跨子阵列取反。</p>
+
+    <h3>张量层：比 OptiPIM 快一截，而且大形状也能放下</h3>
+    <p>在 HBM3 上扫 gemv / gemm、int8 输入和 int32 累加、8 到 128 个 bank。正文写 ILP 映射与调度快 6–38%，并且对每个形状和 bank 数都能给出合法布局。优势来自两处。第一，规约用阵列内拷贝，而不是把部分和经 HBM I/O 读出——这消掉了 OptiPIM 命令流里 37% 的读出，也是 8 bank 时差距最大（最高 1.38×）的原因；bank 变多后两边都变成 ACT 受限，128 bank 时加速收到 1.06–1.34×。这个对比还偏向前者：OptiPIM 的代价模型只给乘法记账、把加法当免费，而加法占 gemv 命令序列的 13.4–15.2%。第二，Pudding 把 bit-sliced 的乘加当成可跨 bank 流水的细粒度行操作；OptiPIM 按操作广播，并在每一步对全部 N 个 bank 设屏障。</p>
+    <p>OptiPIM 还把整个 M×K×N 迭代空间一次放进 HBM，没有溢出或流式部分和的路径，可放置容量随 bank 数线性增长，大 GEMM 在少 bank 时会让这个 ILP 不可行。Pudding 把规约在时间上分块，所以都能映射。位宽分析是作者称为“PUD 自动化流程里首次引入”的部分：命令数降 11–87%，且在低精度（int1–int2）最明显；相对把累加器封顶在最终宽度的固定位宽基线，按树层逐级加宽还能再少 9–74% 的命令。Fig. 11 里 OptiPIM 看起来更短，是因为它把规约当免费、只剩乘法下限；Pudding 的乘法下限与之相同，多出来的正是被省略的规约。</p>
+    <p>编译时间：单个 int8 gemv/gemm 在 2<sup>22</sup>–2<sup>32</sup> 次 MAC、8–128 bank 上端到端 0.77–0.92 s，其中逻辑优化占 80–92%，映射无论张量大小都是 12 ms。64 个 gemv、128 bank 时 ILP 有 78 万约束，11.4 s 解到最优；8 bank 从 32 层起会碰到 300 s 上限，改用当时最好的 incumbent。轮转回退从未用到。</p>
+
+    <h3>两层交互，以及 SIFT1M 端到端</h3>
+    <p>Fig. 12 在 128-bank DDR4 上比较“与逻辑层交互的映射”和两种解耦代价模型。分析模型用张量层能看到的位宽和复杂度，电路模型按逻辑网络门数计价，两者都知道跨 bank 搬运在 DDR4 上的正确代价。四个内核在 SIMDRAM 和 PRADA 上，分析模型比交互映射慢 1.37–3.25×，电路模型仍慢 1.34–1.78×。即使改用在目标上剖析到的操作延迟，对固定的一种下降是够的；但一旦在逻辑层换近似乘法，剖析过精确 int8 / FP16 / FP32 乘法的解耦映射会慢 1.42–2.1×，因为它不会自动跟着变。</p>
+    <p>Table 4 把近似近邻搜索（SIFT1M，2<sup>20</sup> 个 128-bit SimHash 码，取 top C=1000 再按 L2 重排）从 PyTorch 编到 128-bank DDR4 上的 SIMDRAM。投影的 128×128 迭代空间低于卸载阈值，重排又要动态扫候选，所以这两段留在 host。只把扫描卸载到 PUD 时，扫描从 5.07 ms 降到 0.59 ms，整查询 6.39→2.18 ms，即 2.93×，能量 39.0→15.1 mJ（2.59×）。广播特化不再把查询的每个比特在所有 bank 存成 128 行，每查询行操作少 25%，扫描再降到 0.46 ms，总加速 3.23×。再做内核串联，中间值留在 DRAM（每 bank 共享 20 行），选择从 1.17 ms 降到 0.35 ms，总延迟 1.10 ms，加速 5.84×，能量 8.1 mJ（4.79×）。引言和结论把两端写成 2.9× 到 5.8×，与表中 2.93× / 5.84× 是同一组数的四舍五入。</p>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 和已有近存笔记的关系</h2>
+    <p>和 Tenon 的对照要先说清楚差异，而不是说重复。Tenon（HPCA 2027）是面向近存 PIM 的可重定向统一编译，后端是商业 PIM，其中 GSI 两代是物理卡实测。Pudding 做的是 processing-using-DRAM：计算发生在 DRAM 阵列里的整行布尔运算，而不是 bank 旁边的 PIM 核心。可重定向、MLIR、把目标差异收进描述，这些表面上相似，但原语、行分配、破坏性拷贝和位串行代价，都不是近 bank ISA 与数据重排那一套问题。两边互补：一个编译“核在内存旁边”，一个编译“阵列自己做逻辑”。</p>
+    <p>DCC 也是 PIM 编译，但中心是 Host 与近 bank 核之间的数据布局，评测在改造过的 AttAcc / Ramulator 上，对象是注意力和 GEMV 的近存执行，不是 PUD 命令序列。CINM 在 Pudding 正文里已被写成接口相容、后端互补。仓库里的 PIMphony、Pimba、Tri-Stack-PIM、Synapse、ANOR，以及 arch 下的 TOM、Raptor 和「8栈近存大模型部署」，讨论的是近存系统怎么切层、调度和部署；GSPIM、PIVOT 分别是 4DGS 与 UPMEM 检索；DLM-AIMC、3D-NAND-CIM、ReCIM-HD 是模拟 CIM。CHARMING 用到同一条 Count2Multiply / in-DRAM 乘法线索，并且与本文有共同作者，但它是边缘 Transformer 的头级划分和异构执行，不是通用 PUD 编译器。这些笔记都不替代 Pudding，也不应把 Pudding 写成又一篇近 bank 编译器。</p>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 落地可能性</h2>
+    <p>有利之处在于：描述很薄，三个差异很大的基板能共用同一套 pass；C3 全加器这种“曾经在商品 DDR4 上手工验证过的程序”可以被自动复现，说明描述没有立刻和真实原语集脱节；张量层能处理 OptiPIM 放不下的形状；端到端例子表明，只编译单个内核会把加速留在 2.9×，把广播和内核串联做进去才能到 5.8×。对还在演化的 PUD 设计来说，先有编译器再评完整应用，这条理由是成立的。</p>
+    <p>要落到可在真实内存子系统上部署的工具，缺口仍然明确。主数字来自 gem5-CIMD 和 DRAMPower 模型，不是 Pudding 在 DIMM 或 HBM 上新测的墙钟。OptiPIM 对照做了多处修正才“公平”，读 1.06–1.38× 时要连这些修正一起读。SIMDRAM 的字面复现得不到正确 μProgram，对照的是作者的最优重构。FCDRAM 所依据的 COTS 布尔运算，来自先前在真实芯片上的表征，不代表这份编译器已经在那些芯片上跑过 Table 4 的查询。host 仍然负责发射行命令，也负责未被卸载的阶段；全系统模式和“直接在控制器执行”两套口径不能混用。ILP 在少 bank、多层时会碰到时间上限。架构描述能覆盖的是整行布尔原语加可用单元/极性约束，并不自动覆盖所有未来的时序、可靠性或控制器接口细节。</p>
+    <div class="callout teal">今天最值得看的，不是把 5.84× 抄成“编译器已经在商品 DRAM 上跑赢 CPU”，而是：PUD 的多样性如果被写成描述而不是写死在后端里，同一套张量–逻辑联合优化可以在 SIMDRAM、PRADA 和 COTS DDR4 上同时工作，并且在若干对比里达到或超过原先为单一架构手工打磨的编译器。测量本身，多数还停在仿真。</div>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 局限</h2>
+    <ul>
+      <li>预印本未标注会议或期刊。</li>
+      <li>工作负载数字来自 gem5-CIMD 与 DRAMPower，不是本文的硅片或 DIMM 墙钟；C3 硅片验证属于被复现的手写序列，不是 Pudding 端到端评测。</li>
+      <li>主后端是 SIMDRAM、PRADA、FCDRAM；C3 是重定向与结构对照，不要扩写成四个完整基准后端。</li>
+      <li>相对 OptiPIM 的优势部分来自补上被省略的规约/RowClone 代价，以及改用多 bank 的 gem5 模型。</li>
+      <li>对 SIMDRAM 原文流程的字面复现不成功，对照的是重构后的最优分配。</li>
+      <li>Fig. 10–12 排除了 host 侧效果；与 Table 4 的全系统数字不可直接横比。</li>
+      <li>SIFT1M 的投影和重排仍在 host；CPU 基线是同一 gem5 核与同一内存系统，不是独立的实物服务器测量。</li>
+      <li>少 bank、多层时 ILP 可能在 300 s 上限处取 incumbent。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s9">
+    <h2>9. 数字速查</h2>
+    <table>
+      <thead>
+        <tr><th>条目</th><th>数字</th><th>出处与口径</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>逻辑层成本效率</td><td>引言最高 1.92×；compile-off 相对解耦最多降 25%；相对不改写：FCDRAM 48%（0.52×–0.60×），SIMDRAM/PRADA 4–6%；PIMsynth 在 SIMDRAM 上几何平均比基线高 1.47×</td><td>第 1 节；第 8.1 节 / Fig. 8；结论。1.92× 对应约 0.52× 的成本</td></tr>
+        <tr><td>相对 OptiPIM 的 makespan</td><td>正文写快 6–38%；8 bank 最高 1.38×；128 bank 为 1.06–1.34×；引言/结论写作 1.06–1.38×</td><td>第 8.2 节 / Fig. 10。HBM3，修正后的 OptiPIM，控制器上执行</td></tr>
+        <tr><td>OptiPIM 读出占比 / 加法占比</td><td>读出占其命令流 37%；加法占 gemv 命令的 13.4–15.2%（OptiPIM 当免费）</td><td>第 8.2 节</td></tr>
+        <tr><td>位宽分析</td><td>命令数降 11–87%；相对固定最终宽度再降 9–74%</td><td>第 8.2 节 / Fig. 11。gemv 2048×8192，int1–int8</td></tr>
+        <tr><td>解耦映射差距</td><td>分析模型慢 1.37–3.25×；电路模型慢 1.34–1.78×；剖析过的精确乘法在近似内核上慢 1.42–2.1×</td><td>第 8.3 节 / Fig. 12。128-bank DDR4</td></tr>
+        <tr><td>SIFT1M 每查询延迟</td><td>CPU 6.39 ms；只卸载内核 2.18 ms（2.93×）；加广播 1.98 ms（3.23×）；再串联 1.10 ms（5.84×）。扫描 5.07→0.59→0.46 ms；选择 1.17→0.35 ms</td><td>Table 4。全系统 gem5-CIMD，SIMDRAM on DDR4 128 bank</td></tr>
+        <tr><td>SIFT1M DRAM 能量</td><td>CPU 39.0 mJ；三档 PUD 为 15.1 / 13.4 / 8.1 mJ，对应 2.59× / 2.90× / 4.79×</td><td>Table 4。Micron/DRAMPower，行操作按三行激活计</td></tr>
+        <tr><td>广播特化</td><td>每查询行操作少 25%；广播+扫描再少 0.2 ms</td><td>第 8.4 节</td></tr>
+        <tr><td>C3 全加器</td><td>16 条命令：10 拷贝、2 反相拷贝、4 次 MAJ3，与手写硅片验证序列一致</td><td>第 8.1 节 / Fig. 9。重定向案例</td></tr>
+        <tr><td>编译时间</td><td>单算子 0.77–0.92 s（逻辑层占 80–92%）；映射 12 ms；64 层 128 bank：78 万约束、11.4 s 最优；ILP 超时上限 300 s</td><td>第 8.2 节</td></tr>
+        <tr><td>描述篇幅</td><td>SIMDRAM / PRADA / FCDRAM 各在 20 行以内</td><td>第 7.2 节 / Table 3</td></tr>
+      </tbody>
+    </table>
+    <p class="figcap">笔记整理于 2026-11-30（Asia/Shanghai），依据 <a href="https://arxiv.org/abs/2611.30446">arXiv:2611.30446v1</a>。阅读笔记 · Pudding · 不替代原文</p>
+  </section>
+
+  <footer>笔记整理于 2026-11-30（Asia/Shanghai）。阅读笔记，不替代原文。</footer>
+</div>
+</body>
+</html>
