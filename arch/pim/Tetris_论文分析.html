@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tetris 论文分析 | 在 GPU–PIM 上按 TTS 动作边界重划映射并就地管理 KV</title>
+  <style>
+
+
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  
+  
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge">arXiv:2611.38943v1</span>
+      <span class="badge hot">HPCA 2027</span>
+      <span class="badge hot">GPU–PIM · HBM3-PIM</span>
+      <span class="badge ok">北京大学</span>
+      <span class="badge warn">Orin 上实测 GPU 软件栈；GPU–PIM 端到端是 AttAcc/Ramulator2 仿真，不是硅片实测</span>
+    </div>
+    <h1>Tetris：按推理动作边界重划 GPU–PIM 映射，并在控制器里就地管理 KV</h1>
+    <p class="subtitle">面向可组合、无外部 verifier 的 test-time scaling：路径扩展、合并、早停和 token ensemble 会同时改负载和 KV 生命周期。Tetris 不沿用固定算子划分或按分支轮次再映射，而是在动作边界上在线切分，把逻辑 KV 更新留在 Memory Controller Die 本地，并用可回滚的元数据准备把控制延迟藏进解码。</p>
+    <p class="meta">
+      <strong>作者：</strong>Shengxuan Qiu、Haochen Huang、Tenghao Zhao、Meng Li<br />
+      <strong>单位：</strong>Peking University（北京大学）<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2611.38943">arXiv:2611.38943</a> · 2026-11-28 提交 · 注释写明将刊于 2027 IEEE International Symposium on High-Performance Computer Architecture (HPCA)<br />
+      <strong>评测口径：</strong>GPU 分母是 Jetson Orin 上测得的更快那一套软件栈（SGLang 或 vLLM+LMCache）。所有 GPU–PIM 系统（AttAcc、ORCHES、Tetris）共享同一套仿真资源，后端是 AttAcc 与 Ramulator 2.0。摘要里的 8.89× 把“换成 HBM3-PIM 子系统”和“Tetris 的协调机制”叠在一起；与 ORCHES-AB、AttAcc 的对比才隔离调度本身。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：可组合 TTS 会同时改负载和 KV 状态</a></li>
+      <li><a href="#s3">做法：动作边界映射、控制器本地 KV、可回滚准备</a></li>
+      <li><a href="#s4">实验怎么做的</a></li>
+      <li><a href="#s5">结果怎么读</a></li>
+      <li><a href="#s6">和已有近存笔记的关系</a></li>
+      <li><a href="#s7">落地可能性</a></li>
+      <li><a href="#s8">局限</a></li>
+      <li><a href="#s9">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">Tetris 是面向可组合、verifier-free test-time scaling（TTS）的自适应 GPU–PIM 架构。它在推理动作边界上根据当前前缀复用和 expert 负载重切 GPU / 近 bank 工作，用控制器本地的 HATT 管理路径级 KV 生命周期，再用 HICE 做可回滚的推测元数据准备。三个 MoE 模型和六种 TTS 框架上，摘要与结论给出的峰值是相对更快那套<em>实测</em> Orin GPU 软件栈的 8.89×；相对同一套仿真资源上的 AttAcc 平均 2.78×，相对调过的、动作边界对齐的 ORCHES-AB 平均 1.87×。后两个数字才是“同一块构想中的 GPU–PIM 上，换调度能多快多少”。能量同样来自仿真账本：15 组配对配置上，平均比 ORCHES-AB 低 45.0%。</p>
+    <div class="kpi">
+      <div><div class="n">8.89×</div><div class="k">摘要/结论峰值：仿真 GPU–PIM 相对实测 Orin 上更快的 SGLang 或 vLLM+LMCache；包含换存储子系统的收益</div></div>
+      <div><div class="n">2.78× / 1.87×</div><div class="k">MoE 上相对 AttAcc 与调优后 ORCHES-AB 的算术平均加速；双方资源相同</div></div>
+      <div><div class="n">1.10× / 1.34×</div><div class="k">稠密模型相对 ORCHES-AB 为 1.10×；仅开 T1（动作边界映射）相对 ORCHES-AB 平均 1.34×</div></div>
+      <div><div class="n">45.0% / 0.195 mW</div><div class="k">15 组配置平均能量低于 ORCHES-AB；控制器逻辑在 ASAP7、200 MHz 门级回放中为 0.195 mW（不是整包功耗）</div></div>
+    </div>
+    <div class="callout warn">不要把 8.89× 读成“已经在一块 HBM-PIM 板上测到的端到端墙钟”，更不要读成相对同存储、只换调度的加速。正文 V-C 写得很清楚：Fig. 12 的分母是 Orin 原生内存系统上的实测软件栈，分子是带 204.8 GB/s GPU 前端和 HBM3-PIM 近 bank 引擎的仿真查询延迟；两者相除同时包含换子系统和 Tetris 协调。公平对比请看同一资源上的 1.87×（MoE）和 1.10×（稠密）。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：可组合 TTS 会同时改负载和 KV 状态</h2>
+    <p>Test-time scaling 用更多推理计算换推理质量。Verifier-based 方法要额外跑奖励模型；verifier-free 方法改用模型内部信号来扩展、合并、早停路径，或在同一步里做 token ensemble。HyPER、DTS-Greedy 这类方法还会把多种动作组合进同一次请求。结果是：活跃路径数、共享前缀和私有 KV 的比例、以及 MoE 的 routed-token 分布，都会在一次查询内部变化。面向规整自回归 batch 的 GPU serving 栈很难跟上这些变化；边缘上算力、带宽、容量和功耗都紧，一条推理查询甚至可以跑到分钟级（正文引 FastTTS）。</p>
+    <p>GPU–PIM 是自然的基板：GPU 做计算密集、可并行的部分，近 bank 引擎做带宽密集部分。AttAcc 用固定的算子划分（注意力进 PIM，FC 留 xPU）证明这条路对批量生成有用；ORCHES 为边缘上的 verifier 引导推理加了分支级自适应映射、流水和碎片感知的 KV 重整。Tetris 的判断是：这些还不够。AttAcc 的固定划分跟不上前缀复用和 expert 负载的变化；ORCHES 的协调以分支轮次、物理 KV 布局和分支流水为主，而可组合 verifier-free TTS 会让设备负载、逻辑 KV 状态和后续依赖在同一次请求里一起演化。只加倍映射频率，并不自动解决放置失衡、生命周期可见性和边界同步。</p>
+    <p>正文用复现的框架轨迹做诊断：450 个动作前后快照里只有 12 次路径数变化，但一旦变化，相对幅度可以到 1.0–2.125。Token ensemble 还会把多数 expert 调用压到最多 8 个 routed token，GPU 侧不容易摊到权重读取。路径合并会暴露较大的元数据成本；ToT 相对引导式投影大约要搬 12× 的 KV，更支持“改逻辑元数据、少做数据重整”。</p>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 做法：动作边界映射、控制器本地 KV、可回滚准备</h2>
+    <p>目标形态是封装集成的 GPU–PIM SoC：HBM3-PIM 作为权重和 KV 的同一块物理存储，既可被 GPU 内核访问，也可被近 bank GEMV 引擎使用。GPU 请求经片上互联到达 Memory Controller Die（MCD）；MCD 再驱动四栈 HBM 通道，仲裁 GPU 访问、PIM 命令和后台 KV 搬运。通道控制、共享缓冲、reduction/softmax 和 bank GEMV 沿用 AttAcc；Tetris 在此之上加 CPU 侧映射，以及控制器本地的生命周期与推测控制。</p>
+    <div class="grid-3">
+      <div class="tile">
+        <h4>T1 动作边界映射</h4>
+        <p>每个推理动作边界，用当前动作描述符重切共享前缀注意力和激活 expert，使 GPU 与 PIM 的预估完工时间尽量接近。稠密前馈、路由和非 MoE 线性层留在 GPU；路径私有注意力留在近存。代价用有效算力、有效带宽和暴露的排队/状态延迟。</p>
+      </div>
+      <div class="tile">
+        <h4>T2 控制器本地 KV</h4>
+        <p>每条路径有逻辑 PathID。硬件地址转换表 HATT 把它映射到有序 KV 段，并在控制器 SRAM 里维护别名、引用计数、pin 和版本。共享前缀别名、survivor 发布和回收在 home controller 本地完成，不必等 host 为“零字节”的逻辑转换走完发布/确认。</p>
+      </div>
+      <div class="tile">
+        <h4>T3 可回滚准备</h4>
+        <p>HICE 用指标历史做定点外推，在解码过程中准备试探性的映射和 KV 元数据。命中则本地原子提交；未命中先回滚再按普通路径安装；弃权则跳过准备、等真实决策后再装。用可逆准备把控制协调与推理重叠。</p>
+      </div>
+    </div>
+    <p>带宽被刻意分成三层，不能混用。GPU 可见前端按 Orin 的 256-bit LPDDR5 锚在 204.8 GB/s；四栈 HBM 通道参考带宽是 4×670.4 = 2681.6 GB/s，约 13.1× 前端；近 bank 在 AttAcc 的功耗约束并行因子下约 24.1 TB/s，评测取 24.2 TB/s 名义屋顶。后两档是存储侧和 bank 侧的总服务能力，不是送到 GPU 的带宽。正文强调：不能把 13.1× 通道比直接读成查询加速比。</p>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 实验怎么做的</h2>
+    <p>仿真系统共用 Table III 的资源：四栈 HBM3、4096 bank、64 GiB，组织与时序来自 AttAcc / Ramulator2 的 HBM3_8Gb_2R / HBM3_5.2Gbps 预设。Host GPU 按 Orin 锚在稠密/稀疏 FP16 的 43/85 TFLOP/s，能量模型为 45/7 W 与 28.72 pJ/B。近 bank 为每 bank 16 个 MAC，屋顶 87.2 TFLOP/s。PIM 能量按 0.32 pJ/MAC-equiv.、13.95 W 名义 ALU。这些面积和能量数字继承 AttAcc 的 1z-nm DRAM 与 7 nm buffer 逻辑估计，不是 Tetris 流片结果。</p>
+    <p>Orin 侧是实测：JetPack 6.2.1、MAXN、锁频、最大主动散热；每题 5 次预热后 3 次重复，报告提交到最终 token 的中位延迟。GPU–PIM 侧，AttAcc 用作者源码；ORCHES 的映射、流水、地址缓存和重整在同一后端复现。ORCHES-A 按分支轮次协调；ORCHES-AB 只改触发点，在 Tetris 的动作边界上仍保留其放置、compaction 和软件 KV 策略，并扫描 β∈{0.1, 0.3, 0.5, 0.7, 0.9} 取每配置最低延迟。这样 Tetris 对 ORCHES-AB 的对比去掉了“更新更勤”这一混淆因素。</p>
+    <p>模型是 MoE 的 Qwen3-30B-A3B、DeepSeek-V2-Lite、OLMoE，再加上稠密 Qwen3-8B。Qwen3 用 AIME24/25 与 HMMT25 的全部 30 题；DeepSeek 与 OLMoE 从 GSM8K、MATH500、ARC-Easy/Challenge 各固定抽 50 题。MoE 跑 SC、DeepConf、RoE、置信引导 ToT 以及可组合的 HyPER / DTS-Greedy；稠密模型跑五种路径动作框架。宽度 W=16/32/64/128，共 72 个 MoE 配置和 20 个稠密配置。轨迹为 INT4 权重量化、FP16 激活；token、路由和动作在各系统间固定。完整查询延迟先在数据集内对题目等权，再对数据集均值等权。Fig. 12 的 headline 是配对加速比的算术平均。</p>
+    <p>校准与交叉验证也写在正文里。GPU 校准在 9 个注意力/expert/decode 案例上，均值/最大延迟偏差 10.74%/18.73%。与独立的详细争用仿真比，60 组配置均值的加速比偏差为 1.65%/4.11%，扩展检查里加速比最大偏差 2.03%。未分块 PIM 命令/地址交叉检查的周期偏差均值/最大为 2.28%/6.79%；把 ±6.79% 的 PIM 服务扰动传到五条 HyPER 轨迹，查询延迟最多变 5.46%。分区算术相对 FP64 的最大相对 L2 误差，FP32 累加为 7.82×10<sup>−7</sup>，FP16 为 0.554%。在 90 条 Qwen3-30B-A3B 的 HyPER/ToT 闭环续写上，答案准确率相差 0 个百分点，平均 token 开销为 GPU 的 0.998×。</p>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 结果怎么读</h2>
+    <h3>和谁比，比的是什么</h3>
+    <p>先读公平对比。资源相同、动作边界对齐时，Tetris 相对调优 ORCHES-AB 在 MoE 上平均 1.87×、在稠密模型上 1.10×；相对 AttAcc，MoE 平均 2.78×。T1 单独相对 ORCHES-AB 平均 1.34×；稠密模型上 T2/T3 仍保住 Full 配置大约三分之二的延迟收益，说明控制器本地的状态和控制增益并不只依赖 MoE 的 expert 调度。PIM 内部带宽减半时，相对 ORCHES-AB 的平均比仍是 1.66×，但下沿已经接近持平。多请求时，Qwen3/HyPER/W=64 的闭环吞吐饱和在 ORCHES-AB 的 2.71×。</p>
+    <h3>8.89× 和能量</h3>
+    <p>8.89× 出现在摘要和结论，是相对“更快那套优化过的 GPU 基线”。分母是 Orin 实测，分子是仿真 GPU–PIM，里面有 HBM3-PIM 子系统的贡献。能量方面，查询能量把 GPU、PIM/DRAM、SoC、DMA 和控制器加在一起，系数来自 Table III 和事后布线的控制器活动。Fig. 20 的 15 组配对配置上，平均能量比 ORCHES-AB 低 45.0%，主要来自驻留时间变短，以及本地生命周期减少了 DMA/控制活动。正文也写了：尽管平均功率可能更高，但更短的查询时间仍把能量拉下来。额外的 Tetris-only 功率要打平，每配置最低预算是 1.73 W。这些都是模型账本，不是板上的电表。</p>
+    <h3>控制器实现</h3>
+    <p>这块是少数接近“实现”的部分，但也只到 RTL 与 ASAP7 预测工艺。名义控制器 208 KiB SRAM（HATT 144 KiB + HICE/生命周期 64 KiB），加上放置逻辑共 0.140 mm<sup>2</sup>（0.027 μm<sup>2</sup>/bit 的 7 nm 6T 加 3× 外围得到 0.138 mm<sup>2</sup> SRAM，OpenROAD 布线核心 2,396 μm<sup>2</sup>）。它最多占与 AttAcc 每块 buffer die 上 1.4 mm<sup>2</sup> softmax/累加器合计面积的 9.2%。ORFS/OpenROAD 26Q3、ASAP7 TT、0.70 V、5 ns 目标；时序、电气、布线和 antenna 检查通过。100 个 Qwen3/HyPER/W=64 边界的门级回放验证了提交/回滚/弃权和 DMA 完成，提取寄生后的逻辑功耗是 200 MHz 下 0.195 mW。这是控制器逻辑，不含 421.9 mm<sup>2</sup> 量级的分布式 DRAM 计算面积，也不能当成整颗 SoC 的功耗。</p>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 和已有近存笔记的关系</h2>
+    <p>仓库里已有的 <a href="https://github.com/xqdan/mlsys-paper/blob/main/arch/pim/DCC_论文分析.html">DCC</a>、<a href="https://github.com/xqdan/mlsys-paper/blob/main/arch/pim/PIMphony_论文分析.html">PIMphony</a>、<a href="https://github.com/xqdan/mlsys-paper/blob/main/arch/pim/ANOR_论文分析.html">ANOR</a>、<a href="https://github.com/xqdan/mlsys-paper/blob/main/arch/pim/Synapse_论文分析.html">Synapse</a> 以及开放中的 CHARMING，都和“LLM 推理碰到近存/存内”有关，但切点不同。Tetris 的工作负载不是普通 decode/prefill 流水，而是可组合 TTS 里不断分叉、合并、早停的路径集合；基线直接点名 AttAcc 与 ORCHES，也提到 3D 近存上做 expert 放置的 HD-MoE / HDA-MoE。它补的是 GPU–PIM 在动作级负载和 KV 生命周期上的协调，而不是新的 PIM 编译器、模拟 CIM 宏，或另一套检索/视频 agent 流水。与这些已有笔记不重复。</p>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 落地可能性</h2>
+    <p>有利的地方在于问题提得很具体：真正难的不是再做一个固定的注意力 PIM 流水，而是 TTS 动作会同时改放置、KV 所有权和边界同步。T2/T3 在稠密模型上仍有收益，说明这不只是 MoE 特有的调度技巧。控制器面积和逻辑功耗的数量级看起来可接受（0.140 mm<sup>2</sup>、0.195 mW），闭环质量实验也没有把准确率换掉。ORCHES-AB 对齐更新频率之后还有 1.87×，说明收益不全是“更新更勤”。</p>
+    <p>要落到可部署的边缘器件，缺口同样清楚。今天并没有一颗“Orin 级 GPU + 四栈 HBM3-PIM + 这种 MCD”的量产 SoC。前端带宽被故意锚在 Orin 的 204.8 GB/s，存储侧却按 AttAcc 的 HBM3-PIM 展开，这是一种构想中的异构封装，不是现有 Jetson 的内存系统。8.89× 因此不能当成“在 Orin 上插一块 PIM 内存就能快九倍”。端到端延迟、能量和多请求吞吐全部来自仿真；GPU 校准仍有最高 18.73% 的延迟偏差。包级热瞬态没有显式建模。HICE 的命中/未命中/弃权比例（全文边界上 0.467 / 0.068 / 0.465）说明有近一半边界会放弃推测，控制路径并不能被完全藏住。</p>
+    <div class="callout teal">今天最值得看的，不是把 8.89× 抄成边缘 PIM 已跑通 TTS，而是：在同一套 GPU–PIM 资源上，按动作边界重切、把 KV 生命周期留在控制器本地，相对 AttAcc 的固定划分和 ORCHES 的分支轮次协调，仍能再挖出大约 1.9×（MoE）量级的调度收益。这块收益目前停留在 AttAcc/Ramulator2 仿真和 ASAP7 控制器 RTL，还没有对应的硅片系统。</div>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 局限</h2>
+    <ul>
+      <li>GPU–PIM 的查询延迟、能量和吞吐都是仿真；只有 Orin 软件栈和部分 GPU kernel 校准是板测。</li>
+      <li>8.89× 同时包含 HBM3-PIM 子系统相对 Orin LPDDR 的收益，不能直接当成 Tetris 调度的贡献。</li>
+      <li>构想中的 SoC 把边缘级 GPU 前端和四栈 HBM3-PIM 放在一起，封装、热和互连没有按真实硅片闭合。</li>
+      <li>DRAM/buffer 面积与 PIM 能量系数继承 AttAcc，不是本工作的流片测量。</li>
+      <li>控制器只做到 ASAP7 预测工艺的 RTL / OpenROAD，逻辑功耗 0.195 mW 不含 SRAM 访问以外的整包功耗。</li>
+      <li>轨迹在各系统间固定 token/路由/动作；闭环质量检查限于 90 条 Qwen3 提示和 HyPER/ToT。</li>
+      <li>Fig. 12 的 headline 是算术平均而不是几何平均；不同宽度和框架的分布要看图，不能只记一个均值。</li>
+      <li>包级热瞬态未显式建模；刷新和 MAC 间隔的扫描表征的是持续服务，不是整机温升。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s9">
+    <h2>9. 数字速查</h2>
+    <table>
+      <thead>
+        <tr><th>条目</th><th>数字</th><th>出处与口径</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>相对实测 Orin GPU</td><td>摘要/结论峰值 8.89×</td><td>摘要；第 VI 节。分母为更快的 SGLang 或 vLLM+LMCache 实测，分子为仿真 GPU–PIM</td></tr>
+        <tr><td>相对 AttAcc / ORCHES-AB（MoE）</td><td>平均 2.78× / 1.87×</td><td>摘要；第 V-C 节 / 结论。同一套仿真资源，ORCHES-AB 对齐动作边界并取最佳 β</td></tr>
+        <tr><td>相对 ORCHES-AB（稠密）</td><td>1.10×</td><td>第 V-C 节，Qwen3-8B，20 个配置的算术平均</td></tr>
+        <tr><td>仅 T1</td><td>相对 ORCHES-AB 平均 1.34×</td><td>第 V-D 节</td></tr>
+        <tr><td>PIM 带宽减半</td><td>相对 ORCHES-AB 平均仍 1.66×，下沿接近持平</td><td>第 V-C 节 / Fig. 13</td></tr>
+        <tr><td>多请求吞吐</td><td>闭环饱和在 ORCHES-AB 的 2.71×</td><td>第 V 节，Qwen3/HyPER/W=64</td></tr>
+        <tr><td>能量</td><td>15 组配对配置平均比 ORCHES-AB 低 45.0%；打平所需额外功率最低 1.73 W</td><td>第 V-H 节 / Fig. 20。仿真账本</td></tr>
+        <tr><td>前端 / 通道 / 近 bank 带宽</td><td>204.8 GB/s；2681.6 GB/s（13.1×）；约 24.1–24.2 TB/s</td><td>第 IV-A、V-A 节。三层不能混用。十进制字节/秒</td></tr>
+        <tr><td>HBM 组织</td><td>4 栈 × 16 通道 × 2 伪通道 × 2 rank × 4 group × 4 bank；4096 bank，每 bank 16 MiB，共 64 GiB</td><td>Table III</td></tr>
+        <tr><td>GPU / PIM 屋顶</td><td>GPU 43/85 TFLOP/s；近 bank 87.2 TFLOP/s、每 bank 16 MAC</td><td>Table III，Orin 锚 + 共用模型屋顶</td></tr>
+        <tr><td>仿真校验</td><td>GPU 延迟偏差均值/最大 10.74%/18.73%；加速比偏差 1.65%/4.11%，扩展最大 2.03%；PIM 周期偏差 2.28%/6.79%</td><td>第 V-B 节</td></tr>
+        <tr><td>数值与质量</td><td>FP32/FP16 累加相对 FP64 最大相对 L2 为 7.82×10<sup>−7</sup> / 0.554%；90 条提示上准确率差 0 分，token 开销 0.998×</td><td>第 V-A 节</td></tr>
+        <tr><td>控制器</td><td>208 KiB SRAM，0.140 mm<sup>2</sup>，200 MHz 下逻辑 0.195 mW；最多占合计面积 9.2%</td><td>Table III；第 V-I 节。ASAP7 TT 0.70 V，门级回放</td></tr>
+        <tr><td>继承的 DRAM 计算面积</td><td>4096 个 0.094 mm<sup>2</sup> GEMV + 1024 个 0.036 mm<sup>2</sup> 累加器，共 421.9 mm<sup>2</sup> 分布式 DRAM 面积</td><td>Table III，AttAcc 1z-nm 估计</td></tr>
+        <tr><td>T3 边界统计</td><td>命中/未命中/弃权 0.467 / 0.068 / 0.465；控制/普通安装比最高均值 0.513</td><td>第 V-G 节附近，全部边界</td></tr>
+      </tbody>
+    </table>
+    <p class="figcap">笔记整理于 2026-12-01（Asia/Shanghai），依据 <a href="https://arxiv.org/abs/2611.38943">arXiv:2611.38943v1</a>。阅读笔记 · Tetris · 不替代原文</p>
+  </section>
+
+  <footer>笔记整理于 2026-12-01（Asia/Shanghai）。阅读笔记，不替代原文。</footer>
+</div>
+</body>
+</html>
