@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PUD-LLM 论文分析 | 用层间冗余把后续投影拆成前瞻与修正</title>
+  <style>
+
+
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  
+  
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge">arXiv:2611.02401v1</span>
+      <span class="badge">cs.AR · 预印本</span>
+      <span class="badge hot">Processing-using-DRAM · PUD</span>
+      <span class="badge ok">东京大学 × RIKEN AIP</span>
+      <span class="badge warn">解析模型 + Ramulator 2.0 仿真，不是商品 DRAM 或改造 DRAM 上的硅片实测</span>
+    </div>
+    <h1>PUD-LLM：把后续投影拆成“当前残差上的前瞻 + 残差更新的修正”，填满 in-DRAM 并行度</h1>
+    <p class="subtitle">边缘上 batch-1 解码的 GeMV 吃不满 Processing-using-DRAM 的列并行和 bank 并行。PUD-LLM 不做新的位串行原语，而是利用线性性和层间冗余，把下一档投影提前算在当前残差上，再用更少的 bit-serial 步去近似修正，并按模型–内存配置在 SIMD 打包和 MIMD 流水之间选择。</p>
+    <p class="meta">
+      <strong>作者：</strong>Kevin Xu、Tatsuya Kubo、Daichi Tokuda、Shinya Takamaeda-Yamazaki、Issei Sato<br />
+      <strong>单位：</strong>The University of Tokyo（Xu、Kubo、Tokuda、Takamaeda-Yamazaki、Sato）；RIKEN Center for Advanced Intelligence Project（Takamaeda-Yamazaki）<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2611.02401">arXiv:2611.02401</a> · 2026-11-02 提交 · 预印本，HTML 版残留 ICML 样式检查提示，正文未标注录用会议<br />
+      <strong>评测口径：</strong>十个 Llama / Mistral / Qwen / Gemma 家族模型；未改动 DRAM（u-PUD）与支持 AP/AAP 序列的改动 DRAM（m-PUD）。性能来自解析延迟模型加基于 Ramulator 2.0 的 PUD 仿真。默认 4-bit 权重、batch-1 解码，上下文 128 或 1024。报告的是所有 Transformer 块上每生成 token 的延迟，不含 prefill、embedding、最终归一化、LM head 和采样。质量用 WikiText-2 困惑度，项数预算把相对“未截断的量化模型”的 PPL 升幅限制在 5% 以内。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：LLM 的投影矩阵吃不满 DRAM 列并行</a></li>
+      <li><a href="#s3">做法：前瞻–修正分解，再选 SIMD 或 MIMD</a></li>
+      <li><a href="#s4">实验怎么做的</a></li>
+      <li><a href="#s5">结果怎么读</a></li>
+      <li><a href="#s6">和已有近存笔记的关系</a></li>
+      <li><a href="#s7">落地可能性</a></li>
+      <li><a href="#s8">局限</a></li>
+      <li><a href="#s9">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">PUD-LLM 针对的是 Processing-using-DRAM 上 batch-1 LLM 解码：单个投影的输出维度往往填不满子阵列里的列，层间依赖又不许把后一层提前叠上去。它把后续投影改写成“对当前残差做前瞻 + 对残差更新做修正”，并利用层间冗余减少修正所需的 bit-serial 步。系统上，SIMD 方案把 Gate/Up 前瞻和 QKV 打进同一指令流的空闲列，MIMD 方案则在独立控制的 bank/通道上把修正与下一档前瞻重叠。在至多 5% 困惑度升幅的约束下，取每个模型上更快的那种方案，几何平均加速是 u-PUD 上 1.17×、m-PUD 上 1.18×；峰值是 m-PUD 上 Gemma 12B 相对 PUD 基线 1.41×，对应相对建模 CPU 的 2.45×。这些都是仿真。</p>
+    <div class="kpi">
+      <div><div class="n">1.41× / 2.45×</div><div class="k">Gemma 12B、m-PUD：相对 PUD 基线 / 相对建模 CPU 的端到端解码加速（仿真）</div></div>
+      <div><div class="n">1.17× / 1.18×</div><div class="k">十个模型上取更快方案后的几何平均：u-PUD / m-PUD，相对 PUD 基线</div></div>
+      <div><div class="n">1.85× / 1.23×</div><div class="k">Gemma 12B 一块上利用率 8.03%→14.81%；u-PUD 峰值是 Gemma 31B 的 1.23×</div></div>
+      <div><div class="n">≤5% PPL</div><div class="k">项数预算把 WikiText-2 困惑度升幅限制在相对未截断量化模型 5% 以内后再比速度</div></div>
+    </div>
+    <div class="callout warn">2.45× 的对照是建模中的 CPU 执行，不是某块边缘 GPU 或 NPU 的板测。1.41× 也只相对“已经把 QKV 和 Gate/Up 卸到 PUD 上、但没有做前瞻–修正”的仿真基线。正文还假设 host 侧 Out / Down 按先前文献做输入稀疏（默认 Out 70%、Down 65%，Mistral 7B (TS) 的 Down 为 90%），这会改变 CPU 段在关键路径上的占比，不是 PUD-LLM 自己测到的稀疏率。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：LLM 的投影矩阵吃不满 DRAM 列并行</h2>
+    <p>边缘设备上的自回归解码通常是 batch 1，线性层变成对权重矩阵的 GeMV，算术强度低，延迟被权重搬运卡住。Processing-near-memory 要在 DRAM 工艺里塞进专用计算单元，面积和设计代价都高。Processing-using-DRAM 则用现有存储单元和灵敏放大器做行拷贝与位运算，再把它们组成 bit-serial 算术：一条原语可以同时打过大量列（SIMD），独立控制的通道和 bank 再提供 MIMD。代价是命令序列很长，只有矩阵足够大、并能利用位稀疏时，才容易超过 CPU/GPU。</p>
+    <p>LLM 恰恰经常不够大。正文举的例子：Llama 3.1 8B 的 QKV 合计输出维度 6,144，4-bit 权重只用掉 65,536 列里的 24,576 列，也就是列并行还剩 62.5%。层与层之间又有残差依赖，batch-1 时不能把后一层的投影直接和当前层重叠。只做数据放置、细粒度资源控制或子 batch 调度，只要保留子层之间的原依赖，并行就仍被限制在当前层内部。</p>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 做法：前瞻–修正分解，再选 SIMD 或 MIMD</h2>
+    <p>每个 Transformer 子层都是“归一化输入 → 输入投影 → 中间非线性 → 输出投影 → 加回残差”。利用线性性，可以把下一档输入投影写成对<em>当前</em>残差状态的计算，再加上对残差更新的修正。总计算量会增加，但前瞻可以占用本来闲着的 PUD 资源，和前一个子层重叠；层间表示又相近（layer redundancy），修正可以用更少的 bit-serial 项来近似，而且不必重新训练。</p>
+    <div class="grid-2">
+      <div class="tile">
+        <h4>SIMD 打包</h4>
+        <p>只对 Gate/Up 做前瞻–修正。为了和 QKV 共享输入与指令流，把 Gate/Up 前瞻改写到 QKV 的归一化输入上，再在读出后按范数比缩放。Gate/Up 权重量到 QKV 没用完的列里。QKV 结束后，CPU 做注意力和 Out，得到残差更新，再把 Gate/Up 的修正累加进仍留在 DRAM 里的前瞻结果。</p>
+      </div>
+      <div class="tile">
+        <h4>MIMD 流水</h4>
+        <p>对 QKV 和 Gate/Up 都做分解，把权重放到独立控制的资源组（例如不同 bank）。QKV 的修正与 Gate/Up 前瞻重叠，Gate/Up 的修正与下一块的 QKV 前瞻重叠。读出突发占用 DQ 时，C/A 总线仍可能有空隙可向其他 bank 发 PUD 命令，前瞻因而可以和结果读出重叠。</p>
+      </div>
+    </div>
+    <p>两种方案都先在各自的输入划分数上做延迟最优，再选预测延迟更低的那种。SIMD 适合“空闲列足够、不必为前瞻另开输出 tile”的配置；MIMD 适合独立资源和重叠时间都够把前瞻藏住的配置。卸载范围是 QKV 与 Gate/Up；注意力、Out、Down 等仍在 host。这是刻意的切分，不是端到端都进 DRAM。</p>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 实验怎么做的</h2>
+    <p>模型来自 Llama、Mistral、Qwen 和 Gemma 四个家族，共十个，同时跑 u-PUD 和 m-PUD。内存统一按 DDR4-2400、每 rank 8 GiB / 16 bank、每通道 2 rank；每个模型从 {1, 2, 4, 8, 16} 里选能在 u-PUD“每子阵列最多 256 个输入元素”限制下放下所有方案的最小通道数。Host 假定受内存带宽限制，有效带宽取峰值的 85%。</p>
+    <p>性能是解析模型加上基于 Ramulator 2.0 的 PUD 仿真，不是改造 DRAM 硅片或商品 DIMM 上的墙钟。默认权重量化 4-bit，部分 SIMD 配置用平均 3–4 bit 的混合精度。上下文长度 128 或 1024。m-PUD 的加法序列来自 SIMDRAM，原语时序来自 MIMDRAM：DDR4-2400 上 T<sub>AP</sub>=46.16 ns、T<sub>AAP</sub>=50.16 ns，一步满加子为 393.28 ns。通道内 C/A 共享会限制并发，附录给出满加循环的每通道上界约 21.46。</p>
+    <p>质量方面，项数预算同时决定近似质量和 PUD 计算延迟。对预训练模型做近似后，在 WikiText-2 上测困惑度；性能仿真只采用“相对未截断量化模型，PPL 升幅不超过 5%”的预算。host 侧 Out / Down 的输入稀疏率不是本次测出来的：正文按先前工作的报告，假定 Out 70%、Down 65%，Mistral 7B (TS) 的 Down 为 90%，被剪掉的输入不再搬权重、也不再算。</p>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 结果怎么读</h2>
+    <h3>端到端加速从哪里来，又被什么卡住</h3>
+    <p>每个模型取 SIMD 和 MIMD 里更快的那个。几何平均是 u-PUD 1.17×、m-PUD 1.18×。峰值分别是 u-PUD 上 Gemma 31B 的 1.23×，以及 m-PUD 上 Gemma 12B 的 1.41×。Gemma 12B / m-PUD 这个峰值拆得很清楚：基线里 QKV 与 Gate/Up 占 54.6%，其余占 45.4%；MIMD 把这两档投影加速 2.13×，其余不变，于是 1/(0.454 + 0.546/2.13)≈1.41×，再对照建模 CPU 就是 2.45×。也就是说，整体加速被留在 CPU 上的那 45.4% 限住了。结论自己也写：总体加速仍受 CPU 上那些算子约束，把它们和 PUD 协调起来才有下一截。</p>
+    <p>利用率数字来自 Gemma 12B、m-PUD 的一个 decoder 块：按 Ramulator 命令轨迹和映射列数、在 1 μs 间隔上平均，列资源占用从 8.03% 升到 14.81%（1.85×），块延迟从 0.807 ms 降到 0.568 ms（1.42×）。1.85× 是这块的平均利用率提升，不是十个模型的端到端均值；摘要把端到端峰值和这块利用率写在一起，引用时要分开。</p>
+    <h3>质量和配置敏感度</h3>
+    <p>在可比困惑度下，所提方案用更少的关键路径项数就能达到接近的 PPL，质量–效率 Pareto 前沿好于直接计算。幅度因模型而异：Gemma 12B 上 MIMD 明显更省项，Qwen 27B 和 Mistral 128B 上 SIMD 与 MIMD 差不多。</p>
+    <p>首选方案随内存并行度改变。Llama 1B 在 u-PUD 上，8 GiB 和 16 GiB 更吃 SIMD（8 GiB 时相对基线 1.26×），32 GiB 和 64 GiB 则转向 MIMD（32 GiB 时 1.28×）。上下文变长时，短上下文有利于 SIMD（Gemma 12B、u-PUD、128 token 时 1.10×），MIMD 在 1k token 时达到观察范围内的 1.21×；再变长，注意力和 KV 访问占比上升，整体加速回落。Down 输入稀疏扫到 95% 时，SIMD / MIMD 分别到观察范围内最大的 1.12× 与 1.66×——这是在假设 host 侧进一步被加速之后，不是默认稀疏设定下的主结果。</p>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 和已有近存笔记的关系</h2>
+    <p>开放中的 <strong>Pudding</strong>（arXiv:2611.30446）是面向各类 PUD 后端的可重定向编译器，关心原语集合、行分配和代价模型如何统一；PUD-LLM 是在已有 PUD 执行模型上，针对 LLM 子层依赖做算法改写。CHARMING 用 Count2Multiply 一类 in-DRAM 乘法加速注意力头，和这篇“用列/bank 并行跑 QKV 与 Gate/Up 的 bit-serial GeMV”不是同一条通路。仓库里已有的 DCC、Tenon 是近存/PIM 编译，AttAcc 路线的 Tetris、PIMphony 则是 HBM 近 bank 协同。PUD-LLM 补的是 processing-using-DRAM 上 LLM 解码的利用率问题，不重复这些笔记。</p>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 落地可能性</h2>
+    <p>想法本身很干净：不改模型、不重新训练，只利用线性和层间冗余，把本来吃不满的列并行和 bank 并行用起来。质量约束写得很明确（WikiText-2、5% PPL），SIMD/MIMD 的选择也随容量和上下文变化，不是只报一个最好点。对只关心“现有 PUD 原语怎么更好地伺候 LLM 解码”的人，这条改写比再发明一种 DRAM 命令更有针对性。</p>
+    <p>落地距离仍然远。u-PUD 能在多大程度上用商品 DRAM 的既有命令做出可用的位运算，正文并没有给出硅片或真实 DIMM 的测量；m-PUD 明确依赖 Ambit/SIMDRAM/MIMDRAM 式的 AP、AAP 与多数逻辑，这些并不是今天买得到的 DDR4 功能。性能数字来自解析模型加 Ramulator，host 带宽按峰值的 85% 建模，Out/Down 稀疏率直接借用文献。峰值 1.41× 已经说明：即使投影再快，CPU 上的注意力和输出投影仍卡住整体。作者把注意力加速视为互补技术，而不是本文已解决的部分。未来工作也只提到扩展到其他 PIM 和 MoE，没有给出产品路径。</p>
+    <div class="callout teal">今天最值得看的，不是 2.45× 这个对建模 CPU 的倍数，而是：在 PUD 里，限制端到端解码的往往不是再快一点的位串行加法，而是“单层矩阵不够宽、层间又不能重叠”。用前瞻–修正把后一层提前铺到空闲列或空闲 bank 上，是一条不改权重、只改计算组织的路。它目前仍停在仿真，而且整体加速明显受 host 侧算子牵制。</div>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 局限</h2>
+    <ul>
+      <li>预印本未标注会议录用；HTML 版有 ICML 样式检查残留，不能据此写成已中 ICML。</li>
+      <li>全部解码性能是仿真（解析模型 + Ramulator 2.0），没有 PUD 硅片或改造 DRAM 的墙钟。</li>
+      <li>2.45× 对照的是建模 CPU，不是实测边缘 GPU/NPU。</li>
+      <li>Out/Down 输入稀疏率借用先前工作（70%/65%，个别 90%），会直接影响端到端加速。</li>
+      <li>报告延迟不含 prefill、embedding、最终归一化、LM head 和采样。</li>
+      <li>质量主要看 WikiText-2 困惑度，没有下游任务准确率；5% 是相对未截断量化模型，不是相对 FP16/FP32。</li>
+      <li>十个模型的完整名单在正文图里，笔记不根据家族名臆造未写出的具体型号。</li>
+      <li>利用率 1.85× 来自 Gemma 12B 的一个 decoder 块，不是端到端平均值。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s9">
+    <h2>9. 数字速查</h2>
+    <table>
+      <thead>
+        <tr><th>条目</th><th>数字</th><th>出处与口径</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>端到端峰值</td><td>相对 PUD 基线最高 1.41×（Gemma 12B，m-PUD）；相对建模 CPU 2.45×</td><td>摘要；第 5.2 节 / Fig. 13–14。仿真</td></tr>
+        <tr><td>几何平均</td><td>u-PUD 1.17×；m-PUD 1.18×</td><td>第 5.2 节。每模型取更快方案，相对 PUD 基线</td></tr>
+        <tr><td>u-PUD 峰值</td><td>Gemma 31B 为 1.23×</td><td>第 5.2 节</td></tr>
+        <tr><td>Gemma 12B 分解</td><td>QKV+Gate/Up 占基线 54.6%，其余 45.4%；投影加速 2.13× → 整体 1.41×</td><td>第 5.2 节</td></tr>
+        <tr><td>利用率（单块）</td><td>8.03% → 14.81%（1.85×）；延迟 0.807 → 0.568 ms（1.42×）</td><td>第 5.2 节 / Fig. 16，Gemma 12B、m-PUD、1 μs 平均</td></tr>
+        <tr><td>质量约束</td><td>WikiText-2，PPL 升幅 ≤5%（相对未截断量化模型）</td><td>第 5.1–5.2 节</td></tr>
+        <tr><td>Llama 3.1 8B 列利用率</td><td>4-bit QKV 用 24,576 / 65,536 列，剩余 62.5%</td><td>第 1 节；第 2 节同例</td></tr>
+        <tr><td>容量与方案切换</td><td>Llama 1B、u-PUD：8 GiB 时 SIMD 1.26×；32 GiB 时 MIMD 1.28×</td><td>第 5.4 节 / Fig. 17</td></tr>
+        <tr><td>上下文敏感度</td><td>Gemma 12B：SIMD 在 128 token 为 1.10×；MIMD 在 1k token 为 1.21×</td><td>第 5.4 节 / Fig. 18，u-PUD / 观察范围内最高值</td></tr>
+        <tr><td>Down 稀疏扫描</td><td>95% 时 SIMD 1.12×、MIMD 1.66×</td><td>第 5.4 节。非默认设定</td></tr>
+        <tr><td>默认稀疏假设</td><td>Out 70%，Down 65%；Mistral 7B (TS) 的 Down 90%</td><td>第 5.1 节，引自先前工作</td></tr>
+        <tr><td>内存与 host</td><td>DDR4-2400；有效 host 带宽按峰值 85%</td><td>第 5.1 节</td></tr>
+        <tr><td>m-PUD 原语</td><td>T<sub>AP</sub>=46.16 ns，T<sub>AAP</sub>=50.16 ns，T<sub>FA</sub>=393.28 ns；每通道并发上界约 21.46</td><td>附录 A，SIMDRAM/MIMDRAM 时序</td></tr>
+      </tbody>
+    </table>
+    <p class="figcap">笔记整理于 2026-12-01（Asia/Shanghai），依据 <a href="https://arxiv.org/abs/2611.02401">arXiv:2611.02401v1</a>。阅读笔记 · PUD-LLM · 不替代原文</p>
+  </section>
+
+  <footer>笔记整理于 2026-12-01（Asia/Shanghai）。阅读笔记，不替代原文。</footer>
+</div>
+</body>
+</html>
