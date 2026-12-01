@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RebaseKV 论文分析 | 用乐观缓存对齐隐藏多智能体 prefill</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    .num { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.LG · 2026-11-30 列表</span>
+      <span class="badge">arXiv:2611.35764v1</span>
+      <span class="badge">Prefill · KV cache · 多智能体服务</span>
+      <span class="badge ok">训练无关；代码与双流驱动已公开</span>
+      <span class="badge warn">评测主要是 batch=1、单卡，尚未给出多租户负载</span>
+    </div>
+    <h1>RebaseKV：用乐观缓存对齐，把交接时的 prefill 移出首 token 路径</h1>
+    <p class="subtitle">RebaseKV: Hiding Prefill Latency in Multi-Agent LLMs via Optimistic Cache Alignment</p>
+    <p class="meta">
+      <strong>作者：</strong>Jiayu Qin（State University of New York at Buffalo；实习于 Amazon）、Ankith M S（Amazon）、Harpreet Kaur（Amazon）、Kevin Zhai（University of Central Florida）、Sumit Negi（Amazon）、Changyou Chen（State University of New York at Buffalo）。<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2611.35764" target="_blank" rel="noopener">arXiv:2611.35764</a>
+      · <a href="https://arxiv.org/pdf/2611.35764" target="_blank" rel="noopener">PDF</a>
+      · <a href="https://arxiv.org/html/2611.35764" target="_blank" rel="noopener">HTML</a>
+      · <a href="https://github.com/jiayujack/rebasekv" target="_blank" rel="noopener">代码（两流驱动与逐题输出）</a>
+      · OpenReview 记录为 COLM 2026 ER Workshop<br />
+      本文是阅读笔记，不是译文。仓库里已有 TideCache、MoRI UMBP、LoomKV 等 KV / 服务笔记；这篇补的是：多智能体工作流里角色前缀一改，精确前缀缓存就全部失效，怎样用「先从旧缓存草稿、同时精确 prefill、再回放切到新缓存」把 TTFT 从关键路径上拿掉，而又不让错位的角色状态统治整段回答。图是根据论文结构重画的示意，不是原文插图。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：共享文本对不上精确前缀缓存</a></li>
+      <li><a href="#s3">做法：乐观缓存对齐</a></li>
+      <li><a href="#s4">流优先级、窗口和路由</a></li>
+      <li><a href="#s5">理论：误差停在乐观前缀里</a></li>
+      <li><a href="#s6">实验怎么做的</a></li>
+      <li><a href="#s7">结果怎么读</a></li>
+      <li><a href="#s8">落地可行性</a></li>
+      <li><a href="#s9">局限：这些倍数依赖什么假设</a></li>
+      <li><a href="#s10">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">多智能体流水线里，相邻两次调用往往共享用户问题、约束和中间结果，但各自带着不同的系统角色。角色前缀一换，共享 token 的位置和上下文都变了，生产引擎的精确前缀缓存全部 miss，每次交接都要把整段提示重新 prefill 完，才能发出第一个 token。直接沿用上一个智能体的 KV 倒是快，可缓存仍条件在旧角色上：GSM8K 流水线里准确率从 90.6% 掉到 75.4%，Programming-Expert 发出代码块的比例从 100% 掉到 3%。RebaseKV 的判断是：继承来的缓存不该被「修到足够准再当长期状态」，只该当一段临时前景。前景流用位置校正后的旧缓存先起草 <i>K</i> 个 token，同一张 GPU 上的后台流同时构建新提示的精确 KV；窗口结束把已接受前缀在新缓存上回放一次，之后就按普通解码继续。精确 prefill 因此离开首 token 的关键路径，错位状态只暴露在很短的乐观前缀里。把「先给格式、再给答案」这类格式决定型智能体送到精确路径后，任务准确率与重算无法区分，其余交接仍保持低 TTFT。</p>
+    <div class="kpi">
+      <div><div class="n">2.95×</div><div class="k">Qwen2.5-7B、一张 A6000、双流真实并发时，相对完整重算的交接 TTFT（46 vs 135 ms）</div></div>
+      <div><div class="n">2.54×</div><div class="k">同一协议下 Qwen3-8B 的交接 TTFT（63 vs 159 ms）</div></div>
+      <div><div class="n">0 / ≤1%</div><div class="k">中位与 p90 等待新缓存的 stall 都是 0 ms；五智能体流水线的非解码时间变化 −0.2% 到 +1.0%</div></div>
+      <div><div class="n">91.8 = 91.8</div><div class="k">Decision Maker 走精确路径时，avg@4 与同卡重跑的重算完全相同（300 道 GSM8K）</div></div>
+    </div>
+    <div class="callout warn">这些倍数是 batch size 1、单卡、交接可见给用户的交互场景。论文明确把「带批处理、多租户流量的生产负载」留作后续工作。没有高优先级的前景流，首 token 会排在 prefill kernel 后面，加速从 2.95× 掉到 1.49×。也不要把「全乐观」配置下 GSM8K 仍落后约 2.6 个点读成方法本身伤了推理能力——缺口几乎全部来自 Decision Maker 被旧缓存写成了逐步解释，再被 400 token 上限截断。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：共享文本对不上精确前缀缓存</h2>
+    <p>把一次多智能体调用写成</p>
+    <p style="text-align:center"><i>s<sub>m</sub> = [p<sub>m</sub> ; c ; q ; o<sub>&lt;m</sub>]</i></p>
+    <p>其中 <i>p<sub>m</sub></i> 是该角色的系统提示，<i>c</i> 是共享指令，<i>q</i> 是用户问题，<i>o<sub>&lt;m</sub></i> 是前面智能体的输出。相邻两次调用里，<i>c</i>、<i>q</i> 和 <i>o<sub>&lt;m</sub></i> 大部分重复，但 <i>p<sub>m</sub></i> 一换，共享 token 既发生了位移，隐藏状态的前缀上下文也变了。PagedAttention、radix 树这类精确前缀复用因此用不上。论文设定里，角色前缀往往只有几十个 token，整段提示大约 800 token，但每一次交接仍要付一次完整 prefill。</p>
+    <p>相关工作大致分三类。精确或模块化复用（Prompt Cache、KVFlow）在缓存对新政前缀仍然有效时最好用。跨上下文修补（CacheBlend、EPIC、KVLink、DroidSpeak、RelayCaching）则是先把复用状态修到能当长期 KV，修理本身仍在 TTFT 路径上。调度和内存策略（KVCOMM、TokenDance、TokenCake、Continuum）与这次要解决的「一次前缀分叉交接要多久」是正交的。RebaseKV 要改的是交接的执行模型，而不是再做一种更准的缓存修补。</p>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 做法：乐观缓存对齐</h2>
+    <p>每个被 rebase 的智能体走三步。</p>
+    <div class="grid-2">
+      <div class="tile">
+        <h4>1. 引导一份继承缓存</h4>
+        <p>贪心 n-gram 匹配找出与上一次提示共享的片段。新出现的 token 正常计算；匹配到的 KV 直接复用。若某段在 RoPE 模型里位移了 <i>Δ</i>，键做相对旋转 <i>R<sub>Δ</sub></i>。这只校正位置相位，深层状态仍带着旧角色，所以这份缓存只当临时草稿状态。</p>
+      </div>
+      <div class="tile">
+        <h4>2. 前景草稿，后台精确 prefill</h4>
+        <p>前景流用继承缓存发出 <i>K</i> 个乐观 token。后台流在同一张 GPU 上构建新提示的精确 <i>KV(s<sub>m</sub>)</i>。窗口可以按未争用 prefill 时间先算好固定步数，也可以事件驱动，一直草到新缓存就绪。</p>
+      </div>
+    </div>
+    <p><strong>3. 回放并切到精确状态。</strong>新缓存就绪后，把已接受的 <i>y<sub>1:K</sub></i> 在这份缓存上做一次前向，之后所有解码都条件在精确的 <i>[s<sub>m</sub> ; y<sub>1:K</sub>]</i> 上。继承状态至此退出长期路径。</p>
+    <div class="fig">
+      <svg viewBox="0 0 940 220" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="RebaseKV 交接时间线示意">
+        <text x="16" y="28" font-size="12" font-family="Segoe UI, sans-serif" fill="#57534e">前景（高优先级）</text>
+        <rect x="160" y="12" width="70" height="28" rx="4" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="195" y="31" text-anchor="middle" font-size="11" font-family="Segoe UI, sans-serif">第 1 个 token</text>
+        <rect x="240" y="12" width="220" height="28" rx="4" fill="#ffedd5" stroke="#c2410c"/>
+        <text x="350" y="31" text-anchor="middle" font-size="11" font-family="Segoe UI, sans-serif">乐观草稿 K 步（变慢但仍在出 token）</text>
+        <rect x="470" y="12" width="80" height="28" rx="4" fill="#fde68a" stroke="#92400e"/>
+        <text x="510" y="31" text-anchor="middle" font-size="11" font-family="Segoe UI, sans-serif">回放 K</text>
+        <rect x="560" y="12" width="360" height="28" rx="4" fill="#ccfbf1" stroke="#0f766e"/>
+        <text x="740" y="31" text-anchor="middle" font-size="11" font-family="Segoe UI, sans-serif">在精确 KV 上继续解码</text>
+        <text x="16" y="88" font-size="12" font-family="Segoe UI, sans-serif" fill="#57534e">后台 prefill</text>
+        <rect x="160" y="72" width="300" height="28" rx="4" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="310" y="91" text-anchor="middle" font-size="11" font-family="Segoe UI, sans-serif">精确 KV(s_m)（被争用拉长，但不挡首 token）</text>
+        <text x="16" y="148" font-size="12" font-family="Segoe UI, sans-serif" fill="#57534e">完整重算</text>
+        <rect x="160" y="132" width="280" height="28" rx="4" fill="#e7e0d4" stroke="#57534e"/>
+        <text x="300" y="151" text-anchor="middle" font-size="11" font-family="Segoe UI, sans-serif">精确 prefill 挡在关键路径上</text>
+        <rect x="440" y="132" width="80" height="28" rx="4" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="480" y="151" text-anchor="middle" font-size="11" font-family="Segoe UI, sans-serif">首 token</text>
+        <text x="160" y="200" font-size="12" font-family="Segoe UI, sans-serif" fill="#9a3412">TTFT ≈ 一次被争用的 decode 步（文中 46 ms）</text>
+        <text x="440" y="200" font-size="12" font-family="Segoe UI, sans-serif" fill="#57534e">重算 TTFT ≈ prefill + decode（文中 135 ms）</text>
+      </svg>
+    </div>
+    <p class="figcap">图 1. 交接时间线示意。首 token 在前景草稿的第一步就发出；精确 prefill 在后台被拉长，但窗口按未争用时间估算时仍能盖住它，回放是唯一多出来的一次短暂停顿。</p>
+    <p>两份缓存只在窗口期内共存。对 Qwen2.5-7B（28 层、4 个 KV 头、头维度 128、bf16），额外缓存是每 token 56 KB，大约 800 token 的提示占 45 MB。</p>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 流优先级、窗口和路由</h2>
+    <p>实现上有一个看起来像细节、实际决定倍数的选择：前景草稿必须走高优先级 CUDA 流，而且后台 prefill 要从自己的 CPU 线程启动，这样第一步草稿不会排在 prefill kernel 后面。论文把这称为设计的一部分，而不是调参。</p>
+    <p>窗口长度有两条路。一条用未争用 prefill 时间除以单步 decode 时间，得到足以盖住 prefill 的 <i>K</i><sub>hide</sub>；争用时草稿步和 prefill 一起变慢，所以按未争用估出来的固定窗口，在所有测到的交接里仍然盖得住被拉长的 prefill。另一条等后台事件，草稿到新缓存就绪就停，通常更短。两条路的首 token 几乎一样。</p>
+    <p>乐观前缀会决定回答怎么开头，所以格式决定型智能体——工具调用或 JSON 头、单字母选项、先给答案再解释、最后合成代码——应当走精确路径；自由推理和评论类智能体走 rebase。精确路径也不是把 prefill 全部露出来：已知的提示部分可以在上一个智能体还在解码时先 prefill（论文称为 WarmupKV），交接时关键路径上只剩下一段残差。路由用的是系统已有的信息：匹配覆盖率、近期计时得到的 <i>K</i><sub>hide</sub>（超过预算就改走精确路径）、以及工作流配置里的智能体类型。回放本来就要算新缓存上每个草稿位置的 logits，因此草稿与新缓存 top-1 是否一致、以及后文的贪心证书，每次交接都能免费拿到，用来在两条路径之间调整。</p>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 理论：误差停在乐观前缀里</h2>
+    <p>记完整重算的序列分布为 <i>P</i>，全程使用过期缓存的分布为 <i>Q</i>，RebaseKV 为 <i>R<sup>(K)</sup></i>。永久复用的 KL 会随生成长度累加每一步的条件失配。RebaseKV 只在前 <i>K</i> 步用过期核，回放之后用精确核条件在已接受历史上。定理 1 给出：对任意 <i>T ≥ K</i>，</p>
+    <p style="text-align:center"><i>D<sub>KL</sub>(P<sub>1:T</sub> ‖ R<sup>(K)</sup><sub>1:T</sub>) = D<sub>KL</sub>(P<sub>1:K</sub> ‖ Q<sub>1:K</sub>)</i></p>
+    <p>也就是整段回答相对重算的散度，等于乐观前缀那一段，不会再随 <i>T</i> 增长。推论是：续写部分的边际 KL 也被这段前缀散度上界住。命题 2 再用 logits 差的 span 给出前缀 KL 的上界，均匀有界时是 <i>Kρ<sup>2</sup>/(8τ<sup>2</sup>)</i>，暴露至多随 <i>K</i> 线性增长。命题 3 是可在交接后免费检查的贪心证书：若每一步过期与精确 logits 的 <i>ℓ<sub>∞</sub></i> 差小于该步 top-1 间隔的一半，则乐观前缀与完整重算逐 token 相同，回放之后的贪心续写在舍入误差内也相同。</p>
+    <p>这些结果服务的是执行模型，而不是「旧缓存其实已经够准」。论文要证明的是：只要切得干净，错位不会泄漏进长期状态。</p>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 实验怎么做的</h2>
+    <p>主模型是 Qwen2.5-7B-Instruct（GSM8K 1,319 题中 1,318 题各方法都跑完；MMLU 153 题）和 Qwen2.5-Coder-7B-Instruct（HumanEval 161 题）。第二家族是关闭 thinking 的 Qwen3-8B，GSM8K 前 300 题。流水线都是全连接，角色提示跟 KVCOMM 风格：GSM8K 五个智能体（Math Solver、Analyst、Programming Expert、Inspector、Decision Maker），MMLU 和 HumanEval 是五个工人加一个最终回答智能体。</p>
+    <p>准确率协议：每道题四个最终答案，一个 greedy（同时计时），三个温度 0.7，报 avg@4 和单独的 greedy；方法之间按题配对，给出 10,000 次重采样的 95% 区间。另有一个角色探针，检查 Programming-Expert 是否发出代码块。准确率装置用的是上一智能体的完整提示来构建继承缓存，草稿开始时看不到新角色提示，这是对乐观窗口最不利的设置。</p>
+    <p>延迟分两套。Harness TTFT 在专用 A100 40GB 上测每智能体的前景首 token 中位延迟，精确 prefill 会被执行并计时以设定 <i>K</i>。双流执行在一张 RTX A6000 48GB 上，精确 prefill 真正跑在第二条 CUDA 流，TTFT 包含争用；每道题跑完整重算和完整 RebaseKV 各一遍。</p>
+    <p>基线包括完整重算、永久过期复用、KVCOMM（在可得到时）、WarmupKV，以及公开实现的 RelayCaching。</p>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 结果怎么读</h2>
+    <h3>质量几乎回来，首 token 仍接近过期复用</h3>
+    <p>A100 harness 上，永久过期复用的 TTFT 最低，但准确率掉 11.5–16.9 个点。RebaseKV 把前景 TTFT 从 GSM8K 的 79.3 ms 降到 26.3 ms（3.0×），MMLU 从 94.2 降到 24.4 ms（3.9×），HumanEval 从 60.9 降到 30.7 ms（2.0×），平均草稿只有 2.8–3.7 个 token。avg@4 在 MMLU 比重算高 0.6 点，HumanEval 低 0.9 点，GSM8K 全乐观配置低 2.6 点。</p>
+    <h3>缺口在格式，不在推理；路由能补平</h3>
+    <p>配对表把这个 2.6 点拆开。全乐观时 greedy 低 3.3 点（95% CI −5.0 到 −1.7）。把 Decision Maker 放到精确路径、在 A6000 上用同一 300 题重跑重算后，avg@4 两侧都是 91.8（差值 0.0，CI −1.2 到 +1.2），greedy 是 91.7 对 90.7。Qwen3-8B 同样：全乐观 greedy 低 3.3 点，Decision Maker 走精确路径后只低 1.0 点，95% 水平不显著。</p>
+    <p>原因很具体。重算时 Decision Maker 中位只用 7 个 token 作答；全乐观时它的前 <i>K</i> 个 token 从 Inspector 的缓存里起草，开成了逐步解释，新缓存就顺着写下去，中位长度变成 240 token，6.4% 的流水线撞上 400 token 上限（重算只有 0.2%）。只被重算做对的 84 道 greedy 题里，63% 是这类截断；去掉 Decision Maker 撞上限的 1,231 题后，greedy 准确率反而是 RebaseKV 92.7、重算 92.1。角色探针也支持同一判断：Programming-Expert 发代码块的比例，重算 100%、过期复用 3%、RebaseKV 98%。把 <i>K</i> 从 3.7 拉到 50，准确率停在 88.2–90.2，探针停在 97–99%，说明决定格式的是前几个 token，不是窗口越长错得越多。</p>
+    <h3>双流并发：倍数还在，stall 是 0</h3>
+    <p>真正把精确 prefill 和草稿叠在同一张 A6000 上时，GSM8K 交接 TTFT 是 46 ms 对 135 ms（2.95×；p90 为 58 对 181）。Qwen3-8B 是 63 对 159（2.54×）。后台 prefill 从 137 ms 被拉长到 235 ms，草稿步从 24 ms 变成 41 ms，但首 token 不受影响。关掉流优先级，加速只剩 1.49×（92 对 137 ms）。固定窗口与事件驱动窗口的首 token 相同，后者 <i>K</i> 更短（5.6 对 6.5）。中位和 p90 的 stall 都是 0；唯一多出来的停顿是一次 27–28 ms 的 <i>K</i> token 回放（Qwen3-8B 为 37 ms）。五智能体流水线的非解码时间变化在 −0.2% 到 +1.0% 之间。Decision Maker 走精确路径并不拖累另外四个交接（2.94×）。</p>
+    <p>按智能体拆开，rebase 路径的 TTFT 几乎是平的（45–46 ms），因为它就是一步被争用的 decode；重算的 TTFT 则跟着提示变长走（132–152 ms）。第一个 Math Solver 没有继承缓存，两边都走精确路径。</p>
+    <h3>和 RelayCaching、WarmupKV 比</h3>
+    <p>同一模型、同一角色、前 200 道 GSM8K、同一张 A6000 上，公开的 RelayCaching 实现保持了准确率（90.5 对 90.0），并把 TTFT 大约减半（1.88×），但它的修补 prefill 仍在关键路径上，而且随累积上下文从智能体 2 的 58 ms 涨到智能体 5 的 113 ms。RebaseKV 在被 rebase 的交接上始终是 45–46 ms（Decision Maker 走精确路径时是 152 ms），中位加速 2.94×，长期缓存是精确的。论文认为两者可组合：修补过的缓存是更好的草稿状态，乐观窗口可以用来隐藏修补本身。</p>
+    <p>WarmupKV 把已知提示提前到上一个智能体解码时 prefill，准确率与重算一致，但残差仍在 TTFT 路径上：A100 上是 35.1–63.1 ms，对对应跑次里 RebaseKV 的 24.2–30.2 ms。真实双流 GSM8K（1,319 题）里，WarmupKV 把每智能体 TTFT 从 78.5 降到 63.1 ms，端到端 21.37 秒变成 21.56 秒（配对中位比 1.006），同样是 1% 以内。</p>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 落地可行性</h2>
+    <p>方法是训练无关的，不需要草稿模型，也不改权重。额外计算几乎只是引导时的旋转、本会解码的 <i>K</i> 个输出 token，以及大约一步 decode 的回放；精确 prefill 在重算路径上本来也要做。额外显存只在窗口内存活，7B、800 token 大约 45 MB。代码、逐题输出和双流驱动已公开。</p>
+    <p>要在引擎里落地，关键不在算法公式，而在调度。必须能在同一张 GPU 上同时跑一条高优先级 decode 流和一条后台 prefill 流，并且第一步 decode 不能排在 prefill 后面。这和 vLLM / SGLang 里常见的连续批处理和分块 prefill 是同一类资源不对称，但粒度更细：它重叠的是「下一次角色分叉交接」的前几步。若引擎已经做了 prefill–decode 拆分，RebaseKV 是互补的：拆分优化的是池之间的吞吐，它优化的是单次交接的交互延迟。</p>
+    <p>适用面也写得很窄，这反而有利于落地判断。它针对的是同一模型、提示大部分重复、交接延迟对用户可见、下一个智能体开头是自由文本的连续调用。角色前缀只有几十 token、整段大约 800 token 的设定，是论文里的典型情况。文本重叠更少、工具型智能体、以及批处理和多租户争用，论文都还没有测。路由目前按智能体类型配置，用一致性监视器自动切换是文中指出的自然延伸。格式决定型智能体若仍走乐观路径，会像 GSM8K 的 Decision Maker 那样把「先给答案」写成「先解释」，再被长度上限误伤——这是接入时最需要避开的坑，而不是准确率数字本身。</p>
+  </section>
+
+  <section class="card" id="s9">
+    <h2>9. 局限：这些倍数依赖什么假设</h2>
+    <ul>
+      <li>模型只覆盖两个 Qwen2.5 的 7B 变体和 Qwen3-8B，三个基准家族，一种 KVCOMM 风格的多角色提示，两块 GPU（A100 40GB 与 RTX A6000）。更大模型、其他位置编码、工具型智能体、文本重叠更少的工作流，都列为后续。</li>
+      <li>双流数字是 batch size 1、单卡。没有给出连续批处理或多租户下，后台 prefill 与其他请求 decode 互相抢资源时的 TTFT 和吞吐。</li>
+      <li>准确率装置里草稿看不到新角色提示，这是不利设置；但路由规则目前仍是人工按类型配置，自适应切换只有证书和一致性信号，没有完整在线策略实验。</li>
+      <li>RelayCaching 对照修过其公开 loader 的一处空数据集 bug，其余保持默认。两边 harness 的提示也不完全相同（它的 GSM8K 提示没有 few-shot），完整 prefill 准确率因此是 90.0 对 89.5，不能把两个绝对准确率直接横比。</li>
+      <li>端到端时间几乎不变，增益集中在 TTFT。如果产品不在意交接首字，而只看整条流水线完成时间，这笔优化的可见收益很小。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s10">
+    <h2>10. 数字速查</h2>
+    <table>
+      <thead>
+        <tr><th>项目</th><th>数字</th><th>口径</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>双流 TTFT（7B）</td><td class="num">46 vs 135 ms（2.95×；p90 58 vs 181）</td><td>A6000，greedy，被 rebase 的智能体中位</td></tr>
+        <tr><td>双流 TTFT（Qwen3-8B）</td><td class="num">63 vs 159 ms（2.54×）</td><td>同上，100 道 GSM8K</td></tr>
+        <tr><td>无流优先级</td><td class="num">92 vs 137 ms（1.49×）</td><td>其余相同，7B</td></tr>
+        <tr><td>stall / 回放 / 非解码开销</td><td class="num">0 ms；27–28 ms（Qwen3 为 37 ms）；−0.2% 到 +1.0%</td><td>回放是一次 K token 前向</td></tr>
+        <tr><td>A100 harness TTFT</td><td class="num">GSM8K 26.3 / 79.3；MMLU 24.4 / 94.2；HumanEval 30.7 / 60.9 ms</td><td>RebaseKV / 重算，平均 K 为 3.7 / 3.5 / 2.8</td></tr>
+        <tr><td>avg@4（A100，全乐观 GSM8K）</td><td class="num">88.0 vs 90.6（−2.6，CI −3.5 到 −1.8）；过期复用 75.4</td><td>1,318 题</td></tr>
+        <tr><td>DM 走精确路径</td><td class="num">avg@4 91.8 = 91.8（CI −1.2 到 +1.2）</td><td>A6000，300 题，重算在同卡重跑</td></tr>
+        <tr><td>角色探针</td><td class="num">重算 100%；过期 3%；RebaseKV 98%</td><td>Programming-Expert 是否发出代码块</td></tr>
+        <tr><td>Decision Maker 长度</td><td class="num">中位 7 → 240 token；上限命中 0.2% → 6.4%</td><td>全乐观 vs 重算；去掉截断后 greedy 92.7 vs 92.1</td></tr>
+        <tr><td>续写 KL（t=60）</td><td class="num">从未 rebase 3.46；K=0 回放 0.021；K=3 / 10 为 0.09 / 0.11 nats</td><td>相对完整重算的累积续写 KL</td></tr>
+        <tr><td>RelayCaching</td><td class="num">1.88× TTFT，准确率 90.5 vs 90.0；智能体 2→5 为 58→113 ms</td><td>同卡前 200 题；RebaseKV 对应 2.94×、45–46 ms</td></tr>
+        <tr><td>额外缓存</td><td class="num">56 KB/token，约 45 MB / 800 token</td><td>Qwen2.5-7B，仅窗口期内共存</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>
+    阅读笔记基于 arXiv:2611.35764v1（提交于 2026-11-26，出现在 2026-11-30 的 cs.LG 新列表中）。数字均来自论文正文与表格，不包含未给出的推算。分析写于 2026-12-01（Asia/Shanghai）。
+  </footer>
+</div>
+</body>
+</html>
