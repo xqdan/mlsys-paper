@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ERGo 论文分析 | PIM 上用 CP 切换点做混合 GNN 训练</title>
+  <style>
+
+
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  
+  
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge">arXiv:2611.17478v1</span>
+      <span class="badge hot">ESWEEK-25 · ACM TECS</span>
+      <span class="badge">近存/存内 · GNN 训练</span>
+      <span class="badge ok">Washington State University</span>
+      <span class="badge warn">NeuroSim v2.1 架构仿真，不是硅片实测</span>
+    </div>
+    <h1>ERGo：在 PIM 上先全参数训 GNN，再用 conformal prediction 切到 LoRA</h1>
+    <p class="subtitle">不是一篇大模型推理系统，而是面向图神经网络训练的混合流程：用有覆盖保证的切换点进入低秩阶段，减少出片访问，并在异构 NVM-SRAM 上冻结权重以延长寿命。</p>
+    <p class="meta">
+      <strong>作者：</strong>Pratyush Dhingra、Chibuike E. Ugwu、Jana Doppa、Partha Pratim Pande（邮箱均为 @wsu.edu）。ACM 引用与 arXiv 元数据中的第三作者写作 Janardhan Rao Doppa。<br />
+      <strong>单位：</strong>Washington State University<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2611.17478">arXiv:2611.17478</a> · 2026-11-12 提交 · 24 页<br />
+      <strong>发表：</strong>arXiv 注释写明已接收于 IEEE/ACM Embedded Systems Week (ESWEEK-25)；DOI <a href="https://doi.org/10.1145/3760402">10.1145/3760402</a>；ACM Trans. Embedd. Comput. Syst. 24, 5s, Article 95 (September 2025)<br />
+      <strong>评测口径：</strong>用改造过的 NeuroSim v2.1 估计 PIM tile、片上缓冲和外围电路的面积、延迟与能量；片外用 HBM2 模型。对照包括 ReFlip、Fe-GCN、ReMaGN、ReGNN 以及一块 Nvidia Tesla V100，另有 2 ReRAM + 2 SRAM 层的异构 3D 系统。全部是架构仿真，不是硅片或板卡墙钟。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：PIM 上训 GNN 仍要出片，NVM 还怕写</a></li>
+      <li><a href="#s3">做法：全参数若干 epoch，再用 CP 切到 LoRA</a></li>
+      <li><a href="#s4">实验怎么做的</a></li>
+      <li><a href="#s5">结果怎么读</a></li>
+      <li><a href="#s6">和已有近存笔记的关系</a></li>
+      <li><a href="#s7">落地可能性</a></li>
+      <li><a href="#s8">局限</a></li>
+      <li><a href="#s9">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">在 PIM 上训练 GNN，中间激活常常放不下片上缓冲，反向传播要反复出片；若权重还在 NVM 上更新，寿命也会被写穿。ERGo 先做若干 epoch 的全参数训练，再用校准过的回归模型加 conformal prediction（覆盖率 95%）给出切换点的上界，之后冻结原权重、只训 LoRA 低秩矩阵。摘要相对同一 PIM 平台上的全参数训练（FpT）写最高 3.15× 加速、能效 10.5×；异构 NVM-SRAM 寿命最高 33×。后一个 33× 在正文里落在 Amazon 数据集的写次数上；前两个峰值只出现在摘要，正文第 5.4 节用 Fig. 9 比较同一平台上的 ERGo 与 FpT，并写明 ReMaGN 加速最高，但没有把 3.15× 和 10.5× 重新标到某个模型/平台名下。结论另外给出：出片访问减少 5.7×，异构平台上 EDP 最高降 24.63×（Ogbl，Table 5/6）。测试精度不是无损：默认 1% 容忍阈值下，平均掉 0.38 个百分点，最差是 PPI 的 0.8 个百分点。</p>
+    <div class="kpi">
+      <div><div class="n">3.15× / 10.5×</div><div class="k">摘要：相对同一 PIM 平台上 FpT 的最高加速与能效；正文未再点名这两个峰值的配置</div></div>
+      <div><div class="n">33×</div><div class="k">异构 NVM-SRAM 上相对 FpT 的写次数下降，出现在最早切换的 Amazon</div></div>
+      <div><div class="n">24.63×</div><div class="k">异构平台上相对 FpT 的最高 EDP 收益，Ogbl，CP 切换点</div></div>
+      <div><div class="n">0.38 / 0.8 分</div><div class="k">测试精度平均 / 最差（PPI）下降；不是零损失</div></div>
+    </div>
+    <div class="callout warn">全部性能、能量、EDP 和寿命数字都来自 NeuroSim v2.1 加 HBM2 访问模型的架构仿真，以及按 10<sup>8</sup> 次 ReRAM 写耐力做的写次数折算。文中没有硅片或板卡上的训练墙钟。也不要把这篇读成 LLM 推理或 LoRA 微调大模型：评测对象是从零训练 GCN / GAT / SAGE，数据集是 Cora、PPI、Reddit、Amazon 和 Ogbl-citation2。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：PIM 上训 GNN 仍要出片，NVM 还怕写</h2>
+    <p>GNN 一层是聚合加组合，都能落到 PIM 上的矩阵–向量乘。但训练是小批量、流水线的：前向要留下各层激活，反向还要对应的误差和梯度。以 Reddit、16-bit 定点为例，正文写单层前向激活大约 50 MB，三层加上整批误差与梯度会超过 500 MB。现有 PIM 加速器的片上缓冲远不够（后文异构系统只有 4 MB，ReFlip 合计 16 MB，ReMaGN 8 MB），多出来的中间数据只能进片外 DRAM/HBM，而出片的延迟和能量比计算贵一个数量级。</p>
+    <p>存储介质把问题再拆成两半。NVM（文中主要是 ReRAM，也对比了 FeFET）密度高、静态功耗低，但写耐力和写能量差，训练时的权重更新会损伤寿命；SRAM 不怕写，可是面积和漏电贵，难以单独撑起全参数训练。异构做法通常是 NVM 做前向、SRAM 做反向，聚合也可以放在 SRAM 上，但这并没有取消“每批仍要更新 NVM 上的权重和邻接矩阵”，也没有减少出片。已有的寿命手法（读后写、位翻转、行列交换、结构化梯度稀疏 SGS）或增加重映射停顿，或靠梯度累积把中间存储堆得更大。</p>
+    <p>LoRA 把可训练参数从 <code>O(d<sup>2</sup>)</code> 降到 <code>O(d·r)</code>，但主要用于变压器的下游微调。要把同样的低秩想法用到从零训练 GNN，还需要决定：何时从全参数阶段切过去，既不太早伤精度，也不太晚浪费效率。</p>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 做法：全参数若干 epoch，再用 CP 切到 LoRA</h2>
+    <p>ERGo 把训练分成两段。前一段是全参数：在异构系统上，NVM 做前向，SRAM 做反向和聚合。切过去之后，原权重冻结在片上 NVM PE 里不再更新；另初始化 LoRA 矩阵 A∈R<sup>d×r</sup>、B∈R<sup>r×d</sup>，映射到 SRAM PE 上训练。聚合不变，因为它乘的是不可训练的邻接矩阵。前向输出是冻结支路与 LoRA 支路的 MVM 之和；反向只对 A、B 求梯度，尺寸是 d×r 和 r×d 而不是 d×d。正文用 1024×1024 权重、rank 32 作为例子，SRAM 资源需求相对存放原尺寸权重下降 16 倍。</p>
+    <p>切换点定义为：在用户给定的精度损失阈值内（文中常取小于 1%），全参数阶段至少要占全部 epoch 的百分之多少。作者先用增强出来的 GNN 训练实例（少取一部分子图或节点特征）跑全参数训练，标出“刚能保住精度”的真实切换点，再以节点特征数、子图数、边数和输出类别数为特征，训练随机森林分位数回归，并用 conformal prediction 在校准集上做成覆盖率 1−α（文中 α=0.05，即 95%）的预测区间。对未见过的数据集，取区间上界作为切换 epoch，以保证在该覆盖率下不会低估真实切换点。回归的训练和校准是一次性离线过程；部署时只在 host 预处理里推断一次，正文写这部分开销大约是端到端训练的 0.01%。</p>
+    <p>映射切换通过各 PE 控制逻辑里的片上寄存器完成。作者认为过渡本身不引入额外开销，主要是重配计算映射。同构 NVM 加速器也能用同一套流程来减少出片，但 LoRA 仍写在 NVM 上，寿命不会因此变好——寿命收益只属于异构 NVM-SRAM。正文还对比了 GPU 上的 LoRA：GPU 要把冻结权重和 LoRA 都从片外取回来，所以同样的混合训练在 V100 上几乎看不到加速或能效收益；PIM 把冻结权重留在交叉阵列里，这才是优势来源。</p>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 实验怎么做的</h2>
+    <p>Table 1 给出五组工作负载。图用 METIS 在 host 上划分一次，正文写所占时间不到 1%。</p>
+    <table>
+      <thead>
+        <tr><th>数据集</th><th>节点 / 边</th><th>超参（Batch, p, epoch, lr）</th><th>模型</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Cora</td><td>2,708 / 5,429</td><td>1, 5, 200, 0.01</td><td>GAT</td></tr>
+        <tr><td>PPI</td><td>56.94 K / 818.71 K</td><td>5, 250, 100, 0.01</td><td>GCN</td></tr>
+        <tr><td>Reddit</td><td>232.96 K / 11.606 M</td><td>10, 1,500, 50, 0.01</td><td>SAGE</td></tr>
+        <tr><td>Amazon</td><td>2.449 M / 61.859 M</td><td>20, 10,000, 100, 0.01</td><td>GCN</td></tr>
+        <tr><td>Ogbl（citation2）</td><td>2.927 M / 30.561 M</td><td>16, 15,000, 50, 0.01</td><td>SAGE</td></tr>
+      </tbody>
+    </table>
+    <p>回归器用 Reddit 和 PPI 增强出 100 个实例，但不用这两套数据的完整特征与子图集合（完整配置留作测试）。80% 训练回归，另外 20% 做 CP 校准。LoRA rank 从 8 扫到 128，后面主结果固定 r=32。计算与存储用 16-bit 定点。面积、延迟、能量来自改造过的 NeuroSim v2.1，片外出 HBM2。</p>
+    <p>第 5.4 节把同一套混合数据流接到四台已有 PIM 加速器上，不增加硬件资源：ReFlip（ReRAM，64×64 交叉阵列，64 PE，每 PE 8 tile、每 tile 32 个交叉阵列，每 PE 256 KB 缓冲，合计 16 MB）、ReMaGN（128×128 同构交叉阵列，片上缓冲 8 MB）、ReGNN（模拟 128×128 + 数字 1024×1024）、Fe-GCN（FeFET 128×128，另用 TCAM 存数据）。GPU 对照是 Nvidia Tesla V100。</p>
+    <p>寿命与 EDP 分析换到一个 3D 异构系统（Fig. 10、Table 3/4）：四层平面，每层 10 mm × 10 mm，2 层 ReRAM + 2 层 SRAM，共 64 PE（每层 16 PE），每 PE 4 tile。前向用 2 层 ReRAM 加 1 层 SRAM 做流水，反向单独占用 1 层 SRAM。ReRAM tile 是模拟 PIM：96 个 8-bit ADC，128×96 个 1-bit DAC，96 个 128×128 交叉阵列，2-bit/cell、1T1R，64 KB eDRAM，面积 0.40 mm²。SRAM tile 是数字 PIM：256×256 的 8 KB 阵列共 9 个，1-bit/cell、8T，同样 64 KB eDRAM 和 0.40 mm²。片上激活存储合计 4 MB。层间是 TSV（直径 5 μm、间距 15 μm 等，Table 4），DRAM 经 interposer 做 2.5D，HBM2 每层 2 GB、峰值 256 GB/s。ReRAM 写耐力按文献取 10<sup>8</sup> 次；对比时还提到 FeFET 典型耐力 10<sup>5</sup>。寿命对照包括 FpT、FpT-SGS、FpT-SGS+行交换，以及同构 NVM-only。</p>
+    <div class="callout warn">这些规格全部是仿真器里的设计参数，不是流片尺寸。Fig. 10 也写明层高未按比例绘制，仅供示意。</div>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 结果怎么读</h2>
+    <h3>精度与切换点：可接受，但不是无损</h3>
+    <p>Fig. 5 里，CP 给出的切换点都能包住“精度损失小于 1%”的实验真值，差距不到总 epoch 的 1%。例如 Amazon 上 CP 为 3%，实验真值为 2%；Cora 为 6%，即第 12 个 epoch（共 200）。Table 6 把默认阈值下的 CP 切换点写成：PPI 6%、Reddit 4%、Amazon 3%、Cora 6%、Ogbl 3%。正文因此说参数高效阶段占了训练的大部分（大于 94% 的 epoch）。</p>
+    <p>Rank 很关键。LoRA-8 最多掉约 6 个百分点，不能用；r=32 和 r=64 几乎不再涨精度，所以主实验不用超过 32 的 rank。作者的建议是：若能容忍最多 2% 的精度损失、更在意训练代价，可以用 16；若优先保精度，用 32。Fig. 7b 在 r=32、与 FpT 相同的总 epoch 下，五个数据集的测试精度平均掉 0.38 个百分点，最差是 PPI 的 0.8 个百分点，其余在 0.1–0.5 个百分点之间。把 PPI 的回归标签从 1% 改成 0.5% 后，损失可以收到 0.2 个百分点，但切换从第 6 个 epoch 推迟到第 11 个，要付性能代价。Table 2 在 Reddit 上换 Adam/SGD、学习率和 batch（表中是 0.01/0.005 与 batch 20/30；第 5.2 节叙述里另写过 0.001/0.0005，与表不一致，这里以 Table 2 为准），ERGo 仍都落在 FpT 的 1% 容差内。摘要的 “negligible loss” 应当受这些表格约束，不宜说成无损。</p>
+
+    <h3>性能与能效：峰值在摘要，正文能钉死的是平台排序和 EDP 表</h3>
+    <p>Fig. 8 以 Reddit 为例：前向和误差的中间量并不变，真正缩小的是梯度与权重更新。Fig. 9 把 ERGo 和同一硬件上的 FpT 比，GPU 几乎没有加速或能效收益；四台 PIM 上都有收益，能效增益大于加速，因为出片能量不能像延迟那样靠流水隐藏。排序是 ReMaGN 加速最高，然后是 ReGNN、ReFlip、Fe-GCN——正文把这归因于片上缓冲越小、出片占比越高，ERGo 越划算；Fe-GCN 用 TCAM，取数比 DRAM 便宜，所以增益最小。摘要中的 3.15× 与 10.5× 应对应这组“同一 PIM 平台、相对 FpT”的比较，但正文没有再写出这两个峰值落在哪个数据集、哪台加速器上。引用时要标明“摘要数字，正文未逐项复述”。</p>
+    <p>异构平台上的数字更完整。Reddit 上 FpT 需要 7.5×10<sup>3</sup> 次写，ERGo 只需 3×10<sup>2</sup> 次，少 25×；Amazon 因切换最早，写次数降得最多，为 33×，即摘要寿命上限。NVM-only 写得最多，因为反向也在 NVM 上；SGS 能减少因权重更新带来的写，但解决不了邻接矩阵和激活的写，而且会把梯度累积得更大，EDP 明显变差。结论写片外出访减少 5.7×。Table 5 给出相对 FpT 的 EDP 收益：CP 切换点下是 PPI 17.31×、Reddit 15.29×、Amazon 13.53×、Cora 13.52×、Ogbl 24.63×。任意固定切在 10% 或 15% epoch，收益一律更低；Ogbl 上 CP 比固定 15% 大约高 2.90×（24.63 / 8.47）。把可接受损失收到 0.5% 或 0.1%，切换点推迟，EDP 收益下降，例如 PPI 从 17.31× 降到 11.09× 再降到 9.60×，Ogbl 在 0.1% 阈值下仍有 18.68×。这组表比摘要倍数更适合作为可核对的主结果。</p>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 和已有近存笔记的关系</h2>
+    <p>仓库里已有的 PIMphony、DCC、Pimba、Tri-Stack-PIM、Synapse、ANOR，以及 arch 下的 TOM、Raptor 和「8栈近存大模型部署」，主要讨论大模型推理怎么切层、怎么调度、HBM/HBF/CXL 近存怎么放 KV 或权重。ERGo 不在那条线上：它是 GNN 从零训练，关心的是训练期出片和 NVM 写入，不是解码服务。</p>
+    <p>和 Tenon、DCC、Pudding 的差别同样清楚。那三篇是编译器：近 bank PIM 的可重定向或数据重排，或者 processing-using-DRAM 的阵列内布尔运算。ERGo 几乎不谈编译，谈的是训练算法何时切换、低秩参数如何映射到已有的 ReRAM/SRAM PIM 加速器。PIVOT 是 UPMEM 上的检索，GSPIM 是 4DGS 近存，DLM-AIMC、3D-NAND-CIM、ReCIM-HD 是模拟 CIM 的推理或边缘学习，都不覆盖这篇的 GNN 训练寿命问题。可以并列存放，但不要写成又一篇大模型近存推理。</p>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 落地可能性</h2>
+    <p>想法本身不依赖某一款尚未交付的 PIM 芯片：减少可训练参数和出片，对同构、异构 PIM 都成立；冻结 NVM 权重则额外给异构系统延长寿命，而且不像 SGS 那样用更高的 EDP 换写次数。切换点可以按用户设定的精度阈值重训回归标签，而不必为每个数据集手调一个固定百分数。预处理里的图划分和一次 CP 推断，开销被写成很小。</p>
+    <p>要落到真实训练系统，缺口在硬件和评测两边。NeuroSim 加 HBM2 模型给不出硅片墙钟，也给不出真实 3D 键合、TSV 和 interposer 的延迟分布。Table 3 的 0.40 mm² tile、4 层 10 mm×10 mm、4 MB 片上激活，都是设计点。ReRAM 2-bit/cell 表示 16-bit 权重、模拟 ADC/DAC 噪声和器件变异，正文在相关工作里承认它们会伤训练精度，但主结果没有把非理想性折进准确率表。同构 NVM 加速器得不到寿命收益。CP 的 95% 覆盖依赖增强实例与未见数据可交换这一假设，增强只从 Reddit 和 PPI 出发，推广到 Amazon / Ogbl 量级时，正文给出了经验结果，并不是现场可验证的器件保证。LoRA 用在从零训练而不是微调，rank 选错（例如 8）会明显掉点，需要按任务再扫。</p>
+    <div class="callout teal">今天最值得看的，不是把 3.15× 或 33× 抄成“PIM 芯片上已经又快又耐用地训完了 GNN”，而是：训练曲线前段陡、后段平，给了“先全参数、再低秩”一个有覆盖保证的切入点；在冻结权重可以留在交叉阵列里的前提下，这件事对 PIM 比对 GPU 更值。证据目前停在仿真器和写次数账面。</div>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 局限</h2>
+    <ul>
+      <li>全部系统指标是 NeuroSim v2.1 + HBM2 模型仿真，不是硅片或板卡实测。</li>
+      <li>摘要 3.15× / 10.5× 未在正文按模型与平台逐项复述；可核对的主表是 Table 5/6 的 EDP 和 Fig. 11 的写次数。</li>
+      <li>精度有损失。默认设定下平均 0.38 个百分点、PPI 最差 0.8 个百分点；“negligible” 不是零。</li>
+      <li>第 5.2 节叙述的学习率（0.001 / 0.0005）与 Table 2（0.01 / 0.005）不一致，引用超参应以表格为准。</li>
+      <li>同构 NVM 平台没有寿命收益；FeFET 耐力更低（文中 10<sup>5</sup> vs ReRAM 10<sup>8</sup>），更不能从异构结果外推。</li>
+      <li>只评了五组图任务和三种 GNN，没有大模型、也没有真实多芯片互连测量。</li>
+      <li>模拟 CIM 的器件噪声、ADC 误差没有进入主精度表。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s9">
+    <h2>9. 数字速查</h2>
+    <table>
+      <thead>
+        <tr><th>条目</th><th>数字</th><th>出处与口径</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>摘要加速 / 能效</td><td>最高 3.15×，能效 10.5×，相对同一 PIM 平台上的 FpT</td><td>摘要。正文 Fig. 9 为对应比较，ReMaGN 加速最高，但未点名这两个峰值</td></tr>
+        <tr><td>寿命 / 写次数</td><td>Amazon 最高 33×；Reddit：FpT 7.5×10<sup>3</sup> vs ERGo 3×10<sup>2</sup>（25×）；参数高效阶段 &gt;94% epoch</td><td>第 5.5 节 / Fig. 11。异构 NVM-SRAM 仿真，耐力 10<sup>8</sup></td></tr>
+        <tr><td>出片 / EDP</td><td>出片少 5.7×；CP 下 EDP：PPI 17.31×，Reddit 15.29×，Amazon 13.53×，Cora 13.52×，Ogbl 24.63×</td><td>结论；Table 5/6。异构平台相对 FpT</td></tr>
+        <tr><td>任意切换点</td><td>固定 10%：11.95–8.57× 量级；固定 15%：8.61–6.79×；Ogbl 上 CP 约为固定 15% 的 2.90×</td><td>Table 5</td></tr>
+        <tr><td>更严精度阈值的 EDP</td><td>PPI：1% 时 17.31×，0.5% 时 11.09×，0.1% 时 9.60×；Ogbl 在 0.1% 时 18.68×</td><td>Table 6</td></tr>
+        <tr><td>测试精度</td><td>平均掉 0.38 分，最差 PPI 0.8 分，其余 0.1–0.5 分；PPI 改 0.5% 标签后可到 0.2 分（切换 6→11 epoch）</td><td>第 5.2 节 / Fig. 7b。主结果 r=32</td></tr>
+        <tr><td>LoRA rank</td><td>r=8 最多掉约 6 分；r=32 与 64 精度不再涨；建议权衡用 16 或 32</td><td>第 5.2 节 / Fig. 6</td></tr>
+        <tr><td>CP 切换点（Δacc=1%）</td><td>PPI 6%，Reddit 4%，Amazon 3%（真值 2%），Cora 6%（epoch 12），Ogbl 3%</td><td>Fig. 5、Table 6、第 5.2 节</td></tr>
+        <tr><td>Reddit 中间数据</td><td>单层前向约 50 MB；整批三层加误差梯度超过 500 MB</td><td>第 5.3 节。16-bit 定点</td></tr>
+        <tr><td>异构规格</td><td>64 PE（16/层），4 tile/PE；2 ReRAM + 2 SRAM 层，每层 10 mm×10 mm；片上激活 4 MB；tile 各 0.40 mm²</td><td>Table 3、第 5.5 节。仿真设计点</td></tr>
+        <tr><td>已有加速器缓冲</td><td>ReFlip 16 MB（64×256 KB）；ReMaGN 8 MB</td><td>第 5.4 节</td></tr>
+        <tr><td>预处理开销</td><td>METIS 划分 &lt;1%；CP 推断约 0.01%</td><td>第 5.1 节</td></tr>
+        <tr><td>SRAM 资源例子</td><td>1024×1024 权重、rank 32，相对原尺寸下降 16 倍</td><td>第 4.2 节</td></tr>
+      </tbody>
+    </table>
+    <p class="figcap">笔记整理于 2026-11-30（Asia/Shanghai），依据 <a href="https://arxiv.org/abs/2611.17478">arXiv:2611.17478v1</a> 与 DOI <a href="https://doi.org/10.1145/3760402">10.1145/3760402</a>。阅读笔记 · ERGo · 不替代原文</p>
+  </section>
+
+  <footer>笔记整理于 2026-11-30（Asia/Shanghai）。阅读笔记，不替代原文。</footer>
+</div>
+</body>
+</html>
