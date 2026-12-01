@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>vLLM Suffix Decoding 分析 | 在 GPU 上做无草稿模型的后缀投机</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    .num { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">vLLM 官方博客 · 2026-11-30</span>
+      <span class="badge">随 v0.34.0 合入 · PR #60339</span>
+      <span class="badge">投机解码 · 无草稿模型 · Model Runner V2</span>
+      <span class="badge ok">无需 Arctic Inference，默认可开</span>
+      <span class="badge warn">高并发必须打开自适应验证，否则会慢于不投机</span>
+    </div>
+    <h1>Suffix Decoding：把无草稿模型的后缀投机完整搬上 GPU</h1>
+    <p class="subtitle">Suffix Decoding on the GPU: Draft-Model-Free Speculation in vLLM's Model Runner V2</p>
+    <p class="meta">
+      <strong>作者：</strong>Nishant Revur（Amazon；vLLM 官方博客署名）。实现合入 <a href="https://github.com/vllm-project/vllm/pull/60339" target="_blank" rel="noopener">vLLM PR #60339</a>，随 v0.34.0（2026-11-16）发布；这篇设计说明发布于 2026-11-30。<br />
+      <strong>原文：</strong><a href="https://vllm.ai/blog/2026-11-30-suffix-decoding-mrv2" target="_blank" rel="noopener">vLLM 博客</a>
+      · <a href="https://github.com/vllm-project/vllm/issues/51788" target="_blank" rel="noopener">RFC #51788</a>
+      · 用法见 vLLM 文档中的 Suffix Decoding 一节<br />
+      本文是阅读笔记，不是译文。仓库里已有 DFly2、Hopper 4-bit KV、CPA 等推理笔记；这篇补的是：vLLM 把原先依赖 CPU 后缀树、且与异步调度不兼容的 <code>method="suffix"</code>，重做成 Model Runner V2 里完全驻留 GPU 的投机器，并靠自适应验证把高并发下的定宽草稿代价压回去。图是根据博客结构重画的示意，不是原文插图。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：CPU 后缀树跟不上 MRV2</a></li>
+      <li><a href="#s3">后缀投机本身在做什么</a></li>
+      <li><a href="#s4">做法：请求内历史与 GPU 语料环</a></li>
+      <li><a href="#s5">定宽草稿和自适应验证</a></li>
+      <li><a href="#s6">摄入、张量并行和资源占用</a></li>
+      <li><a href="#s7">实验怎么做的</a></li>
+      <li><a href="#s8">结果怎么读</a></li>
+      <li><a href="#s9">落地可行性</a></li>
+      <li><a href="#s10">局限：这些倍数依赖什么假设</a></li>
+      <li><a href="#s11">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">投机解码的大多数实现都要带一个草稿模型。Suffix Decoding 不需要：它在当前请求自己的提示和已生成文本里，以及先前已完成请求的回复里，寻找最近一次最长后缀匹配，再按匹配频率票选出后续 token。这个方法最初由 SuffixDecoding 论文和 Snowflake Arctic Inference 提出，vLLM 里旧的 <code>method="suffix"</code> 就是调用 Arctic 的 CPU 后缀树。问题是：每一步都要把刚采样的 token 同步回主机，只能跑在已经移除的 Model Runner V1 上，异步调度必须关掉。v0.34.0 只剩 Model Runner V2，CPU 这条路断了。新实现把请求内匹配、跨请求语料环、哈希索引、频率投票和自适应验证统计全部放在 GPU 上，提出草稿不再读回主机；配合自适应验证后，离线吞吐在 1–64 并发上比旧实现快 1.05–1.22×，在 128–256 并发、同一 Triton 注意力后端上快 1.19–1.33×，并且在 256 并发时仍略快于不投机，而旧实现已经掉到不投机之下。</p>
+    <div class="kpi">
+      <div><div class="n">1.19–1.33×</div><div class="k">Qwen2.5-1.5B、128–256 并发，相对同一 Triton 后端上 Arctic 最好结果的吞吐</div></div>
+      <div><div class="n">1.04× / 0.84×</div><div class="k">256 并发时，新实现相对不投机仍有增益；Arctic 掉到 0.84×（Triton 上 0.77×）</div></div>
+      <div><div class="n">1.937 vs 1.956</div><div class="k">哈希索引的平均每步接受 token 数，相对精确语料搜索只少约 1%</div></div>
+      <div><div class="n">36 MB</div><div class="k">默认 1M token 语料环加索引的设备内存；提案本身 11–34 µs GPU 时间</div></div>
+    </div>
+    <div class="callout warn">默认配置并不会打开自适应验证。博客里的高并发优势几乎都来自这一开关：不定宽地验证全部 8 个草稿槽，从大约 32 并发起就会明显慢于不投机。线上服务如果并发超过一小撮请求，应当显式打开 <code>enable_adaptive_verification</code>；Hopper 之前的 GPU 还需要把注意力后端换成 <code>TRITON_ATTN</code>，因为 FlashAttention 2 不能为变长 decode 批次录 CUDA graph。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：CPU 后缀树跟不上 MRV2</h2>
+    <p>投机解码先向前提案若干 token，再让目标模型一次前向验证。草稿模型这条路有效，但要额外部署、占显存，也把调度和图捕获变复杂。无模型草稿（n-gram、后缀匹配）在输出会重复的负载上往往更合适：agent 循环、改代码、RL rollout、结构化 JSON、模板化报告。</p>
+    <p>vLLM 旧的后缀实现把 Arctic Inference 的后缀树放在 CPU 上，每个请求每一步都要调用一次。要做到这一点，刚采样的 token 必须每步回到主机。这只和 V1 runner、并且关掉异步调度兼容。MRV2 的设计正好相反：CPU 调度与 GPU 执行重叠，解码循环里不再等待 GPU。主机侧草稿插不进去。v0.34.0 删除了 V1，<code>VLLM_USE_V2_MODEL_RUNNER=0</code> 会在启动时失败，后缀投机必须改成 GPU 原生。</p>
+    <p>新实现给自己定了四条约束：提案路径上没有主机同步，异步调度继续工作；代价不随 batch 或语料规模以任何会构成问题的方式增长；每个张量并行 rank 上的状态完全一致，且不为此增加集合通信；接受率与 CPU 后缀树持平。</p>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 后缀投机本身在做什么</h2>
+    <p>方法本身没有改：在模型刚刚写出的文本里，找它在更早位置出现过的最长后缀，然后提案当时后面跟过的内容。候选不只来自当前请求的提示和输出，也来自先前请求的回复。若同一后缀有多处匹配，按后续 token 出现的频率投票，而不是只看最近一处。</p>
+    <p>这很便宜，而且只在输出确实重复时才赚得到加速。开放闲聊、高并发下没有重复结构的流量，不是它的主场。博客也写得很清楚：这类负载应当打开自适应验证，或者换别的投机器。</p>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 做法：请求内历史与 GPU 语料环</h2>
+    <p>每一步、对每个请求，投机器从两个来源各生成恰好 <code>num_speculative_tokens</code>（记为 <i>k</i>，默认 8）个草稿 token，再留下更好的那一条。</p>
+    <div class="grid-2">
+      <div class="tile">
+        <h4>请求自己的历史</h4>
+        <p>一条 Triton kernel 在当前请求的提示和已生成 token 里，寻找最长后缀，深度上限是 <code>suffix_decoding_max_tree_depth</code>（默认 24），同样长度时偏向最新出现的位置，然后提案其后的内容。布局与 vLLM 的 <code>ngram_gpu</code> 投机器相同：每个位置块先算自己的最佳匹配，再打包成一个整数做归约。</p>
+      </div>
+      <div class="tile">
+        <h4>已完成回复的语料环</h4>
+        <p>请求结束时，把它的回复、再加上提示的最后三个 token（这样回复开头也能被提案），追加进 GPU 上的 token 环形缓冲区，默认容量 1M token（<code>suffix_decoding_corpus_tokens</code>），最旧的回复先被覆盖。每个位置用它前面 2 个和 4 个 token 分别写入两张哈希表。</p>
+      </div>
+    </div>
+    <p>哈希桶每边 8 个槽，槽位按文档号 mod 8 分配，槽内用 <code>atomic_max</code> 保留 <code>(document &lt;&lt; 32 | position)</code> 的最新出现。一次查找最多得到 16 个候选位置。索引只是入口：每个候选还要沿着请求历史向后比真实匹配长度，哈希冲突和已被覆盖文档的旧条目会得到长度 0，直接丢掉，而不会产出错误草稿。</p>
+    <p>投票规则与 SuffixDecoding 一致。按不同匹配长度 <i>L</i> 分组，所有匹配不少于 <i>L</i> 的候选逐步给后续 token 投票；每一步取最高频的下一个 token（平票取最新候选），一条链的分数是各步得票份额之和。最高分的链胜出，分数用整数分数比较，完全平局取更长匹配。语料草稿再和请求内历史草稿比，更长的匹配留下。</p>
+    <div class="fig">
+      <svg viewBox="0 0 920 220" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="后缀投机提案路径示意">
+        <rect x="10" y="30" width="160" height="80" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="90" y="64" text-anchor="middle" font-size="13" font-family="Segoe UI, sans-serif" fill="#9a3412">请求内历史</text>
+        <text x="90" y="86" text-anchor="middle" font-size="11" font-family="Segoe UI, sans-serif" fill="#57534e">最长后缀匹配</text>
+        <rect x="10" y="130" width="160" height="80" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="90" y="164" text-anchor="middle" font-size="13" font-family="Segoe UI, sans-serif" fill="#115e59">语料环 + 哈希</text>
+        <text x="90" y="186" text-anchor="middle" font-size="11" font-family="Segoe UI, sans-serif" fill="#57534e">最多 16 个入口</text>
+        <path d="M170 70 H230" stroke="#1c1917" stroke-width="1.5" marker-end="url(#a)"/>
+        <path d="M170 170 H230" stroke="#1c1917" stroke-width="1.5"/>
+        <rect x="230" y="70" width="170" height="110" rx="6" fill="#fffdf8" stroke="#e7e0d4"/>
+        <text x="315" y="116" text-anchor="middle" font-size="13" font-family="Segoe UI, sans-serif">向后延伸真实长度</text>
+        <text x="315" y="138" text-anchor="middle" font-size="11" font-family="Segoe UI, sans-serif" fill="#57534e">冲突与过期项丢弃</text>
+        <rect x="430" y="70" width="150" height="110" rx="6" fill="#fffdf8" stroke="#e7e0d4"/>
+        <text x="505" y="116" text-anchor="middle" font-size="13" font-family="Segoe UI, sans-serif">按长度投票</text>
+        <text x="505" y="138" text-anchor="middle" font-size="11" font-family="Segoe UI, sans-serif" fill="#57534e">再与自身历史比较</text>
+        <rect x="610" y="70" width="140" height="110" rx="6" fill="#ffedd5" stroke="#c2410c"/>
+        <text x="680" y="116" text-anchor="middle" font-size="13" font-family="Segoe UI, sans-serif" fill="#9a3412">定宽 k 槽草稿</text>
+        <text x="680" y="138" text-anchor="middle" font-size="11" font-family="Segoe UI, sans-serif" fill="#57534e">空槽填最后 token</text>
+        <rect x="780" y="70" width="130" height="110" rx="6" fill="#ccfbf1" stroke="#0f766e"/>
+        <text x="845" y="108" text-anchor="middle" font-size="13" font-family="Segoe UI, sans-serif" fill="#115e59">自适应验证</text>
+        <text x="845" y="130" text-anchor="middle" font-size="11" font-family="Segoe UI, sans-serif" fill="#57534e">按置信度</text>
+        <text x="845" y="148" text-anchor="middle" font-size="11" font-family="Segoe UI, sans-serif" fill="#57534e">裁掉长尾槽</text>
+        <path d="M400 125 H430" stroke="#1c1917" stroke-width="1.5"/>
+        <path d="M580 125 H610" stroke="#1c1917" stroke-width="1.5"/>
+        <path d="M750 125 H780" stroke="#1c1917" stroke-width="1.5"/>
+      </svg>
+    </div>
+    <p class="figcap">图 1. 每一步的提案路径：请求内匹配与语料哈希入口并行，向后核对真实长度后投票，留下定宽草稿，再交给自适应验证决定要核几个槽。</p>
+    <div class="callout teal">为了量化哈希索引相对精确搜索丢了多少接受率，博客回放了 21,299 条 greedy 的 Qwen2.5-1.5B 请求（5.1M 输出 token，含聊天、指令、GSM8K、Spec-Bench、改代码、改写和模板 JSON），按 64 条一批、1M token 语料、<i>k</i>=8。只看请求内历史时平均每步 1.651 个 token；这套实现是 1.937；精确语料搜索加同一套投票是 1.956；Arctic Inference 在 <i>k</i>=8 和 <i>k</i>=24 时分别是 1.923 和 1.948。索引大约只丢掉精确搜索 1% 的接受率，并且与 Arctic 持平。抽查的 1,280 条草稿与这次回放完全一致。</div>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 定宽草稿和自适应验证</h2>
+    <p>草稿永远是 <i>k</i> 个 token。没有匹配的槽用最后一次采样的 token 填上，形状对 CUDA graph 和异步调度保持静态。可是验证这些填充槽是要花算力的，高并发时这就是主要代价。</p>
+    <p>打开 <code>enable_adaptive_verification</code> 后，投机器为每个草稿槽报告一个置信度。置信度在线学习自目标模型真正接受了什么，按草稿来源（自身历史或语料）、匹配长度桶和位置分桶，用带 Laplace 平滑的整数计数器，每 1,024 步减半一次。vLLM 的自适应验证再根据当前 batch 下验证的代价，决定这一批值得核多少槽。低并发时几乎全核；负载上来后裁掉长尾。</p>
+    <p>自适应验证需要注意力后端能用 CUDA graph 重放变长 decode 批次。Hopper 上 FlashAttention 3 可以；更早的 GPU 上 vLLM 的 FlashAttention 2 不行，要用 <code>TRITON_ATTN</code>。</p>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 摄入、张量并行和资源占用</h2>
+    <p>已完成请求在槽位被释放之前的钩子里摄入，被抢占的请求会跳过。每个（文档，块）启动一个 GPU 程序写 token 和索引。程序会重放这一波的放置来算自己的偏移，并跳过同一波里后面文档将会覆盖的位置，因此每个位置只由一个程序写，即使一波写入量超过环的容量，结果也是精确且与顺序无关。默认语料大小下，256 条已完成、各 4,096 token 的回复，摄入耗时 0.57 ms。MRV2 启动时的 kernel 预热之后会重置语料，避免预热请求留在里面。</p>
+    <p>张量并行不需要额外集合通信。每个 rank 按排好的请求 id 顺序摄入；索引插入是与顺序无关的 <code>atomic_max</code>；自适应验证统计是整数计数器。因此每个 TP rank 持有同一份语料，产出同一份草稿。</p>
+    <p>整条路径都在设备上。提案是几次 Triton 启动，没有主机读回：batch 1–256 时 GPU 时间 11–34 µs，1M 和 4M 语料容量下相同。按当前引擎的跑法（草稿器还没有 CUDA graph），4K 上下文大约每步 90 µs，主要是启动开销；128K 上下文、32 个请求时大约 240 µs。</p>
+    <p>默认下语料加索引占 36 MB（4 MB 环形缓冲区 + 32 MB 索引）。此外每个请求的 token 历史也留在 GPU 上，大小是 <code>max_num_seqs × max_model_len × 4</code> 字节，例如 256 × 32K 时是 32 MiB。</p>
+    <div class="callout navy">和 Arctic 的全局树一样，这份语料不分 <code>cache_salt</code> 或 LoRA adapter，所有请求的回复都进同一个环。草稿不会改变输出分布，但接受多少会反映到解码速度上。如果请求之间不允许互相影响，把 <code>suffix_decoding_corpus_tokens</code> 设为 0，只从每个请求自己的历史草稿。另外，带 <code>seed</code> 的采样在共享语料或自适应验证打开时不可复现，因为草稿依赖更早的请求，验证槽数也依赖当前 batch；要可复现，语料容量设 0，并且不要开自适应验证。</div>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 实验怎么做的</h2>
+    <p>对照用的是已发布的 wheel：vLLM v0.34.0 对 v0.33.0。后者是 <code>method="suffix"</code> 仍走 Arctic Inference（V1 runner、异步调度关闭）的最后一个版本。</p>
+    <ul>
+      <li>硬件和模型：NVIDIA L4，每次跑一张卡；Qwen2.5-7B-Instruct 与 Qwen2.5-1.5B-Instruct，bf16。</li>
+      <li>解码：greedy，最多 256 个输出 token；提示来自聊天、指令、数学、改代码和模板 JSON 的固定混合。</li>
+      <li>配置：各用各的默认（Arctic <i>k</i>=24，v0.34.0 <i>k</i>=8）。Arctic 也跑了 <i>k</i>=8，表格取两者较好的结果。自适应验证的跑法使用 <code>TRITON_ATTN</code>。</li>
+      <li>倍数都是相对同一版本、同一注意力后端上的不投机。每个点是一次运行。</li>
+    </ul>
+    <p>除了离线 <code>LLM.generate</code>（并发等于 <code>max_num_seqs</code>），还报告了 <code>vllm serve</code> + <code>vllm bench serve</code> 的在线服务（Qwen2.5-7B，预热之后），以及 VLM 模板报告、RL rollout、多轮聊天、RAG/摘要和长上下文解码这几类负载。</p>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 结果怎么读</h2>
+    <h3>离线吞吐：自适应验证决定高并发是否赚</h3>
+    <p>Qwen2.5-7B 在并发 1 / 8 / 32 / 64 时，不投机（v0.33.0）分别是 17.6、120.2、399.1、684.0 tok/s。Arctic 取 <i>k</i>=24 与 <i>k</i>=8 较好者，是 23.8、154.9、485.9、719.4。新实现默认（不定宽地核完 8 个槽）在低并发还可以，但 32 和 64 并发掉到 326.1 和 390.8，已经明显慢于不投机。加上自适应验证后是 24.6、175.6、510.8、806.8，相对旧实现分别是 1.06×、1.13×、1.05×、1.12×。</p>
+    <p>1.5B 把并发推到 128 和 256 后，差别更清楚。不投机在 256 并发是 4,181 tok/s，Arctic 最好结果是 3,502（相对不投机 0.84×）。新实现默认更差，只有 2,100。加上自适应验证是 5,104，相对不投机 1.22×。博客另给出同一 Triton 后端上 Arctic 在 128 / 256 的 3,604 和 3,844 tok/s，因此新实现在同一后端上是 1.19× 和 1.33×。Triton 本身在这个区间比 FlashAttention 2 快 1.09–1.19×，比较时要把后端效应单独拿出来。</p>
+    <h3>在线服务与按负载拆开</h3>
+    <p>Qwen2.5-7B 在线服务，相对不投机的吞吐：Arctic 在并发 1 / 8 / 32 / 64 是 1.32×、1.37×、1.24×、1.09×；新实现加自适应验证是 1.45×、1.44×、1.35×、1.22×，绝对值上是 Arctic 的 1.10×、1.06×、1.07×、1.13×。单请求的每输出 token 时间从 56 ms 降到 44 ms。代价是单请求中位 TTFT 从无投机的 73 ms 升到 126 ms，大约多一步 decode；博客写明这是 MRV2 上其他投机方法也有的现象。</p>
+    <p>按负载看（除非另注，并发为 32），加自适应验证后：Qwen2.5-VL-3B 的 360 帧摄像头模板 JSON / 配报是 1.64×（Arctic 1.65×，两者绝对值大约 1.02×，博客认为可能是因为 Arctic 也会索引仍在生成的回复）；GSM8K 上 n=8、温度 1 的 RL rollout 是 1.47×，比 Arctic 的 1.16× 多赚一截，正好是同一提示的多条样本会被语料环捕获的场景；多轮 UltraChat 是 1.14×；Spec-Bench 的 RAG 与摘要是 1.16×；24K 提示、并发 3 的长上下文解码是 1.04×，这里不开自适应验证反而到 1.15×，因为低并发时把槽核满更合适。</p>
+    <p>准确性按设计不应改变：草稿由目标模型验证，输出仍遵循目标分布。GSM8K（Qwen2.5-7B，全部 1,319 题，5-shot，greedy）所有配置都在 82.6–83.2%。</p>
+  </section>
+
+  <section class="card" id="s9">
+    <h2>9. 落地可行性</h2>
+    <p>这件事已经在 vLLM v0.34.0 里，不需要草稿模型，也不再依赖 Arctic Inference 包。Python 侧打开方式就是 <code>speculative_config={"method": "suffix"}</code>，<i>k</i> 默认 8。服务场景并发超过大约 8–32 时，应当加上 <code>enable_adaptive_verification: true</code>；Hopper 之前再指定 <code>--attention-backend TRITON_ATTN</code>。</p>
+    <p>资源占用很小：默认语料和索引只有 36 MB，再加一份请求 token 历史。提案路径没有主机同步，和 MRV2 的异步调度兼容，张量并行也不加集合通信。这些都是可以进生产的条件。</p>
+    <p>真正要事先想清楚的是适用范围和两个副作用。它最适合输出会重复的流量；开放闲聊在高并发下要靠自适应验证托底，否则可能更慢。共享语料会让请求之间在速度上互相影响，多租户或 LoRA 隔离场景应把语料容量设为 0。需要可复现 <code>seed</code> 时同样要关掉语料和自适应验证。另外，当前只索引已经结束的回复，像「一批图像同时生成几乎相同的模板报告」这种仍在飞行中的重复，Arctic 能吃到，这边还吃不到，博客把它列为后续工作。</p>
+  </section>
+
+  <section class="card" id="s10">
+    <h2>10. 局限：这些倍数依赖什么假设</h2>
+    <ul>
+      <li>硬件是单张 L4，模型是 Qwen2.5 的 7B 和 1.5B，bf16，greedy，输出最多 256 token。没有在 Hopper / Blackwell 或更大模型上给出对照，也没有报告非 greedy 采样下的接受率变化。</li>
+      <li>高并发数字强烈依赖自适应验证和能跑变长 decode graph 的注意力后端。默认配置在 32 并发以上会慢于不投机，不能直接把博客标题里的加速读成开箱即用。</li>
+      <li>128–256 并发的 1.19–1.33× 是在同一 Triton 后端上比 Arctic；如果把 Triton 相对 FlashAttention 2 的后端增益算进去，对比口径会变。</li>
+      <li>评测负载有意包含改代码、模板 JSON、RL rollout 这类重复结构。换到缺少重复的开放生成，加速会缩小。</li>
+      <li>哈希索引相对精确搜索大约少 1% 接受率；不索引飞行中回复，在高度同步的模板流量上可能让 Arctic 打成平手甚至更好（VLM 模板报告就是这种）。</li>
+      <li>草稿器本身还没有 CUDA graph，4K 上下文下每步大约 90 µs 主要是启动开销。这条开销在更短的 decode 步时间里会更显眼。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s11">
+    <h2>11. 数字速查</h2>
+    <table>
+      <thead>
+        <tr><th>项目</th><th>数字</th><th>口径</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>接受长度（每步 token）</td><td class="num">自身历史 1.651；本实现 1.937；精确搜索 1.956；Arctic k=8 / 24 为 1.923 / 1.948</td><td>21,299 条 Qwen2.5-1.5B greedy，1M 语料，k=8</td></tr>
+        <tr><td>7B 离线 + 自适应验证</td><td class="num">24.6 / 175.6 / 510.8 / 806.8 tok/s</td><td>并发 1 / 8 / 32 / 64，L4，相对 Arctic 1.06–1.13×</td></tr>
+        <tr><td>1.5B、256 并发</td><td class="num">自适应验证 5,104；不投机 4,181；Arctic 3,502；默认 2,100</td><td>同一发布 wheel；相对不投机 1.22× vs Arctic 0.84×</td></tr>
+        <tr><td>在线 7B 相对不投机</td><td class="num">1.45× / 1.44× / 1.35× / 1.22×</td><td>并发 1 / 8 / 32 / 64，加自适应验证</td></tr>
+        <tr><td>单请求 TPOT / TTFT</td><td class="num">56→44 ms；TTFT 73→126 ms</td><td>7B 在线，并发 1；TTFT 变长是 MRV2 投机的共性</td></tr>
+        <tr><td>RL rollout / 模板 VLM</td><td class="num">1.47× / 1.64×（Arctic 为 1.16× / 1.65×）</td><td>相对不投机，并发 32（VLM 为 Qwen2.5-VL-3B）</td></tr>
+        <tr><td>提案时延</td><td class="num">11–34 µs GPU；端到端约 90 µs（4K）/ 240 µs（128K，32 请求）</td><td>草稿器尚未用 CUDA graph</td></tr>
+        <tr><td>默认内存</td><td class="num">语料+索引 36 MB；历史例如 32 MiB（256×32K）</td><td>语料默认 1,048,576 token</td></tr>
+        <tr><td>摄入</td><td class="num">0.57 ms</td><td>256 条已完成、各 4,096 token 的回复，默认语料大小</td></tr>
+        <tr><td>GSM8K 准确率</td><td class="num">82.6–83.2%</td><td>Qwen2.5-7B，1,319 题，5-shot，greedy，各配置</td></tr>
+      </tbody>
+    </table>
+    <p>配置键的默认值：<code>num_speculative_tokens=8</code>，<code>enable_adaptive_verification=false</code>，<code>suffix_decoding_max_tree_depth=24</code>，<code>suffix_decoding_corpus_tokens=1048576</code>。</p>
+  </section>
+
+  <footer>
+    阅读笔记基于 vLLM 官方博客《Suffix Decoding on the GPU: Draft-Model-Free Speculation in vLLM's Model Runner V2》（2026-11-30）及其中引用的 v0.34.0 / v0.33.0 对照。数字均来自博客正文与表格，不包含未给出的推算。分析写于 2026-12-01（Asia/Shanghai）。
+  </footer>
+</div>
+</body>
+</html>
