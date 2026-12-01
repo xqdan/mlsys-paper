@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FlashGPU-sim 论文分析 | 把现代 GPU 异步流水线做成可仿真的模型</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="hero">
+      <div class="badge-row">
+        <span class="badge hot">MICRO 2026 Session 3B</span>
+        <span class="badge">GPU 仿真 · Hopper / Blackwell 异步流水线</span>
+        <span class="badge warn">周期误差相对 ncu，时钟锁定</span>
+        <span class="badge ok">已开源 FlashGPU-Sim</span>
+      </div>
+      <h1>FlashGPU-sim：把现代 GPU 异步流水线做成可仿真的模型</h1>
+      <p class="subtitle">在 GPGPU-Sim 上补上 TMA、mbarrier、wgmma / tcgen05 与分布式共享内存，再用 Triton 抓取前端把当代算子直接送进周期级模拟。它不是新的 Tensor Core，也不是新的注意力加速器。</p>
+      <p class="meta">
+        <strong>论文：</strong>FlashGPU-sim: Enabling GPU Modeling for Modern Architectures and AI Workloads<br />
+        <strong>作者：</strong>Siying Yu、Jingci Liu、Feng Gu、Zhengrong Wang*、Bei Yu（香港中文大学）；Yixun Hong、Guozhi Qiu（浙江大学）；Chenbo Geng、Chen Zhang（上海交通大学）<br />
+        <strong>来源：</strong><a href="https://arxiv.org/abs/2609.15311">arXiv:2609.15311</a> v1（2026-09-14 提交）；MICRO 2026 Session 3B（Design Methodology: Simulation &amp; Performance Modeling）日程确认收录<br />
+        <strong>开源：</strong><a href="https://github.com/FlashGPU-Sim/FlashGPU-Sim">github.com/FlashGPU-Sim/FlashGPU-Sim</a>（默认分支 <code>flash</code>；artifact 另见 <a href="https://doi.org/10.5281/zenodo.21537300">Zenodo 21537300</a>）<br />
+        <strong>笔记：</strong>2026-12-01 读，Asia/Shanghai。只分析文档，不上传 PDF。
+      </p>
+    </header>
+
+    <nav class="toc">
+      <h2>目录</h2>
+      <ol>
+        <li><a href="#s1">一句话结论</a></li>
+        <li><a href="#s2">问题：公开模拟器还停在 Ampere 之前</a></li>
+        <li><a href="#s3">FlashGPU-sim 是什么</a></li>
+        <li><a href="#s4">做法：把异步流水线拆成可校准的部件</a></li>
+        <li><a href="#s5">Triton 前端与多线程仿真</a></li>
+        <li><a href="#s6">实验怎么做的</a></li>
+        <li><a href="#s7">结果怎么读</a></li>
+        <li><a href="#s8">H100 案例：异步解耦比堆 occupancy 更重要</a></li>
+        <li><a href="#s9">局限与落地可行性</a></li>
+        <li><a href="#s10">数字速查</a></li>
+      </ol>
+    </nav>
+
+    <section class="card" id="s1">
+      <h2>1. 一句话结论</h2>
+      <p class="lead">FlashGPU-sim 的判断是：当代高性能 AI kernel 已经把性能押在 TMA、mbarrier 和异步 Tensor Core 组成的生产者–消费者流水线上，而公开的 NVIDIA GPU 模拟器大多还停在 Hopper 之前的执行模型。它不提出新的 GPU 微结构，而是把这些机制的时序和容量用微基准测出来，接到 GPGPU-Sim 上，并用 Triton 抓取前端让编译器生成的算子可以直接重放。评价对象是锁频后的周期数，不是服务框架的墙钟。</p>
+      <div class="kpi">
+        <div>
+          <div class="n">5.24%</div>
+          <div class="k">131 组配置上的周期级 MAPE；覆盖 RTX 5090、H100、B200</div>
+        </div>
+        <div>
+          <div class="n">4.48%–8.12%</div>
+          <div class="k">Fig. 11 四组子图各自的 MAPE；H100 上 FA-3 最高，B200 上 FA-4 为 4.72%</div>
+        </div>
+        <div>
+          <div class="n">7.86×</div>
+          <div class="k">16 个宿主机线程相对单线程的仿真加速；功能输出和模拟周期保持确定</div>
+        </div>
+        <div>
+          <div class="n">约 30%</div>
+          <div class="k">H100 案例里，给 FA-2 加「理想队列」后，532,459 周期降到 372,740，接近 FA-3 的 380,648</div>
+        </div>
+      </div>
+      <div class="callout warn">5.24% 是论文对 131 组配置给出的总体周期 MAPE，对照是 Nsight Compute 的周期，不是端到端 serving 墙钟。RTX 5090 主实验把 SM / 显存时钟锁在 2580 MHz / 14000 MHz；Llama3 层实验另锁到 1.80 GHz，ncu 报出的平均频率是 1.77 GHz；H100 / B200 分别锁在 1.5 GHz 和 1.08 GHz。131 组里既有 Triton 写的 GEMM、FlashAttention 和 Llama3-8B 层，也有官方优化的 FA-2 / FA-3 / FA-4，不要把它读成「已经覆盖 cuBLAS 或完整 8B 推理服务」。</div>
+    </section>
+
+    <section class="card" id="s2">
+      <h2>2. 问题：公开模拟器还停在 Ampere 之前</h2>
+      <p>论文的起点不是又一个算子融合，而是软硬件协同设计已经换了执行模型。Hopper 和 Blackwell 把批量异步搬数、细粒度硬件同步和更强的 Tensor Core 暴露出来；Triton、PyTorch 2、TileLang 以及手写的 FlashAttention 一类 kernel，都按这条流水线来组织数据和计算。只在现有芯片上做 profiling，能看见今天的计数器和时间线，却回答不了「如果把 TMA、同步或 Tensor Core 供给改掉，性能会怎样」——那需要一个可改参数的模型。</p>
+      <p>Fig. 1 在 H100 上对比 FlashAttention-2 和 FlashAttention-3：几何平均加速 1.58×，峰值 1.99×。论文强调，差距主要不是「多叠了几级 overlap」，而是 FA-3 把数据搬移和流水线簿记从做 Tensor Core 计算的 warp 上解耦出去。Fig. 2 把两种结构画清楚：同步流水线里每个 warp 都要同时负责 load、计算和推进；异步、warp 特化的流水线则让 producer warp 发 TMA，consumer warp 专心做矩阵运算，再用细粒度同步对齐阶段。</p>
+      <p>Table I 把公开模拟器的缺口写得很直白。GPGPU-Sim、Multi2Sim、gem5-gpu、MGPUSim、Accel-Sim 以及 Huerta 等人 2025 年的改进，最新公开模型停在 Volta / Kepler / Fermi / GCN3 / Ampere，并且都不支持论文所说的「现代 AI 工作负载路径」。Accel-Sim 和 Huerta 等可以走 SASS 轨迹，但轨迹是在原硬件上录下来的固定指令流。一旦完成时间会反过来改变屏障何时释放、控制流如何走，改架构后再重放这条轨迹，模拟的就不再是改架构后会真正发生的执行。</p>
+    </section>
+
+    <section class="card" id="s3">
+      <h2>3. FlashGPU-sim 是什么</h2>
+      <p>FlashGPU-sim 是一个<strong>执行驱动、周期精确</strong>的开源 GPU 模拟器，在 GPGPU-Sim 的流水线抽象上补上当代异步机制，而不是另起一套 ISA。微结构参数做成配置项，用来跨代校准和做 what-if。它同时保留 PTX 路径，所以不限于某一种编译器前端。</p>
+      <div class="grid-2">
+        <div class="tile">
+          <h4>建模范围</h4>
+          <p>每个 SM 四个子分区，各有调度器和 Tensor Core；SM 级共享 TMA；mbarrier 住在共享内存里，TMA 完成后给对应屏障发信号；GPC 内 SM-to-SM 网络支撑 DSM 和 thread-block cluster。</p>
+        </div>
+        <div class="tile">
+          <h4>校准方式</h4>
+          <p>NVIDIA 公开了 ISA 接口，但没有给出微结构时序。通用机制在 RTX 5090 上测；代际特性在 H100、B200 上测；cluster 和 DSM 另用 H200。</p>
+        </div>
+        <div class="tile">
+          <h4>软件入口</h4>
+          <p>在线模式在真实 GPU 上抓 Triton 编译产物、启动配置和参考输出，生成可单独重放的 harness；离线模式只编译、不执行，不能做 autotune，也没有参考输出。</p>
+        </div>
+        <div class="tile">
+          <h4>和已有笔记的差别</h4>
+          <p>算术行为与已分析的 MMA-Sim / Bit-Accurate MMA 对齐，并在 RTX 5090 上对七种 FP32 累加的 <code>mma.sync</code> 变体做到与硬件逐位一致。它回答的是整条异步流水线的周期行为，不是再写一份 Tensor Core 算术白皮书。</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="card" id="s4">
+      <h2>4. 做法：把异步流水线拆成可校准的部件</h2>
+
+      <h3>4.1 TMA：批量搬数的前端和吞吐上限</h3>
+      <p>TMA 用一条 <code>cp.async.bulk</code> 代替 Ampere 时代按线程算地址、发细粒度拷贝的方式。子分区发出的事务先进入队列；张量模式下描述符从全局内存取出并缓存，请求生成器按多维坐标展开、做越界处理，再把扇区对齐的请求送到存储子系统，并用内部 tracker 关联父事务。全部返回后，TMA 更新对应 mbarrier。</p>
+      <p>关键容量和时序来自 RTX 5090 微基准：同一 warp 稳态发射间隔是 44 周期（<code>T(N) = 1 + 44N</code>，N=1–24）；四个子分区并行发射时，发射跨度从 248 降到 58 周期，互相干扰很小；但并发事务在第 17 个处明显被回压，说明前端最多接纳 16 个活动事务。流水线吞吐呈阶梯：大约每 48 个扇区跳 49 周期，斜率约为 32 B/cycle，和 ncu 给出的每 SM TMA 读带宽上限一致。这个上限是代际相关的，B200 上是 128 B/cycle。8 KiB 传输、1 GiB 工作集时，单 SM 维持 30.816 B/cycle，结合测得的 845.7 周期 DRAM 往返，用 Little’s Law 得到至少 814 个并发请求的跟踪容量下界。越界写不产生额外数据流量；越界读被做成到达 L2、但不向下走 DRAM。RTX 5090 会把全部越界读转发到 L2，H100 会更早过滤一部分，论文认为精细复现对周期精度帮助很小，因此做了简化。</p>
+
+      <h3>4.2 mbarrier：完成可见性是量化的</h3>
+      <p>mbarrier 住在共享内存，既接受线程到达，也接受 TMA 完成。Table II 在屏障状态固定时测 RTX 5090：<code>test wait</code> 和无权 hint 的 <code>try wait</code> 都是 42 周期得到谓词，与屏障是否已经完成无关；带 hint 且屏障已完成时，哪怕 hint 为 0，也走 150 周期的 sleep 路径；屏障未完成时，挂起时间按 2 的幂分档。因为完成可能落在两次轮询之间，观察到的完成时间会被量化成阶梯——这也解释了 TMA 完成时间曲线的台阶。</p>
+
+      <h3>4.3 Tensor Core：同步 MMA 已经吃不满，异步路径才对得上峰值</h3>
+      <p><code>mma.sync</code> 在 RTX 5090 上按链长回归测出发射间隔和执行延迟。Table III 里，FP16/BF16/TF32 大形状的执行延迟约 34.4–34.5 周期，INT8 约 27.0 周期；大形状能接近理论吞吐，小形状因为同样的发射间隔却做更少运算，效率掉到大约一半。把同样的时序放大到全芯片后，Table V 里浮点满吞吐形状的模拟器达到理论峰值的 91%–97%，硬件约 98%。INT8 的 M16N8K32 差距更大：硬件 98.66%，模拟器 85.07%。</p>
+      <p>更关键的观察是：<code>mma.sync</code> 已经吃不满新数据中心 GPU 的 Tensor Core。密集 FP16、FP32 累加时，饱和吞吐大约只有理论每周期吞吐的 66%（H100）和 25%（B200）。Hopper 的 <code>wgmma</code> 和 Blackwell 的 <code>tcgen05</code>+TMEM 共用一套按数据类型折算的每 SM 服务率：论文把 FP16 设成 H100 上 4096 FLOP/SM/cycle、B200 上 8192 FLOP/SM/cycle，同一 SM 上并发张量运算共享这个上限。H100 上还能看到 <code>wgmma</code> 与 softmax 重叠时变慢，论文把它建模成与操作数收集器共享的寄存器带宽争用，并以此解释 Blackwell 把累加器放到 TMEM 的动机。</p>
+
+      <h3>4.4 DSM：GPC 内共享，但不把空闲带宽分给邻居</h3>
+      <p>Thread-block cluster 让一组 CTA 共驻同一 GPC。FlashGPU-sim 按 NVIDIA DSM 专利搭建 intra-GPC 结构：GX0 / GX1 两套交换平面，每条链路 32 B/cycle。H200 上远程 load / store / TMA put 都能维持大约 20–21 B/cycle/SM；六个 SM 对四条链路，<code>4×32/6≈21.3</code> B/SM/cycle，和测量一致。单 SM 在邻居空闲时仍接近这个速率，说明空闲容量不会再分配，于是模拟器把每个 SM 限制在一条链路速率的三分之二。双向和反向流的争用也被单独建模：互访时读吞吐下降 23%，store / TMA-put 只降 4%–5%，因为远程 load 的回程更重。</p>
+    </section>
+
+    <section class="card" id="s5">
+      <h2>5. Triton 前端与多线程仿真</h2>
+      <p>PTX 和真实 SASS 之间的差别会明显影响性能预测。论文的实验判断是：对延迟隐藏能力不强的 kernel，<strong>指令重排的影响远大于指令条数变少</strong>。FlashGPU-sim 因此在仿真前做静态 PTX 重排：建依赖图，按估计延迟和流水线可用性调度就绪指令。受控的 FA-4 实验里，两个小配置在关闭重排时周期误差超过 40%，打开后落到大约 6%。另一组消融里，去掉编译器会删掉的寄存器 pack，warp 指令数少 8.84%，模拟周期只少 2.19%。RTX 5090 上的 GEMM 因为驻留 warp 和 CTA 多，对 PTX 顺序更不敏感；FA-2 到 FA-4 这类高度流水线、CTA 并发更少的 kernel，局部调度一旦错位，就会拖慢同步和生产者–消费者交接。</p>
+      <p>存储子系统方面，用 IPOLY 哈希并下调哈希输入位，以复现跨子分区的流量分布；SM 到 crossbar 的端口服务率按架构配置，RTX 5090 是 32 B/cycle，B200 是 128 B/cycle。</p>
+      <p>多线程按 SM 划分 OpenMP 并行；一旦启用 cluster，共享 DSM 的状态把并行粒度改到 GPC。为了在不大加同步的前提下保持周期确定性，SM / GPC 并发执行，互连和存储顺序推进，cluster 模式下 DSM 结构每个周期每个 GPC 只前进一步，再用确定性 crossbar 仲裁。16 线程时，六个 inference GEMM 的聚合加速是 7.86×，文中把它写成「一小时的单线程仿真大约变成 7.6 分钟」。功能输出和性能模拟周期在重复运行和不同线程数下保持稳定。</p>
+      <p>Triton 前端默认走在线抓取：在 <code>kernel load end</code> 拿到 PTX / CUBIN 和元数据，在 launch 前后记录标量和张量，并把被改写的张量当作参考输出。Harness 用 fatbinary 重放，并假定运行时参数和 PTX 参数一一对应。Autotune 的 kernel 要等 Triton 选好并缓存配置后再打开 tracker、再调用一次。离线模式把调用改到 <code>triton.compile</code>，必须指定目标架构，也不能捕获参考输出或做 autotune。</p>
+    </section>
+
+    <section class="card" id="s6">
+      <h2>6. 实验怎么做的</h2>
+      <p>主验证平台是 RTX 5090：170 个 SM、32 GB GDDR7、512-bit、峰值 1792 GB/s、96 MB L2。补充平台是 H100、H200 和 B200。5090 上的 AI 工作负载用 Triton 实现，并由文中的抓取框架捕获，tile 大小交给 Triton autotuner。仿真跑在 Intel Core i9-14900K、64 GB DDR5 上；多线程加速实验改用 AMD EPYC 9115。硬件周期来自 ncu，主指标是相对模拟周期的 MAPE。</p>
+      <ul>
+        <li><strong>原语：</strong>TMA 带宽从 1 扫到 170 个 SM；<code>mma.sync</code> 吞吐把第三节的发射间隔实验扩到全部 170 个 SM；DSM 与独立的 H200 探测对照。</li>
+        <li><strong>RTX 5090 上的 kernel：</strong>Triton GEMM 用 DeepBench 的推理和训练形状，10 组推理 + 30 组训练；Triton FlashAttention 来自 FA-2 基准，15 组，覆盖 d=64 / 128、序列 512–4096、causal 与 non-causal。</li>
+        <li><strong>层实验：</strong>Llama3-8B 的 prefill（batch 2，序列 128）和 decode（batch 256，query 长度 1，KV 长度 128），标准 4096 隐藏维、128 维头、14336 中间层，GQA 为 32 个 query 头、8 个 KV 头。残差加到前一个 GEMM 里。整条路径用 Triton 实现，并与 PyTorch 参考输出做功能对照。</li>
+        <li><strong>数据中心卡：</strong>H100 上各 16 组官方 FA-2 / FA-3，B200 上 28 组官方 FA-4，分别走 <code>mma.sync</code>+<code>cp.async</code>、<code>wgmma</code>+TMA、<code>tcgen05</code>+TMEM+TMA。</li>
+      </ul>
+    </section>
+
+    <section class="card" id="s7">
+      <h2>7. 结果怎么读</h2>
+      <h3>原语对得上大趋势，但不是每个点都贴得很紧</h3>
+      <p>Fig. 9 里，硬件 DRAM 带宽大约按 29 GB/s/SM 线性上升，约 80 个 SM 时饱和在 1580 GB/s；模拟器线性段是 23.7 GB/s/SM，饱和在 1682 GB/s，比硬件高约 6%。L2 单 SM 硬件 76 GB/s、模拟 81 GB/s，满芯片分别是 5.4 TB/s 和 5.0 TB/s。主要偏离出现在 20–80 个 SM：硬件会先平台一段时间再继续爬升。DSM 的 Table VI 里，延迟类指标相差 3.0%–7.8%；双向和混合流量大多在 10% 以内，单向远程 load / store 大约差 11%；TMA peer-copy 从 2 个 SM 扩到 16 个 SM 接近线性，四点中有三点误差低于 4%，最大 6.9%。</p>
+      <h3>55 个 Triton kernel 的合在一起是 4.8%，不是每个形状都在 10% 以内</h3>
+      <p>Table VII：GEMM 的 MAPE 是 4.6%，FlashAttention 是 5.0%，合在一起 4.8%。40 组 GEMM 里 34 组、15 组 FlashAttention 里 14 组的周期差小于 10%，也就是 55 组里 48 组。访存流量各类别偏差不超过 1.5%；occupancy 除 GEMM 推理的 +5.6% 外，都在 1.5% 以内。训练子集里最大误差到 16.4%（N=32 的那一组），9 组里只有 6 组小于 10%。偏差（bias）在 GEMM 上偏负（−2.7%），在 FlashAttention 上偏正（+3.4%）。</p>
+      <h3>Llama3-8B 层实验更稳，但上下文很短</h3>
+      <p>Table VIII：prefill 总周期差 −3.9%，decode −3.8%；16 次 launch 的 MAPE 是 3.5%，按周期加权是 3.9%。单 kernel 里 SwiGLU 偏差最大（prefill −8.9%，decode −7.2%），FFN up/gate 约 −4.8% 到 −4.9%。这是单层、短序列（prefill 128，decode 的 KV 也是 128）的周期对照，不是完整模型、长上下文或带 KV cache 管理的 serving 数字。</p>
+      <h3>跨代的 131 组，H100 上的 FA-3 是最松的一组</h3>
+      <p>Fig. 11：RTX 5090 上 71 组（Triton GEMM + FA + Llama3）MAPE 4.48%；H100 FA-2 的 16 组是 6.68%（11/16 小于 10%）；H100 FA-3 的 16 组是 8.12%（10/16 小于 10%）；B200 FA-4 的 28 组是 4.72%，且全部小于 10%。71+16+16+28=131，和摘要里的总体 5.24% 对得上。官方优化、异步更深的 FA-3，反而是四组里最不容易贴准的。</p>
+    </section>
+
+    <section class="card" id="s8">
+      <h2>8. H100 案例：异步解耦比堆 occupancy 更重要</h2>
+      <p>在已经校准过的 H100 模型上，论文复现了第二节的 FA-2 / FA-3 对比，并聚焦较小的 forward 配置做微结构实验。Fig. 13 称平均执行时间误差低于 5%，最大 13%，同时保住了跨 shape 的性能趋势。</p>
+      <p>Table IX 选的代表例是 B64、H16、S512、D128、causal。FA-2 和 FA-3 的 occupancy 接近（16.46% vs 18.77%），但 FA-2 依赖细粒度同步指令：20.97M 条 <code>mma.sync</code>、1.57M 条 <code>cp.async</code>、6.55M 条 <code>ldmatrix</code>，总 warp 指令 93.23M。FA-3 则是 0.573M 条 <code>wgmma</code>、2.3K 条 TMA / <code>cp.async.bulk</code>、0.262M 条 <code>stmatrix</code>，总指令 69.76M。FA-2 的主导停顿是 MMAPipeThrottle（41.1%）；把资源限制放宽、把 FA-2 从 2 个 CTA/SM 提高到 3 个之后，运行时间并不改善。论文据此认为：当前端依赖链和长 MMA 延迟打架时，再堆 occupancy 换不来更高的 Tensor 利用率。</p>
+      <p>他们接着做了 FA-2-async：在 MMA 和数据搬移的发射与功能单元执行之间插入一条<strong>理想队列</strong>，进一步把前端发射和后端执行解开。周期从 532,459 降到 372,740（约 30%），已经接近 FA-3 的 380,648，而峰值算力没有改。这是模拟器里的 what-if，不是一条已经实现的 ISA 扩展。它要说明的是：矩阵负载变大之后，粗粒度解耦和异步执行本身就很值钱；Hopper 把 <code>wgmma</code> 和 TMA 做成 ISA 和编程模型里的粗粒度异步原语，是在硬件上把这件事固定下来。</p>
+    </section>
+
+    <section class="card" id="s9">
+      <h2>9. 局限与落地可行性</h2>
+      <ul>
+        <li><strong>周期精度是锁频、对 ncu 的 MAPE，不是服务墙钟。</strong>主数字都建立在固定 SM / 显存频率上。换到未锁频、多进程争用、或 vLLM / SGLang 那种启动和调度开销占显著比例的路径，不能直接沿用 5.24%。</li>
+        <li><strong>验证负载仍然偏「单 kernel / 单层」。</strong>DeepBench GEMM、FA-2 基准里的 15 组注意力、以及 KV=128 的 Llama3-8B 单层，足以锻炼 TMA 和 MMA 流水线，但覆盖不了长上下文、跨层 KV 管理、通信重叠或多 GPU。结论里也把接 gem5 存储子系统、以及带 NVLink 的多 GPU 写成正在进行的工作。</li>
+        <li><strong>PTX 重排是在补编译器后端，不是复现 SASS。</strong>模拟器解释的是 PTX。重排能把部分 FA-4 小配置从 &gt;40% 拉回约 6%，但它用的是估计延迟，不是 NVIDIA 后端调度器。对 CTA 并发少、高度依赖异步交接的 kernel，这个缺口仍然会变成周期误差——H100 上 FA-3 的 8.12% MAPE、只有 10/16 落在 10% 以内，和这一点是同一方向。</li>
+        <li><strong>若干关键容量是下界或简化，不是官方文档。</strong>TMA 跟踪容量「至少 814」、OOB 读统一做到 L2、DSM 不把空闲带宽分给邻居，都来自微基准和专利推断。TMA DRAM 线性段（23.7 vs 29 GB/s/SM）和饱和点（1682 vs 1580 GB/s）方向还不一致；单向 DSM 大约 11% 的偏差、INT8 满吞吐形状 85% vs 99%，说明存储和计算两侧都还有贴不紧的地方。用它做「改一个队列深度会怎样」是合适的；用它做绝对带宽认账，要先看对应子图。</li>
+        <li><strong>FA-2-async 的 30% 是理想队列，不是可落地的 RTL 改动。</strong>它说明解耦有效，但不能把它读成「在 FA-2 上加一个队列就能在硅片上追上 FA-3」。</li>
+        <li><strong>算术模型和 Bit-Accurate MMA 是互补，不是重复。</strong>文中七种 <code>mma.sync</code> 变体在 RTX 5090 上与硬件逐位一致，并显式对齐 MMA-Sim。仓库里已有 <code>arch/BitAccurateMMA_论文分析.html</code>。FlashGPU-sim 把这套算术嵌进可运行的 SM 流水线，并补上 <code>wgmma</code> / <code>tcgen05</code> 的吞吐与干扰模型，并不替代 MMA-Sim 那份跨代白盒算术。</li>
+        <li><strong>落地条件已经比较具体。</strong>代码和 artifact 是公开的：GitHub 仓库 <a href="https://github.com/FlashGPU-Sim/FlashGPU-Sim">FlashGPU-Sim/FlashGPU-Sim</a> 默认分支为 <code>flash</code>，Zenodo 提供可复现包。附录要求 CUDA 12.8、C++17、OpenMP、Python 3.12，以及 PyTorch 2.9.0 / Triton 3.5.0 等 pinned 依赖；完整复现建议 16 逻辑核、64 GB 内存，新鲜硬件测量需要 RTX 5090，并可能用到 sudo 锁频和 ncu 性能计数器权限。无 GPU 时可以用准备好的 traces 复现吞吐和 AI 工作负载仿真。仓库 license 在 GitHub 上标成 Other / 无标准 SPDX，使用前需要自己读仓库里的许可文件。它适合做现代 NVIDIA GPU 上的 kernel 级协同设计；它不能替代工业内部模拟器，也不覆盖 AMD、以及尚未写入模型的下一代接口。</li>
+      </ul>
+      <div class="callout teal">和已有笔记的分工可以这样看：<code>arch/BitAccurateMMA_论文分析.html</code> 把 Tensor Core / Matrix Core 的算术做成可执行的白盒模型；<code>arch/BetterCallSoL_论文分析.html</code> 讨论在 SM 里加 Sea-of-LUTs；<code>arch/SnakeCharmer_论文分析.html</code> 做的是硬件预取后端；<code>arch/Gossamer_论文分析.html</code>、<code>arch/AMMA_论文分析.html</code>、<code>arch/VOXEL_论文分析.html</code> 走注意力压缩或 3D / 近存加速器。仓库 <code>simulator/</code> 下已有 Charon 与 AccelForge 笔记，分别对应其他模拟器 / 框架，并不覆盖 Hopper / Blackwell 的 TMA–mbarrier–异步 MMA 执行模型。这篇笔记放在 <code>simulator/FlashGPU-sim_论文分析.html</code>。PIM、NoC 和用 AI 做 EDA 的跟踪不在范围内。</div>
+    </section>
+
+    <section class="card" id="s10">
+      <h2>10. 数字速查</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>数字</th>
+            <th>含义</th>
+            <th>怎么读</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>5.24%</td>
+            <td>131 组配置的总体周期 MAPE</td>
+            <td>RTX 5090 + H100 + B200，对照 ncu 周期；不是 serving 墙钟</td>
+          </tr>
+          <tr>
+            <td>4.48% / 6.68% / 8.12% / 4.72%</td>
+            <td>Fig. 11 四组：5090 71 组、H100 FA-2 16 组、H100 FA-3 16 组、B200 FA-4 28 组</td>
+            <td>FA-3 最松（10/16 小于 10%）；FA-4 全部小于 10%</td>
+          </tr>
+          <tr>
+            <td>4.6% / 5.0% / 4.8%</td>
+            <td>5090 上 Triton GEMM、FlashAttention、两者合计的 MAPE</td>
+            <td>40+15=55 组里 48 组周期差 &lt;10%；训练 GEMM 最大误差 16.4%</td>
+          </tr>
+          <tr>
+            <td>−3.9% / −3.8%</td>
+            <td>Llama3-8B 单层 prefill / decode 的总周期差</td>
+            <td>16 次 launch 的 MAPE 3.5%，加权 3.9%；prefill 序列 128，decode KV=128</td>
+          </tr>
+          <tr>
+            <td>1.58× / 1.99×</td>
+            <td>H100 上 FA-3 相对 FA-2 的几何平均 / 峰值加速</td>
+            <td>Fig. 1 的硬件 profiling，用来说明执行结构，不是模拟器误差</td>
+          </tr>
+          <tr>
+            <td>44 周期 / 16 事务 / 32 B/cycle</td>
+            <td>5090 上 TMA 稳态发射间隔、前端接纳上限、每 SM 读带宽</td>
+            <td>B200 的每 SM 读带宽是 128 B/cycle</td>
+          </tr>
+          <tr>
+            <td>1580 vs 1682 GB/s</td>
+            <td>TMA DRAM 满芯片饱和：硬件 vs 模拟</td>
+            <td>线性段反而是 29 vs 23.7 GB/s/SM；模拟器高估饱和、低估单 SM 斜率</td>
+          </tr>
+          <tr>
+            <td>42 / 150 周期</td>
+            <td>5090 上 mbarrier：test / 无权 hint 的 try-wait vs 带 hint 且已完成</td>
+            <td>未完成时挂起按 2 的幂分档；完成可见性被轮询量化</td>
+          </tr>
+          <tr>
+            <td>66% / 25%</td>
+            <td><code>mma.sync</code> 在 H100 / B200 上相对理论每周期吞吐的饱和比例（FP16，FP32 累加）</td>
+            <td>这是换 <code>wgmma</code> / <code>tcgen05</code> 的动机，不是模拟误差</td>
+          </tr>
+          <tr>
+            <td>91%–97% vs 约 98%</td>
+            <td>5090 上满吞吐浮点形状：模拟器 vs 硬件相对理论峰值</td>
+            <td>INT8 M16N8K32 是 85.07% vs 98.66%，这条更松</td>
+          </tr>
+          <tr>
+            <td>4096 / 8192 FLOP/SM/cycle</td>
+            <td>论文为 H100 / B200 配置的 FP16 异步张量服务率</td>
+            <td>同一 SM 上并发张量运算共享该上限</td>
+          </tr>
+          <tr>
+            <td>约 20–21 B/cycle/SM</td>
+            <td>H200 上远程 load / store / TMA put 的单向 DSM 速率</td>
+            <td>与 <code>4×32/6≈21.3</code> 的拓扑估算一致；空闲带宽不分配给邻居</td>
+          </tr>
+          <tr>
+            <td>7.86×</td>
+            <td>16 个宿主机线程相对单线程的聚合加速</td>
+            <td>六个 inference GEMM；2/4/8 线程分别是 1.80× / 3.35× / 5.53×。文称 1 小时约变为 7.6 分钟</td>
+          </tr>
+          <tr>
+            <td>532,459 → 372,740 vs 380,648</td>
+            <td>H100 代表例：FA-2、FA-2-async、FA-3 的周期</td>
+            <td>FA-2-async 是理想队列 what-if，约 30%，不是已实现的硬件</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <footer>
+      依据 arXiv:2609.15311v1（2026-09-14 提交；MICRO 2026 Session 3B；2026-12-01 读，Asia/Shanghai）。5.24% 等周期数字来自锁频后与 Nsight Compute 的对照，不是端到端服务墙钟。开源仓库为 https://github.com/FlashGPU-Sim/FlashGPU-Sim，artifact 见 Zenodo 21537300。未上传论文 PDF。本页是分析笔记，不代表论文作者立场。
+    </footer>
+  </div>
+</body>
+</html>
