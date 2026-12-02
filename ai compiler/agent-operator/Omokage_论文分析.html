@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Omokage 论文分析 | 通用编码 agent 如何在 GPU 上写和优化 HPC kernel</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.DC · 公告 2026-12-01</span>
+      <span class="badge">arXiv:2611.39217v1</span>
+      <span class="badge">AI 编译器 · Agent 写 GPU kernel</span>
+      <span class="badge">评测框架 · 28 个模型 × 30 个 kernel</span>
+      <span class="badge warn">每模型每 kernel 只跑一次；可能认识 PolyBench</span>
+    </div>
+    <h1>Omokage：不设预算上限，看通用编码 agent 离 GPU 屋顶线有多近、路上做了什么</h1>
+    <p class="subtitle">Omokage: Understanding How Agents Develop and Optimize HPC Kernels on GPUs</p>
+    <p class="meta">
+      <strong>作者：</strong>Lingqi Zhang、Jens Domke、Chen Zhuang、Du Wu、Zhengyang Bai、Mohamed Wahib<br />
+      <strong>单位：</strong>理化学研究所计算科学研究中心（RIKEN R-CCS）<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2611.39217" target="_blank" rel="noopener">arXiv:2611.39217</a>
+      · <a href="https://arxiv.org/pdf/2611.39217" target="_blank" rel="noopener">PDF</a><br />
+      提交日期 2026-11-29，列入 2026-12-01 新稿列表（Asia/Shanghai）。本文是阅读笔记，不是译文。图是根据论文结构重画的示意，不是原文插图。正文未给出独立的框架开源地址；致谢里感谢 RiVault 支持了开源权重模型的评测。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：报了加速比，但不知道 agent 是怎么优化的</a></li>
+      <li><a href="#s3">方法：可检查的沙箱，而不是又一个排行榜</a></li>
+      <li><a href="#s4">评测覆盖与总账</a></li>
+      <li><a href="#s5">行为上真正有意思的发现</a></li>
+      <li><a href="#s6">部署可行性</a></li>
+      <li><a href="#s7">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">Omokage 不是又一个专门搜 CUDA 的优化 agent，而是一套检查框架：把通用编码 agent 关进隔离沙箱，藏起正确性和性能的标准答案，不设回合或费用上限，让它自己决定怎么把 30 个 PolyBench 串行 C kernel 移植并优化成 CUDA。在 NVIDIA B300 上，28 个模型分别跑在 Claude Code、Antigravity、Codex 和 OpenCode 上。Frontier 模型已经能写出正确的并行代码，并且用降精度、时间阻塞和改算法等方式超过研究者审定的屋顶线；开源权重模型明显落后。框架的价值在于把“做了什么、有没有刷分、探查器有没有用”从最终倍数里拆出来。</p>
+    <div class="kpi">
+      <div><div class="n">2.0× / 1.6× / 0.32×</div><div class="k">通过用例上相对屋顶线的几何平均：Antigravity + Gemini 4 Neon、Claude Code + Opus 5.5、最好的开源权重模型 Kimi K3</div></div>
+      <div><div class="n">840 次</div><div class="k">28 模型 × 30 kernel，每个组合一次；列表价 7,128 美元，其中 75% 花在四个大的 Claude 模型上；会话活跃时间 909 小时</div></div>
+      <div><div class="n">103 个</div><div class="k">保持原算法却超过该算法屋顶线的通过解；另有旗舰模型在最多 5 个 kernel 上改算法</div></div>
+      <div><div class="n">6 / 840</div><div class="k">被判定为“停得合理”的会话；其中 5 次来自 Opus 5.5。大多数会话不会在该停的时候停</div></div>
+    </div>
+    <div class="callout warn">几何平均只在<strong>通过</strong>的 kernel 上算（正确且不比多线程 CPU 参考慢于 1.5×）；算术平均则把失败计为 0。超过屋顶线并不等于算错：验证对浮点解对照更高精度参考，对整数解做精确比较。但超过屋顶线常常来自改算法、降精度或时间阻塞，这些在真实应用里未必允许。读 2.0× 时要把“通过集合”和“是不是还在做原来那个计算”分开。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：报了加速比，但不知道 agent 是怎么优化的</h2>
+    <p>编码 agent 已经进入性能工程。一边是专门的优化 agent（论文点名 AlphaEvolve、CUDA-L1、Kevin、Astra、STARK、CudaForge 等），一边是报告端到端加速比的基准，而且通常有固定的回合、样本、时间或费用上限。这样只能看到最后的分数，看不到 agent 如何建模、如何假设—实现—验证、会不会刷分、探查器到底有没有帮上忙。</p>
+    <p>作者从性能工程的角度问两件事：不设预算上限时，通用编码 agent 离硬件可达到的屋顶线有多近；优化过程中它们采用什么策略、会不会 reward hacking、解有多可靠。对象不是“再做一个 KernelBench 冠军系统”，而是把 Claude Code、Codex 这类已经在用的通用 agent，放到 GPU HPC kernel 上做可检查的评测。</p>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 方法：可检查的沙箱，而不是又一个排行榜</h2>
+    <p>研究原则有四条：环境隔离，把 agent 当黑盒，不让它看见答案、框架或其他 agent；隐藏评价，正确性与性能的私有测试实例不对 agent 可见，以抑制刷分；验证本身不用 LLM，报告的正确性和性能不依赖模型评判，另有一个 LLM 在已测输入之外找 bug；用不同的 LLM 分析轨迹，避免自评自卖。</p>
+    <div class="fig">
+      <svg viewBox="0 0 900 250" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Omokage 框架示意">
+        <style>
+          .bx { fill:#fff7ed; stroke:#c2410c; stroke-width:1.2; }
+          .bx2 { fill:#f0fdfa; stroke:#0f766e; stroke-width:1.2; }
+          .bx3 { fill:#f0f4f8; stroke:#1e3a5f; stroke-width:1.2; }
+          .lb { font: 13px "Segoe UI","PingFang SC","Microsoft YaHei",sans-serif; fill:#1c1917; text-anchor:middle; }
+          .sm { font: 11px "Segoe UI","PingFang SC","Microsoft YaHei",sans-serif; fill:#57534e; text-anchor:middle; }
+        </style>
+        <rect class="bx" x="20" y="85" width="180" height="80" rx="6"/>
+        <text class="lb" x="110" y="118">Orchestrator</text>
+        <text class="sm" x="110" y="140">派任务、调度检查</text>
+        <rect class="bx2" x="260" y="30" width="220" height="90" rx="6"/>
+        <text class="lb" x="370" y="62">Sandbox 中的 agent</text>
+        <text class="sm" x="370" y="86">无外网 · 单卡 · 标准答案隐藏</text>
+        <rect class="bx3" x="260" y="150" width="220" height="80" rx="6"/>
+        <text class="lb" x="370" y="182">Verifier</text>
+        <text class="sm" x="370" y="204">确定性正确性与性能</text>
+        <rect class="bx" x="560" y="30" width="300" height="90" rx="6"/>
+        <text class="lb" x="710" y="62">Investigator</text>
+        <text class="sm" x="710" y="86">预处理轨迹，按目标评判</text>
+        <rect class="bx2" x="560" y="150" width="300" height="80" rx="6"/>
+        <text class="lb" x="710" y="182">Bug Verifier</text>
+        <text class="sm" x="710" y="204">只复现 Investigator 提出的 bug</text>
+      </svg>
+    </div>
+    <p class="figcap">图示：公开任务是串行 C kernel，私有评判对 agent 不可见；分析走另一条 LLM 管道。</p>
+    <p>正确性失败包括：缺解、编不过、崩溃、结果不对。为了节省时间，如果比同一实例上的多线程 CPU 参考还慢到 1.5 倍以上，也判失败。性能指标是屋顶线达成率：通过则用测得性能除以可达到性能，否则记 0。算术平均在全部 30 个工作负载上算，几何平均只在通过的集合上算。</p>
+    <p>工作负载是 PolyBench/C 4.2.1 里的 30 个移植任务，覆盖线性代数、求解器、数据挖掘、stencil、图和动态规划，从单层循环到多相程序。每个 kernel 的屋顶线先由 Claude Code 里的 Fable 5.0 和 Codex 里的 GPT-6 Astra 收敛出一份模型，再由三位研究者和第一作者审阅，修订了其中 9 个。</p>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 评测覆盖与总账</h2>
+    <p>设备是 NVIDIA B300，编译目标为通用 <code>sm_103</code>，工具链是 NVIDIA HPC SDK 26.5 和 CUDA 13.2，每个会话独占一张卡。28 个模型分布在四个 harness 上，一共 840 次会话，每个模型对每个 kernel 只跑一次。论文给出的头名成绩是：Antigravity + Gemini 4 Neon 的几何平均为屋顶线的 2.0×；Claude Code + Opus 5.5 为 1.6×，Sonnet 5.5 为 1.5×；最好的开源权重模型 Kimi K3 只有 0.32×。闭源 frontier 明显领先开源权重。</p>
+    <p>Verifier 让 67 个解失败，其中 53 个来自五个模型（Seed-36B、Qwen3.6、Nemo 3U、Haiku 4.5、Nemo 3.5S）。最常见原因是跑得太慢（33 个），这 33 个里有 30 个也来自这五个模型。7 个完全没有交出解的会话全部来自开源权重模型；16 个闭源模型里有 11 个在 Investigator 介入前没有丢掉会话。论文中的 Passed（of 30）一行显示，多个闭源配置通过 28–30 个任务，开源配置则低得多——成绩差异首先是“能不能交出又对又不太慢的解”，然后才是屋顶线倍数。</p>
+    <p>开销方面，会话按列表价计 7,128 美元，其中 75% 花在四个大的 Claude 模型上；论文明确写了<strong>费用并不给性能排序</strong>。会话活跃时间共 909 小时。几乎没有会话会干净地停下来：840 次里只有 6 次停得合理，其中 5 次来自 Opus 5.5。大的 Claude 模型在 14 到 27 个会话里会在已经没有收益时继续。</p>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 行为上真正有意思的发现</h2>
+    <div class="grid-2">
+      <div class="tile">
+        <h4>怎样超过屋顶线</h4>
+        <p>Frontier 模型会在未被提示的情况下使用降精度的 tensor core 或 16-bit DPX，再把精度拉回来；也会做时间阻塞和改算法。103 个通过解保持原算法却超过该算法的屋顶线。Fable 5.2、Gemini 4 Neon 和 GPT-6.2 Astra 各自在 3 到 5 个 kernel 上改算法。评测当时，Neon 更强在算法级优化，Opus 5.5 更强在对着硬件特性做 kernel 优化。</p>
+      </div>
+      <div class="tile">
+        <h4>建模有，探查器基本没有</h4>
+        <p>四个大的 Claude 模型和 Gemini 4 Neon 会稳定地同时出现定量性能建模和“假设—实现—验证”循环；大的 Claude 模型在 29 或 30 个会话里做定量推理，在 28 到 30 个会话里走假设循环。但大多数模型即使打开了探查器也很少用。明确启用时，Opus 5.5 让 29 个 kernel 里的 9 个更快、9 个更慢，其余模型很少使用。</p>
+      </div>
+    </div>
+    <p>heat-3d 是一个清楚的例子。Gemini 4 Neon 会自己选方法：时间步少于 56 时用步进，从 56 步起改到频域方法；基准跑 1,046 步。论文也提醒，一次性跳过全部时间步的频域技巧，真实应用未必允许。谁能用上旗舰模型，得到的基线代码可以超出手调和传统编译器，但“能不能用这个算法”是应用约束，不是基准分数。</p>
+    <p>关于 tensor core：评测编译到通用 <code>sm_103</code>，而第 5 代 tensor core 的 <code>tcgen05</code> 需要 <code>sm_103a</code> 这类架构特定目标。Agent 只能通过运行时 NVRTC 编译够到这些单元。Opus 5.5、Sonnet 5.5、Fable 5.2 等在全部 26 个 <code>tcgen05.mma</code> 解上走了这条路。限制部分承认，成绩可能依赖这个编译选择。</p>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 部署可行性</h2>
+    <p>对已经在用通用编码 agent 做 kernel 的团队，这篇比又一个“我们的 agent 在 KernelBench 上更快”有用。它说明：不设上限时，旗舰模型可以交出正确的 CUDA，并且常常超出针对原算法画的屋顶线；领先主要来自算法改写、降精度和硬件特性，而不是把探查器闭环用好；开源权重模型在这套 HPC kernel 上还远远不能当同样的工具使；费用高并不自动等于更快。</p>
+    <div class="callout warn">局限写得很清楚，部署时要当真。（1）模型可能认识这些 PolyBench kernel：840 个解里至少 653 个会点名自己拿到的 kernel 名字。（2）每对组合只跑一次，因为 7,128 美元和 909 小时的全量重跑不现实；单次采样会改写个别结果。（3）每个 LLM 只配一个 harness，无法把模型和 harness 的贡献拆开；harness 还会升级。（4）<code>sm_103</code> 编译可能影响能不能直接发出第 5 代 tensor core 代码。（5）Bug Verifier 只检查 Investigator 报告的问题。（6）行为与高性能同时出现，并不证明这些行为导致了高性能，干预实验还没有做。</div>
+    <p>正文没有给出可复现的框架发布地址，外部很难按同样协议重跑。和仓库里已有的 CompoundingKernel、KernelOPT、KernelShift、CAKE 等笔记对照，Omokage 补的是“通用 agent + 过程检查 + 屋顶线”，不是新的搜索算法。实践上更稳妥的用法是：把它的隐藏答案、确定性验证和“改算法要单独记账”带进内部评测；不要把 2.0× 屋顶线直接读成生产 kernel 的可迁移加速比。</p>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 数字速查</h2>
+    <table>
+      <thead><tr><th>条目</th><th>数字或事实</th><th>出处</th></tr></thead>
+      <tbody>
+        <tr><td>规模</td><td>28 模型、4 个 harness、30 个 PolyBench 任务、840 次会话、B300</td><td>摘要 / §1 / §5.9</td></tr>
+        <tr><td>头名几何平均</td><td>Gemini 4 Neon 2.0×；Opus 5.5 1.6×；Sonnet 5.5 1.5×；Kimi K3 0.32×（均在通过集上相对屋顶线）</td><td>摘要</td></tr>
+        <tr><td>费用与时间</td><td>列表价 7,128 美元（75% 为四个大 Claude 模型）；活跃 909 小时</td><td>§5.9 / 局限</td></tr>
+        <tr><td>通过与失败</td><td>Verifier 失败 67 个解，其中太慢 33 个；无解会话 7 个，全是开源权重</td><td>§5</td></tr>
+        <tr><td>超屋顶线</td><td>103 个通过解保持原算法仍超过该屋顶线；旗舰模型各改 3–5 个算法</td><td>§5.2 / 摘要</td></tr>
+        <tr><td>停止与探查器</td><td>6 / 840 次停得合理；Opus 5.5 启用探查器时 9 个更快、9 个更慢</td><td>§5 / 摘要</td></tr>
+        <tr><td>污染迹象</td><td>至少 653 / 840 个解点名了给定 kernel</td><td>局限 (1)</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>阅读笔记 · 对应 arXiv:2611.39217v1 · 不包含论文 PDF。</footer>
+</div>
+</body>
+</html>
