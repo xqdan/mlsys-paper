@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>KVSeal 论文分析 | 把无损压缩做成驻留 KV 的默认形态</title>
+<style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    .num { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.DC · 2026-12-01 列表</span>
+      <span class="badge">arXiv:2611.40469v1</span>
+      <span class="badge">KV cache · 无损压缩 · 长上下文 decode</span>
+      <span class="badge ok">接入 vLLM 的逻辑页接口；页级 bit-exact</span>
+      <span class="badge warn">评测在 4090 / L40S 与 FlashAttention-2 上，代码未公开</span>
+    </div>
+    <h1>KVSeal：把无损压缩做成驻留 KV 的默认形态</h1>
+    <p class="subtitle">KVSeal: Serving Long-Context LLMs with Losslessly Compressed KV Caches</p>
+    <p class="meta">
+      <strong>作者：</strong>Hangyu Liang、Zeyu Mi（上海交通大学并行与分布式系统研究所，IPADS）。<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2611.40469" target="_blank" rel="noopener">arXiv:2611.40469</a>
+      · <a href="https://arxiv.org/pdf/2611.40469" target="_blank" rel="noopener">PDF</a>
+      · <a href="https://arxiv.org/html/2611.40469" target="_blank" rel="noopener">HTML</a><br />
+      本文是阅读笔记，不是译文。仓库里已有 Hopper4bitKV、DQ、LoomKV、TideCache、RoCoKV 等 KV 笔记，它们大多用量化、驱逐或分层把驻留 KV 变「更小但不完全是原来的值」。这篇补的是另一条路：让无损压缩成为 GPU 上驻留 KV 的主形态，页可以独立回收，decode attention 不必先还原出一份完整 BF16 缓存。图是根据论文结构重画的示意，不是原文插图。论文没有给出公开代码仓库。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：驻留 KV 既要容量，又要每次 decode 重读</a></li>
+      <li><a href="#s3">做法：页本地 Top-16 编码</a></li>
+      <li><a href="#s4">生命周期和混合 attention</a></li>
+      <li><a href="#s5">实验怎么做的</a></li>
+      <li><a href="#s6">结果怎么读</a></li>
+      <li><a href="#s7">落地可行性</a></li>
+      <li><a href="#s8">局限：这些倍数依赖什么假设</a></li>
+      <li><a href="#s9">和仓库里已有笔记的关系</a></li>
+      <li><a href="#s10">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">长上下文服务里，KV 往往比权重大，而且每一步 decode 都要把历史再读一遍。驱逐、稀疏和低比特量化能省空间和带宽，但改的是 attention 看到的集合或数值；短提示上还能过的精度，到仓库级、文档级、长 agent 轨迹上可能塌掉。KVSeal 的判断是：把无损压缩做成驻留形态，而不是只用来缩权重或压跨机传输。它利用 BF16 KV 指数高度集中这一点，给每一页做成固定长度的 4-bit 指数码，再加上页内有上界的 escape 记录，一页就能 bit-exact 还原，不必依赖全局恢复缓冲。还没填满的页、escape 溢出的页继续以 BF16 存放；decode 时两条路径各自算完，再用 log-sum-exp 合成。压缩比大约 1.3×，省下的流量可以变成 attention 加速，前提是还原足够轻、并且不要先写回一份完整 BF16 缓存。</p>
+    <div class="kpi">
+      <div><div class="n">1.306×</div><div class="k">4090 上 16K 上下文 BF16 KV 的物理压缩比（<i>C<sub>K</sub>=C<sub>V</sub>=16</i>，含固定 escape 预留）</div></div>
+      <div><div class="n">1.27×</div><div class="k">L40S、128K 上下文，融合压缩 attention 相对 FlashAttention-2；4090 同期为 1.25×</div></div>
+      <div><div class="n">1.19×</div><div class="k">四个模型在共享测点 96K 上，相对 stock vLLM 的端到端 decode 加速上限（1.13–1.19×）</div></div>
+      <div><div class="n">24.0–26.4%</div><div class="k">同一 per-GPU KV 预算下的上下文容量提升；Llama-3.1-8B 约 108K → 137K</div></div>
+    </div>
+    <div class="callout warn">这些倍数来自 4×RTX 4090 和 4×L40S，attention 基线是 FlashAttention-2，服务栈是改过物理页、但逻辑页接口不变的 vLLM，并且用了 PP=4。不要直接外推到 Hopper / Blackwell 上「带宽更宽、FA4 已经很快」的环境。KV 还原是 bit-exact，但融合路径的 softmax 切分次序与 raw FA2 不同，完整生成序列并不是逐 token 一致；LongBench 均分只掉了 0.21 和 0.09 分。prefill 在长 query 上融合路径会变慢，论文用 256–512 query token 的切换点改走「先物化再 FA2」。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：驻留 KV 既要容量，又要每次 decode 重读</h2>
+    <p>论文举的账很直接：Llama-3.1-8B 一条 256K 序列的 BF16 K/V 大约 32 GiB，已经超过这份 8B 权重本身。Decode 一步只有一个新 query，却要加载全部历史。FlashAttention-2 在这个区间把瓶颈标在 KV 加载，而不是中间 attention 矩阵。长上下文服务因此要同时解决两件事：GPU 上住得下，每一步读得少。</p>
+    <p>现有路线大致两类。量化（TurboQuant、VecInfer、KV Cache Transform Coding 等）改的是数值表示；稀疏或检索（Squeezed Attention、RetrievalAttention、SolidAttention 等）改的是看哪些历史。两者都无法事先知道，被改掉或跳过的那一项会不会被后面的 query 用到。无损压缩在别的对象上已经出现过：ZipServ 压静态权重，SplitZip 压 prefill/decode 之间的 KV 传输，Kamath 等人讨论过包含 KV 在内的 GPU 张量无损压缩。它们的组织单位是固定张量、张量集合或一次传输对象，不是「一边在增长、一边在被回收」的驻留 KV。</p>
+    <p>把无损压缩搬到驻留缓存，会碰到三个系统问题：</p>
+    <ul>
+      <li><strong>生命周期是动态的。</strong>若恢复信息跨页共享，一页被回收时，还得把别的页需要的元数据留下。每页必须自带恢复数据，才能独立搬迁和释放。</li>
+      <li><strong>压缩页和未压缩页会共存。</strong>正在写入的页不能压；escape 超出预算的页要保持 BF16。Attention 必须同时消费两种布局。</li>
+      <li><strong>还原不能再付一次完整 BF16 往返。</strong>若先解压到缓存再跑普通 attention，省下的字节会被额外读写吃掉。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 做法：页本地 Top-16 编码</h2>
+    <p>离线剖析为每个 layer、每个 KV head、K 和 V 各选一段覆盖最高的连续 16 个指数窗口 <i>[b, b+15]</i>。在线时，落在窗口内的指数编成 4-bit 码；窗外值写成一条 4 字节 escape 记录（2 字节页内位置 + 2 字节原始 BF16）。为了让主路径保持定长，escape 位置在稠密区先写占位码 0，GPU 先按定长把所有位置并行还原，再用 escape 把占位覆盖回去。</p>
+    <p>压缩和恢复的基本单位是 <strong>head-page</strong>：一个 KV head 在一页 token 范围上的 K 或 V。稠密区按 8 个值一组打包：一个 32-bit 字放八个 4-bit 指数，两个 32-bit 字放符号和尾数，每组 12 字节，相对原始 16 字节的理想比是 1.33×。K 和 V 的物理布局分别迁就 QK 和 PV 的访问，不改逻辑 token 位置。Escape 区容量固定，同一类型的压缩槽大小一致；论文举例 <i>T=16</i>、<i>D=128</i> 时，<i>C=16 / 32</i> 对应 3136 / 3200 字节槽，页级压缩比 1.306× / 1.280×。</p>
+    <p>为什么不用 ZipServ 那种 3-bit 码？页与页不能共享 escape 池，3-bit 窗口的页级尾部更不稳定，要把溢出风险压住就得给每页预留很大一块经常用不满的记录区。4-bit Top-16 的页级 escape 分布足够稳，可以用保守上界定容量。</p>
+    <div class="fig">
+      <svg viewBox="0 0 940 200" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="KVSeal 页编码示意">
+        <text x="16" y="22" font-size="12" font-family="Segoe UI, sans-serif" fill="#57534e">head-page（定长稠密区 + 固定 escape 容量）</text>
+        <rect x="16" y="36" width="560" height="56" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="296" y="70" text-anchor="middle" font-size="13" font-family="Segoe UI, sans-serif">稠密组：8×(4-bit 指数) + 符号/尾数 = 12 B / 8 值</text>
+        <rect x="590" y="36" width="330" height="56" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="755" y="70" text-anchor="middle" font-size="13" font-family="Segoe UI, sans-serif">escape：offset + 原始 BF16</text>
+        <rect x="16" y="116" width="280" height="56" rx="6" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="156" y="142" text-anchor="middle" font-size="12" font-family="Segoe UI, sans-serif">1. 定长重建 e = b+code</text>
+        <text x="156" y="158" text-anchor="middle" font-size="11" font-family="Segoe UI, sans-serif" fill="#57534e">组与组可并行，无发散</text>
+        <rect x="320" y="116" width="280" height="56" rx="6" fill="#ecfdf5" stroke="#0f766e"/>
+        <text x="460" y="142" text-anchor="middle" font-size="12" font-family="Segoe UI, sans-serif">2. 稀疏 fix-up 覆盖占位</text>
+        <text x="460" y="158" text-anchor="middle" font-size="11" font-family="Segoe UI, sans-serif" fill="#57534e">只动窗外位置，得到 bit-exact BF16</text>
+        <rect x="624" y="116" width="296" height="56" rx="6" fill="#fffbeb" stroke="#d97706"/>
+        <text x="772" y="142" text-anchor="middle" font-size="12" font-family="Segoe UI, sans-serif">溢出则整页保持 RAW</text>
+        <text x="772" y="158" text-anchor="middle" font-size="11" font-family="Segoe UI, sans-serif" fill="#57534e">不截断记录，不牺牲无损</text>
+      </svg>
+    </div>
+    <p class="figcap">图 1　页本地编码与两阶段解码示意。主路径保持定长，例外走第二阶段。</p>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 生命周期和混合 attention</h2>
+    <p>每页四个状态：<code>OPEN</code> 还在写入，存 BF16；<code>SEALED</code> 已满、尚未完成压缩尝试；<code>COMPRESSED</code> 压缩成功，从压缩池读；<code>RAW</code> 不走压缩表示（典型原因是 escape 超出预留），留在 raw 池。Decode 每步最多封一页；prefill 一次可以封多页。封页后按页独立判断：逃逸数量合适就压缩并释放原 raw 槽，超出则保持 RAW。请求末尾那个没填满的页是 open tail，继续以 BF16 参与 attention。</p>
+    <p>上层调度和前缀共享看到的仍是逻辑页，不必知道一页实际在哪个池。压缩池满时，新封的页会 <strong>RAW fallback</strong>，解码还能继续；若 raw 池也满，即使 GPU 还有空闲内存，解码也可能停。为此系统额外留了一块受保护的 raw 储备，默认不少于逻辑 head-page 的 1%。这块很小，对总压缩比影响不大，但远高于预期溢出率，用来吸收突发。</p>
+    <p>Attention 把压缩页和 raw 页分成两条内核路径：压缩页走带页内重建的融合内核，raw 页走 FlashAttention。两者拿到同一份 query，各自做 online softmax，保留自己的输出和 LSE，再按 FA2 的 split-KV 归约合成。哪怕只有很短的 raw tail，只要分数高，也不能丢掉。这样不必把整个序列物化成一份 BF16 缓存。</p>
+    <div class="callout teal">实现大约 15K 行：Python 约 8K、CUDA 约 5K、C++ 约 2K，改的是 vLLM 里页的物理存放，逻辑页接口保留。GPU worker 为每个请求维护 raw / compressed 槽索引，attention 前再组装两条路径的页表。</div>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 实验怎么做的</h2>
+    <p>两个平台。消费级：4×24 GB RTX 4090，24 核 Xeon Sapphire Rapids，CUDA 12.9。数据中心级：4×48 GB L40S，AMD EPYC 7543（46 CPU），CUDA 13.0。内核对照包括 nvCOMP Bitcomp、DietGPU、DFloat11、SplitZip、IBP-GPU、ZipServ，以及 raw BF16 拷贝和 FlashAttention-2。端到端基线是未改过的 vLLM + 原版 FA2 路径。模型与平台绑定：Qwen3-4B-Instruct-2507、Llama-3.1-8B-Instruct 跑 4 张 4090；Mistral-Small-3.2-24B-Instruct-2506、Qwen3-30B-A3B-Instruct-2507 跑 4 张 L40S。校准用 PG-19，任务用 LongBench-v1；跨域校准还用了 MATH 和 CodeSearchNet。服务实验 PP=4，预热一次、测三次，两侧使用相同输入、相同 per-GPU 预算和上下文设置。</p>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 结果怎么读</h2>
+    <h3>编码本身不慢，而且比「先解开再 attention」有用</h3>
+    <p>Table 1 在 4090 上用 16K 上下文的 BF16 KV 测编解码吞吐（按原始 BF16 体积除以耗时）。DietGPU / DFloat11 的压缩比最高，分别是 1.409× / 1.402×。KVSeal 在 <i>C=16</i> 时是 1.306×，编码 542.4 GB/s、解码 532.0 GB/s，编码比 DietGPU 快 2.7×、比 SplitZip 快 1.9×，解码比 ZipServ 快 4%、比 DFloat11 快 18%。它主动让出一点压缩比，换可预期的槽大小和规则解码。ZipServ 的 3-bit 理想比约 16/11≈1.455×，加上完整 BF16 escape 和 tile 偏移后落到 1.312×，和 KVSeal 接近，但融合进 attention 后在 128K 只到 1.15–1.17×。三条「先物化再 FA2」的路径在 128K 只有常规 FA2 的 0.16–0.37×：解开写回再读，等于在解码器自己的工作之外又加了一轮流量。</p>
+    <h3>上下文越长，融合路径越接近字节比</h3>
+    <p>Figure 8：4090 上 32K 到 128K 为 1.16× 到 1.25×，L40S 为 1.18× 到 1.27×。峰值已经接近大约 1.3× 的驻留字节比，说明还原够轻时，省下的 KV 流量能变成 attention 速度。端到端方面，四个模型在共享测点 96K 上相对 stock vLLM 是 1.13–1.19×。同一 KV 预算下容量提升 24.0–26.4%，接近格式理论上大约 30% 的容量增益。Llama-3.1-8B 的容量上限大约从 108K 升到 137K。压缩池耗尽后的 RAW fallback 只覆盖大约 160–500 token，不到最终上下文的 1%，发生在可用容量的边缘，平常解码不受影响。</p>
+    <h3>封页开销可以被 16 步摊掉；prefill 则要换路径</h3>
+    <p>Llama-3.1-8B、4×4090、batch=1：attention 从 64K 的 9.65 ms 降到 7.84 ms，256K 从 37.13 ms 降到 29.44 ms，约 19% 和 21%。attention 在 stock decode 里的占比从 35% 升到 68%，普通 decode 步的加速从 1.06× 升到 1.15×。封一页时，GPU 编码约 0.02 ms；CPU 元数据更新里只有下一步立刻需要的部分必须同步，其余可以叠在已提交的 CUDA Graph 之后。封页相对普通步大约多 1–2 ms，16-token 页则每 16 步才封一次。</p>
+    <p>Prefill 情况相反。缓存历史固定 32K、变化新 query 长度时，融合路径在 8-token query 上只要 stock 的 0.21–0.43×，到 32K query 却是 1.67–1.86×；两条路径在 256–512 个 query token 之间交叉。先物化再 FA2 在 8-token query 上是 1.54–1.82×。所以短 query 用融合，长 query 切到一次物化加 FA2，避免把 TTFT 做坏。</p>
+    <h3>KV 是 bit-exact，生成文本不是逐 token 一致</h3>
+    <p>压缩页还原到原始 BF16 位型，包括 escape 里的值。但 FA2 的 online softmax 切分次序与融合路径不同，浮点加法不可结合，即使 K/V 位相同，中间统计和输出也可能有小差别，长上下文上偶尔会分出不同 token。这是归约日程的后果，不是无损还原失败。Llama-3.1-8B 和 Mistral-24B 在 LongBench-v1 六个任务、每任务 200 条 held-out 上：第一个生成 token 与 stock vLLM 一致的请求超过 98%；完整输出序列一致分别是 70.1% 和 81.1%。各任务分差都在 1 分以内，六任务均分分别低 0.21 和 0.09 分。</p>
+    <p>校准方面，四个模型把 prompt 拉到约 256K 时，累积 escape 率 K 侧 0.041–0.077%、V 侧 0.014–0.016%，从 32K 到 256K 最大绝对增幅只有 0.009%。跨域（LongBench / PG-19 / MATH / CodeSearchNet）给 Llama-3.1-8B 换窗口，页对 fallback 最高约 0.05%，十二对里有九对低于 0.01%。</p>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 落地可行性</h2>
+    <p>从工程接口看，这条路比再做一种量化算法更容易往现有引擎里塞：改的是页的物理表示和两个分配池，逻辑页、调度、前缀共享可以继续用原来的语义。前缀共享可以复用已经压缩的页；offload 和 PD 分离可以连元数据一起搬，但必须保住页身份和引用寿命。论文自己的原型只用了 vLLM 的分页分配和部分前缀管理，驱逐、抢占、异步调度的相互作用还没有评完。</p>
+    <p>它和量化、稀疏、驱逐是互补而不是替代。KVSeal 管的是「仍要保留、仍要被 attention 读到的页怎么存放」；稀疏和驱逐决定读哪些页。若先量化再套无损编码，无损性指的是原始 BF16 还是量化后的值，必须先说清楚，也要重新找新格式里的冗余。原型评的是 MHA 和 GQA。MLA 的潜向量、线性 attention 的 recurrent state 也可能有可压的 BF16 模式，但布局和更新规则不同，不能直接套这份页格式。</p>
+    <p>落地前还要准备离线校准：按 layer / head / K-V 选窗口，再在 held-out 上按溢出率阈值挑对齐后的 <i>C<sub>K</sub></i>、<i>C<sub>V</sub></i>，并据此给 RAW 池和并发 open tail 留槽。窗口和容量是配置的一部分，跟模型一起发布，而不是每个请求现场搜。</p>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 局限：这些倍数依赖什么假设</h2>
+    <ul>
+      <li><strong>硬件是 4090 和 L40S，基线是 FA2。</strong>论文写得很明确：当加速器的内存带宽相对算力更高时，KV 加载变便宜，还原指令却还在，压缩可能只换成容量、加速不了 attention。Hopper / Blackwell 上的 FA3、FA4、或已经很快的 FP8 / NVFP4 KV 路径，这份笔记不能替论文下结论。</li>
+      <li><strong>端到端是 PP=4 的 vLLM 原型，不是多租户生产负载。</strong>容量和 ITL 曲线来自 batch=4 的上下文扫描，以及 batch=1 的 breakdown。持续高并发、抢占、KV offload 叠在一起时，两个池的水位和 RAW fallback 会不会更频繁，还没有数据。</li>
+      <li><strong>prefill 不是无条件加速。</strong>长 query 必须切到物化路径，还要为临时 BF16 workspace 留预算。切换点是在固定 32K 历史上测的，换历史长度或 GPU 会移动。更高效的多 token 还原被明确留作未来工作。</li>
+      <li><strong>任务分数接近，不等于输出逐 token 可复现。</strong>若产品要求和 BF16 路径完全一致的 token 序列，现有融合切分还不够。</li>
+      <li><strong>代码未公开。</strong>15K 行的描述足以判断工作量，但第三方无法按论文直接复现内核融合。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s9">
+    <h2>9. 和仓库里已有笔记的关系</h2>
+    <p>Hopper4bitKV 解决的是「Hopper 上没有 FP4 硬件时，4-bit KV 如何跑得过 FP8」，走的是有损低比特，而且绑定特定 GPU 的发行预算和张量核路径。DQ、LoomKV、TideCache、RoCoKV 分别从量化误差、组织方式或缓存管理入手，同样会改 attention 看到的值或集合。KVSeal 不在这条线上加一种新的近似，而是把「页还是原来的 BF16 位型，只是驻留时更窄」做成服务系统的默认布局。压缩比大约 1.3×，明显小于 4-bit 相对 BF16 的 4×，换来的是长上下文任务上不必先赌哪些槽可以丢。两者可以并列存在：对精度敏感的长上下文用无损驻留，对容量更极端的场景再用有损格式。</p>
+  </section>
+
+  <section class="card" id="s10">
+    <h2>10. 数字速查</h2>
+    <table>
+      <thead><tr><th>项目</th><th>数字</th><th>条件</th></tr></thead>
+      <tbody>
+        <tr><td>物理压缩比</td><td class="num">1.306×（C=16）；举例页 1.306× / 1.280×（C=16 / 32）</td><td>4090，16K 上下文；T=16、D=128 的槽大小 3136 / 3200 B</td></tr>
+        <tr><td>编解码吞吐</td><td class="num">542.4 / 532.0 GB/s</td><td>Table 1，相对 BF16 体积；快于对照的无损编码器</td></tr>
+        <tr><td>对照压缩比</td><td class="num">DietGPU 1.409×，DFloat11 1.402×，SplitZip 1.313×，ZipServ 1.312×</td><td>同一 16K 输入；ZipServ 含 escape 与偏移后的实际比</td></tr>
+        <tr><td>融合 attention vs FA2</td><td class="num">4090：1.16–1.25×；L40S：1.18–1.27×</td><td>32K 到 128K</td></tr>
+        <tr><td>端到端 decode vs vLLM</td><td class="num">1.13–1.19×</td><td>四模型共享测点 96K；PP=4，相同 per-GPU 预算</td></tr>
+        <tr><td>容量</td><td class="num">+24.0–26.4%；Llama-3.1-8B 约 108K→137K</td><td>相对理论约 30% 的格式增益</td></tr>
+        <tr><td>attention 分解</td><td class="num">9.65→7.84 ms（64K），37.13→29.44 ms（256K）</td><td>Llama-3.1-8B，4×4090，batch=1；普通步 1.06× / 1.15×</td></tr>
+        <tr><td>封页开销</td><td class="num">GPU 编码 ≈0.02 ms；整步 +1–2 ms，每 16 步一次</td><td>16-token 页</td></tr>
+        <tr><td>RAW fallback</td><td class="num">约 160–500 token / 请求，&lt;1% 最终长度</td><td>压缩池耗尽之后</td></tr>
+        <tr><td>prefill 交叉</td><td class="num">融合路径 8 token 为 0.21–0.43×，32K query 为 1.67–1.86×；交叉在 256–512</td><td>历史固定 32K</td></tr>
+        <tr><td>LongBench 均分</td><td class="num">Llama 49.72→49.51（−0.21）；Mistral 50.05→49.96（−0.09）</td><td>六任务，各 200 条；首 token 一致 &gt;98%</td></tr>
+        <tr><td>escape / fallback</td><td class="num">256K 时 K 0.041–0.077%，V 0.014–0.016%；跨域页对最高约 0.05%</td><td>校准主数据为 PG-19</td></tr>
+        <tr><td>实现规模</td><td class="num">约 15K 行（8K Py / 5K CUDA / 2K C++）</td><td>代码未公开</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>
+    阅读笔记基于 arXiv:2611.40469v1（提交于 2026-11-30，出现在 2026-12-01 的 cs.DC 新列表中）。数字均来自论文正文与表格，不包含未给出的推算。分析写于 2026-12-02（Asia/Shanghai）。
+  </footer>
+</div>
+</body>
+</html>
