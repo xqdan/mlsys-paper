@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>C2P-Cache 论文分析 | 把跨 SM 的 L1 复用做成可扩展的过滤-确认</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="hero">
+      <div class="badge-row">
+        <span class="badge hot">MICRO 2026 Session 7A</span>
+        <span class="badge">GPU 微结构 · L1 缓存共享</span>
+        <span class="badge warn">Accel-Sim + AccelWattch 仿真</span>
+        <span class="badge">未见配套开源</span>
+      </div>
+      <h1>C2P-Cache：把跨 SM 的 L1 复用从「全芯片精确查找」做成「先剪枝再确认」</h1>
+      <p class="subtitle">用 Bloom filter 快照做芯片范围的候选过滤，只对少数可能命中的私有 L1 做精确探测。不是新的一致性目录，也不是把 L1 改成共享缓存。</p>
+      <p class="meta">
+        <strong>论文：</strong>C2P-Cache: Scalable GPU L1 Cache Sharing via Concurrent Candidate Pruning<br />
+        <strong>作者：</strong>Hanqing Li、Lizhou Wu*、Tiejun Li*、Sheng Ma*、Hanzhi Xun*、Jianmin Zhang、Yuhan Tang、Jixuan Tang、Xuchao Xie（国防科技大学）<br />
+        <strong>来源：</strong><a href="https://arxiv.org/abs/2608.00412">arXiv:2608.00412</a> v1（2026-08-01 提交）；MICRO 2026 Session 7A（Memory &amp; Pipeline Efficiency Techniques for GPU）日程确认收录<br />
+        <strong>笔记：</strong>2026-12-02 读，Asia/Shanghai。只分析文档，不上传 PDF。
+      </p>
+    </header>
+
+    <nav class="toc">
+      <h2>目录</h2>
+      <ol>
+        <li><a href="#s1">一句话结论</a></li>
+        <li><a href="#s2">问题：私有 L1 把跨 SM 复用挡住了</a></li>
+        <li><a href="#s3">C2P-Cache 是什么</a></li>
+        <li><a href="#s4">现有路线的三个缺口</a></li>
+        <li><a href="#s5">做法：先过滤候选，再精确确认</a></li>
+        <li><a href="#s6">实验怎么做的</a></li>
+        <li><a href="#s7">结果怎么读</a></li>
+        <li><a href="#s8">面积、功耗与敏感性</a></li>
+        <li><a href="#s9">局限与落地可行性</a></li>
+        <li><a href="#s10">数字速查</a></li>
+      </ol>
+    </nav>
+
+    <section class="card" id="s1">
+      <h2>1. 一句话结论</h2>
+      <p class="lead">C2P-Cache 的判断是：要消掉「数据已经在别的 SM 的私有 L1 里、却还要去共享 L2」这类冗余访问，并不需要在 miss 路径上做全芯片的精确标签查找。它只要求足够的可见性，先把绝大多数不可能的对端 L1 剪掉，再对剩下的少数候选做精确确认；找不到就走原来的 L2 路径。机制本身是读 miss 上的性能优化，不是一致性目录，也不改程序。</p>
+      <div class="kpi">
+        <div>
+          <div class="n">+23.5%</div>
+          <div class="k">R1S1 相对无共享基线的平均 IPC；不是 24 个程序的总平均</div>
+        </div>
+        <div>
+          <div class="n">+49.7%</div>
+          <div class="k">同一组上的 IPC 上限；文中没有点名是哪一个程序</div>
+        </div>
+        <div>
+          <div class="n">69.8% / 53.4%</div>
+          <div class="k">R1S1 / R1S0 的平均归一化 L2 访问，相对基线</div>
+        </div>
+        <div>
+          <div class="n">0.149 mm²</div>
+          <div class="k">7 nm 等效口径下 SRAM + 非 SRAM 控制逻辑合计，不含缓存阵列和 NoC</div>
+        </div>
+      </div>
+      <div class="callout warn">上面的性能数字全部来自 Accel-Sim，对象是论文自己的 64 SM、1.41 GHz 模型，不是某张真实 GPU 的墙钟，更不是 LLM serving。23.5% 和 49.7% 只对 R1S1：冗余 L2 访问比例超过 30%，并且把 L2 延迟从 200 cycle 降到 50 cycle（L1 固定 20 cycle）时归一化 IPC 至少到 1.1。这两个阈值只用于刻画分组，不是运行时策略。R0S0、R1S0 平均只分别高 1.4% 和 4.2%，R0S1 平均还会掉 2.0%。23.5% 文中写的是平均 IPC，没有标明几何平均。</div>
+    </section>
+
+    <section class="card" id="s2">
+      <h2>2. 问题：私有 L1 把跨 SM 复用挡住了</h2>
+      <p>典型 GPU 里，每个 SM 有私有 L1，所有 SM 再共享一级片上 L2，然后才到片外显存。私有 L1 让本地命中很快，但也把跨 SM 的复用藏起来了：某条 cache line 已经在别的 SM 的 L1 里，本地 L1 miss 仍然会被送到 L2。论文把这类访问叫做<strong>冗余 L2 访问</strong>。它们占用 L2 带宽、加重片上流量，并把 miss 延迟钉在 L2 路径上。</p>
+      <p>Fig. 3 用两个量给 24 个负载画像：冗余 L2 访问比例，以及把 L2 延迟从 200 cycle 降到 50 cycle（L1 仍是 20 cycle）时的归一化 IPC，用来表示对 L2 延迟的敏感度。按 30% 冗余和 1.1 敏感度切成四组：</p>
+      <div class="grid-2">
+        <div class="tile">
+          <h4>R1S1</h4>
+          <p>对端 L1 复用多，而且对 L2 延迟敏感。这是共享最值得做的一组，也是正文主数字所在的组。文中举例包括图和树遍历、稠密线性代数、stencil、卷积，以及生产者-消费者或 tile 重叠复用。</p>
+        </div>
+        <div class="tile">
+          <h4>R1S0 / R0S1 / R0S0</h4>
+          <p>要么复用少，要么对 L2 延迟不敏感，要么两者都弱。共享仍可能带来探测和干扰开销，所以设计必须把对其余组的伤害压住。论文明确说：冗余比例本身并不自动等于性能收益。</p>
+        </div>
+      </div>
+      <p>讨论里补充：R1S1 这类复用来自线程块被分到不同 SM 后，仍访问重叠的输入区域；GEMM、CNN、Transformer、图/树、stencil，以及一些推理里的跨层和 KV cache 复用，都可能出现类似形态。这是机制动机，不是评测范围——实验用的仍是 ISPASS、Rodinia、Parboil、PolyBench、Pannotia 这 24 个经典 GPGPU 程序，没有端到端 Transformer 或 serving 数字。</p>
+    </section>
+
+    <section class="card" id="s3">
+      <h2>3. C2P-Cache 是什么</h2>
+      <p>C2P-Cache 是一条<strong>读 miss 上的、芯片范围的 L1 共享路径</strong>。每个私有 L1 对应一列紧凑的 Bloom filter 快照（Snapshot Matrix）。本地 L1 miss 先被编码成少数几个查询位，和全部 SM 的快照做按位匹配，得到一张「哪些对端 L1 可能有这条线」的候选位图；再按物理距离由近到远做精确标签确认。命中就经片上互连把数据填回请求方 L1，走原来的 refill 路径；全部未命中，或对端忙不过来，就退回基线 L2。</p>
+      <p>它保留私有 L1，不把标签集中成一张全局精确目录，也不要求改程序。和 Hopper 以后的 cluster 级分布式共享内存（DSM）也不是同一件事：DSM 是软件可见、显式管理的局部共享；C2P-Cache 针对的是已经落在私有 L1 里的、隐式的全局内存行复用。论文把两者写成互补。</p>
+      <div class="callout teal">Bloom filter 可以有假阳性，但没有假阴性。快照里说「没有」，可以安全地不再探这个 L1；说「可能有」，还必须做精确标签确认。快照是后台周期性重建的，会过时，因而系统层面既可能多探（假阳性），也可能漏掉一次本可以实现的复用（假阴性）。这两种误差只影响性能：数据只在精确确认后才被接受，确认不了就走 L2。</div>
+    </section>
+
+    <section class="card" id="s4">
+      <h2>4. 现有路线的三个缺口</h2>
+      <p>论文把可扩展的 L1 共享收成三个同时要满足的要求：可见性要覆盖全部 SM，而不是只在一个小 cluster 里；不能明显干扰正常的 L1 命中/miss 路径；在很多 miss 同时到来时，远程命中识别本身不能变成吞吐瓶颈。对照设计被写成三类代表：</p>
+      <div class="grid-3">
+        <div class="tile">
+          <h4>CCD：预测后广播</h4>
+          <p>每个 cluster 用 2-bit 饱和计数器预测这次 miss 是否可能冗余，若是则向 cluster 内对端 L1 广播。可见性停在 cluster 内；广播会压对端 L1；预测不准就会多探。</p>
+        </div>
+        <div class="tile">
+          <h4>ATA：聚集标签阵列</h4>
+          <p>把 cluster 内的标签抽出来做成单独阵列，先查这张表再决定去本地 L1、远程 L1 还是 L2。避免显式探测，但查找吞吐被这张中心结构卡住，范围同样停在 cluster。</p>
+        </div>
+        <div class="tile">
+          <h4>RING：沿环串行探</h4>
+          <p>miss 沿互连环前进，用复制的 shadow tag 判断要不要真正访问对端 L1，从而支持芯片范围共享。发现延迟和并发受串行遍历限制，流量一高，环本身会排队。</p>
+        </div>
+      </div>
+      <p>Insight #2 的表述是：已有方案往往在全局可见性、对正常 L1 访问的干扰、查找并发这三者之间做取舍，SM 数变大时不容易同时保住这三项。C2P-Cache 的对策不是再做一次更精确的全局查找，而是把问题改写成「轻量过滤 + 选择性确认」。</p>
+    </section>
+
+    <section class="card" id="s5">
+      <h2>5. 做法：先过滤候选，再精确确认</h2>
+      <p>硬件上有两条路径。后台更新路径轮流选一个 L1，把它的有效标签送进 BF Engine，刷新 Snapshot Matrix 里对应的一列；miss 路径则用 Access Matrix、Snapshot Matrix 和 Result Matrix 处理本地 L1 miss。BF Engine 是放在 miss 侧控制器旁的索引生成通道，不插入正常 L1 命中数据通路。默认 128 个 BF / tag-mask 引擎由 miss 查询和后台刷新共用，miss 优先。</p>
+
+      <h3>5.1 三个逻辑矩阵</h3>
+      <ul>
+        <li><strong>Access Matrix：</strong>记录各次 L1 miss 的 BF 编码，逻辑上是 <em>M</em>×<em>m</em>，一行一次 miss。真正实现时不会物化整行，只保留被置位的查询位置。</li>
+        <li><strong>Snapshot Matrix：</strong>逻辑上是 <em>m</em>×<em>N</em>（<em>N</em> 为 SM 数）。第 <em>j</em> 列是该 SM 当前全部有效标签之 BF 向量的按位或，比 Access 行密得多。</li>
+        <li><strong>Result Matrix：</strong>逻辑上是 Access 与 Snapshot 的布尔乘，条目为真只表示「这个 L1 可能有这条线」。去掉请求方自己的 L1 和被判假的列之后，剩下的就是待探测候选。</li>
+      </ul>
+
+      <h3>5.2 混合编码：不必物化 5120 位行</h3>
+      <p>默认逻辑行是 5120 bit：1024 bit 的 tag-mask 区加 4096 bit 的 BF-hash 区。一次 miss 只激活 4 个位置——1 个 tag-mask、3 个 BF-hash。tag-mask 取 cache line 标签的低 10 bit，做位反转后插入固定模式 <code>100</code>，用来区分空间上邻近、高位相似的行，并作为对 BF-hash 的低成本指纹。BF-hash 则由两个基哈希 <em>h<sub>1</sub></em>、<em>h<sub>2</sub></em> 派生三个下标：<em>h<sub>1</sub>+h<sub>2</sub></em>、<em>2h<sub>1</sub>+h<sub>2</sub></em>、<em>3h<sub>1</sub>+h<sub>2</sub></em>。</p>
+      <p>所有查询位置统一成 13 bit，高 6 bit 选 bank、余下 7 bit 做行内偏移，tag-mask 与 BF-hash 走同一套寻址。硬件里一行只存 52 bit，远小于 5120 bit 的逻辑行。匹配时把这四个下标对应的 Snapshot 行做按位与，得到候选位图。</p>
+
+      <h3>5.3 分 bank、多副本的 Snapshot Matrix</h3>
+      <p>默认逻辑表是 5120 行、每行 64 bit，铺到 64 个 bank、每 bank 4 个物理副本（1 份原件 + 3 份复制）。每个 bank 存 80 行：0–63 行给 BF-hash，64–79 行给 tag-mask。最坏情况按「同一 cycle 64 个 SM 各来一次 miss、每次 4 次行读」来配带宽，也就是 256 次行读 / cycle，和「64 bank × 4 副本」对齐。BF-hash 靠哈希把访问打散；tag-mask 则靠跨 64 个 bank 条带化，再加上编码时的位反转，减轻邻近行打到少数 bank 上的冲突。</p>
+
+      <h3>5.4 后台刷新和远程探测</h3>
+      <p>快照不是对每一次 fill / eviction 做精确记账，而是周期性重建：每次选一个 SM，先清掉目标列，再把它的有效标签逐个 OR 回去。从 L2 回来的行走同一条更新通路，但只做增量 OR，不清列。重建中的列仍可被查询，因此可能暂时不完整。过期的置位会造成多余探测，尚未写入的新行会漏掉一次复用；两种情况都有 L2 回退兜底。</p>
+      <p>探测请求进入专用队列，带上请求方、缺失标签和按物理距离排好的候选列表。真正访问的是对端 L1 的正常标签和数据阵列，会和该 SM 的本地访问争用。对端一直忙，就中止剩余探测并退回 L2。命中后只是换了数据来源，refill 仍走基线路径。</p>
+
+      <h3>5.5 正确性边界：只改读 miss</h3>
+      <p>第 4.6 节写得很干脆：C2P-Cache 不替换存储层次里任何正确性关键的元数据，也不充当一致性目录。它只是在基线 L2 访问之前，增加一条机会性的对端 L1 查找。写、原子、写回式缓存上的所有权，以及跨内核 / 上下文的隔离，都不在这条路径的保证范围内。安全讨论把 Snapshot Matrix 视为会反映近似驻留状态的微结构元数据，可能成为侧信道；建议在上下文或 kernel 边界分区或冲刷列，完整分析留给未来工作。</p>
+    </section>
+
+    <section class="card" id="s6">
+      <h2>6. 实验怎么做的</h2>
+      <p>评测框架是 Accel-Sim，功耗用 AccelWattch，Snapshot Matrix SRAM 用 CACTI；非 SRAM 控制逻辑用 Yosys/ASAP7 综合，再用 OpenROAD/ASAP7 做面积 sanity check。作者说 BF Engine、快照查找/更新、远程探测、精确标签确认、对端 L1 争用和 L2 回退都在 Accel-Sim 里建模，远程流量走专用 far-L1 网络，带请求/响应队列。</p>
+      <table>
+        <thead>
+          <tr><th>项目</th><th>默认设置（Table 1）</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>GPU</td><td>64 SM、1.41 GHz；8 SM / cluster；GTO，每 SM 4 个调度器；每 SM 2048 线程、65536 寄存器</td></tr>
+          <tr><td>私有 L1</td><td>文中写 64 KB/SM，20-cycle 延迟，128 B 行；同一格还写了 4 sets、32-way（按相乘是 16 KB）。面积对比用的是 64 KB/SM：40 KB 逻辑快照被写成聚合私有 L1 的 0.98%（64 × 64 KB = 4096 KB）</td></tr>
+          <tr><td>共享 L2</td><td>128 sets、16-way、128 B 行、200-cycle 延迟；20 个 memory partition，每个 2 个 sub-partition。表格没有另给总容量</td></tr>
+          <tr><td>C2P 默认</td><td><em>m</em> = 5120 bit（1024 tag-mask + 4096 BF-hash），每次 1+3 个查询位；64 bank、每 bank 4 副本；128 个 BF 引擎；更新传输带宽 128 B/cycle</td></tr>
+          <tr><td>C2P 延迟假设</td><td>BF Engine 2 cycle，Snapshot 查找 2 cycle，远程数据返回基数 2 cycle，远程标签查找 7 cycle。查找在本地 L1 miss 之后，不在 L1 命中关键路径上</td></tr>
+        </tbody>
+      </table>
+      <p>对照是无共享基线，以及 ATA、CCD、RING；主比较里 CCD 和 ATA 保持各自论文中的 cluster 组织。负载是 24 个程序，来自 ISPASS、Rodinia 3.1、Parboil、PolyBench 和 Pannotia。按式 (1) 的经典 Bloom filter 公式，5120 bit、<em>k</em> = 4 大约对应 1% 假阳性率；这是过滤器参数口径，和后文系统级 TP/FP 不是同一个量。</p>
+    </section>
+
+    <section class="card" id="s7">
+      <h2>7. 结果怎么读</h2>
+
+      <h3>23.5% 是 R1S1 的平均 IPC，不是全负载平均</h3>
+      <p>Fig. 10 按四组报告相对基线的归一化 IPC。C2P-Cache 在 R1S1 上平均 +23.5%、最高 +49.7%，并超过 ATA、CCD、RING。R0S0、R1S0 平均只分别 +1.4%、+4.2%。R0S1 复用少但对 miss 路径延迟敏感，C2P 平均掉 2.0%；同组里 ATA、RING 分别掉 31.7% 和 19.3%，CCD 则是 +0.4%。也就是说，主收益集中在「复用多且吃 L2 延迟」的程序上，剪枝的价值之一是把它在其余组上的伤害压得比「始终精确共享」的设计小。</p>
+      <p>在 R1S1 上，芯片范围的 C2P 和 RING 超过只做 cluster 内共享的 CCD 和 ATA，说明更大的可见性确实能多收回一些复用。另一方面，ATA 在 3M、2D、GE 这类 miss 密集负载上会掉，文中归因于聚集标签阵列的吞吐不够；RING 在 LI、ST、LP 上较差，归因于长距离传播和环网争用。</p>
+
+      <h3>L2 访问降下来了，但和 IPC 不是一一对应</h3>
+      <p>Fig. 11 只报了高冗余的 R1S0 和 R1S1。C2P-Cache 的平均归一化 L2 访问分别是 53.4% 和 69.8%，是四个共享设计里降得最多的。L2 访问下降大体和 IPC 上升同向，但 ATA 是例外：miss 压力大时聚集标签阵列成为瓶颈，更多请求直接去 L2，3M 和 GE 的 L2 访问在作者的实现里反而升高。</p>
+
+      <h3>系统级 TP 比过滤器公式更要紧</h3>
+      <p>Fig. 12 把 CCD 和 C2P 的 miss 时候选结果分成 TP / FN / FP / TN，按全部 L1 miss 归一化，四类之和为 1。这是系统级结果，不是式 (1) 里那个约 1% 的过滤器假阳性率。C2P 的 TP 更高，尤其在 R1S0 和 R1S1；FP 也更高，因为共享范围更大，而且精确探测之前是近似过滤。作者强调 TP 的增加明显大于 FP 的增加：R1S1 上 C2P 的 TP+TN 是 76.5%，CCD 是 43.4%。这个权衡也不是普适的——例如 PA 的 FP 活动较高，却没有明显的 IPC 损失。</p>
+      <p>Fig. 13 再按系统级 FP 区间看 IPC：R1S1 上 IPC 会先升后降，过低的 FP 设置剪得太狠，真阳性也被剪掉；过高则无用探测变多。R0S0、R1S0、R0S1 对 FP 变化不那么敏感。文中的结论是：必须控制假阳性，但决定 IPC 的是系统级 TP–FP 权衡，而不是 Bloom filter 公式单独给出的概率。</p>
+
+      <h3>典型探测次数只有两次左右，不是扫遍 64 个 L1</h3>
+      <p>ATA 的聚集标签查找和 CCD 的广播，每次远程共享尝试会访问目标 cluster 里全部 8 个 L1。C2P 尽管做芯片范围共享，Fig. 14 里成功探测的 P90 访问次数是 2.01，失败探测是 2.38；组平均的 P95 在命中时低于 3.5、未命中时低于 5.0，P99 分别低于 5.8 和 9.5。极端尾巴存在：例如 FW 在命中前最多检查 63 次，出现在 99 分位以外，并被队列反压和 L2 回退兜住。</p>
+    </section>
+
+    <section class="card" id="s8">
+      <h2>8. 面积、功耗与敏感性</h2>
+      <p>Table 3：Snapshot Matrix 逻辑容量 40 KB，四副本后物理容量 160 KB，和 RING 的 128 KB shadow tag 存储同一量级。CACTI 在 32 nm 给出 1.68 mm²，按 (7/32)<sup>2</sup> 缩到 7 nm 等效是 0.0804 mm²。非 SRAM RTL（引擎、队列、寻址、位图规约、候选选择、回退和探测/返回控制）在 ASAP7 上是 667,980 个 cell、75,648 个触发器、0 个推断出的 memory、0.06819 mm²；OpenROAD 的 detailed / global 面积是 0.069 / 0.084 mm²，作者标明这不是 signoff。两者相加，缩放后的元数据/控制总开销写成 0.149 mm²。单引擎在 VCU118 上综合为 268 个 LUT。这份面积不含快照 bitcell 之外的基线缓存阵列、SM 流水线和 GPU NoC，也没有给出占整颗 GPU 的百分比。</p>
+      <p>功耗（Fig. 15，AccelWattch）：C2P 让 R1S1 功耗升高 9.8%，但按 1.235 / 1.098 = 1.125 的 performance per watt，高于 CCD 的 1.013 和 RING 的 0.993。ATA 在 R1S1 上这个比值只有 0.661 / 0.891 = 0.741，因为它用「每 cluster 每 cycle 最多 4 个 L1 请求」把功耗压下去的同时，也把 IPC 压下去了。R0S0、R1S0 上 C2P 的 performance per watt 分别变化 +1.0% 和 +3.6%。</p>
+      <p>敏感性里几组值得记下的数，对象几乎都是 R1S1 组平均，除非另说：</p>
+      <ul>
+        <li><strong>共享范围（Fig. 16，等存储）：</strong>三副本配置用 120 KB 快照，64 SM 时平均 IPC +21.2%，仍好于被扩到 128 KB、并允许在共享队列拥塞时旁路共享的芯片范围 ATA / CCD。CCD 扩到 64 SM 后仍低于基线 14.2%；ATA 在 32 SM 时 +11.6%，到 64 SM 变成 +10.8%。</li>
+        <li><strong>查找延迟（Fig. 17）：</strong>Snapshot 匹配从 2 cycle 放到 64 cycle，R1S1 平均收益从 23.5% 降到 17.8%；R0S1 组平均 IPC 从 98.0% 降到 87.0%。R0S0、R1S0 即使到 64 cycle 也仍接近基线，所以没画进这张图。</li>
+        <li><strong>远程返回延迟（Fig. 18）：</strong>基数从 2 cycle 放到 32 cycle，R1S1 从 +23.5% 降到 +14.0%；R1S0 在 32 cycle 时仍比基线高 1.8%。</li>
+        <li><strong>BF 引擎（Fig. 19）：</strong>编码延迟从 2 cycle 放到 8 cycle，R1S1 只从 23.5% 变成 23.4%。引擎数 32 / 64 / 96 / 128 / 160 对应 12.8%、18.8%、20.8%、23.5%、22.8%，128 被选为默认点。</li>
+        <li><strong>副本和更新带宽（Fig. 20）：</strong>4 / 3 / 2 / 1 副本分别是 23.5%、21.2%、21.0%、18.3%。更新带宽降到 64 / 32 / 16 B/cycle 时，平均收益仍有 20.0%、15.6%、13.4%。</li>
+        <li><strong>Bloom 参数（Fig. 21）：</strong><em>m</em> 从 1280 到 5120，平均收益从 12.0% 升到 23.5%，再加到 10240 或 20480 几乎不再涨。<em>k</em> = 1（只用 tag-mask）是 13.1%，仍高于文中写的 CCD 的 1.9%；<em>k</em> ≥ 2 之后对 <em>k</em> 不敏感。去掉 tag-mask、改用 4 个 BF-hash 的变体是 22.4%，略低于默认的 23.5%。</li>
+        <li><strong>SM 数（Fig. 22，强缩放）：</strong>文中给的是定性结论：CCD / ATA 因共享范围仍停在 cluster 内，归一化 IPC 走势接近基线；RING 在 R0S1 和部分 R1S1（文中点名 LP 与 B+）上缩放不稳定；C2P 在 64 / 128 / 256 SM 和四组负载上保持稳定收益。正文没有再写出各组在 128 / 256 SM 上的平均百分数。</li>
+      </ul>
+    </section>
+
+    <section class="card" id="s9">
+      <h2>9. 局限与落地可行性</h2>
+      <p>先把主数字的口径收紧。23.5% 和 49.7% 是 Accel-Sim 里、在论文自己的 64 SM 模型上、针对 R1S1 的周期级 IPC，不是硅片墙钟，也不是服务框架延迟。基线把 L1 延迟设成 20 cycle、L2 设成 200 cycle，L2 相对 L1 的差距本身就很大，R1S1 的「敏感度」有一部分来自这个设定。负载是 24 个经典 GPGPU 程序，讨论里提到的 Transformer、跨层复用和 KV cache 只是动机类比，没有出现在 Table 2 里。</p>
+      <p>模型本身更接近学术常用的 Accel-Sim / 较老的 NVIDIA 文档配置，不是 Hopper / Blackwell 上带 TMA、集群 DSM、TMEM 的那套层次。论文把 C2P 和 DSM 写成互补是合理的，但不能把 DSM 已经覆盖的显式共享，直接算进这篇的收益。Table 1 里 L1 同时写了 64 KB/SM 和 4 sets / 32-way / 128 B（按相乘是 16 KB），L2 也只给了组相联参数、没给总容量；面积 0.98% 用的是 64 KB/SM 口径。读这些结构参数时，应按作者用于对比的口径，而不是自行改表。</p>
+      <p>正确性边界也限制了落地方式。它只处理读 miss，显式声明不是一致性目录。写路径、原子、写回式私有缓存、以及多上下文之间的隔离，都不能从这篇评测里直接推出。快照会过时，假阳性和假阴性都被设计成「只影响性能」；可一旦要对写或一致性负责，这条假设就要重做。安全一节承认快照可能成为侧信道，完整分析还没有做。</p>
+      <p>延迟和面积数字是建模与缩放结果：BF Engine 2 cycle、Snapshot 查找 2 cycle、远程返回基数 2 cycle，来自文献中的 Bloom filter 硬件延迟和 CACTI 行读，再加上作者自己的组合逻辑假设；远程返回的排队、争用和回退是动态建模的，并且被扫到 32 cycle。0.149 mm² 是 32 nm CACTI 面积按 (7/32)<sup>2</sup> 缩到 7 nm 再与 ASAP7 逻辑相加，OpenROAD 结果被标明不是 signoff，也没有占整颗 GPU 的百分比。对「改一个队列深度会怎样」这类问题，敏感性扫得比较完整；对「在某张现货 GPU 上要加多少面积、多少周期」，还缺工艺对齐的后端和硅上测量。</p>
+      <p>本次检索没有找到配套开源仓库或可复现 artifact。实现描述建立在 Accel-Sim 扩展和一份用于面积的 RTL 上，但代码和模型配置没有随 arXiv v1 一起公开。它适合作为「用近似快照做芯片范围 L1 共享」的微结构证据，尤其可以和仓库里已有的 <code>arch/SnakeCharmer_论文分析.html</code> 对照着读：SnakeCharmer 管的是预取后端（该不该发、何时发、数据放在哪），C2P-Cache 管的是 demand miss 时要不要去对端 L1；两者同出国防科技大学、都在 MICRO 2026，但不是重复分析。它不能替代工业内部的缓存一致性方案，也不能直接外推到现代 LLM 内核或带 DSM / TMA 的新缓存层次。</p>
+    </section>
+
+    <section class="card" id="s10">
+      <h2>10. 数字速查</h2>
+      <table>
+        <thead>
+          <tr><th>数字</th><th>含义</th><th>不要读成</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>+23.5% / +49.7%</td><td>R1S1 相对无共享基线的平均 / 最高 IPC（Accel-Sim，64 SM 模型）</td><td>24 个程序的总平均，或真实 GPU / serving 墙钟</td></tr>
+          <tr><td>+1.4% / +4.2% / −2.0%</td><td>R0S0 / R1S0 / R0S1 的平均 IPC 变化</td><td>可以忽略的边角；R0S1 说明剪枝并不能让所有组都加速</td></tr>
+          <tr><td>−31.7% / −19.3% / +0.4%</td><td>R0S1 上 ATA / RING / CCD 的平均 IPC 变化</td><td>C2P 在该组也更好到同一量级的加速；它只是掉得更少</td></tr>
+          <tr><td>69.8% / 53.4%</td><td>R1S1 / R1S0 平均归一化 L2 访问</td><td>片外 DRAM 访问，或所有四组的平均</td></tr>
+          <tr><td>76.5% vs 43.4%</td><td>R1S1 上 C2P 与 CCD 的系统级 TP+TN</td><td>式 (1) 里约 1% 的过滤器假阳性率</td></tr>
+          <tr><td>P90 = 2.01 / 2.38</td><td>成功 / 失败探测的对端 L1 访问次数（组平均）</td><td>每次 miss 都扫 64 个 L1；FW 的 63 次是 99 分位以外的极端</td></tr>
+          <tr><td>40 KB / 160 KB</td><td>快照逻辑容量 / 四副本物理容量；逻辑容量约为聚合私有 L1 的 0.98%</td><td>整个 GPU 的面积比例</td></tr>
+          <tr><td>0.149 mm²</td><td>7 nm 等效口径下 SRAM 0.0804 + 逻辑约 0.068，合计元数据/控制开销</td><td>signoff PPA，或含缓存阵列、SM、NoC 的芯片面积</td></tr>
+          <tr><td>+9.8% 功耗，1.125 PPW</td><td>R1S1 上 AccelWattch：功耗升高，但 1.235 / 1.098 的 performance per watt</td><td>能耗下降 9.8%，或硅上测得的功耗</td></tr>
+          <tr><td>+21.2%（三副本，64 SM）</td><td>等存储比较里，120 KB 快照的芯片范围 C2P</td><td>默认四副本的 23.5% 被改写成了这个数</td></tr>
+          <tr><td>14.0% / 17.8%</td><td>远程返回 32 cycle、或 Snapshot 匹配 64 cycle 时，R1S1 仍保留的平均 IPC 收益</td><td>对延迟完全不敏感</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <footer>
+      笔记对应 arXiv:2608.00412v1，MICRO 2026 Session 7A。分析仓库路径：<code>arch/C2P-Cache_论文分析.html</code>。与已有 SnakeCharmer 笔记互补，不重复。只上传分析文档，不上传论文 PDF。
+    </footer>
+  </div>
+</body>
+</html>
