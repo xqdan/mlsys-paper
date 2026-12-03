@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CASCADE 论文分析 | 成本约束下的 cHBM 近存阵列做 MoE 解码</title>
+  <style>
+
+
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  
+  
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge">arXiv:2611.40808v1</span>
+      <span class="badge hot">cHBM · 近存 chiplet 阵列</span>
+      <span class="badge ok">SK hynix × Illinois Tech</span>
+      <span class="badge warn">端到端吞吐与能效是自研事件驱动仿真；成本是建模估算。H100 上的瓶颈剖析才是板测</span>
+    </div>
+    <h1>CASCADE：用成本约束的 cHBM 阵列把整段 decode 放到近存上</h1>
+    <p class="subtitle">MoE 解码里，GQA 和专家 grouped GEMM 都是带宽瓶颈，GPU 岸线又限制 HBM 堆叠数。CASCADE 用 16 颗计算使能的自定义 HBM（cHBM）chiplet 组成齐次阵列，在 prefill–decode 分离之后独立承担整段 decode；工作负载驱动的设计空间搜索把算力、堆叠高度和片间带宽压到标准有机基板能做的 128 GB/s，再用 TP+PP 或 TP+CP 把通信限制在这个预算里。</p>
+    <p class="meta">
+      <strong>作者：</strong>Daegun Yoon、Yunki Han、Jinlin Wu、Soohong Ahn、Jiwan Kim、Nameun Kang、Myunghyun Rhee、Donghyeon Yi、Mingoo Kang、Joohyung Kim、Ieryung Park、Minxuan Zhou、Youngpyo Joo、Hoshik Kim、Joonseop Sim<br />
+      <strong>单位：</strong>SK hynix（韩国利川）；Illinois Institute of Technology（Jinlin Wu、Minxuan Zhou）<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2611.40808">arXiv:2611.40808</a> · 2026-11-30 提交 · 关键词写明 processing-near-memory。预印本未标注录用会议。<br />
+      <strong>评测口径：</strong>统一的 Python 自研仿真框架：按算子量和张量/SIMD 吞吐算计算代价，按数据量、带宽和传输延迟算访存与通信，再用命令级事件驱动模型调度 chiplet，并计入双缓冲重叠与链路争用。功耗混合了文献 NPU 的 TOPS/W、Synopsys RTL Architect 的无向量（toggle 0.2）分析，以及 Cadence Sigrity X 按 JEDEC IDD 模式估算的 HBM 核心裸片功耗。能效定义为吞吐除以参与加速器的总 TDP。成本模型改自 AccelStack，比较的是逻辑裸片和封装，不含 DRAM 核心裸片成本。H100 上 GPT-OSS-120B 的剖析用了 vLLM 与 Nsight，这一段是板测。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：岸线、成本和互连预算绑在一起</a></li>
+      <li><a href="#s3">做法：压规格，再用二维并行去适配</a></li>
+      <li><a href="#s4">实验怎么做的</a></li>
+      <li><a href="#s5">结果怎么读</a></li>
+      <li><a href="#s6">和已有近存笔记的关系</a></li>
+      <li><a href="#s7">落地可能性</a></li>
+      <li><a href="#s8">局限</a></li>
+      <li><a href="#s9">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">CASCADE 是面向 MoE-LLM 解码的近存 chiplet 阵列：16 颗 HBM4 8-Hi cHBM，每颗 24 GB、22 TFLOPS（BF16）、约 2.75 TB/s 内部带宽，整包 384 GB、352 TFLOPS、44 TB/s、TDP 1,052 W，片间每方向只有 128 GB/s，从而走标准有机基板和 UCIe-S。摘要给出相对现有加速器“最高 4.65× 解码吞吐、8.26× 能效”；这两个峰值在正文里没有单独标出对照对象和配置，读的时候应以正文分项为准。单卡相对 Rubin，最高 1.71× 吞吐、3.74× 能效（Qwen3-30B-A3B、batch 32、12.5K 上下文时吞吐反而低于 Rubin，能效仍约 1.99×）。八卡强扩展最高 2.52× Rubin、3.51× AMMA+Rubin。并行策略搜索相对同一套硬件上的固定执行，能效最高再提高 1.68×。十万套出货量下，建模的每封装制造成本比 AMMA 低 38.4%（1,897 对 3,081 美元，不含 DRAM 核心裸片）。全部性能数字是仿真，不是硅片实测。</p>
+    <div class="kpi">
+      <div><div class="n">1.71× / 3.74×</div><div class="k">单卡相对 Rubin 的最高吞吐与能效；正文有明确分母</div></div>
+      <div><div class="n">2.52× / 3.51×</div><div class="k">八卡强扩展相对 Rubin 与 AMMA+Rubin 的最高吞吐</div></div>
+      <div><div class="n">38.4%</div><div class="k">10 万套出货时，建模每封装成本低于 AMMA（逻辑+封装，不含 DRAM 芯）</div></div>
+      <div><div class="n">128 GB/s</div><div class="k">每边 D2D；相对 1024 GB/s，GPT-OSS-120B 在 TP、batch 1–32、100K 上下文下延迟只增 2.4–4.2%</div></div>
+    </div>
+    <div class="callout warn">摘要里的 4.65× 和 8.26× 不要当成某一张图上对 Rubin 或 AMMA 的单点结果来引用，正文没有给出这两个峰值的分母。公平对比请看单卡 1.71×/3.74× 和八卡 2.52×/3.51×。成本数字是改写后的 AccelStack 模型，并且故意去掉了 DRAM 核心裸片；换一组晶圆或封装单价，38.4% 会变。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：岸线、成本和互连预算绑在一起</h2>
+    <p>小 batch 的 MoE 解码里，注意力反复读增长的 KV，专家路由又限制权重复用。作者在 H100 上用 vLLM 和 Nsight 剖析 GPT-OSS-120B：线性投影虽然随 batch 提高算术强度，但在 batch 32、所评输出长度下占解码时间不到 5%；内存受限的 GQA 和 MoE grouped GEMM 才是主体。Tensor Core 利用率在每个专家的有效 batch 变大之前低于 16%。</p>
+    <p>三条绑在一起的约束决定了后文的设计：</p>
+    <ul>
+      <li><strong>GPU 岸线。</strong>多加 HBM 堆叠要消耗 GPU 裸片有限的周边接口。Duplex 这类 xPU+Logic-PIM 能把单栈内部带宽做大（文中说四倍 TSV），但岸线限制还在；把 HBM3 换成 HBM4 还得同步加逻辑算力，否则近存侧会变成计算受限。</li>
+      <li><strong>规格不能凭感觉堆。</strong>AMMA 已经用 16 颗计算使能 HBM chiplet 证明可以按堆叠数扩展聚合带宽，但算力高、四向高带宽 D2D（正文写每边 1500 GB/s），规格没有和负载、面积、功耗、封装成本放在一起论证。HBM 逻辑裸片还要给 TSV、PHY、测试电路留地方。</li>
+      <li><strong>互连变窄之后，执行策略必须一起改。</strong>注意力–FFN 分离（AFD）每个 Transformer 层都要在加速器组之间搬激活；张量并行超过 KV 头数会复制 KV；流水线并行在小 batch 下又容易空转。只砍硬件、不改并行，会把省下来的带宽预算又吃回去。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 做法：压规格，再用二维并行去适配</h2>
+    <p>CASCADE（chiplet-array-based scalable decoder）用齐次 cHBM 阵列取代中央 GPU。每颗 chiplet 只访问自己的 HBM，中间数据走 D2D。作者选择 prefill–decode 分离（PDD），让整段 decode 留在阵列上，避免 AFD 的层间激活搬运。在 GPT-OSS-120B、100K 最终长度的解析模型比较里，AFD 在极小 batch 稍快，但随 batch 增大 PDD 更有利，于是 CASCADE 在 batch 1–32 采用 PDD。</p>
+    <div class="grid-3">
+      <div class="tile">
+        <h4>匹配带宽的算力和容量</h4>
+        <p>HBM4 8-Hi，每颗 24 GB、整包 384 GB，用来装 BF16 权重和长上下文 KV，避免为了容量去做会卡住 SIMD 的反量化。目标算力是每颗 22 TFLOPS（BF16），对应“微 batch 后线性投影算术强度落到约 8 FLOPs/Byte 以下”这条脊。每颗 PE 配 2 MiB SRAM，KV 块按 128 token 计。</p>
+      </div>
+      <div class="tile">
+        <h4>压到 128 GB/s 的 D2D</h4>
+        <p>南侧要给主机 I/O，同类 chiplet 只能在东、西、北三向放 D2D。标准封装的凸点间距限制了带宽密度，逻辑裸片上最多做到 128 GB/s。解析模型显示，对 GPT-OSS-120B 用 TP，从 1024 GB/s 降到 128 GB/s，batch 1–32、100K 上下文下延迟只增加约 2.4–4.2%；降到 64 GB/s 则会到约 5.1–9.0%。</p>
+      </div>
+      <div class="tile">
+        <h4>TP+PP 与 TP+CP</h4>
+        <p>16 颗芯片划成四个 2×2 的 PP 分片，分片内做四路 TP；batch≥4 时再切成四个微 batch。TP+CP 则按 vLLM 的 decode 上下文并行切 KV，避免复制。专家并行（EP）因 All-to-All 和负载不均被排除。69 个可行配置里，TP+CP 在 32 组最好，TP+PP 在 37 组最好，纯 TP 或纯 PP 从未入选。</p>
+      </div>
+    </div>
+    <p>逻辑裸片选在 15.2×12.8 mm（194.56 mm<sup>2</sup>），掩模场利用率 90.7%，建模单裸片成本 82.13 美元（3 nm 晶圆按 20,000 美元计）。AMMA-Compute 在同一套面积假设下需要 231.00 mm<sup>2</sup>，而且 1500 GB/s 每边不得不走先进封装和 UCIe-A。CASCADE 用未堆叠的 2× UCIe-S（×16）。封装成本扫描里，10 万套出货量下，每边带宽不超过 128 GB/s 时标准封装最便宜；再往上，额外的 UCIe-S 模块会把面积做大，CoWoS-R 反而更经济。</p>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 实验怎么做的</h2>
+    <p>Table 2 的单包规格：Rubin 为 4,000 BF16 TFLOPS、22 TB/s、288 GB、1,800 GB/s C2C、TDP 2,300 W；AMMA 为 768 / 44 / 576 / 1,500 D2D / 1,440 W；Duplex PIM 为 170.4 / 88 / 288 / 2,750（每栈到 xPU 的 HBM 带宽），TDP 未给出；CASCADE 为 352 / 44 / 384 / 128 D2D / 1,052 W。片间带宽按单方向计。AMMA 与 Duplex PIM 的 FP32 SIMD 被假设成与 CASCADE 相同的每包 4,096 GFLOPS，Rubin 为 130 TFLOPS。Duplex 的 HBM 容量与 xPU 共享。所有加速器每方向另有 128 GB/s PCIe。</p>
+    <p>工作负载是 GPT-OSS-120B-BF16、Qwen3-30B-A3B、GLM-4.5-Air，权重、激活和 KV 都是 BF16。各加速器共用同一组合成专家路由轨迹，并让 batch 内激活的不同专家数取最大。除负载敏感性外，输入 1024 token，再配各自的上下文长度。吞吐定义为 batch 除以连续解码中相邻完成步的间隔（计入迭代间重叠）；能效是该吞吐除以参与加速器的总 TDP。AMMA+Rubin 把设备对半：AMMA 做注意力，Rubin 做其余。给 Duplex 套了 Rubin 与 HBM4 规格以便对齐。</p>
+    <p>功耗：脉动阵列 PE 用文献 NPU 的归一化 TOPS/W，22 TFLOPS 时合计 9 W；其余数字逻辑走 RTL Architect，综合、布局布线后做物理感知、无向量分析（TT、0.75 V、85 °C，toggle 0.2）。HBM 核心按 IDD4R/IDD4W、50% DQ 翻转的加权突发功耗，不含空闲和状态转换。作者估计 AMMA 单颗功耗 93.21 W，比其报告的 90 W 高 3.6%。</p>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 结果怎么读</h2>
+    <h3>单卡：带宽和容量换吞吐，但不是处处赢</h3>
+    <p>相对 Rubin，CASCADE 最高 1.71× 吞吐、3.74× 能效。384 GB 能覆盖所绘负载，Rubin 的 288 GB 会在部分大 batch 或长上下文上 OOM。反例很重要：Qwen3-30B-A3B、batch 32、12.5K 上下文时，CASCADE 吞吐低于 Rubin——KV 流量有限，微 batch 又降低专家权重复用，带宽优势使不上；即便如此，能效仍约是 Rubin 的 1.99×。从 TP+CP 切到 TP+PP 后，通信占比明显下降，说明在收紧的 D2D 预算下，选哪一种二维并行不能一刀切。</p>
+    <h3>扩展、成本和功耗</h3>
+    <p>八卡强扩展（上下文固定 100K，batch 按模型为 32/32/8）最高 2.52× Rubin、3.51× AMMA+Rubin。AMMA+Rubin 里内存受限的 MoE 仍跑在带宽更低的 Rubin 上，并且每层都要在两类加速器之间搬激活；CASCADE 的跨设备通信只出现在流水线级边界。弱扩展时每加一卡上下文加 100K，CASCADE 能撑到 800K；Rubin 和 AMMA+Rubin 在 Qwen3-30B-A3B 上会 OOM。6×6（36 颗）相对 4×4 吞吐提高 1.60×–1.98×，能效降到 4×4 的 71–88%。</p>
+    <p>十万套出货时，CASCADE 建模成本 1,897 美元，AMMA 为 3,081 美元（AMMA 按 16 颗计算 chiplet 再加一颗 I/O chiplet，因为计算颗没有对外 I/O）。差距来自先进封装、异构芯片的更高 NRE，以及 AMMA 裸片尺寸导致的 4×4 拼板重复工程成本。消融里，固定用 TP+CP 时，标准封装、一半 D2D、更少核心裸片（S-128-8Hi）仍能保住先进封装对照（A-256-12Hi）98–100% 的能效；再在同一套硬件上做并行搜索，能效最高再提高 1.68×。</p>
+    <h3>和 Duplex 的带宽对比，以及 prefill 占比</h3>
+    <p>把 CASCADE 的每栈内部带宽从 2.75 TB/s 扩到与 Duplex 相同的 11 TB/s（4× 变体）后，吞吐最高是名义设计的 2.64×、Duplex 的 2.00×。这被写成与阵列扩展正交的选项。但加带宽会降低脊点：HBM4 下 Duplex 把 MoE 放在 Logic-PIM，GQA 留在 xPU，因为 Logic-PIM 约 1.94 FLOPs/Byte 的脊点会让 GQA 变成计算受限，屋顶吞吐只有 170.4 TFLOPS。负载敏感性实验里 prefill 两边都跑在 Rubin 上：偏 prefill 时，CASCADE 更快的解码最多只把端到端延迟降 11.3%；偏 decode 时最高降 37.1%，但 Qwen3-30B-A3B 上 CASCADE 仍比 Rubin 高 8.3%，因为 Rubin 在早期短上下文步上更快。</p>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 和已有近存笔记的关系</h2>
+    <p>仓库 <code>arch/</code> 下已有 AMMA 笔记。CASCADE 不是重写 AMMA，而是沿着同一条“用计算使能 HBM chiplet 阵列打破 GPU 岸线”的路，把算力、D2D、堆叠高度和封装成本一起压下来，并把执行从 AFD（注意力上 chiplet、FFN/MoE 上 GPU 或 LPU）改成 PDD 后的整段 decode。对照里的 Duplex 是 xPU+Logic-PIM，和本目录里讨论 bank 级 HBM-PIM 的 DCC、PIMphony、LogPIM 不是同一层。CASCADE 也不做模拟 CIM，和今晚的 Retraining-Free Analog CIM 笔记互补：一个在自定义 HBM 近存封装上跑 MoE 解码，一个在不改阵列的前提下把预训练模型映射到模拟 CIM。</p>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 落地可能性</h2>
+    <p>这篇的工业痕迹很重：SK hynix 作者、HBM4 逻辑裸片上的 TSV/PHY/测试留白、UCIe-S 与标准基板、以及按出货量算的封装成本。它想回答的问题也很实际——AMMA 那样的高算力、高 D2D 阵列，是不是超配了。就建模结果看，128 GB/s 加二维并行，对所评 MoE 解码是够用的，而且能明显压制造成本。</p>
+    <p>落地时仍有几道硬门槛。第一，整包性能、功耗和成本都是模型，没有 cHBM 硅片或有机基板上的多 chiplet 样机；标准封装上 128 GB/s、三向连接和离中心 UCIe 的信号完整性、翘曲，正文也说还需要更深入的机械分析，并没有在两种裸片摆放之间做选择。第二，PDD 把 prefill 留给 Rubin 一类 xPU，端到端收益会被 prefill 占比吃掉（偏 prefill 时最多 11.3%）。第三，合成路由轨迹取的是 batch 内不同专家数的最大值，偏保守地强调内存瓶颈，真实路由可能更稀疏。第四，所有模型都以 BF16 驻留，容量结论不能直接搬到量化部署；作者明确不想靠提高 SIMD 去做反量化。第五，摘要峰值缺乏正文锚点，对外引用时应以分项数字为准。</p>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 局限</h2>
+    <ul>
+      <li>解码吞吐、延迟和 Tokens/J 全部来自自研仿真，不是硅片或系统墙钟。</li>
+      <li>PE 功耗来自文献 TOPS/W，数字逻辑是无向量分析，HBM 功耗排除了空闲和状态转换；TDP 和能效都建立在这些假设上。</li>
+      <li>成本不含 DRAM 核心裸片，且依赖一组市场晶圆/封装单价；AMMA 对照还加了一颗额外 I/O chiplet。</li>
+      <li>专家路由是合成轨迹；没有真实服务追踪或质量指标。</li>
+      <li>摘要 4.65× / 8.26× 未在正文中给出对应实验设置。</li>
+      <li>未探索专家并行；GQA 头数会限制纯 TP 的扩展方式。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s9">
+    <h2>9. 数字速查</h2>
+    <table>
+      <thead>
+        <tr><th>项目</th><th>数字</th><th>口径</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>单包规格</td><td>16×cHBM，HBM4 8-Hi；352 TFLOPS、44 TB/s、384 GB、128 GB/s D2D、1,052 W</td><td>Table 2；每颗 22 TFLOPS / 24 GB / 2.75 TB/s</td></tr>
+        <tr><td>逻辑裸片</td><td>15.2×12.8 mm，194.56 mm<sup>2</sup>，MFU 90.7%，$82.13/裸片</td><td>3 nm，建模</td></tr>
+        <tr><td>D2D 敏感度</td><td>1024→128 GB/s 延迟 +2.4–4.2%；→64 GB/s 为 +5.1–9.0%</td><td>GPT-OSS-120B，TP，batch 1–32，100K</td></tr>
+        <tr><td>并行搜索</td><td>69 个可行点中 TP+CP 32 胜、TP+PP 37 胜；能效最高 +1.68×</td><td>相对同一硬件上的固定策略</td></tr>
+        <tr><td>单卡 vs Rubin</td><td>最高 1.71× 吞吐、3.74× 能效；一例吞吐落后，能效约 1.99×</td><td>仿真；Rubin 288 GB 会 OOM</td></tr>
+        <tr><td>八卡强扩展</td><td>最高 2.52× Rubin、3.51× AMMA+Rubin</td><td>上下文 100K</td></tr>
+        <tr><td>4×4 vs 6×6</td><td>吞吐 1.60×–1.98×，能效为 4×4 的 71–88%</td><td>Table 3</td></tr>
+        <tr><td>成本</td><td>$1,897 vs AMMA $3,081，低 38.4%</td><td>10 万套；不含 DRAM 芯</td></tr>
+        <tr><td>vs Duplex</td><td>CASCADE 4×（11 TB/s）最高 2.64× 名义设计、2.00× Duplex</td><td>内部带宽扩展实验</td></tr>
+        <tr><td>端到端（prefill 在 Rubin）</td><td>偏 prefill 最多 −11.3% 延迟；偏 decode 最多 −37.1%</td><td>Qwen3 一例反而 +8.3%</td></tr>
+        <tr><td>单颗功耗</td><td>65.76 W；先进封装 12-Hi 变体 67.43 W；估计 AMMA 93.21 W</td><td>建模</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>分析依据 arXiv:2611.40808v1。性能、能效和成本均为仿真或模型估算，不是硅片实测。摘要中的 4.65× / 8.26× 未在正文定位到具体对照。</footer>
+</div>
+</body>
+</html>
