@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Retraining-Free Analog CIM 论文分析 | 不重训、只改表示就把预训练模型映射到模拟 CIM</title>
+  <style>
+
+
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  
+  
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge">arXiv:2611.08693v1</span>
+      <span class="badge hot">模拟 CIM · 免重训映射</span>
+      <span class="badge ok">UCLA</span>
+      <span class="badge warn">全部准确率来自 AIHWKit 器件模型仿真，不是 CIM 宏硅片上的实测推理</span>
+    </div>
+    <h1>不重训、只改表示：把预训练模型映射到未改动的模拟 CIM 阵列</h1>
+    <p class="subtitle">模拟存内计算的误差取决于一层是怎么被写到阵列上的，而这个表示可以离线改掉、计算不变。作者对输入做中心化，并用为阵列设计的正则 Hadamard 旋转打散共享参考误差、把输入混合限制在每个 tile 内，再配上廉价的共享校准。权重本身不再训练。</p>
+    <p class="meta">
+      <strong>作者：</strong>George Karfakis、Puneet Gupta<br />
+      <strong>单位：</strong>University of California, Los Angeles，电气与计算机工程系<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2611.08693">arXiv:2611.08693</a> · 2026-11-05 提交 · 预印本未标注录用会议<br />
+      <strong>评测口径：</strong>IBM AIHWKit 默认仿真参数，阵列 512×512，PCM 与导电金属氧化物（CMO）ReRAM 器件模型，默认在编程一天后读取。转换器是 4/6/8 位 ADC 加静态 8 位 DAC；默认每阵列一个权重映射尺度、一个 ADC 范围、一根参考列。权重按连续电导，一天后有效精度约 4 bit。LLM 指标是 MMLU、HellaSwag、ARC-Easy、ARC-Challenge 的均值（lm-eval）。这是器件模型上的推理仿真，不是硅片 CIM 宏上的墙钟或芯片实测准确率。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：预训练模型直接上阵列会塌</a></li>
+      <li><a href="#s3">做法：中心化、正则输出旋转、tile 内输入旋转</a></li>
+      <li><a href="#s4">实验怎么做的</a></li>
+      <li><a href="#s5">结果怎么读</a></li>
+      <li><a href="#s6">和已有近存笔记的关系</a></li>
+      <li><a href="#s7">落地可能性</a></li>
+      <li><a href="#s8">局限</a></li>
+      <li><a href="#s9">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">这篇工作不提出新的 CIM 宏电路，而是给已有的全权重驻留（FWS）NVM 阵列做一个免重训的重参数化：中心化输入、用行和为 1 的正则 Hadamard 做输出旋转、再把输入旋转限制在每个 tile 内，然后用静态、可共享的校准。在 AIHWKit 的 PCM 与 ReRAM 模型上，6 位和 8 位 ADC 时，所有评测的 CNN/ViT 都能落到浮点准确率的 4.2 个百分点以内；更大的 LLM（Qwen3-8B、Phi-4 14B）也能进到 4 个百分点以内。摘要里的头条是 ReRAM、6 位 ADC：ViT-B/16 从 37.4% 恢复到 82.9%，Phi-4 从 27.0% 恢复到 72.2%，都距浮点不超过 2.2 个百分点（浮点分别为 84.5% 与 74.4%）。和已发表的硬件感知训练比，ResNet 在 ReRAM 上持平或略好，在 PCM 上非常接近；相对 Analog Foundation Models，Phi-3-mini 非常接近，Llama-3.2-1B 差 2.7 个百分点。数字开销在所评最准配置下额外运算不到 1%。小模型的残差、以及系统级能效，正文留作未来工作。</p>
+    <div class="kpi">
+      <div><div class="n">82.9% / 72.2%</div><div class="k">ReRAM、6 位 ADC：ViT-B/16 与 Phi-4；分别从 37.4%、27.0% 恢复，距浮点 ≤2.2 点</div></div>
+      <div><div class="n">≤4.2 / ≤4 点</div><div class="k">6/8 位 ADC 下，全部 CNN/ViT 距浮点；Qwen3-8B 与 Phi-4 距浮点</div></div>
+      <div><div class="n">2.7 点内</div><div class="k">相对已发表 HWA / AFM：ResNet 接近或持平；Llama-3.2-1B 距 AFM 2.7 点，且都不训练权重</div></div>
+      <div><div class="n">&lt;1%</div><div class="k">最准配置额外增加的模型执行运算比例；校准与变换离线完成</div></div>
+    </div>
+    <div class="callout warn">这些准确率全部是 AIHWKit 器件模型上的仿真，编程一天（或消融里的五天）后读取，不是某块 PCM/ReRAM 宏上跑出来的芯片实测。ADC/DAC 也是模型里的量化与噪声，不是板级转换器。和硬件感知训练的对比，用的是作者复现的文献设定，不是同一块硅上的并排实测。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：预训练模型直接上阵列会塌</h2>
+    <p>模拟 CIM 用存储单元做矩阵–向量乘，能去掉权重搬运，但转换器和器件误差会让直接映射的预训练模型不可用。硬件感知训练把误差打进前向，再重新训练权重，成本高，也绑定特定阵列。正文给出的塌陷例子：研究设定下，ViT-B/16 从 84.5% 掉到 37.4%，Phi-4 从 74.4% 掉到 27.0%。</p>
+    <p>误差沿三条路径进来：DAC 在固定范围内量化并截断激活；电导编程、读噪声和漂移通过权重映射尺度放大；ADC 在有限量程里量化每个阵列的部分和。偏移映射里，参考列或标称偏移还会引入跨输出列共享的误差。关键观察是：同样的计算，换一种表示，这几类物理误差的大小会变，而且表示可以离线改，不必改阵列，也不必改计算本身。</p>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 做法：中心化、正则输出旋转、tile 内输入旋转</h2>
+    <div class="grid-3">
+      <div class="tile">
+        <h4>中心化</h4>
+        <p>静态输入成分会在每次计算里反复带上转换器和器件误差。减去校准集上的通道均值，把 <code>c = Wμ + b</code> 折进偏置，在数字侧还原。</p>
+      </div>
+      <div class="tile">
+        <h4>正则输出旋转</h4>
+        <p>部分和峰值会迫使 ADC 在截断和量化之间权衡；权重离群点会抬高映射尺度。输出侧 Hadamard 旋转压低峰值。普通 Hadamard 可能把共模/参考误差集中起来，所以采用行和为 1 的正则 Hadamard 块。</p>
+      </div>
+      <div class="tile">
+        <h4>Tile 内输入旋转</h4>
+        <p>跨 tile 的输入旋转会把一个集中通道打进每一个 tile，加宽所有 ADC 范围。4 位 ADC 下，Phi-3-mini 和 Llama-3.2-1B 的 down-projection 输出归一化 ADC 误差会升高 24% 和 62%，单层最高到 12×。因此输入旋转不跨 tile 边界。</p>
+      </div>
+    </div>
+    <p>离线流程：估计 μ，构造固定的 <code>Rin</code>、<code>Rout</code>，把权重点成 <code>Rout W Rin<sup>⊤</sup></code>，再编程并校准转换器。在线只做：中心化、tile 内旋转、阵列计算与数字化、数字求和、撤销输出旋转（PCM 再乘一层漂移补偿增益 <code>g</code>），最后加上 <code>c</code>。输入/输出层保持数字。变换尽量用四点加减核，每元素 7/8 log<sub>2</sub> b 次加法，归一化可折进移位或已有尺度，变换本身不需要乘法。</p>
+    <p>网络里的放置沿用 SliceGPT / QuaRot 的计算不变性：注意力和归一化仍走数字；CNN 把 BatchNorm 折进卷积；ViT 的 Q/K 用匹配的头局部变换，使注意力分数在精确算术下不必显式求逆；LLM 的 Q/K 在投影 ADC 之后、Q/K 归一化和 RoPE 之前还原。KV cache 预加载注意力 sink token，避免其离群点进入静态 DAC 范围，且不增加逐 token 运算。</p>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 实验怎么做的</h2>
+    <p>模型与任务（Table 2）：ResNet-18/50 和 ViT-B/32、ViT-B/16、ViT-L/16、DeiT-S 用 ImageNet top-1；LLM 为 Llama-3.2-1B、Qwen3-1.7B、Qwen3-8B、Phi-3-mini、Phi-4，指标是四个基准的均值。默认硬件（Table 3）：512×512 阵列；4/6/8 位 ADC，静态 8 位 DAC 且每张量一个范围；PCM 与 CMO ReRAM，每阵列一根参考列，默认编程一天后读取；电导连续，一天后有效精度约 4 bit。PCM 漂移补偿：本方法每层一个增益，基线每阵列一个，按 Joshi 等人的在线读取流程。其余仿真参数用 AIHWKit 默认值。校准与评测数据对每个模型都互斥；ADC 范围用干净统计上的 MSE 拟合，再按器件模型在目标读龄下的标称漂移缩放一次，不做片上实测。变换按随机种子固定。</p>
+    <p>对照包括数字 PTQ（OS+、RepQ-ViT）、跨层均衡（CLE、AdaBS）、针对器件噪声的 WPO（每权重四个器件）、QwT，以及复现的 Rasch 等人 HWA 和 Büchel 等人 AFM。另有 NORA（需要逐列设置和动态 DAC）作粒度对照，以及受 PICO-RAM 启发的部分权重驻留 SRAM CIM 设定（144 行×8 输出、有符号 4 bit 权重、只考虑量化）。</p>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 结果怎么读</h2>
+    <h3>视觉模型与 LLM</h3>
+    <p>未修改模型在许多设定下会塌。本方法在 6/8 位 ADC 时，所有视觉模型都进到浮点 4.2 个百分点以内；4 位 ADC 仍可用，平均再付 2.3 个百分点，换的是更小的转换器。数字 PTQ 把幅度从激活转到权重，往往会把映射尺度搞得更差，多数设定下会塌。CLE/AdaBS 能救一部分 CNN，但合不拢差距。WPO 对器件噪声有效，却修不了 ADC 误差，4 位 ADC 的 ViT-B/16 和 ViT-B/32 会失败，而且还要四倍器件。</p>
+    <p>LLM 未修改时大多接近随机。本方法平均提升 28.1 个百分点，但对小模型不能完全拉回浮点。效果随规模变好：Qwen3-8B 和 Phi-4 在 6/8 位 ADC 下进到浮点 4 个百分点以内，Llama-3.2-1B 和 Qwen3-1.7B 缺口更大。4 位 ADC 只再掉平均 3.0 个百分点。直接套到阵列上的 QuaRot 最多落后 44.3 个百分点。</p>
+    <h3>和硬件感知训练对齐，以及消融</h3>
+    <p>Table 4（8 位 ADC、逐列尺度、一天读龄，复现 Rasch 设定）：ResNet-50 在 PCM 上未修改 61.3±3.1、HWA 74.7、本方法 73.7±0.1；ReRAM 上为 58.1±1.9、72.4、72.8±0.1。ResNet-18 同样是 PCM 上接近、ReRAM 上略好。Table 5（复现 AFM 设定，十个种子）：Phi-3-mini 未修改 72.9±0.9、AFM 79.7、本方法 78.4±0.5；Llama-3.2-1B 为 36.4±1.6、45.5、42.8±1.5。</p>
+    <p>消融（先加输出旋转，再输入旋转，再中心化）里，输出旋转贡献最大，尤其是 ViT-B/16（PCM、4 位 ADC、一天：未修改 5.0，加输出旋转 +73.5，最终 79.5）。ResNet-50 和 Qwen3-1.7B 则需要输入旋转和中心化才能靠近浮点。对 ViT-B/16 与 Qwen3-1.7B，输出和输入旋转一起把权重峰值–RMS 比的中位数分别压低 2.5× 和 2.9×。</p>
+    <h3>开销、漂移和 SRAM 扩展</h3>
+    <p>只用每阵列一套尺度和范围时，本方法就能达到或超过未修改模型加逐列设置的结果，最多高 6.0 个百分点；和需要动态 DAC 的 NORA 相比，在每阵列设置下差距不超过 1.6 点，逐列设置时还能超过它。阵列在 1 秒时编程并校准一次、五天内不刷新：视觉模型最多掉 1.7 个百分点，未修改模型会塌；AdaBS 即使在读取时重新校准，在 ResNet-50 上仍比本方法低 5.2 和 13.5 点。数字开销方面，减小 Hadamard 块或去掉部分层的旋转，可以画出一条准确率–运算量前沿；准确率在前几次变换后上升很快然后饱和，最准配置额外运算仍不到 1%。</p>
+    <p>4 位 DAC+4 位 ADC 时，ViT-B/16 仍有 74.1–74.3%，ResNet-50 为 61.0–61.2%，Qwen3-1.7B 的 WikiText-2 困惑度约 31，未修改模型会塌（该节浮点参照为 ViT-B/16 84.6%、ResNet-50 76.1%）。在 PWS SRAM CIM 仿真里，每张量一套设置时未修改模型会塌，本方法达到 71.3–79.4%；ResNet-50 甚至比采用每阵列设置的未修改 FWS 还高 28 到 35 个百分点。</p>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 和已有近存笔记的关系</h2>
+    <p>这不是新的 CIM 宏，也不是 Isobar 那种大规模模拟 CIM chiplet 的拓扑映射仿真，更不是 DLM-AIMC、3D-NAND-CIM、ReCIM-HD 里的电路或工艺点子。它回答的是部署问题：已经训好的 CNN、ViT 和到 14B 的 LLM，能不能在不改阵列、不重训权重的前提下，用共享校准在 PCM/ReRAM 模型上接近浮点。CHARMING、ERGo、Pudding、LogPIM、CASCADE 解决的是数字近存或编译/封装侧的问题，和这里的模拟误差表示是互补的。和数字侧的 QuaRot 也要分开看：直接套到阵列上会差出最多 44.3 个百分点，说明模拟 CIM 还要处理共模参考误差和跨 tile 的 ADC 量化。</p>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 落地可能性</h2>
+    <p>对想用现成 NVM 阵列、又不愿为每个芯片重训大模型的人，这条路径很有吸引力：变换是离线的仿射重参数化，在线数字开销不到 1%，而且还降低了对逐列外设和频繁刷新的需求。和已发表 HWA/AFM 的差距在复现设定里只有几个点，却省掉了权重训练。</p>
+    <p>但现在还不能把它读成“已经在 CIM 芯片上跑通”。所有数字都是 AIHWKit 模型；ADC 范围只用标称漂移做一次缩放，没有片上测量。小 LLM 仍有明显缺口，作者把它和“与阵列设计共优化、量化系统级影响”一并留作未来工作。数字旋转要跑在独立计算核上，虽然运算量小，但能不能藏进阵列流水、会不会成为新的能耗瓶颈，文中没有系统级仿真。KV 的 sink 预加载和 Q/K 在 RoPE 前还原，也需要运行时配合。默认还是全权重驻留、一天后有效约 4 bit 的连续电导；换到真正的多级电导编程和部分权重驻留 SRAM 时，正文只给了有限的量化仿真。</p>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 局限</h2>
+    <ul>
+      <li>准确率全部来自器件模型仿真，不是 CIM 宏硅片实测。</li>
+      <li>小 LLM（Llama-3.2-1B、Qwen3-1.7B）与浮点仍有较大差距；14B 只评到 Phi-4。</li>
+      <li>没有端到端延迟、面积或能量的系统级数字，&lt;1% 只是运算计数。</li>
+      <li>与 HWA/AFM 的比较是复现文献设定，不是同一硬件上的对比。</li>
+      <li>默认静态校准，不做在线片上测量；更极端的线阻、噪声组合主要在附录。</li>
+      <li>输入/输出层、注意力和归一化仍在数字侧，模拟阵列承担的是线性投影和卷积。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s9">
+    <h2>9. 数字速查</h2>
+    <table>
+      <thead>
+        <tr><th>项目</th><th>数字</th><th>口径</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>摘要头条（ReRAM，6 位 ADC）</td><td>ViT-B/16：37.4%→82.9%；Phi-4：27.0%→72.2%；距浮点 ≤2.2 点</td><td>浮点 84.5% / 74.4%；AIHWKit 仿真</td></tr>
+        <tr><td>视觉模型，6/8 位 ADC</td><td>全部进到浮点 4.2 点以内；4 位再付平均 2.3 点</td><td>ImageNet top-1</td></tr>
+        <tr><td>LLM 平均提升</td><td>+28.1 点；Qwen3-8B 与 Phi-4 在 6/8 位下距浮点 ≤4 点；4 位再掉平均 3.0 点</td><td>四基准均值</td></tr>
+        <tr><td>ResNet vs HWA（Table 4）</td><td>ResNet-50 PCM：73.7±0.1 vs 74.7；ReRAM：72.8±0.1 vs 72.4</td><td>8 位 ADC，逐列尺度，一天</td></tr>
+        <tr><td>vs AFM（Table 5）</td><td>Phi-3-mini 78.4±0.5 vs 79.7；Llama-3.2-1B 42.8±1.5 vs 45.5</td><td>复现 AFM 设定，10 个种子</td></tr>
+        <tr><td>权重峰值</td><td>输入+输出旋转把峰值–RMS 中位数降低 2.5×（ViT-B/16）和 2.9×（Qwen3-1.7B）</td><td>全部投影</td></tr>
+        <tr><td>数字开销</td><td>最准配置额外运算 &lt;1%</td><td>按附录计数</td></tr>
+        <tr><td>五天不刷新</td><td>视觉模型最多掉 1.7 点；AdaBS 重校准后在 ResNet-50 上仍低 5.2 / 13.5 点</td><td>1 秒编程校准</td></tr>
+        <tr><td>4 位 DAC+ADC</td><td>ViT-B/16 74.1–74.3%；ResNet-50 61.0–61.2%；Qwen3-1.7B PPL ≈31</td><td>未修改模型会塌</td></tr>
+        <tr><td>PWS SRAM 仿真</td><td>本方法 71.3–79.4%；ResNet-50 比每阵列设置的未修改 FWS 高 28–35 点</td><td>只含量化</td></tr>
+        <tr><td>默认阵列</td><td>512×512；每阵列一尺度、一 ADC 范围；一天后有效约 4 bit</td><td>AIHWKit 默认其余参数</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>分析依据 arXiv:2611.08693v1。所有准确率数字来自原文的 AIHWKit 仿真，不是硅片 CIM 实测。</footer>
+</div>
+</body>
+</html>
