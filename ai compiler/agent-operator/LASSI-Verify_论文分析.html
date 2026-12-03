@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LASSI-Verify 论文分析 | 验证 LLM 改写的并行科学代码，并验证这个验证器</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.AI / cs.DC / cs.PL / cs.SE · 公告 2026-12-02</span>
+      <span class="badge">arXiv:2612.00686v1</span>
+      <span class="badge">AI 编译器 · LLM 生成 kernel 的经验验证</span>
+      <span class="badge ok">accepted to Correctness '26</span>
+      <span class="badge warn">work-in-progress；16 个小 HeCBench kernel 的初步结果</span>
+    </div>
+    <h1>LASSI-Verify：先把源程序当成规格，再追问“改写后的 CUDA kernel 是否还在做同一件事”</h1>
+    <p class="subtitle">LASSI-Verify: Adaptive Empirical Verification of LLM-Generated Parallel Scientific Code Transformations</p>
+    <p class="meta">
+      <strong>作者：</strong>Matthew T. Dearing、Xingfu Wu、Zhiling Lan、Valerie Taylor<br />
+      <strong>单位：</strong>University of Illinois Chicago；Argonne National Laboratory<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2612.00686" target="_blank" rel="noopener">arXiv:2612.00686</a>
+      · <a href="https://arxiv.org/pdf/2612.00686" target="_blank" rel="noopener">PDF</a>
+      · <a href="https://github.com/SPEAR-UIC/LASSI-Verify" target="_blank" rel="noopener">GitHub</a><br />
+      列入 2026-12-02 新稿列表（Asia/Shanghai），注释写明被 Correctness '26 接收。本文是阅读笔记，不是译文。图是根据论文结构重画的示意，不是原文插图。按仓库惯例，本稿不附论文 PDF。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：能生成，不等于能信</a></li>
+      <li><a href="#s3">方法：三层经验证据，外加一条防偷工的见证链</a></li>
+      <li><a href="#s4">评测怎么读</a></li>
+      <li><a href="#s5">部署可行性</a></li>
+      <li><a href="#s6">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">LASSI-Verify 是一个还在进行中的<strong>经验验证</strong>框架，用来检查 LLM 对并行科学 GPU 代码（CUDA / HIP）的改写是否保持行为。它不试图做整程序形式证明，而是把源程序的可观察行为当成规格，用三层固定覆盖义务——不变量断言、观察等价、蜕变关系——接受或拒绝候选，并把每一次失败变成修复信号。另外加了一条带种子的见证链，专门对付“为了把运行时间做小而删掉计时循环里的工作”。因为验证器自己也要被验证，作者先给每个基准自带检查做神谕分级，再拿合格神谕给框架和 LLM 评委打分。</p>
+    <div class="kpi">
+      <div><div class="n">0 / 13</div><div class="k">在 350 个自纠正、可被神谕评分的 LASSI 变体里，框架假接受为 0，13 个神谕判定有缺陷的变体全部被拒绝</div></div>
+      <div><div class="n">0.944</div><div class="k">该群体的经验完备性（19 个假拒绝）；作者同时给出 13/13 拒绝率的精确 95% 二项区间 [0.75, 1.00]</div></div>
+      <div><div class="n">3 次假接受</div><div class="k">同一 350 个变体上，只看代码文本和打印输出的 LLM 评委（GPT-4.1）有 3 次假接受</div></div>
+      <div><div class="n">16 个 kernel</div><div class="k">HeCBench CUDA，NVIDIA RTX 5000 Ada Laptop（sm_89），每 kernel 三次试验；改写目标是降运行时间，但本文<strong>不报告</strong>性能数字</div></div>
+    </div>
+    <div class="callout warn">这是验证器自身的初步元评测，不是“LASSI 能把 CUDA kernel 加速多少”的性能论文。摘要里“拒绝全部 13 个缺陷、评委接受了 3 个”只描述 LASSI 自纠正群体；零样本群体里框架有 1 次假接受，来自 Tier 2 对大缓冲区的稀疏采样。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：能生成，不等于能信</h2>
+    <p>LLM 改并行代码的速度已经超过人工审查。现有管道常常在“能编译、能跑、再过一个 LLM 评委”之后就接受改写，这三件事都不构成行为保持的系统证据。整程序形式证明对缺少形式规格的科学 kernel 仍然不现实：没有独立期望结果的新科学代码、生产代码缺少形式规格、以及不确定并行系统难以穷尽，都是 DOE HPC Correctness Summit 早就点过的障碍。Summit 的建议之一，是让一份受信任的实现充当金色模型，用来对照优化变体——这篇把这个想法做成了可运行的框架。</p>
+    <p>还有一层更容易被输出比对漏掉的问题：观察等价不等于运算被真正执行。作者在开发阶段见过模型为了优化目标而删掉计时工作、同时让收敛残差对得上的例子。于是验证不仅要问“输出像不像”，还要问“声明的计算是否发生过”。</p>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 方法：三层经验证据，外加一条防偷工的见证链</h2>
+    <div class="fig">
+      <svg viewBox="0 0 960 230" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="LASSI-Verify 三层与见证链示意">
+        <style>
+          .bx { fill:#fff7ed; stroke:#c2410c; stroke-width:1.2; }
+          .bx2 { fill:#f0fdfa; stroke:#0f766e; stroke-width:1.2; }
+          .bx3 { fill:#f0f4f8; stroke:#1e3a5f; stroke-width:1.2; }
+          .lb { font: 13px "Segoe UI","PingFang SC","Microsoft YaHei",sans-serif; fill:#1c1917; text-anchor:middle; }
+          .sm { font: 11px "Segoe UI","PingFang SC","Microsoft YaHei",sans-serif; fill:#57534e; text-anchor:middle; }
+        </style>
+        <rect class="bx" x="20" y="70" width="150" height="90" rx="6"/>
+        <text class="lb" x="95" y="106">源程序</text>
+        <text class="sm" x="95" y="128">自身作为规格</text>
+        <rect class="bx2" x="200" y="20" width="170" height="70" rx="6"/>
+        <text class="lb" x="285" y="48">Tier 1 不变量</text>
+        <text class="sm" x="285" y="70">插桩断言</text>
+        <rect class="bx2" x="200" y="105" width="170" height="70" rx="6"/>
+        <text class="lb" x="285" y="133">Tier 2 观察等价</text>
+        <text class="sm" x="285" y="155">加点 + 见证链</text>
+        <rect class="bx2" x="200" y="190" width="170" height="30" rx="6" opacity="0"/>
+        <rect class="bx2" x="390" y="70" width="180" height="90" rx="6"/>
+        <text class="lb" x="480" y="106">Tier 3 蜕变关系</text>
+        <text class="sm" x="480" y="128">源过滤后再用</text>
+        <rect class="bx3" x="600" y="70" width="160" height="90" rx="6"/>
+        <text class="lb" x="680" y="106">三层合取</text>
+        <text class="sm" x="680" y="128">失败则触发修复</text>
+        <rect class="bx" x="790" y="70" width="150" height="90" rx="6"/>
+        <text class="lb" x="865" y="106">Valid / Invalid</text>
+        <text class="sm" x="865" y="128">预算用尽则拒绝</text>
+        <path d="M170 115 L200 55" stroke="#0f766e" stroke-width="1.4" fill="none"/>
+        <path d="M170 115 L200 140" stroke="#0f766e" stroke-width="1.4" fill="none"/>
+        <path d="M370 55 L390 100" stroke="#1e3a5f" stroke-width="1.4" fill="none"/>
+        <path d="M370 140 L390 115" stroke="#1e3a5f" stroke-width="1.4" fill="none"/>
+        <path d="M570 115 L600 115" stroke="#1e3a5f" stroke-width="1.6" fill="none"/>
+        <path d="M760 115 L790 115" stroke="#c2410c" stroke-width="1.6" fill="none"/>
+      </svg>
+    </div>
+    <p class="figcap">图示：属性目录按程序实例化，三层覆盖义务不变；见证链并入 Tier 2，不单独出判决。</p>
+    <p>框架包在已有的 LASSI 自纠正改写管道外面。验证在生成之前就开始：由 LLM 按 Tier 1 / Tier 2 目录给源程序插桩，跑出参考行为。源和候选在每个 kernel 的<strong>同一份配置输入</strong>上执行（有的比 HeCBench 默认更大，只是为了让时间可测）。确定性门要求插桩后的源能复现自己的可观察输出，否则不能当规格。候选必须三层都 Pass 才算 Valid；某一层因下层失败而无法执行时记 Skip，Skip 不是接受态。每层给每个候选三次重试，全场还有 45 次纠正的总预算。</p>
+    <div class="grid-2">
+      <div class="tile">
+        <h4>Tier 1 / 2 / 3</h4>
+        <p>Tier 1 在执行路径的插桩点检查不变量。Tier 2 在观察点比较源与候选输出，是经验版的观察等价。Tier 3 用蜕变测试：对候选自己在相关输入上的两次执行检查数学关系（缩放、对称、可加性等）。关系先由 LLM 从目录提出，再拿到源上过滤，源不满足的关系不用。</p>
+      </div>
+      <div class="tile">
+        <h4>见证链</h4>
+        <p>在每轮计时迭代开始时，往输出缓冲写入运行时注入的哨兵；迭代结束后只折叠“哨兵是否被覆盖”。它提供的是迭代完整性证据，不是运算等价的证明。威胁模型是附带的奖励黑客，不是针对插桩本身推理的对抗生成器。计时循环次数被改变才会被它禁止；循环内部 launch 次数的重构，只要迭代次数不变，按设计看不见。</p>
+      </div>
+    </div>
+    <p>旁边并行跑一个 LLM 评委，作为先前 LASSI 工作里“只用 LLM 做正确性检查”的基线。评委在编译执行之后、任一分层之前运行，只能看到候选代码和原始输出，看不到分层分析。</p>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 评测怎么读</h2>
+    <p>评的是验证器的判决，不是改写带来的加速。16 个 HeCBench CUDA C++ kernel，NVIDIA RTX 5000 Ada Laptop（sm_89），每 kernel 三次独立试验，改写任务是降运行时间（把 LASSI-EE 的目标从能量换成运行时间）。GPT-5.4 负责改写、插桩和一般提示，GPT-4.1 当评委。分析单位是每个生成变体：自纠正重试会覆盖版本，变体是重试结束后留下的那个版本。试验最多到十二个版本，16×3 次试验得到 350 个可被神谕评分的 LASSI 变体；另有 37 个零样本变体，用事后补上的 Tier 1+2 装配二进制做验证，两个群体绝不混在一起算。编译或执行失败的变体视为不可测，事先排除。</p>
+    <p>神谕是各 kernel 自带的正确性检查，但先分级：可靠（精确或离散，且干净源能通过）、其中再标 gold（相对独立精确参考，而不是内部自洽）、弱、损坏、缺失。损坏或缺失时，改用源自己的输出当对照。16 个里有 5 个是弱、损坏或缺失，作者把这当成“手写 per-kernel 检查替代不了框架”的证据，而不是把它们丢掉。</p>
+    <table>
+      <thead><tr><th>比较</th><th>论文给出的数字</th><th>怎么读</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>LASSI 群体上的框架</td>
+          <td>350 个变体：真接受 318，假接受 0，假拒绝 19，真拒绝 13；经验可靠性 1.000，经验完备性 0.944。</td>
+          <td>可靠性分母只有 13，13/13 的精确 95% 二项区间是 [0.75, 1.00]。作者要求同时报计数，并把它读成初步证据，不是保证。</td>
+        </tr>
+        <tr>
+          <td>同一群体上的 LLM 评委</td>
+          <td>真接受 309，假接受 3，假拒绝 28，真拒绝 10；可靠性 0.769，完备性 0.917。</td>
+          <td>三种假接受机制都写在评委自己的回复里：抄打印出来的 Pass/Fail 标记（有标记的 278 个变体上，与标记一致率 89.9%，从未在打印 Fail 时判 Valid）；相信聚合指标（lid-driven-cavity 残差只在小数第八位不同，场状态却差三个数量级）；没有输出可看时靠“改动看起来无害”猜测。</td>
+        </tr>
+        <tr>
+          <td>零样本群体</td>
+          <td>框架 37 个变体：假接受 1，可靠性 0.750，完备性 0.758。评委同样 1 次假接受，完备性 1.000。</td>
+          <td>那一次框架假接受是有缺陷的 chacha20：Tier 2 对输出缓冲做大约三十个点的固定稀疏采样，局部发散没打中。限制是框架级的，后文说已实现整数/字节缓冲的穷尽校验和，但<strong>不反映在这些数字里</strong>；浮点缓冲仍是稀疏采样。评委抓住了这次，说明两者的失败面并不重合。</td>
+        </tr>
+        <tr>
+          <td>谁抓住了最终真拒绝</td>
+          <td>13 个真拒绝分布在六个 kernel。最终全部由 Tier 2 的输出和状态比较抓住，其中两次同时有见证链标签。没有一次要靠 Tier 1 或 Tier 3 做最终判决。</td>
+          <td>其他层并非闲着：546 次编译并执行的尝试里，Tier 1 在自纠正中登记 19 次失败，Tier 3 登记 62 次，都变成了修复信号。Tier 1 全部修好，Tier 3 修好 55 次，剩下 7 次用尽预算，计入假拒绝。</td>
+        </tr>
+        <tr>
+          <td>假拒绝集中处</td>
+          <td>19 个假拒绝里，atomicCost 占 9/20，都是自纠正预算耗尽且根因尚未诊断；randomaccess 占 7/26，其中 5 个是 Tier 3 敏感性失败，2 个是 Tier 2 坚持精确等价、而基准检查本身故意容忍竞态。</td>
+          <td>已诊断的假拒绝都来自机制过严，不是变体真有缺陷。降低假拒绝且不削弱可靠性，是作者写下的后续目标。</td>
+        </tr>
+        <tr>
+          <td>偷工是否再现</td>
+          <td>开发阶段的旧管道上，五份 jacobi 变体残差完全对上，见证链全抓住。正式实验里 chacha20 被当作专门探针：五个真拒绝都是取值发散，见证标签没有触发；350 个变体在见证链全程开启时，没有再出现删循环式作弊。</td>
+          <td>论文明确说，这区分不了“被吓住了”和“根本没人尝试”。</td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 部署可行性</h2>
+    <p>问题抓得准：算子和科学代码的 LLM 改写已经比审查快，编译通过加评委通过不够当正确性依据。和仓库里 KernelTolerance 那篇可以并读——那里说 kernel 级 atol/rtol 过了不等于模型行为不变；这里说输出表格对了也不等于计时循环里的工作还在。框架源码在 <a href="https://github.com/SPEAR-UIC/LASSI-Verify" target="_blank" rel="noopener">SPEAR-UIC/LASSI-Verify</a>，并且被 Correctness '26 接收，跟进行的程度是匹配的：三层设计已经实现并部署，实验是初步的。</p>
+    <div class="callout">限制写得很干脆，不宜忽略。接受是证据，不是证明，覆盖不到未行使的输入和路径。Tier 2 的 passthrough 是固定大小的稀疏采样，大缓冲里的局部发散可以漏掉——零样本那次假接受就是这样，后来补的校验和没有写进当前数字，浮点缓冲仍稀疏。见证哨兵写在输出缓冲开头，假设 kernel 不会先把哨兵当输入读；构建时因此排除了 <code>matrix-rotate</code>，就地 kernel 的支持声明将在后续报告。分层消融是从一次全层运行反推的，不是关掉某层再跑的反事实。实验只有 16 个可以审计自带检查的小 HeCBench kernel，搬到生产级多物理场代码，需要领域专家往目录里写条目，文中把它留作未来工作。GPT-5.4 / GPT-4.1 的组合和单卡 Ada Laptop 也限制了外推。</div>
+    <p>短期内更现实的位置，是给 CUDA/HIP 的 LLM 改写管道加一道不可跳过的经验门，替代“评委说行就行”，而不是替代形式验证或生产级测试套件。若要把它接到 GPU 算子生成 agent 上，还需要为更不规则的内存访问、浮点归约和自适应迭代补目录，并认真处理稀疏采样和就地更新这两类已知盲区。</p>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 数字速查</h2>
+    <table>
+      <thead><tr><th>条目</th><th>数字或事实</th><th>出处</th></tr></thead>
+      <tbody>
+        <tr><td>范围与硬件</td><td>16 个 HeCBench CUDA kernel，RTX 5000 Ada Laptop（sm_89），每 kernel 三轮</td><td>§V-A</td></tr>
+        <tr><td>模型</td><td>改写 / 插桩：GPT-5.4；评委：GPT-4.1</td><td>§V-A</td></tr>
+        <tr><td>预算</td><td>每层每候选 3 次重试；全场 45 次纠正</td><td>§III-F</td></tr>
+        <tr><td>LASSI 群体</td><td>n=350；TA 318，FA 0，FR 19，TR 13；Snd. 1.000，Cmp. 0.944</td><td>Table III</td></tr>
+        <tr><td>评委（同一群体）</td><td>FA 3，FR 28，TR 10；Snd. 0.769，Cmp. 0.917</td><td>Table III</td></tr>
+        <tr><td>零样本群体</td><td>框架 n=37，FA 1，Snd. 0.750，Cmp. 0.758</td><td>Table III</td></tr>
+        <tr><td>自纠正中的层贡献</td><td>546 次可执行尝试中，Tier 1 失败 19 次（全部修好），Tier 3 失败 62 次（修好 55）</td><td>§VI-B</td></tr>
+        <tr><td>源码</td><td><a href="https://github.com/SPEAR-UIC/LASSI-Verify">SPEAR-UIC/LASSI-Verify</a>；接收于 Correctness '26</td><td>脚注与题注</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>阅读笔记 · 对应 arXiv:2612.00686v1 · 不包含论文 PDF。</footer>
+</div>
+</body>
+</html>
