@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SealKV 论文分析 | 用封块 trellis 量化加速长上下文解码</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    .num { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.LG · 2026-12-01</span>
+      <span class="badge">arXiv:2612.02036v1</span>
+      <span class="badge">KV cache · trellis 量化 · vLLM</span>
+      <span class="badge ok">无需离线校准</span>
+      <span class="badge warn">代码承诺发表后公开；单请求并不更快</span>
+    </div>
+    <h1>SealKV：等一块 token 到齐，再把 KV 做成短窗 trellis 码</h1>
+    <p class="subtitle">SealKV: Accurate Low-Bit KV Compression for Faster LLM Inference</p>
+    <p class="meta">
+      <strong>作者：</strong>Lijie Yang（普林斯顿；脚注：实习于 Amazon Annapurna Labs）、Tri Dao（普林斯顿）、Ravi Netravali（普林斯顿）、Rajarshi Saha（Amazon Annapurna Labs）、Muhammed Fatih Balın（Amazon Annapurna Labs）。通讯：ly3223@princeton.edu，mfbalin@amazon.com。<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2612.02036" target="_blank" rel="noopener">arXiv:2612.02036</a>
+      · <a href="https://arxiv.org/html/2612.02036" target="_blank" rel="noopener">HTML</a>
+      · <a href="https://arxiv.org/pdf/2612.02036" target="_blank" rel="noopener">PDF</a>
+      · 文中引用的 CPTC 本身是另一篇：<a href="https://arxiv.org/abs/2611.22019" target="_blank" rel="noopener">arXiv:2611.22019</a><br />
+      本文是阅读笔记，不是译文。图是根据论文结构重画的示意，不是原文插图。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：质量、容量、速度总要丢一件</a></li>
+      <li><a href="#s3">做法：封块之后再编码</a></li>
+      <li><a href="#s4">短 trellis 与减不掉的通道偏移</a></li>
+      <li><a href="#s5">注意力直接读码</a></li>
+      <li><a href="#s6">实验怎么做的</a></li>
+      <li><a href="#s7">结果怎么读</a></li>
+      <li><a href="#s8">落地可行性</a></li>
+      <li><a href="#s9">局限：这些倍数依赖什么假设</a></li>
+      <li><a href="#s10">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">长上下文把 KV cache 变成解码的主成本：每步都要整段重读，又随生成长度和并发一起涨。SealKV 把权重量化里才常见的 trellis 码（CPTC）搬到这份一直在长的 cache 上。量化不发生在刚写出的那个 token 上，而发生在 sealed block：一块 token 到齐之后再编码一次。封块把编码从最新 token 上解开，也露出旋转去不掉、可以整块减去的 per-channel offset。更短的 trellis 窗口让在线搜索便宜，质量掉得很少。融合的反量化–注意力 kernel 直接读码、在寄存器里重建，不把解出来的 KV 写回显存。没有离线校准。论文称 3 bit 及以上在 Qwen3 上 effectively lossless，2 bit 是所评基线里最准的：密封区 2.41 bit/value，相对 BF16 的 16 bit 约为 6.6×，六任务平均在 Qwen3-14B 上少 0.37 分。接进 vLLM 之后，64K 上下文的峰值 decode 吞吐相对同一引擎的 BF16：4 bit（K4V4）为 2.81×，2 bit（K2V2）为 3.44×。</p>
+    <div class="kpi">
+      <div><div class="n">2.81× / 3.44×</div><div class="k">Qwen3-8B、一张 H100、64K、峰值 decode 吞吐相对同引擎 BF16；K4V4 / K2V2</div></div>
+      <div><div class="n">6.6×</div><div class="k">K2V2 密封区 2.41 bit/value 相对 16 bit。含 sink 与窗口的整段 cache 在 64K 是 6.44×</div></div>
+      <div><div class="n">−0.37</div><div class="k">Qwen3-14B、K2V2、六任务平均相对 BF16 的点数；4B / 8B 是 −3.81 / −2.35</div></div>
+      <div><div class="n">0.77–0.93×</div><div class="k">同样端到端协议下 batch=1 相对 BF16（三档、三个上下文）。峰值倍数来自能装下更多序列</div></div>
+    </div>
+    <div class="callout warn">摘要里的 2.81× 和 3.44× 是峰值吞吐：在 KV 把 BF16 的 batch 顶死之后，压缩缓存能同时跑更多条序列。同一协议、同样的 batch=1，三档 SealKV 在 16K/32K/64K 上是同引擎 BF16 的 0.77–0.93×。把 prefill 算进去时，单条 64K prompt 的首 token 时间是 BF16 的 1.24–1.27×；只生成 1K token 的端到端吞吐只到 1.01–1.11×，生成拉到 16K 才到 1.98–2.53×。</div>
+    <div class="callout navy">本文是 <strong>SealKV</strong>（arXiv:2612.02036，trellis 量化，接到 vLLM）。仓库里另有一篇名字相近的 <strong>KVSeal</strong>（arXiv:2611.40469，无损压缩服务）。两篇工作不同，下面不展开那一篇。定位上，Hopper 4-bit KV 做的是 Hopper 上标量 / 微缩放 4-bit 解码 kernel；DQ 拆的是 prefill 与 decode 的权重和计算格式；RoCoKV 是推理轨迹上的稀疏注意力；LoomKV 是外部层和 GPU pool 的近无损字节打包；TideCache 管的是混合模型里异构 cache 的放置。SealKV 占的位置是：每个 token 都留下，用在线 trellis 量化把带宽和容量一起做小，并且给出端到端 decode 吞吐。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：质量、容量、速度总要丢一件</h2>
+    <p>推理和 agent 把解码拉长，工具输出又把上下文撑开。Cache 随上下文和 batch 增长，每步全量重读，于是带宽限制单请求速度，容量限制并发。压缩要同时交出三件事：质量、内存、服务速度。论文认为现有方法最多占两件：驱逐会丢掉以后还可能被问到的 token；逐坐标的标量量化在低比特离率失真界很远；旋转和向量量化补上不少质量，却要在校准、服务加速、极低比特精度里放弃一项。</p>
+    <p>Trellis 编码对一个向量做联合量化，但码字必须是网格上的一条路径，所以搜索时间对向量长度是线性的，对窗口长度是指数的。CPTC 把向量编成一条循环比特流：每个值由长度为 <i>L</i> 的窗口重建，窗口每次前进 <i>b</i> 个载荷比特，尾咬（tail-biting）省掉初始状态。Viterbi 搜索在固定边界下有 2<sup><i>L</i>−<i>b</i></sup> 个状态。QTIP 一类 trellis 量化在权重量化上很强，但编码太贵，权重量化只付一次，KV 每一步都要付，所以以前进不了在线 cache。</p>
+    <p>论文把这个不对称拆成两句。搜索代价随窗口指数涨，质量对窗口没那么敏感：高斯源上四比特 CPTC 从 <i>L</i>=16 收到 <i>L</i>=10，有效比特从 3.93 到 3.79，只少 0.14，搜索工作少 64×，BF16 码本从 128 KiB 收到 2 KiB。另一句是：cache 不必在 token 到达的那一步就编码，可以等一块到齐再量化，编码按层批起来，也不必等最新 token。</p>
+    <div class="fig">
+      <svg viewBox="0 0 920 168" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="三块 KV 帧：BF16 sink、密封低比特中段、BF16 最近窗口">
+        <text x="20" y="28" font-size="13" font-family="Segoe UI, sans-serif" fill="#57534e">一条 KV head 的帧</text>
+        <rect x="20" y="48" width="150" height="72" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="95" y="78" text-anchor="middle" font-size="14" font-family="Segoe UI, sans-serif" font-weight="700" fill="#115e59">BF16 sink</text>
+        <text x="95" y="98" text-anchor="middle" font-size="12" font-family="Segoe UI, sans-serif" fill="#57534e">前 128 个位置</text>
+        <rect x="186" y="48" width="470" height="72" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="421" y="74" text-anchor="middle" font-size="14" font-family="Segoe UI, sans-serif" font-weight="700" fill="#9a3412">密封中段：码 + 每 token 尺度 + 每块均值</text>
+        <text x="421" y="96" text-anchor="middle" font-size="12" font-family="Segoe UI, sans-serif" fill="#57534e">每个位置只编码一次，且发生在它离开窗口之前</text>
+        <rect x="672" y="48" width="220" height="72" rx="6" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="782" y="78" text-anchor="middle" font-size="14" font-family="Segoe UI, sans-serif" font-weight="700" fill="#1e3a5f">BF16 最近窗口</text>
+        <text x="782" y="98" text-anchor="middle" font-size="12" font-family="Segoe UI, sans-serif" fill="#57534e">256 行环，兼作暂存</text>
+        <text x="460" y="148" text-anchor="middle" font-size="12" font-family="Segoe UI, sans-serif" fill="#57534e">最新 token 先追加进窗口。封块距离 Δ=226，块长 B=16，最新 token 不在这一步的编码路径上。</text>
+      </svg>
+      <p class="figcap">服务实现里的三区帧。短于 384 token 的上下文整段保持稠密 BF16。示意按附录 H 的服务帧重画。</p>
+    </div>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 做法：封块之后再编码</h2>
+    <p>每个 KV head 的 cache 分成三区：开头 <i>P</i> 个位置的 BF16 sink、末尾 <i>W</i> 个位置的 BF16 最近窗口、中间的密封段。密封段里的 token 作为所属块的一部分，只量化一次，而且是在块完成后固定步数才做。Sink 保的是注意力会放大误差的位置：Qwen3-8B、AIME-25 上，2 bit key 量化时前 16 个 token 只占 cache 的 1.5%，却占注意力输出误差的 38%；前 4 个 token 占 0.4% 的 cache 和 37% 的误差；前 128 个占 11.9% 的 cache 和 42% 的误差。窗口同时保护近因，并给块均值当暂存：均值要等 <i>B</i> 个 token 到齐，算完就不再改。</p>
+    <p>长度变成 <i>N</i> 时，从 <i>N</i>−Δ 开始的那一块整块密封。约束是 <i>B</i> &lt; Δ ≤ <i>W</i>，保证这一块在每一层的窗口里已经完整、还没被挤出去。每个位置至少在离开窗口前 <i>W</i>−Δ+1 步被密封，中段不留空洞。密封在解码步内同步发生，但不等最新 token。轮到该封时，第 0 层一次 launch 收集所有层、所有 head 的行，算出均值记录，再交给量化器。每次 launch 的形状固定，步数与上下文长度无关。</p>
+    <div class="grid-3">
+      <div class="tile"><h4>旋转在 RoPE 之后</h4><p>Key 先做 RoPE，再和 query、value 一起乘固定的随机 Hadamard 旋转 <i>R</i>。注意力在旋转后的基里做，输出再乘一次 <i>R</i><sup>⊤</sup>。缓存向量不再重复旋转。</p></div>
+      <div class="tile"><h4>一块一个均值</h4><p>完成的块按通道求均值，存成一条记录：BF16 尺度加 β<sub>μ</sub> 比特的 offset-binary 码，整块 <i>B</i> 个 token 共用。残差减去的是存下来的均值，含它自己的舍入。</p></div>
+      <div class="tile"><h4>每行一个尺度</h4><p>残差行的标准差 ρ 把向量缩到码本的 σ<sub>𝒞</sub>=2，尺度以 BF16 存下来。归一化用的是标准差，不假设通道均值已经是 0。</p></div>
+    </div>
+    <p>Prefill 用的是特化过的 Viterbi：共享内存里只留最小代价，回溯只走获胜路径，并和归一化、nibble 打包、写回融合。一次 launch 封完一层的 K 和 V，在 H100 上比 CPTC 自己的 kernel 快 2.3×，输出逐比特相同。Decode 时的密封调用的是 CPTC 的融合 Viterbi。服务后端把整块密封实现成等价的逐位置调度：每步编码位置 <i>t</i>=<i>N</i>−226，用的仍是该块已经完成的均值，记录按位重算，存下来的码、尺度和记录与整块密封相同。</p>
+    <p>集成后端的常数（附录 H）：块长 16，保护前缀 128，BF16 环 256 行，<i>L</i>=10，<i>T</i>=<i>D</i>=128，载荷对只有 (4,4)、(4,2)、(2,2)，块均值 β<sub>μ</sub>=4。服务时的封块距离 Δ=226，等于 <i>W</i>−τ+2，stage τ=32。旋转的符号向量用 seed 0 生成，正负号各占一半。准确率实验的窗口略宽一点，是 256–271 个 BF16 token。短于 384 token 的上下文按稠密帧处理。</p>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 短 trellis 与减不掉的通道偏移</h2>
+    <p>在单位方差高斯源上，四比特标量量化的有效比特是 INT4 的 3.15、Lloyd-Max 的 3.36；联合编码的 QTIP（<i>L</i>=16）3.86、RPTC（<i>L</i>=16）3.90、CPTC（<i>L</i>=16）3.93，理想码是 4.00。这张表不含元数据。SealKV 在所有载荷宽度上都用 <i>L</i>=10 的 CPTC，有效比特 3.79。一个 warp 编一行 128 个数，2<sup>10</sup> 项码本放在寄存器里，搜索历史放共享内存，写回 HBM 的只有码和尺度。码本有 1,024 个 BF16 项、127 个不同值，均值 0，标准差 2.0008，范围 ±6.75。对 <i>L</i>=10，两个 16 位常数是 <code>0x39C0</code> 和 <code>0x4E00</code>，与模型数据无关，是在目标密度上穷搜出来的。</p>
+    <p>旋转解决不了另一件事。把一块 <i>B</i>×<i>D</i> 的 key 或 value 写成「每通道均值 + 残差」，通道 RMS 大于标准差就说明有共享偏移，能量在两者的平方差里。正交旋转保持这个均值向量的范数，只是把它重新摊到各个坐标上。注意力需要这个偏移，但每个 token 都用精度去表示它，就挤占了描述残差的比特。任何只看单个 token 的统计量也分不出跨 token 的结构。SageAttention 减的是整段序列的 key 均值，生成过程中拿不到。SealKV 在旋转后的基里做 block-mean subtraction：一块到齐就固定一个均值，之后注意力一直用它。</p>
+    <p>在 Qwen3-8B 上，16 token 的块均值去掉 71% 的 key 能量和 26% 的 value 能量；一条序列级均值只去掉 48% 和 9.5%。WikiText-2 的 KL 上，同样的 CPTC、旋转、sink 和窗口，BF16 均值的 BMS 比能看见未来 token 的序列级均值低 23%（4 bit）和 43%（2 bit）。因果的滑动均值和 BMS 花同样多的比特，KL 仍靠近那个 oracle，所以收益来自块内局部性。把 BMS 以大约 +0.25 bit/value 加到 SAW-INT4、TurboQuant 和 NVFP4 上，GPT-OSS-20B 与 120B 的 30 个「模型 × 量化器 × 指标」组合全部变好；120B 上 AIME-25 加 16.7–18.3 分，32K 检索加 20.2–32.2 分。</p>
+    <p>密封一个值的比特数是</p>
+    <p style="text-align:center"><i>r</i> = <i>b</i> + 16/<i>D</i> + (1/<i>B</i>)(β<sub>μ</sub> + 16/<i>D</i> + π)</p>
+    <p>第一项是载荷，第二项是每个 token 的 BF16 尺度，第三项是一块共享的均值记录。服务格式在 <i>D</i>=128、<i>B</i>=16、β<sub>μ</sub>=4、填充 π=0.375 时，INT4 均值记录和 NVFP4 记录都是每通道 4.5 bit。K4V4 因此是 4.40625 bit/value，论文记 4.41：每个 token、每个 head 的 K+V 共 141 字节，BF16 是 512 字节，密封区 3.63×。K4V2 是 109 字节、3.41 bit/value；K2V2 是 77 字节、2.41 bit/value。K3V3 和 K4V2 的存储都是 3.41 bit/value，相对 16 bit 约为 4.7×。旋转和码本与模型无关，均值和尺度在线估计，所以没有校准集，也不按模型拟合码本。</p>
+    <p>6.6× 只算密封区。把 128 个 sink 和最多 256 个窗口 token 按 BF16 算进去之后，K2V2 在 4K 省 4.35×（整段 3.68 bit/value），16K 省 5.87×，64K 省 6.44×。从 16K 起它是论文这张对照表里最小的 cache，也比体积最接近的 KIVI-2 更准。</p>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 注意力直接读码</h2>
+    <p>重建是存下来的数据的线性函数，所以可以代进 <i>q</i>′<i>K</i>′<sup>⊤</sup> 和 <i>PV</i>′，和注意力融合，解出来的 cache 不必物化。对密封 token，key 的分数是「尺度 × 码本查找与 query 的点积」加上「query 与该块 key 均值的点积」，再除以 √<i>D</i>。Value 侧是三段：稠密区的普通加权、密封区的尺度乘查找值、以及每一块一个的秩一修正——块内注意力质量之和乘该块的 value 均值。Key 均值每块算一次，折进乘加；value 均值用的质量本来就要在 online softmax 里累加。读的时候 BMS 不增加逐 token 指令。</p>
+    <div class="fig">
+      <svg viewBox="0 0 920 200" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="码在寄存器里查表后直接进入 tensor core，不写回 HBM">
+        <rect x="16" y="36" width="170" height="110" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="101" y="70" text-anchor="middle" font-size="13" font-family="Segoe UI, sans-serif" font-weight="700">HBM 上的码</text>
+        <text x="101" y="92" text-anchor="middle" font-size="12" font-family="Segoe UI, sans-serif" fill="#57534e">打包码、BF16 尺度</text>
+        <text x="101" y="110" text-anchor="middle" font-size="12" font-family="Segoe UI, sans-serif" fill="#57534e">INT4 块均值记录</text>
+        <rect x="250" y="36" width="200" height="110" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="350" y="70" text-anchor="middle" font-size="13" font-family="Segoe UI, sans-serif" font-weight="700">寄存器里的 BF16</text>
+        <text x="350" y="92" text-anchor="middle" font-size="12" font-family="Segoe UI, sans-serif" fill="#57534e">10 bit 窗口 → 查表</text>
+        <text x="350" y="110" text-anchor="middle" font-size="12" font-family="Segoe UI, sans-serif" fill="#57534e">移位、掩码、一次 load</text>
+        <rect x="514" y="36" width="200" height="110" rx="6" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="614" y="70" text-anchor="middle" font-size="13" font-family="Segoe UI, sans-serif" font-weight="700">同一条 online softmax</text>
+        <text x="614" y="92" text-anchor="middle" font-size="12" font-family="Segoe UI, sans-serif" fill="#57534e">sink、中段、窗口一起</text>
+        <text x="614" y="110" text-anchor="middle" font-size="12" font-family="Segoe UI, sans-serif" fill="#57534e">输出再乘 R⊤</text>
+        <rect x="760" y="56" width="140" height="70" rx="6" fill="#f5f5f4" stroke="#a8a29e"/>
+        <text x="830" y="88" text-anchor="middle" font-size="13" font-family="Segoe UI, sans-serif" fill="#57534e">不写回</text>
+        <text x="830" y="106" text-anchor="middle" font-size="12" font-family="Segoe UI, sans-serif" fill="#57534e">解出来的 KV</text>
+        <path d="M186 91 H250" stroke="#1c1917" stroke-width="1.5" marker-end="url(#arr)"/>
+        <path d="M450 91 H514" stroke="#1c1917" stroke-width="1.5" marker-end="url(#arr)"/>
+        <defs><marker id="arr" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0 0 L6 3 L0 6 Z" fill="#1c1917"/></marker></defs>
+      </svg>
+      <p class="figcap">融合 kernel 的数据流。Sink 和窗口的 BF16 直接进入同一组 tensor-core 片段，不经过码本暂存。</p>
+    </div>
+    <p>Cache 小到一定程度之后，字节来得比解码指令更快，kernel 受指令发射和共享内存加载限制，不再受 HBM 带宽限制。两个设计由此而来。解出来的值不回 HBM，也不进共享内存：打包码用异步拷贝暂存，查表得到的 BF16 直接当 tensor-core 操作数。重建是纯查表，2<sup><i>L</i></sup> 个重建值预先制成表，按 lane 复制到共享内存，使每个条目的 bank 等于读取它的 lane。一次查找是移位、掩码、加载。4 bit 符号拼 10 bit 窗口时用到相邻三个符号；2 bit 流用连续五个符号拼同一个窗口，查同一张表。</p>
+    <p>K4V4 的 kernel 在 H100 上每个 SM 起 12 个 warp（132 个 SM），32 个 token 一级，双缓冲。长度从设备内存读，所以 CUDA graph 在上下文变长、batch 不齐时仍能重放。所有序列和 head 的 stage 均分给 warp，跨过边界的那段各自保留 softmax 状态，最后用一个小 merge kernel 合并。附录 H.1 在 Qwen3-8B、batch 64、32K 上量到：K4V4 读 2.44 GB，用 1,065 μs，2.29 TB/s，约为 HBM 峰值的 68%。NCU 报告 72.5% 的 issue-slot 利用率，IPC 2.90/4，共享内存 bank 冲突 0.3%。每个 warp 每一级大约 1,314 条指令，其中 768 条（58%）是那三步查找。把 SM 时钟固定在 1,500 MHz，K4V4 从 4K 到 256K 都停在 1.95–2.02 TB/s，而受带宽限制的 FA3 不随这个时钟走。论文把剩下的差距记成这条指令混合的性质：一个值若不能用更少指令解出来，带宽屋顶就够不着。</p>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 实验怎么做的</h2>
+    <p>质量、kernel 和端到端服务分成三套，硬件和「哪些层被量化」并不相同，读数字时要带着协议走。</p>
+    <h3>6.1 准确率</h3>
+    <p>Qwen3-4B、8B、14B，一张 H100。六任务是 GPQA-Diamond、HumanEval、AIME-25、AIME-26、MATH-500，以及 32K 多键 needle-in-a-haystack。温度 0.6，top-p 0.95，top-k 20，生成上限 32,768 token；NIAH 贪心解码 128 token。BF16 和 SealKV：AIME 八个种子，GPQA、HumanEval、MATH-500 各四次，NIAH 一次 100 条。均值是六任务不加权平均，Δ 在四舍五入前计算。LongBench 另有六项（单文档、多文档、few-shot）。GPT-OSS-20B 和 120B 用来看换家族和放大；SWE-bench Verified 与 τ<sup>2</sup>-bench 的 airline / retail 用来看多轮 agent。K4V2 表示 key 4 bit、value 2 bit，名义平均 3 bit；报告的 bit/value 含尺度和块均值。</p>
+    <p>对照是 NVFP4、SAW-INT4、KIVI、TurboQuant，以及只在 Qwen3-8B 上能跑的 OSCAR（校准数据只覆盖这个尺寸），外加 BF16、FP8 和一个朴素 INT4。OSCAR 自己带 sink 和窗口。主表里的 SAW-INT4、NVFP4、TurboQuant 量化每一个 token。附录 A.2 再给 SAW 和 TurboQuant 套上同样的 128 sink 与 256 窗口，把「保护」和「编码器」拆开。TurboQuant 使用 vLLM 的 codec，并且像其他方法一样量化每一层；vLLM 默认会把首两层和末两层留在 BF16，36 层的 4B/8B 平均升到 4.61 bit/value，40 层的 14B 升到 4.47。GPT-OSS 的全注意力层被密封，它自己的 128 token 滑窗层留在 BF16；那里 <i>D</i>=64，四比特预算是 4.52 bit/value。</p>
+    <h3>6.2 服务</h3>
+    <p>Decode 吞吐隔离在 Qwen3-8B、一张 H100 80 GB 上。一批相同的 prompt，长度 15,336 / 31,248 / 63,144，再生成 616 个 token 后上下文落到 15,952 / 31,864 / 63,760，记作 16K / 32K / 64K。同一批 prompt 再跑一条只生成 104 token 的腿，时间差正好是 batch 为 <i>B</i> 的 512 个解码步。每点测两次，两条腿交替。64K 的所有引擎都开 YaRN、factor 4，因为 Qwen3-8B 的旋转表覆盖到 40,960。</p>
+    <p>SealKV 是 vLLM 0.16 的插件，旋转、INT4 块均值、BF16 保护区和在线密封都在计时的 decode 里面。对照的 BF16 是同一份 vLLM 0.16 构建、插件关掉、用该引擎最快的注意力后端（FA3 decode）。SAW-INT4 跑在作者的 SGLang fork 里，OSCAR 跑在作者的 SGLang 树上，TurboQuant 跑在上游 vLLM 0.20.2，各自用发布时的默认配置，比值除以<strong>同一个引擎</strong>里最强的 BF16。显存比例默认 0.93，例外包括：vLLM BF16 在 16K 和 32K 用 0.97；OSCAR 树按作者的 0.80（16K 的 batch 56–104 用 0.70，32K 的 batch 2–8 用 0.93），其 BF16 用 0.90–0.93；SAW fork 在 64K 用 0.80。每个点新起一个引擎，batch 加到 KV pool 放不下整段序列或启动 OOM 为止。重复测量的散布多数低于步时的 2%；40 个点在两台相同机器上的比值落在 0.968–1.022。</p>
+    <p>Kernel 微基准是另一套脚本：每个形状重新分配随机 BF16 操作数，先测 BF16 FA3 再测 SealKV，同一张 H100 80 GB SXM、132 SM、CUDA 12.8。每个序列一个 query token，32 个 query head，8 个 KV head，头维 128。预热三次，捕获进一条 CUDA graph 五次，再取接下来十次重放的中位数。1M、batch 32 时 BF16 的 KV 超过 HBM，那一格用实测的 SealKV 时间除以四倍的 256K FA3 时间。FA3 与各宽度的 SealKV 在真实密封码上相对 FP32 注意力的误差不超过 2.4×10<sup>−3</sup>。</p>
+    <p>含 prefill 的端到端在另一张卡上：Qwen3-8B、一张 H200，用融合的 prefill 编码器。这组数字不能和 H100 上的纯 decode 峰值直接除。</p>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 结果怎么读</h2>
+    <h3>7.1 三比特和四比特靠近 BF16，两比特的洞在小模型</h3>
+    <p>K3V3、K4V2、K4V4 在三个尺寸上的六任务平均都落在 BF16 的 0.7 分以内，也高于表里每一个压缩基线。这是论文说 effectively lossless 时的操作定义，不是逐题逐位相同。最大的偏离是 8B 的 K4V4，−0.60；14B 的 K4V4 是 +0.68。两比特的 K2V2 平均少 3.81、2.35、0.37 分（4B / 8B / 14B），仍高于同尺寸、3.00 bit/value 的 KIVI；在 8B 上比校准过的 OSCAR 高 2.73 分。0.37 是 14B 这一格，不能当成 4B 的结果：4B 的 K2V2 在 NIAH 上是 75 对 BF16 的 94，六任务里的主要缺口在这里；14B 的 NIAH 是 98 对 99。</p>
+    <table>
+      <thead>
+        <tr><th>Qwen3</th><th>BF16 六任务均值</th><th>K2V2 2.41 bit</th><th>K4V2 / K3V3 3.41 bit</th><th>K4V4 4.41 bit</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>4B</td><td class="num">78.20</td><td class="num">74.39（−3.81）</td><td class="num">78.18 / 78.44</td><td class="num">78.29（+0.09）</td></tr>
+        <tr><td>8B</td><td class="num">80.01</td><td class="num">77.66（−2.35）</td><td class="num">79.83 / 79.61</td><td class="num">79.42（−0.60）</td></tr>
+        <tr><td>14B</td><td class="num">81.85</td><td class="num">81.48（−0.37）</td><td class="num">82.29 / 82.42</td><td class="num">82.53（+0.68）</td></tr>
+      </tbody>
+    </table>
+    <p>AIME 的标准差经常是数分，单次任务上压缩方法偶尔高于 BF16，读单格时要看下标。朴素的整段 INT4 在三个尺寸上均值都掉到 0。TurboQuant（3.25 bit，每一层都量化）在 4B 掉 61.31 分、8B 掉 23.71 分、14B 掉 4.69 分。把 vLLM 默认的首尾各两层 BF16 放回去，附录的表 11 是另一组数，不能和主表的「全层量化」混用。</p>
+    <p>LongBench 六任务平均上，K2V2 相对 BF16 为 −2.27 / −1.78 / −1.11（4B / 8B / 14B），K4V4 为 +0.04 / +0.29 / −0.12。给基线套上同样的 sink 和窗口之后，SealKV 在每个尺寸上离 BF16 不超过 0.6 分（LongBench）和 1 分（推理任务），K4V2 以少 0.84 bit/value 的代价持平或超过被保护的 SAW-INT4。同一保护下它的 KL 比每个被保护基线低 2.2–7.9×，比 OSCAR 低 25×。TurboQuant K3V3 在 4B 和 8B 的 LongBench 上仍然垮掉。</p>
+    <h3>7.2 64K 检索、KL、换码本、换模型</h3>
+    <p>RULER 在 Qwen3-8B、64K、YaRN factor 4、每任务 100 条 prompt 上跑，而且走的是服务后端。五项（多键、多查询、多值 needle，变量追踪，带干扰文档的 SQuAD）均值：BF16 86.5，K4V4 85.9（−0.6），K4V2 85.5，K2V2 85.6。SAW-INT4 84.3（−2.2），OSCAR 73.1（−13.3），TurboQuant K3V3 掉到 10.9。</p>
+    <p>WikiText-2、Qwen3-8B、65,504 个位置上对 BF16 的 KL：大约 4.41 bit 时 SealKV 是 1.6×10<sup>−3</sup>（8B 的 K4V4 在表 6 里是 1.627×10<sup>−3</sup>），SAW-INT4 在 4.25 bit 是 3.3×10<sup>−3</sup>，NVFP4 在 4.50 bit 是 1.34×10<sup>−2</sup>；2.41 bit 的 1.9×10<sup>−2</sup> 低于 OSCAR 在 3 bit 的 3.8×10<sup>−2</sup>。同等预算下，比特给 key 比给 value 更降 KL：K4V2 是 4.6×10<sup>−3</sup>，K2V4 是 15.0×10<sup>−3</sup>。把 CPTC 换成 QTIP 的 1MAD 码本、其余不动，两种码本单独使用时的 KL 比放进 SealKV 高 8.3–33.6×；放进去之后，三个尺寸的 AIME-26 和 GPQA-D 都落在 BF16 的噪声里。论文用这个说明收益来自封块、均值、sink 和窗口这套设计，码本可以换。</p>
+    <p>四比特 SealKV 在 GPT-OSS-20B 和 120B 的每一项上都在 BF16 的 1.6 分以内。120B 的 AIME-25 是 94.2% 对 95.0%，32K 检索是 83.0% 对 83.9%；未加 BMS 的四比特基线只有 70.0–73.3% 和 48.2–61.1%。它也是两个模型上 KL 最低的四比特方法。</p>
+    <h3>7.3 Agent 与 kernel、吞吐</h3>
+    <p>Qwen3-Coder-30B-A3B 上，K4V4 的 SWE-bench Verified 解决率 22.6%±1.9，τ<sup>2</sup> airline / retail 通过率 42.5%±4.7 和 35.5%±3.4，BF16 是 23.2%±1.9、43.0%±5.0、35.4%±0.9，KV 内存约为 3.6× 更少（4.41 对 16 bit）。更低预算在 SWE-bench 和 retail 上还守得住，airline 有下降，但论文说没有任何一个压缩臂在两个 τ<sup>2</sup> 域上与 BF16 有显著差异。三个 SealKV 设置都高于 NVFP4。K4V4 的生成长度最接近 BF16：配对样本上 SWE-bench 平均 token 是 BF16 的 1.13 倍，airline 是 1.11 倍；NVFP4 在 SWE-bench 的 p90 是 BF16 的 1.91 倍。</p>
+    <p>Kernel 对 BF16 FA3、Qwen3-8B 的解码形状、batch 32：4K 上下文 2.1–2.3×，16K 到 1M 为 2.5–2.9×，比同形状的「只反量化 CPTC」注意力最多慢 10%，所以块均值加的指令不多。K2V2 比 K4V4 少读 45% 的字节，各宽度的加速却最多只差 12%——限制已经在共享内存查找，不在 HBM。32K 上 K4V4 从 batch 1 的 0.68× 升到 batch 64 的 2.6–2.7×。大 batch 上的参考线：融合 INT4 注意力平均 3.64×，CPTC 只反量化在大约 2.95× 饱和。这是注意力 kernel，不是端到端。</p>
+    <table>
+      <thead>
+        <tr><th>方法</th><th>16K 峰值</th><th>32K 峰值</th><th>64K 峰值</th><th>64K、batch=1</th><th>64K、共同测到的最大 batch（4）</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>SAW-INT4</td><td class="num">1.30×</td><td class="num">1.30×</td><td class="num">1.38×</td><td class="num">0.40×</td><td class="num">0.76×</td></tr>
+        <tr><td>OSCAR</td><td class="num">1.77×</td><td class="num">1.87×</td><td class="num">2.00×</td><td class="num">0.71×</td><td class="num">1.10×</td></tr>
+        <tr><td>TurboQuant K3V3</td><td class="num">0.22×</td><td class="num">0.22×</td><td class="num">0.24×</td><td class="num">0.23×</td><td class="num">0.22×</td></tr>
+        <tr><td>SealKV K4V4</td><td class="num">2.35×</td><td class="num">2.47×</td><td class="num">2.81×</td><td class="num">0.91×</td><td class="num">1.45×</td></tr>
+        <tr><td>SealKV K4V2</td><td class="num">2.53×</td><td class="num">2.92×</td><td class="num">3.08×</td><td class="num">0.90×</td><td class="num">1.49×</td></tr>
+        <tr><td>SealKV K2V2</td><td class="num">2.65×</td><td class="num">3.10×</td><td class="num">3.44×</td><td class="num">0.93×</td><td class="num">1.51×</td></tr>
+      </tbody>
+    </table>
+    <p>峰值相对的是各引擎自己的最强 BF16。vLLM 0.16 的 BF16 在 16K / 32K / 64K 分别以 26、12、5 条序列达到 985、482、220 token/s。等 batch 比较时，BF16 的 KV pool 接近装满（16K 的 batch 24、32K 的 batch 12），SealKV 是 1.6–1.7×。64K 上所有方法都测到的最大 batch 只有 4，因为 BF16 在 5 条序列就到顶；峰值 3.44× 来自 SealKV 还能继续加大 batch。TurboQuant 的端到端峰值是 BF16 的 0.22–0.24×，论文把它当成「格式省了字节、kernel 却更慢」的例子。</p>
+    <p>H200、含 prefill：单条 prompt 的首 token 时间，K4V4 是 BF16 的 1.27×（64K，3.56 s 对 4.53 s）和 1.24×（128K，10.38 s 对 12.92 s）；64K 从 1 条到 32 条保持在 1.26–1.27×，大约每条 prompt 的每个 token 15 μs 密封。同引擎里的 TurboQuant 在 64K 是 BF16 的 1.43×。峰值端到端吞吐相对 vLLM BF16，生成 1K token 时 SealKV 为 1.01–1.11×，生成 16K token 时 K4V4 / K4V2 / K2V2 在 64K prompt 上为 2.22× / 2.38× / 2.53×。短回答吃不到加速，因为密封的代价付在 prefill。SAW-INT4 相对 vLLM BF16 落在 0.84–1.15×；相对它自己那个 SGLang fork 的 BF16 是 0.99–1.12×。</p>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 落地可行性</h2>
+    <p>论文把它做成 vLLM 0.16 的插件：设备上的 slot 映射、CUDA graph 重放、请求加入 / 结束 / 重排时的 continuous batching 都在支持范围内。和 BF16 的对比是同一构建里打开或关掉插件。正文没有给出已经合并进上游 vLLM 的开关名。复现声明写的是：完整复现的代码将在发表后公开。原文里能找到的代码链接是评测用的 Needle-in-a-Haystack 仓库，以及 CPTC 那篇独立论文的 arXiv 号。当前未找到 SealKV 的公开仓库。</p>
+    <div class="grid-2">
+      <div class="tile">
+        <h4>什么负载吃得到峰值</h4>
+        <p>长上下文、并发被 BF16 的 KV 容量卡住、生成明显长于 prefill 的 decode。64K、H100、Qwen3-8B 上，BF16 大约 5 条序列就满，K2V2 的峰值是它的 3.44×。单条请求、或者回答只有 1K token，倍数会回到 1 附近甚至更低。</p>
+      </div>
+      <div class="tile">
+        <h4>校准与形状</h4>
+        <p>没有离线校准，码本和旋转与模型无关。融合 kernel 覆盖头维 128 的 K4V4、K4V2、K2V2。K3V3 以及 GPT-OSS 的 <i>D</i>=64 走的是参考量化器，不在这三份融合 decode kernel 里。滑窗层在 GPT-OSS 实验中留在 BF16。</p>
+      </div>
+    </div>
+    <p>和已有路径的取舍可以按「省的是什么」来放。FP8 KV 把 16 bit 收到 8 bit，质量损失通常更小，但没有 2.41 bit 这一档的容量，也没有这篇里那套封块编码。标量 4 bit（NVFP4、SAW-INT4）在这篇的六任务上已经接近可用，端到端峰值却停在 1.38×（SAW，64K）或更低；Hopper 4-bit KV 那条线解决的是「软件解码能不能吃到带宽」，SealKV 的 kernel 在压完字节之后反而变成指令瓶颈，再降比特宽度几乎不再加速。稀疏路线（RoCoKV 一类）丢掉 token，适合思维链里的重复；SealKV 保留每个 token，适合不能丢检索位置的长上下文。LoomKV 把高字节无损地搬进外部层和更小的 pool 页，输出不变；SealKV 是有损的，换来的是 HBM 上的 decode 吞吐。DQ 改的是权重和计算格式在 prefill / decode 之间的拆分，和 KV 码本是正交的，可以同时存在，但这篇没有做这个组合。</p>
+    <p>显存账要分开算。密封区的 6.6× 在 4K 上下文上会被 128+256 个 BF16 token 稀释成 4.35×。窗口同时是暂存，封块距离 226 步，最近两百多个 token 一直是 BF16。插件启动时会对形状做 autotune，服务测量用的就是选出来的 launch 配置。显存比例在不同引擎里并不统一，跨引擎比较时论文除的是各引擎自己的 BF16，不是一份共享二进制。</p>
+  </section>
+
+  <section class="card" id="s9">
+    <h2>9. 局限：这些倍数依赖什么假设</h2>
+    <ul>
+      <li>论文自己标出的系统瓶颈是软件查表。更少的载荷比特减少 HBM 流量，不减少每个值的共享内存查找，所以 K2V2 和 K4V4 的 kernel 加速挤在 12% 以内。文中说 AWS Trainium 4 能在数据通路里以 FP4 吞吐解码 CPTC；那是 CPTC 那篇的硬件事实。SealKV 没有在 Trainium 上给出测量，只推断那样的解码开销消失后，加速会更接近比特数的倒数。</li>
+      <li>端到端峰值来自一张 H100 上的 Qwen3-8B、固定的一批相同 prompt、用时间差隔离出的 512 个解码步。它不是在线到达、长度参差的多租户轨迹。含 prefill 的数字在 H200 上，而且短生成几乎没有加速。</li>
+      <li>「Effectively lossless」是六任务平均在 0.7 分以内。2 bit 在 4B 的检索上有明显缺口。AIME 方差大，单任务的正负号不能单独当结论。</li>
+      <li>主表基线并不都在同一套保护下。OSCAR 自带 sink 和窗口，SAW / NVFP4 / TurboQuant 的主结果量化全部 token。公平比较在附录 A.2，结论方向还在，但差距会变小。</li>
+      <li>TurboQuant 的服务数字用的是上游 kernel，论文也引用了它慢于 BF16 的已有观察。这组 0.24× 说明的是那份 kernel 与格式的组合，不宜直接读成「任何 trellis 量化都会这么慢」。</li>
+      <li>融合 kernel 的形状是头维 128、三种载荷对。其他头维、MLA、以及 K3V3，这篇的服务 kernel 没有覆盖。GPT-OSS 的质量数字用的是参考量化器。</li>
+      <li>没有公开的复现代码。在发表前，插件、kernel 和比特打包都无法从论文之外的仓库核对。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s10">
+    <h2>10. 数字速查</h2>
+    <table>
+      <thead><tr><th>项目</th><th>数字</th><th>对照与条件</th></tr></thead>
+      <tbody>
+        <tr><td>64K 峰值 decode</td><td>K4V4 2.81×，K4V2 3.08×，K2V2 3.44×</td><td>Qwen3-8B，一张 H100，vLLM 0.16 插件，相对同引擎 BF16 的峰值。BF16 峰值为 220 token/s、5 条序列</td></tr>
+        <tr><td>等 batch</td><td>batch=1 为 0.78–0.93×；靠近池满时 1.6–1.7×</td><td>同一套 512 步差分。16K 的 batch 24、32K 的 batch 12</td></tr>
+        <tr><td>16K / 32K 峰值</td><td>K2V2 为 2.65× / 3.10×；K4V4 为 2.35× / 2.47×</td><td>BF16 峰值 985 token/s（26 条）和 482 token/s（12 条）</td></tr>
+        <tr><td>其他基线的 64K 峰值</td><td>SAW 1.38×，OSCAR 2.00×，TurboQuant K3V3 0.24×</td><td>各除以自己引擎的 BF16，不是同一份二进制</td></tr>
+        <tr><td>含 prefill</td><td>TTFT 1.24–1.27×；生成 1K 为 1.01–1.11×；64K prompt、生成 16K 时 K2V2 为 2.53×</td><td>Qwen3-8B，一张 H200，相对 vLLM BF16</td></tr>
+        <tr><td>注意力 kernel</td><td>batch 32：4K 为 2.1–2.3×，16K–1M 为 2.5–2.9×</td><td>相对 BF16 FA3。batch 1、32K 的 K4V4 是 0.68×</td></tr>
+        <tr><td>密封区比特</td><td>K2V2 2.41（6.6×），K4V2/K3V3 3.41（4.7×），K4V4 4.41</td><td>含尺度和块均值，相对 16 bit。整段 cache 的 K2V2 在 64K 是 6.44×，在 4K 是 4.35×</td></tr>
+        <tr><td>六任务</td><td>3/4 bit 在 0.7 分内；2 bit 少 3.81 / 2.35 / 0.37</td><td>Qwen3-4B / 8B / 14B，相对各自 BF16。温度 0.6</td></tr>
+        <tr><td>RULER 64K</td><td>BF16 86.5；K4V4 85.9；K2V2 85.6；TurboQuant 10.9</td><td>Qwen3-8B，YaRN×4，五项平均，服务后端，每项 100 条</td></tr>
+        <tr><td>KL</td><td>4.41 bit 约 1.6×10<sup>−3</sup>；2.41 bit 为 1.9×10<sup>−2</sup></td><td>WikiText-2，Qwen3-8B，相对 BF16。OSCAR 的 3 bit 为 3.8×10<sup>−2</sup></td></tr>
+        <tr><td>BMS 外溢</td><td>120B 的 32K 检索最多 +32.2 分</td><td>加在 NVFP4 上，大约 +0.25 bit/value。30 个组合全部变好</td></tr>
+        <tr><td>高斯源有效比特</td><td>CPTC <i>L</i>=16 为 3.93，<i>L</i>=10 为 3.79；INT4 为 3.15</td><td>四比特、不含元数据。搜索少 64×，码本 128 KiB → 2 KiB</td></tr>
+        <tr><td>服务常数</td><td><i>B</i>=16，sink 128，环 256，Δ=226，<i>L</i>=10，β<sub>μ</sub>=4</td><td>头维 128。短于 384 token 保持稠密。Prefill 编码器相对 CPTC kernel 快 2.3×，逐比特相同</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>
+    阅读笔记依据 arXiv:2612.02036v1（cs.LG，2026-12-01）。吞吐倍数来自第 4.7 节与附录 C 的表 14、表 17、表 18；质量来自表 2–7 与附录 A、B、E、H。未找到作者公布的代码仓库，复现声明写的是发表后公开。
+  </footer>
+</div>
+</body>
+</html>
