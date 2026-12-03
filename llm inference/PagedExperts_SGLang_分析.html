@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Paged Experts 分析 | 在 SGLang 里把装不下的 MoE 专家页到内存和盘</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    .num { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    pre.cmd {
+      font-family: "Cascadia Code", Consolas, monospace; font-size: 13px; line-height: 1.55;
+      background: #1c1917; color: #faf7f2; padding: 14px 16px; overflow-x: auto; margin: 0 0 14px;
+    }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">LMSYS 博客 · 2026-12-02</span>
+      <span class="badge">已合入 SGLang main</span>
+      <span class="badge">MoE · 专家分页 · 单卡</span>
+      <span class="badge ok"><code>--enable-paged-experts</code></span>
+      <span class="badge warn">测的是单流 decode；批是另一套机制</span>
+    </div>
+    <h1>Paged Experts：GPU 上只留 K 个专家槽，其余放在主机内存或 NVMe</h1>
+    <p class="subtitle">Paged Experts: Serving MoE Models Larger Than Your GPU in SGLang</p>
+    <p class="meta">
+      <strong>作者：</strong>Jan Schalkamp（bitside）、Xiaoyu Zhang（RadixArk）、SGLang Team<br />
+      <strong>原文：</strong><a href="https://www.lmsys.org/blog/2026-12-02-paged-experts/" target="_blank" rel="noopener">LMSYS 博客，2026-12-02</a>
+      · 实现位于 SGLang main，文档在 <a href="https://docs.sglang.io/docs/advanced_features/paged_experts" target="_blank" rel="noopener">Paged Experts</a>
+      · 文中点名的改动：<a href="https://github.com/sgl-project/sglang/pull/51279" target="_blank" rel="noopener">#51279</a>、
+      <a href="https://github.com/sgl-project/sglang/pull/46457" target="_blank" rel="noopener">#46457</a>、
+      <a href="https://github.com/sgl-project/sglang/pull/49195" target="_blank" rel="noopener">#49195</a><br />
+      本文是阅读笔记，不是译文。图是根据博客结构重画的示意，不是原文插图。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：专家占满一张消费级卡</a></li>
+      <li><a href="#s3">做法：槽、decide、copy</a></li>
+      <li><a href="#s4">超过 K 的步，以及 NVMe 第三层</a></li>
+      <li><a href="#s5">和 <code>--cpu-offload-gb</code> 怎么比</a></li>
+      <li><a href="#s6">实验怎么做的</a></li>
+      <li><a href="#s7">结果怎么读</a></li>
+      <li><a href="#s8">落地可行性：开关会不会把结论反过来</a></li>
+      <li><a href="#s9">局限</a></li>
+      <li><a href="#s10">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">MoE 的参数大部分是专家，一个 token 每层只用其中 <code>top_k</code> 个，但专家仍得放在 GPU 够得着的地方。Paged Experts 让每一层在 GPU 上只留 K 个槽，全部专家放在 pinned 主机内存里；层运行前由 GPU 自己对照路由结果做 LRU，并把缺的专家在解码步的 CUDA graph 里拷进来。MoE kernel 看不到分页，只看见槽号。K 装不下的 prefill 或大 batch 分成若干 wave。主机内存不够时再加 NVMe：文件里永远有全部专家，host 行保留副本、不写回，读盘由 GPU 上的规划 kernel 标出、主机线程在图里等。计算始终在 GPU 上。功能已合入 SGLang main，用 <code>--enable-paged-experts</code> 打开。博客的单流 decode：16 GB 的 RTX 5070 Ti 上，专家放在主机内存里的 Qwen3-Next-80B-A3B NVFP4（48 GB）是 116 tok/s（表内 116.2）；同一张卡、62 GB 内存再加 NVMe，DeepSeek-V4-Flash（167 GB）两次都是 13.0 tok/s。模型本来就放得下时，分页和完全常驻几乎同速：gpt-oss-20b 在同一 10,240 token KV 下，完全常驻 179.4 tok/s，分页留 31/32 个专家时 176.8 tok/s，慢 1.5%。</p>
+    <div class="kpi">
+      <div><div class="n">116.2 tok/s</div><div class="k">16 GB 桌面卡，Qwen3-Next-80B NVFP4，K=99/512，专家在 40.5 GiB 主机内存，单请求</div></div>
+      <div><div class="n">13.0 tok/s</div><div class="k">同卡 + NVMe，62 GB 内存，DeepSeek-V4-Flash 167 GB，K=8/256，两次运行相同</div></div>
+      <div><div class="n">1.5%</div><div class="k">gpt-oss-20b 近满配：176.8 对未分页的 179.4 tok/s，同一 10,240 token KV</div></div>
+      <div><div class="n">6.5–36×</div><div class="k">实测未命中相对均匀路由的集中度。K=91/128 时只有 0.80% 的被路由专家不在 GPU 上</div></div>
+    </div>
+    <div class="callout warn">这些 tok/s 是预热之后、一次一条请求的 decode。博客写明 batch 是另一套机制：一步只为所有请求的专家并集付一次拷贝，一条请求的命中也很少转移到另一条。默认并不打开分页。只加 <code>--enable-paged-experts</code>、不收 KV 预算时，16 GB 卡上的 Qwen3-30B 会把上下文留到模型满的 40,960 token，K 降到 62，速度是 218 tok/s（第 1 节记 218.3），不是表里的 241.5。磁盘层要另加 <code>--paged-experts-enable-disk</code>，一条大约 1.5k token 的自然 prompt 在 DeepSeek-V4 上的 TTFT 中位数是 8.88 / 8.91 秒。</div>
+    <div class="callout navy">本文是 SGLang 里的单卡专家分页：权重仍在 GPU 上算，缺页从主机内存或 NVMe 搬进槽。仓库里的 ExpertPlex（arXiv:2607.18002）是另一件事，它在集群上做 Prefill/Decode 分离、共享 Expert 权重，并用自适应持久化内核。FLINT 讨论的是封装内高带宽闪存上的只读权重层。下面不展开那两篇。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：专家占满一张消费级卡</h2>
+    <p>一个 token 只用每层 <i>E</i> 个专家里的 <code>top_k</code> 个，可是专家得放在 GPU 能很快读到的地方。博客举的消费级显存是 8–16 GB：Qwen3-30B-A3B 的 4 bit 约 17 GB，FP8 约 31 GB，Qwen3-Next-80B-A3B 的 NVFP4 约 48 GB。不分页时，每一层的每一个专家都要常驻，专家占掉大部分显存。</p>
+    <p>以 Qwen3-30B-A3B 的一层为例：128 个专家，每个 token 用 8 个。16 GB 卡上，128 个专家和注意力、KV 放在一起放不下，91 个放得下。GPTQ-Int4 的 48 层 MoE 共 13.9 GiB，已经是这张卡可用显存的全部；每个 token 实际读到的是其中 0.87 GiB。分页之后，常驻多少变成一个选择，省下来的显存可以给 KV，换更长上下文或更多并发，也可以留给更大、更高精度的检查点。SGLang 在你要的 KV 分配完之后，用剩下的空间决定 K。换来的是：主机内存里要有每一份专家的一个副本（Qwen3-30B GPTQ 为 13.9 GiB，Qwen3-Next-80B NVFP4 为 40.5 GiB），或者把装不下的部分放到 NVMe。</p>
+    <p>同一张 16 GB 卡、Qwen3-30B GPTQ 上，KV 预算直接改 K 和速度：10,240 token 的 KV 留下 K=91，241.5 tok/s；模型满上下文 40,960 token 留下 K=62，218.3 tok/s；四条各 16,384 token 的请求留下 K=44，183.1 tok/s。K 靠近顶时，GPTQ 的 decode 对 K 几乎不敏感：K=84 是 238.3 tok/s，K=91 是 241.5，因为拷贝只占一步的零头。图里还标了 16,384 token、K=84、238.3 tok/s，以及 65,536 token、K=44、183.1 tok/s，和「四条 16,384」是同一笔账。</p>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 做法：槽、decide、copy</h2>
+    <p>它有意做成虚拟内存：专家是定长权重块，一个 token 要么整块读、要么不读，所以一页就是一个专家。Miss 是缺页。分页只决定 GPU 读它的时候它坐在哪，不决定哪些专家会运行。和操作系统有两点不同：缺页由 GPU 在解码步的 CUDA graph 里自己处理；没有任何计算发生在 CPU 上，页永远搬到 GPU。</p>
+    <div class="fig">
+      <svg viewBox="0 0 920 210" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="一层 MoE 的解码步：路由、decide、拷贝 miss、槽上的 fused MoE">
+        <rect x="16" y="28" width="150" height="64" rx="6" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="91" y="54" text-anchor="middle" font-size="13" font-family="Segoe UI, sans-serif" font-weight="700">路由器</text>
+        <text x="91" y="74" text-anchor="middle" font-size="12" font-family="Segoe UI, sans-serif" fill="#57534e">仍在全部 E 上选</text>
+        <rect x="200" y="28" width="170" height="64" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="285" y="54" text-anchor="middle" font-size="13" font-family="Segoe UI, sans-serif" font-weight="700">decide</text>
+        <text x="285" y="74" text-anchor="middle" font-size="12" font-family="Segoe UI, sans-serif" fill="#57534e">命中留槽，miss 换 LRU</text>
+        <rect x="404" y="28" width="170" height="64" rx="6" fill="#fef3c7" stroke="#d97706"/>
+        <text x="489" y="54" text-anchor="middle" font-size="13" font-family="Segoe UI, sans-serif" font-weight="700">copy</text>
+        <text x="489" y="74" text-anchor="middle" font-size="12" font-family="Segoe UI, sans-serif" fill="#57534e">GPU 直接读 pinned 内存</text>
+        <rect x="608" y="28" width="200" height="64" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="708" y="54" text-anchor="middle" font-size="13" font-family="Segoe UI, sans-serif" font-weight="700">原来的 fused MoE</text>
+        <text x="708" y="74" text-anchor="middle" font-size="12" font-family="Segoe UI, sans-serif" fill="#57534e">只看见 K 个槽号</text>
+        <path d="M166 60 H200" stroke="#1c1917" marker-end="url(#p)"/>
+        <path d="M370 60 H404" stroke="#1c1917" marker-end="url(#p)"/>
+        <path d="M574 60 H608" stroke="#1c1917" marker-end="url(#p)"/>
+        <rect x="16" y="124" width="884" height="58" rx="6" fill="#faf7f2" stroke="#e7e0d4"/>
+        <text x="458" y="148" text-anchor="middle" font-size="13" font-family="Segoe UI, sans-serif">主机 store：全部 E 个专家，已经是 kernel 要读的布局</text>
+        <text x="458" y="168" text-anchor="middle" font-size="12" font-family="Segoe UI, sans-serif" fill="#57534e">decode 的 decide 和 copy 都在 CUDA graph 里。CPU 不等待这一步的决定。</text>
+        <defs><marker id="p" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0 0 L6 3 L0 6 Z" fill="#1c1917"/></marker></defs>
+      </svg>
+      <p class="figcap">一层、一个装得进 K 的解码步。蓝框里的事都在 GPU 上、在 decode 的 CUDA graph 里。示意按博客图 1 的结构重画。</p>
+    </div>
+    <h3>3.1 两处存放，kernel 不知情</h3>
+    <p>分页包在这一层自己的 fused-MoE 外面。GPU 上的专家张量从 <i>E</i> 行改成 K 行，这就是槽。Pinned 主机内存里的 host store 放全部 <i>E</i> 个专家。加载走 SGLang 自己的按专家加载器，以及该格式自己的后处理（例如 Marlin 的 repack），然后才进 host store。缺页因此是一次从主机内存到槽的普通拷贝。加一种量化格式是一个小的子类，支持列表在文档里。</p>
+    <p>路由器仍然在全部 <i>E</i> 个专家上选。Kernel 运行前，每个被选中的专家号换成持有它的槽号，层自己的 fused-MoE 就当这一层只有 K 个专家来跑。不需要新的 MoE kernel，每种格式和 runner 留着自己的 kernel。bf16、FP8、INT8 的分页层与未分页层逐比特相同，条件是 <code>--enable-deterministic-inference</code>——未分页层自己要可复现也需要它。Marlin 的 MoE kernel 在 SM90 及更新的架构上每次运行本来就不可复现，分页与否一样，所以 Marlin 格式改成对字节：测试构建里每一步之后把每个槽和 host store 比，83,850 次检查里 0 次不一致，另外用 GSM8K 做了抽查。</p>
+    <h3>3.2 决定和拷贝都在图里</h3>
+    <p>分页层在 MoE kernel 前加两个小 kernel。这种 kernel 在 GPU 上便宜，从 CPU 一个个发射则贵，所以 decode 里两个都在 GPU 上，并和层的其余部分一起捕获进 CUDA graph。</p>
+    <ul>
+      <li><strong>decide</strong> 把路由结果对上槽：已在的专家留在原槽，缺的拿走这一步自己不用的、最久未用的槽。它写出拷贝清单，以及 MoE kernel 要读的槽号。</li>
+      <li><strong>copy</strong> 把清单里的专家从主机内存拷进槽，GPU 直接读 pinned 内存。拷贝条数从 GPU 内存读，所以图的每一次重放拷的就是这次 decide 选的那些，CPU 不用等决定。</li>
+    </ul>
+    <p>这覆盖被路由的专家数不超过槽数的每一个解码步，并发上限是 <code>K // top_k</code> 条请求。CPU 退出循环之后，剩下的是每层的 kernel 个数：让 decide 直接写下 MoE kernel 的输入，省掉单独的重映射，把分页层的图从 21 个节点降到 10 个，Qwen3-30B GPTQ 的 decode 增加 10.3%（<a href="https://github.com/sgl-project/sglang/pull/46457" target="_blank" rel="noopener">#46457</a>）。</p>
+    <p>SGLang main 还会在上一层运行时，预先拷贝这一层预测到的专家（<a href="https://github.com/sgl-project/sglang/pull/51279" target="_blank" rel="noopener">#51279</a>）。关掉预拷贝、让每次拷贝都留在关键路径上时，Qwen3-30B GPTQ 在 K=91/128 每 token 拷 3.06 个专家（7.4 MB），0.195 ms 落在 4.376 ms 的一步里（4.5%）；FP8、K=44 每 token 拷 38.0 个（179 MB），3.525 ms 落在 9.824 ms 里（36%）。打开预拷贝后，相对关掉的 decode 快 2.4%（GPTQ）、9.5%（FP8）、12.4%（Qwen3-Next）。图 4 把剩下的 miss 分成已经预拷走的和仍要等的；正文给出的集中度表是预拷贝关掉时测的。</p>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 超过 K 的步，以及 NVMe 第三层</h2>
+    <h3>4.1 Waves</h3>
+    <p>一段 prefill，或者解码 batch 超过 <code>K // top_k</code> 条请求时，不同专家的个数会多于槽。这种步在 CPU 上规划成若干 wave，每波最多 K 个专家。SGLang 的 prefill CUDA graph 下，分页层在已捕获的片段之间不捕获地跑，两条路径共用一份 LRU。每一波返回的是已经乘过路由权重、但还没有按 token 把专家加总的输出；各波写进同一块缓冲，最后加总一次。结果不依赖专家被切成哪几波。</p>
+    <h3>4.2 磁盘层：留副本，不写回</h3>
+    <p>内存层要求每个专家都在 pinned 主机内存里。DeepSeek-V4-Flash 是 167 GB 的检查点，路由专家占 137.1 GiB；博客那台 62 GB 的机器上，大约 45 GiB 可以在服务器其余部分旁边钉住。磁盘层（<a href="https://github.com/sgl-project/sglang/pull/49195" target="_blank" rel="noopener">#49195</a>）给每层三档：K 个 GPU 槽，R 个 pinned host 行，以及 NVMe 上的一个文件。文件在第一次启动时按 kernel 的布局写一次。只在盘上的专家用一次 <code>O_DIRECT</code> 读进行，再像普通 miss 一样拷进槽。</p>
+    <div class="fig">
+      <svg viewBox="0 0 920 168" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="DeepSeek-V4-Flash 的三层：GPU 槽、host 行、NVMe 文件">
+        <rect x="20" y="36" width="250" height="88" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="145" y="68" text-anchor="middle" font-size="14" font-family="Segoe UI, sans-serif" font-weight="700">GPU 槽</text>
+        <text x="145" y="90" text-anchor="middle" font-size="12" font-family="Segoe UI, sans-serif" fill="#57534e">图中为 8 / 256</text>
+        <text x="145" y="108" text-anchor="middle" font-size="12" font-family="Segoe UI, sans-serif" fill="#57534e">计算只发生在这里</text>
+        <rect x="320" y="36" width="270" height="88" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="455" y="68" text-anchor="middle" font-size="14" font-family="Segoe UI, sans-serif" font-weight="700">pinned host 行</text>
+        <text x="455" y="90" text-anchor="middle" font-size="12" font-family="Segoe UI, sans-serif" fill="#57534e">图中为 71 行；机器上钉住约 45 GiB</text>
+        <text x="455" y="108" text-anchor="middle" font-size="12" font-family="Segoe UI, sans-serif" fill="#57534e">被换出后副本仍留着</text>
+        <rect x="640" y="36" width="260" height="88" rx="6" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="770" y="68" text-anchor="middle" font-size="14" font-family="Segoe UI, sans-serif" font-weight="700">NVMe 文件</text>
+        <text x="770" y="90" text-anchor="middle" font-size="12" font-family="Segoe UI, sans-serif" fill="#57534e">全部 256 个专家</text>
+        <text x="770" y="108" text-anchor="middle" font-size="12" font-family="Segoe UI, sans-serif" fill="#57534e">只读，不接收写回</text>
+        <path d="M640 80 H590" stroke="#1c1917" marker-end="url(#q)"/>
+        <path d="M320 80 H270" stroke="#1c1917" marker-end="url(#q)"/>
+        <defs><marker id="q" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0 0 L6 3 L0 6 Z" fill="#1c1917"/></marker></defs>
+      </svg>
+      <p class="figcap">磁盘层只向上搬。8 个槽、71 个 host 行来自博客图 6 的标注；正文的运行点是 main 在这台机器上选出的 K=8，钉住约 45 GiB。</p>
+    </div>
+    <p>三件事后验改过设计。</p>
+    <ul>
+      <li><strong>不写回。</strong>内存层的 host store 本来就留着每个专家，槽被换掉时直接覆盖。磁盘层的第一版让每个专家只活在一层里，于是每次移动都是交换，被换出的专家要写回主机内存。两个方向分用大约 62 GB/s 的主机 DRAM，交换占掉 90.6 ms 这一步里的 57.7 ms。让 host 行保留副本（文件里永远有全部专家）之后，每次移动是单向的：decode 提高 24.9%（13.75 tok/s，对照两次运行均值 11.01），磁盘读多 18%。这是改动落地时、K=9 测的。main 在这台机器上选 K=8，第 2 节的速度是 13.0 tok/s。</li>
+      <li><strong>读盘也不把 CPU 放进这一步的决策里。</strong>GPU 上的规划 kernel 标出只在盘上的专家，主机线程在这一层的其他拷贝进行时去读，捕获好的图在这一层等到它们进槽。在那块 PCIe 5.0 盘上，这比把整步重放一遍快 33%。</li>
+      <li><strong>Prefill 会读遍这一层。</strong>几百个 token 的 prompt 已经会路由到几乎每一层的几乎每一个专家，所以一次 prefill 几乎读完整层。DeepSeek-V4 上这样一条 prompt 大约 93 GB，按这里大约 11 GB/s 的盘速，自然的约 1.5k token prompt 的 TTFT 是 8.88 / 8.91 秒。分块 prefill 会让每一块都重读这一层，所以配方是每个 prompt 一块。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 和 <code>--cpu-offload-gb</code> 怎么比</h2>
+    <p>这张卡上，VRAM 里一个字节约 843 GB/s，PCIe 5.0 上约 52.8 GB/s，慢 16 倍。每个 token 都要读的权重若放到链路另一边，就会每个 token 都过一遍链路：稠密模型只要把 6% 的字节卸出去，一步的时间就加倍。大部分 MoE 专家恰好是某个 token 不会读的权重，所以它们可以离开 GPU。这是专家分页成立、而 <code>--cpu-offload-gb</code> 不成立的原因——后者每个 step 都把卸出去的权重全部拷回来。</p>
+    <p>另一种用法是在 CPU 上算那些卸出去的专家。同样的显存下，CPU offload 大约要把 1−K/<i>E</i> 份额的专家放在 CPU 上算，分页只拷贝份额 <i>m</i>。分页大致在集中度 (1−K/<i>E</i>)/<i>m</i> 大于「CPU 上算专家的带宽 / 主机到 GPU 的拷贝带宽」时赢。均匀路由让左边等于 1；实测路由把它做成 6.5–36，所以在链路接近内存速度时（PCIe 5.0 x16 对双通道 DDR5）不等式站在分页这边。博客没有测量 CPU offload。它指出短 prompt 的 TTFT 是 CPU offload 占优的地方：prefill 会路由到几乎每一个专家，分页要在每个 prefill 块里把每一个非常驻专家拷一次，CPU offload 则在专家所在的地方直接算。</p>
+    <p>每个 token 多出来的字节是：未命中率(<i>K</i>) × top_k × MoE 层数 × 每个专家的字节。一步里除了这些拷贝，其余已经贴着 GPU 的读地板。Qwen3-Next 的线性注意力（GDN）投影读到这张卡实测 843 GB/s 的 90%，<code>lm_head</code> 读到 97%；一个稠密 bf16 模型的 decode 达到自己字节地板的 98.6%；Qwen3-30B GPTQ 的路由 Marlin GEMM 用 1.417 ms，读地板是 1.11 ms，完美 kernel 也只能再省这一步的 7%。还值得做的是拷贝（一步的 4.5–36%）和 kernel 之间的开销。CUPTI 把一个请求的 256 个已捕获解码步拆开，预拷贝关闭，每一段都是测到的 kernel 时间。图 5 的标注是：GPTQ 的拷贝 0.195、decide 0.110、路由 GEMM 1.417、其余 2.654 ms；FP8 为 3.525、0.124、2.606、3.569 ms；Qwen3-Next NVFP4 为 1.964、0.086、1.304、6.357 ms。追踪到的一步比不追踪的慢 2–4% 以内。</p>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 实验怎么做的</h2>
+    <p>一台台式机和一台笔记本。笔记本的 GPU 在 PCIe 4.0 x8 上，台式机是 5.0 x16，博客让读者把笔记本那一行读成「更慢的链路」，不要和 116 tok/s 放在同一档。</p>
+    <table>
+      <thead><tr><th></th><th>台式机</th><th>笔记本（Dell XPS 16 9640）</th></tr></thead>
+      <tbody>
+        <tr><td>GPU</td><td>RTX 5070 Ti 16 GB，SM120，300 W</td><td>RTX 4070 Laptop 8 GB，SM89，功耗墙 60 W</td></tr>
+        <tr><td>链路</td><td>PCIe 5.0 x16</td><td>PCIe 4.0 x8</td></tr>
+        <tr><td>CPU / 内存</td><td>Ryzen 7 9800X3D；2×32 GB DDR5-6000，可用 62 GB</td><td>Core Ultra 9 185H；64 GB LPDDR5x-7467，WSL2 里可见 54 GB</td></tr>
+        <tr><td>NVMe</td><td>Kingston FURY Renegade G5 2 TB，PCIe 5.0 x4</td><td>SK hynix PVC10 1 TB，经过 WSL2 虚拟盘</td></tr>
+        <tr><td>系统</td><td>Ubuntu 26.04，Linux 7.0，原生；驱动 595.91.07（CUDA 13.2）</td><td>Windows 11 build 26300，WSL2 2.7.8（Linux 6.18），Ubuntu 24.04；驱动 621.14（CUDA 13.5）</td></tr>
+        <tr><td>SGLang</td><td colspan="2">main 的 1bad592d4c（2026-11-22），镜像 <code>lmsysorg/sglang</code> nightly-dev-cu13-20261121。两台相同</td></tr>
+      </tbody>
+    </table>
+    <p>Decode 是预热之后一次一条请求，K 自动选。内存层各行保留 10,240 token 的 KV。表里的 a / b 是同一配置的两次运行。TTFT 的中位数分两列：短的 ShareGPT prompt，以及大约 1,470 token 的自然、不重复 prompt。台式机的磁盘层只测了长 prompt。Decode tok/s 是 8 条 ShareGPT、每条 256 个输出 token、一次发一条，取每条请求「第一个 token 之后的 token 数 / 第一个 token 之后的时间」的中位数。内存层的 <code>--mem-fraction-static</code> 是 0.88，前缀缓存关掉。GSM8K 关掉 thinking：内存层用全部 1,319 题（一个标准误大约 0.6 分），磁盘层用 200 题（大约 1.4 分）。</p>
+    <p>博客把四条曾经量错的规矩写在测量节里。把第一个配置在最后再跑一遍，小于两次运行间隙的差别（GPTQ decode 上是 ±0.2%）不算差别。丢掉 page cache，并扔掉 16 条 ShareGPT 的预热：冷的专家池会低 5–11%，一次塞满的 page cache 曾把吞吐切到 2.6 倍而没有报错。用自然 prompt，不用 SGLang <code>random</code> 数据集——它把短的 ShareGPT 回合铺成长 prompt，重复文本路由到更少的专家，分页的 2k TTFT 会读成 261–265 ms，而自然 prompt 是 327 ms。不要用两个仪器的比值当测量：他们追过的一个「拷贝缺陷」是被 profiler 抬高的 kernel 时间除以另一个工具的字节数，kernel 其实一直在链路速度上。</p>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 结果怎么读</h2>
+    <table>
+      <thead>
+        <tr><th>模型</th><th>卡</th><th>K / E</th><th>专家所在</th><th>单请求 decode</th><th>短 prompt TTFT</th><th>约 1.5k token TTFT</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Qwen3-30B-A3B GPTQ-Int4（17 GB）</td><td>16 GB 桌面</td><td class="num">91 / 128</td><td>13.9 GiB 内存</td><td class="num">241.5</td><td class="num">43 ms</td><td class="num">259 ms</td></tr>
+        <tr><td>gpt-oss-20b MXFP4（14 GB）</td><td>16 GB 桌面</td><td class="num">28 / 32</td><td>10.3 GiB 内存</td><td class="num">173.5</td><td class="num">38 ms</td><td class="num">200 ms</td></tr>
+        <tr><td>Qwen3-Next-80B-A3B NVFP4（48 GB）</td><td>16 GB 桌面</td><td class="num">99 / 512</td><td>40.5 GiB 内存</td><td class="num">116.2</td><td class="num">191 ms</td><td class="num">687 ms</td></tr>
+        <tr><td>Qwen3-30B-A3B FP8（31 GB）</td><td>16 GB 桌面</td><td class="num">44 / 128</td><td>27.0 GiB 内存</td><td class="num">113.0</td><td class="num">191 ms</td><td class="num">398 ms</td></tr>
+        <tr><td>DeepSeek-V4-Flash-0731（167 GB）</td><td>16 GB 桌面</td><td class="num">8 / 256</td><td>45 GiB + NVMe</td><td class="num">13.0 / 13.0</td><td class="num">—</td><td class="num">8.88 / 8.91 s</td></tr>
+        <tr><td>Qwen3.8-Flash-Next-FP8（186 GB）</td><td>16 GB 桌面</td><td class="num">10 / 512</td><td>36 GiB + NVMe</td><td class="num">14.9 / 14.9</td><td class="num">—</td><td class="num">7.40 / 7.41 s</td></tr>
+        <tr><td>Qwen3-Next-80B-A3B NVFP4（48 GB）</td><td>8 GB 笔记本</td><td class="num">17 / 512</td><td>18 GiB + NVMe</td><td class="num">16.2 / 16.5</td><td class="num">1.35 s</td><td class="num">4.56 / 4.72 s</td></tr>
+      </tbody>
+    </table>
+    <p>表里的模型在该设置下都不是完全常驻。最小的 gpt-oss-20b（14 GB）光权重就需要 <code>--mem-fraction-static</code> 至少 0.92；提到 0.95、仍用 10,240 token KV 时它可以完全常驻，179.4 tok/s。同一设置下分页留 31/32，176.8 tok/s。表内那一格的 173.5 对应 K=28/32、内存比例 0.88 的配方，和 176.8 不是同一格。</p>
+    <p>GSM8K（thinking 关）是正确性抽查，不是速度：1,319 题上 Qwen3-30B GPTQ 0.938、其 FP8 0.951、Qwen3-Next 0.954、gpt-oss-20b 0.950；200 题上 DeepSeek-V4-Flash 0.98、Qwen3.8 0.965。分页层对 bf16 / FP8 / INT8 在确定性推理下与未分页逐比特相同，所以这些分数只是再确认一遍。</p>
+    <h3>7.1 命中为什么远好于均匀路由</h3>
+    <p>若路由均匀，一个被选中的专家缺页的概率是 1−K/<i>E</i>。实测低得多。集中度定义为均匀未命中率除以实测未命中率，在第 2 节的 K 上、预拷贝关闭、用第 3.2 节那条被追踪的请求来量：</p>
+    <table>
+      <thead><tr><th>模型与 K</th><th>每个被路由专家的未命中</th><th>均匀 1−K/E</th><th>集中度</th></tr></thead>
+      <tbody>
+        <tr><td>Qwen3-30B GPTQ，91 / 128</td><td class="num">0.80%</td><td class="num">28.9%</td><td class="num">36×</td></tr>
+        <tr><td>Qwen3-30B FP8，44 / 128</td><td class="num">9.9%</td><td class="num">65.6%</td><td class="num">6.6×</td></tr>
+        <tr><td>Qwen3-Next-80B NVFP4，99 / 512（top-10）</td><td class="num">12.4%</td><td class="num">80.7%</td><td class="num">6.5×</td></tr>
+      </tbody>
+    </table>
+    <p>缓存相对 <i>E</i> 越大，集中度越高：小缓存握住热头，长尾很宽。热的是谁会随负载移动。三条散文 prompt 上，Qwen3-Next 每层碰到 512 个里的 169 个，冻住一组最热的专家和自适应缓存差不多。十二条混合 prompt（散文、代码、数学、JSON、德文、法文）碰到 450 个；冻住的集合即使在被评分的同一条 trace 上拟合，命中率也少 28 个点，换数据拟合则少 53 个点。专家回归的中位数是 22 次访问之后，第 99 百分位是 4,723 次，话题转回来才再出现。所以 GPU 上的副本得是跟着负载走的缓存。替换策略本身影响小：在 Qwen3-Next、96 个常驻专家的模拟里，LRU-2、衰减的 LFU、按路由分数平均，拷贝次数都落在普通 LRU 的 5% 以内；多给 32 个槽则把拷贝次数砍掉 25%。</p>
+    <p>图 4 还标了预拷贝打开后的两个端点，供看「还有多少留在关键路径上」：Qwen3-30B GPTQ 在 K=16 时，预拷贝前 41.1%、仍要当场拷的 16.0%；K=92 时是 0.7% 和 0.4%。Qwen3-Next 在 K=20 时是 40.9% 和 20.4%，K=100 时是 13.2% 和 5.4%。均匀的 1−K/<i>E</i> 在两条曲线上方。</p>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 落地可行性：开关会不会把结论反过来</h2>
+    <p>功能在 SGLang main 里，默认关。最小启动只加一个旗标，日志会打出它选的 K：</p>
+    <pre class="cmd">python -m sglang.launch_server \
+  --model-path Qwen/Qwen3-30B-A3B-GPTQ-Int4 \
+  --enable-paged-experts</pre>
+    <p>这一行在 16 GB 卡上保留模型满的 40,960 token、单请求的 KV，K=62，218 tok/s。它不会自动变成表里的 241.5。表里的 241.5 要把 KV 收到 10,240 token（<code>--context-length 4096 --max-running-requests 4 --max-total-tokens 10240 --mem-fraction-static 0.88</code>），并关掉 radix cache。Qwen3-Next 这种混合模型，若不另写 <code>--max-running-requests</code>，一次只跑一条请求。打开前缀缓存会把额外状态占掉，K 从 99 降到 85，116 tok/s 那一档变成 113 tok/s。<code>--attention-backend triton</code> 在 Qwen3-30B GPTQ 上值 3.6%，在其余模型上没有差别。这些都是「默认或顺手打开的开关会把表内数字挪几个百分点到几十 tok/s」的情况，方向还是分页在工作。</p>
+    <p>会把故事换掉的是下面几件。</p>
+    <ul>
+      <li><strong>模型本来就放得下。</strong>gpt-oss-20b 在 0.95 的静态比例下完全常驻是 179.4 tok/s，分页只慢 1.5%。分页的收益是让 48 GB、167 GB、186 GB 的检查点出现在 16 GB 卡上，以及把显存从专家挪给 KV。它不是「所有 MoE 都该打开」的加速开关。</li>
+      <li><strong>并发 batch。</strong>博客的吞吐是单流。一批请求为专家的并集付一次拷贝，一条流上的热专家很少帮到另一条。超过 <code>K // top_k</code> 就进入 wave，规划在 CPU 上，prefill 图里分页层不捕获。不要把 241.5 tok/s 外推成高并发的每请求速度。</li>
+      <li><strong>磁盘层的首 token。</strong>DeepSeek-V4 一条约 1.5k token 的自然 prompt 要读大约 93 GB，TTFT 约 9 秒。分块 prefill 会每块重读，配方因此把 <code>--chunked-prefill-size</code> 设成和上下文一样的 4096，并关掉 prefill 的 CUDA graph。内存层的短 prompt TTFT 仍是几十到一百多毫秒。</li>
+      <li><strong>测量条件。</strong>冷的专家池低 5–11%，塞满的 page cache 曾把吞吐打到 2.6 倍。平铺的假长 prompt 会让 TTFT 看起来更好（261–265 ms 对 327 ms）。笔记本那一行是 PCIe 4.0 x8 加 WSL2 虚拟盘上的 16 tok/s，不是桌面卡的 116 tok/s。</li>
+    </ul>
+    <p>和已有路径的取舍：<code>--cpu-offload-gb</code> 每个 step 搬全部卸出的权重，稠密层会立刻被 16 倍慢的链路拖死；分页只搬这一步缺的专家。CPU 上直接算专家在短 prefill 上可能更合适，这篇没有测。ExpertPlex 那条集群上的 PD 分离解决的是多卡部署单元过大，这里是一张卡的显存不够。FP8 KV、radix cache 和分页抢的是同一块剩下的显存：Qwen3-Next 的配方把 <code>--kv-cache-dtype bf16</code> 和关掉 radix 写在一起，就是为了把这块留给专家槽。把 K 调小、把显存还给长上下文，是博客第 1 节那条 241.5 → 218.3 → 183.1 的曲线，速度下降是连续的，不是突然不可用。</p>
+    <p>磁盘层还有两条硬条件：x86-64 主机，以及每个专家一个张量的 safetensors。Qwen3.8 的配方还把 51 GB 的逐层嵌入表用 <code>--ple-offload-embedding</code> 放到 NVMe 路径上。DeepSeek-V4 在 SM120 上要用 <code>SGLANG_OPT_FP8_WO_A_GEMM=1</code> 把 <code>wo_a</code> 留在 FP8。支持哪些量化格式以文档列表为准，博客没有在正文里逐项抄出。</p>
+  </section>
+
+  <section class="card" id="s9">
+    <h2>9. 局限</h2>
+    <ul>
+      <li>当前一张 GPU。没有投机解码，没有张量并行，也没有专家并行。多卡上的专家放置不在这篇的测量里。</li>
+      <li>数字是单流 decode 和少量 TTFT。批处理下的命中率、wave 的开销、以及和连续批调度叠在一起的行为，博客明确留在「另一种机制」里，没有给出吞吐表。</li>
+      <li>热专家会随题目移动。冻住一组热专家在混合 prompt 上丢掉几十个点的命中率。LRU 够用，但缓存小于负载的工作集会让未命中回到接近均匀的那一侧，FP8 在 K=44 时拷贝已经占一步的 36%。</li>
+      <li>磁盘层的 decode 是 13–15 tok/s 这一档，首 token 按盘的顺序读来计。写回曾经把一步的大部分吃掉；现在的设计依赖「host 行可以留副本、文件是完整的」。盘、文件系统和 WSL2 虚拟盘会改变 11 GB/s 这个数。</li>
+      <li>正确性对 Marlin 不是逐比特可复现，博客改用槽与 host store 的字节对照加 GSM8K。GSM8K 样本在磁盘层只有 200 题。</li>
+      <li>测量构建是 2026-11-22 的 <code>1bad592d4c</code>。博客写的是功能已在 main，后来的提交是否改变 K 的自动选择或预拷贝，要以当前 main 和文档为准。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s10">
+    <h2>10. 数字速查</h2>
+    <table>
+      <thead><tr><th>项目</th><th>数字</th><th>对照与条件</th></tr></thead>
+      <tbody>
+        <tr><td>单流 decode，内存层</td><td>241.5 / 173.5 / 116.2 / 113.0 tok/s</td><td>16 GB 桌面卡，10,240 token KV，一次一条。GPTQ K=91、gpt-oss K=28、Next NVFP4 K=99、FP8 K=44</td></tr>
+        <tr><td>单流 decode，磁盘层</td><td>13.0 / 13.0 与 14.9 / 14.9 tok/s</td><td>同卡、62 GB 内存。DeepSeek-V4-Flash K=8；Qwen3.8 K=10。两次运行</td></tr>
+        <tr><td>笔记本</td><td>16.2 / 16.5 tok/s</td><td>8 GB、PCIe 4.0 x8、WSL2。同一 Next NVFP4，K=17，18 GiB + NVMe</td></tr>
+        <tr><td>近满配</td><td>176.8 对 179.4 tok/s（−1.5%）</td><td>gpt-oss-20b，<code>--mem-fraction-static 0.95</code>，同一 10,240 token KV，分页留 31/32</td></tr>
+        <tr><td>KV 换 K</td><td>241.5（K=91）→ 218.3（K=62）→ 183.1（K=44）</td><td>Qwen3-30B GPTQ，16 GB。依次是 10,240 token、满 40,960、四条 16,384</td></tr>
+        <tr><td>未命中</td><td>0.80% / 9.9% / 12.4%，集中度 36× / 6.6× / 6.5×</td><td>相对均匀路由，预拷贝关。K 与上表相同</td></tr>
+        <tr><td>拷贝占一步</td><td>GPTQ 4.5%（0.195 / 4.376 ms）；FP8 36%（3.525 / 9.824 ms）</td><td>预拷贝关。预拷贝打开后 decode 再快 2.4% / 9.5% / 12.4%（含 Next）</td></tr>
+        <tr><td>图节点</td><td>21 → 10，GPTQ decode +10.3%</td><td>decide 直接写 MoE 输入，PR #46457</td></tr>
+        <tr><td>链路</td><td>843 GB/s 对 52.8 GB/s，16×</td><td>这张卡的 VRAM 与 PCIe 5.0。稠密模型卸 6% 字节会使一步加倍</td></tr>
+        <tr><td>不写回</td><td>+24.9%（13.75 对 11.01 tok/s）</td><td>磁盘层改动落地时，K=9，读盘多 18%。main 的运行点是 K=8、13.0 tok/s</td></tr>
+        <tr><td>磁盘 TTFT</td><td>8.88 / 8.91 s；约 93 GB、约 11 GB/s</td><td>DeepSeek-V4，自然的约 1.5k token prompt，每 prompt 一块</td></tr>
+        <tr><td>radix / Triton</td><td>K 99→85 时 113 tok/s；Triton 在 GPTQ 上 +3.6%</td><td>Qwen3-Next 打开前缀缓存；Triton 对其余模型无差别</td></tr>
+        <tr><td>范围</td><td>单 GPU；无投机解码；无 TP / EP</td><td>磁盘层另需 x86-64 与每专家一个张量的 safetensors</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>
+    阅读笔记依据 LMSYS 博客《Paged Experts》（2026-12-02）全文，含第 6 节的机器表与测量协议。速度都是该文的单请求 decode，除非注明四条请求或 TTFT。ExpertPlex 与 FLINT 只作区分，不在这里重述。
+  </footer>
+</div>
+</body>
+</html>
