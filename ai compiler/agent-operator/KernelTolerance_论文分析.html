@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>KernelTolerance 论文分析 | 容差阈值过了，不等于模型行为不变</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.LG · 公告 2026-12-01</span>
+      <span class="badge">arXiv:2611.40607v1</span>
+      <span class="badge">AI 编译器 · Kernel 正确性准则</span>
+      <span class="badge">CUDA-L1 / KernelBench 替换实验</span>
+      <span class="badge warn">本稿未发现配套代码仓库</span>
+    </div>
+    <h1>过了 KernelBench 式容差，并不保证换上优化 kernel 后模型还是原来的行为</h1>
+    <p class="subtitle">Understanding the Impact of Tolerance Threshold in Automated GPU Kernel Optimization</p>
+    <p class="meta">
+      <strong>作者：</strong>Zirui Wang、Yunbo Ni、Jinjie Liu、Chijin Zhou、Shaohua Li<br />
+      <strong>单位：</strong>香港中文大学、华东师范大学；通讯作者 Shaohua Li（香港中文大学）<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2611.40607" target="_blank" rel="noopener">arXiv:2611.40607</a>
+      · <a href="https://arxiv.org/pdf/2611.40607" target="_blank" rel="noopener">PDF</a><br />
+      提交日期 2026-11-30，列入 2026-12-01 新稿列表（Asia/Shanghai）。本文是阅读笔记，不是译文。图是根据论文结构重画的示意，不是原文插图。全文检索未见作者公布的代码或数据仓库。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：kernel 对过了，模型不一定还对</a></li>
+      <li><a href="#s3">方法：真实替换，再加上受控扰动</a></li>
+      <li><a href="#s4">替换实验怎么读</a></li>
+      <li><a href="#s5">哪些输入、哪些算子更脆</a></li>
+      <li><a href="#s6">部署可行性</a></li>
+      <li><a href="#s7">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">自动 GPU kernel 优化已经普遍用差分测试当正确性闸门：优化 kernel 和参考实现在同一组探测输入上跑，输出落在预定绝对/相对容差里就算通过。KernelBench 那套按精度给出的启发式阈值（FP32 为 10<sup>−4</sup>，FP16 / BF16 为 10<sup>−2</sup>）几乎成了社区默认。这篇工作问的是：这些被阈值放行的误差，在真实推理里会怎样改变模型行为。答案并不安慰人——大多数替换的精度变化很小，但一小段长尾可以把任务精度打崩；而且同一个配置下，同样“测试通过”的不同优化 kernel，对模型的影响可以完全不一样。</p>
+    <div class="kpi">
+      <div><div class="n">2,739 / 6,928</div><div class="k">替换评估 / 受控扰动评估；来自 CUDA-L1 与 KernelBench 排行榜上 1,160 个已发布优化实现，覆盖 13 个模型、三种精度</div></div>
+      <div><div class="n">55.28%</div><div class="k">替换评估中至少发生一次最终输出变化；41.66% 至少一次负向翻转</div></div>
+      <div><div class="n">94.7% / 11</div><div class="k">精度变化落在 ±0.5% 以内的评估占比；精度下降超过 50% 的评估次数</div></div>
+      <div><div class="n">67.0% → 5.5%</div><div class="k">最严重一例：Gemma-4-E4B 在 MMLU 上的精度，最大下降 61.5 个百分点</div></div>
+    </div>
+    <div class="callout warn">中位数很“温和”：输出变化率中位数只有 0.07%，负向翻转中位数是 0，77.8% 的评估最多只改 1% 的最终输出，58.2% 的评估精度变化为 0。危险在尾巴：P90 的输出变化率为 5.92%；248 次评估的变化率超过 10%；24 次改掉一半以上输入的输出，最高 94.1%。不要用中位数把长尾抹掉。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：kernel 对过了，模型不一定还对</h2>
+    <p>完全相等会误杀许多合法优化，比如并行规约会重排浮点运算。所以基准用 <code>torch.allclose</code>，要求每个元素满足 |y<sub>opt</sub> − y<sub>ref</sub>| ≤ atol + rtol · |y<sub>opt</sub>|。论文把优化输出和参考输出之间的逐元素差叫做 kernel 级误差。问题是，这些阈值是经验选的，对推理意味着什么，证据很少。</p>
+    <p>开头的 GELU 例子把缝隙讲清楚了。优化 kernel 在 BF16 的容差下通过；把它换进 ViT-Base 的全部 GELU 之后，同一张图的 top-1 从 sea lion 变成 weasel。探测输入上过关，不保证模型输出不变。于是要问：在规定容差下通过 kernel 级测试的优化实现，会怎样影响推理中的模型行为？</p>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 方法：真实替换，再加上受控扰动</h2>
+    <p>一次推理配置由模型、被选算子、数值精度和评测数据集组成。替换研究把参考推理，和换上某个已通过 kernel 级测试的优化实现后的推理加以比较。扰动研究则在参考算子输出上注入受控误差，用来把误差大小和配置的影响分开。两边覆盖同一组 49 个算子。共 1,299 个推理配置。</p>
+    <p>硬件是一块 NVIDIA RTX PRO 6000 Blackwell Server Edition，驱动 580.95.05，CUDA Toolkit 13.0，PyTorch 2.11.0（以 CUDA 12.8 构建）。容差与 KernelBench 常用设置对齐：FP32 的 atol = rtol = 10<sup>−4</sup>，FP16 / BF16 为 10<sup>−2</sup>。进入替换研究的 kernel 必须在推理所用精度下通过该测试。模型在 eager 模式、不用 <code>torch.compile</code>，以便算子边界可见。一次替换评估只在记录到的每一次调用都真正跑了优化 kernel、没有回退时才保留。</p>
+    <p>指标有三组：kernel 级误差；最终输出变化率 R<sub>change</sub> 和负向翻转率 R<sub>flip</sub>（预测从对变错）；精度差 Δacc = Acc − Acc<sub>ref</sub>，以百分点报告。生成类任务在替换和参考之间共享贪心解码等设置。</p>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 替换实验怎么读</h2>
+    <p>2,739 次替换评估里，55.28% 至少改了一次最终输出，41.66% 至少一次负向翻转。变化通常稀疏：中位数 R<sub>change</sub> 为 0.07%，中位数 R<sub>flip</sub> 为 0。在 1,000 条输入上，0.07% 还不到一条。与此同时，尾巴很重，见第 1 节的 P90 和极端比例。</p>
+    <p>精度方面，94.7% 的评估 |Δacc| ≤ 0.5%，58.2% 为 0。在 ±0.5% 以外，下降比上升更常见：121 次（4.42%）Δacc &lt; −0.5%，只有 24 次 Δacc &gt; 0.5%。|Δacc| &gt; 1% 时，64 次下降的中位数是 12.6%，8 次上升的中位数是 1.17%。全部 2,739 次评估的平均 Δacc 为 −0.44%。11 次下降超过 50%，最大一次是 61.5 个百分点，把 Gemma-4-E4B 在 MMLU 上的精度从 67.0% 打到 5.5%。</p>
+    <p>这些大崩不是均匀洒在所有模型上。大的精度下降集中在少数配置。即使同一推理配置，通过测试的不同优化 kernel 也可以给出完全不同的模型行为。例如 Gemma-4-E4B 的 <code>lm_head</code> 在 MMLU、FP16 下，三个优化 kernel 里有两个是 R<sub>change</sub> = 87.2%、R<sub>flip</sub> = 59.7%、Δacc = −59.5%，并且 1,000 条输入里有 840 条出现非有限选项分数和无效预测；第三个优化 kernel 则是 R<sub>change</sub> = 0、Δacc = 0，没有无效预测。</p>
+    <p>ConvNeXT 上的 linear 替换是另一条具体线索。一次诊断运行里，该算子每轮前向调用 72 次，其中 66 次参考与优化输出不同，最早在第一个 block 的第二次 linear 出现，平均绝对差 1.54×10<sup>−7</sup>，最大绝对差 8.1×10<sup>−6</sup>。源码上，和大幅下降相关的两个优化 kernel 把 CUDA x 轴分给输出列、y 轴分给输出行，第三个则对调，并相应交换 grid。点积公式和写出位置相同，访存模式变了，模型行为却可以差得很远。这提醒：kernel 级测试通过，并不等于实现在数值传播上可互换。</p>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 哪些输入、哪些算子更脆</h2>
+    <p>在 10 个分类 / NLI / MMLU 模型的 1,863 次替换评估上，作者按参考预测边际 m（top-1 与 top-2 概率之差）看哪些输入被改掉。稀疏变化高度集中在低边际输入：0 &lt; R<sub>change</sub> ≤ 1% 的 789 次评估里，m &lt; 0.05 的输入只占该组输入的 11.3%，却贡献了 95.5% 的输出变化。1% &lt; R<sub>change</sub> ≤ 10% 时，87.1% 的变化同样落在 m &lt; 0.05。一旦变化变广（R<sub>change</sub> &gt; 10% 的 35 次评估），高边际也不能保平安：m ≥ 0.5 一档仍有 62.4% 的输入被改掉；去掉 5 次含非有限分数的评估后，这一档仍有 59.8%。</p>
+    <p>受控扰动进一步说明，同样大小的误差，效果取决于精度、算子和数据集。摘要里的对照很清楚：Gemma-4-12B 在 MMLU、FP16 下，同样幅度的扰动加在 <code>post_attention_rmsnorm</code> 上会改变 73.6% 的模型输入输出，加在 <code>lm_head</code> 上则不造成输出变化。因此不存在一个对所有算子都“足够安全”的单一容差。</p>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 部署可行性</h2>
+    <p>这篇几乎没有提出新的生成算法，但它直接打在已经依赖 KernelBench / CUDA-L1 容差来接纳入库 kernel 的工作流上。仓库里现有的 KernelOPT、CompoundingKernel、KernelShift 等笔记，评测口径大多停在 kernel 级差分测试；这篇说明那一层闸门不够。对要上线 agent 写出的 kernel 的团队，最低限度的补充是：在目标模型和目标数据集上做一次模型级对比，而不是只看 atol/rtol；对 attention 归一化、lm_head、线性层这类位置，同样“通过”的实现要逐个过，不能抽一个代表；精度报告既要看中位数，也要看长尾和无效预测。</p>
+    <div class="callout">局限也要说够。实验在 eager 模式、单卡 Blackwell 工作站上替换可见算子，不是完整服务栈，也不是训练。进入研究的 kernel 是已经发布且通过测试的子集，不是所有 agent 产出的无偏样本。解码固定为贪心或任务特定规则，没有覆盖采样。论文自己也写：指标依赖于采样和配置加权等选择，这些估计不能代替最终的模型级验收。本稿未见公开代码与数据，复现 2,739 + 6,928 次评估的成本会很高。</div>
+    <p>它不否定自动 kernel 优化，只是否定“kernel 测试过了就可以换进去”这件事。更合理的正确性栈大概是：编译期/代数检查（SentryWard、Teal 那一层）负责同步和调度；容差测试负责浮点重排；模型级评测负责长尾行为。三者缺一，都不该被说成已经部署安全。</p>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 数字速查</h2>
+    <table>
+      <thead><tr><th>条目</th><th>数字或事实</th><th>出处</th></tr></thead>
+      <tbody>
+        <tr><td>材料</td><td>1,160 个已发布优化实现；13 个模型；49 个算子；FP32/FP16/BF16</td><td>摘要 / §2</td></tr>
+        <tr><td>容差</td><td>FP32：atol=rtol=10<sup>−4</sup>；FP16/BF16：10<sup>−2</sup></td><td>§2.3</td></tr>
+        <tr><td>规模</td><td>1,299 个配置；2,739 次替换；6,928 次扰动</td><td>§2.1</td></tr>
+        <tr><td>输出变化</td><td>55.28% 至少一次变化；41.66% 至少一次负向翻转；中位 R<sub>change</sub> 0.07%；P90 5.92%</td><td>Table 3</td></tr>
+        <tr><td>精度</td><td>94.7% 在 ±0.5% 内；平均 Δacc −0.44%；11 次下降 &gt;50%；最大 61.5 个百分点（67.0%→5.5%）</td><td>摘要 / §3</td></tr>
+        <tr><td>同配置不同 kernel</td><td>Gemma-4-E4B lm_head / MMLU / FP16：两个大崩，一个完全无变化</td><td>§3.2</td></tr>
+        <tr><td>低边际集中</td><td>稀疏变化里，m&lt;0.05 贡献约 95.5% 的输出变化</td><td>§3.3</td></tr>
+        <tr><td>硬件</td><td>RTX PRO 6000 Blackwell Server Edition；CUDA 13.0；PyTorch 2.11.0</td><td>§2.3</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>阅读笔记 · 对应 arXiv:2611.40607v1 · 不包含论文 PDF。</footer>
+</div>
+</body>
+</html>

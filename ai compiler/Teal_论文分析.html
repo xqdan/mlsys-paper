@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Teal 论文分析 | 指令中心式提升的可验证 kernel 编译</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.PL · 公告 2026-12-01</span>
+      <span class="badge">arXiv:2611.41077v1</span>
+      <span class="badge">AI 编译器 · 张量 kernel 代码生成</span>
+      <span class="badge warn">源码声明将在后续修订公开</span>
+      <span class="badge warn">稠密规则张量；验证的是调度符合性</span>
+    </div>
+    <h1>Teal：从固定尺寸硬件指令出发，推导并验证整份 kernel 调度</h1>
+    <p class="subtitle">Teal: Verifiable Kernel Compilation through Instruction-Centric Lifting</p>
+    <p class="meta">
+      <strong>作者：</strong>Shriram Chandran、Alexandru Calotoiu、Marcin Copik、Torsten Hoefler<br />
+      <strong>单位：</strong>ETH Zürich<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2611.41077" target="_blank" rel="noopener">arXiv:2611.41077</a>
+      · <a href="https://arxiv.org/pdf/2611.41077" target="_blank" rel="noopener">PDF</a><br />
+      提交日期 2026-11-30，列入 2026-12-01 新稿列表（Asia/Shanghai）。本文是阅读笔记，不是译文。图是根据论文结构重画的示意，不是原文插图。论文写明源码与补充材料将在后续修订公开，本稿未附仓库链接。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：硬件在分叉，调度和 lowering 绑死了</a></li>
+      <li><a href="#s3">方法：instruction-centric lifting</a></li>
+      <li><a href="#s4">两边可编程，中间一份编译器</a></li>
+      <li><a href="#s5">评测怎么读</a></li>
+      <li><a href="#s6">部署可行性</a></li>
+      <li><a href="#s7">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">Teal 把加速器代码生成从“从循环套件里找回指令、再为每个 ISA 手写 lowering”反过来：机器方言声明指令、存储层次和同步协议，client 用这些词汇写出目标相关的调度，共享编译器用 SMT（Z3）在生成代码前静态检查越界、layout 兼容、数据依赖和同步合法性，再推导 tile 循环、地址和同步插入。它验证的是<strong>调度符合性</strong>——lowering 后的命令式调度是否保持这份调度里被提升指令所定义的参考值——还不是从 <code>C = AB<sup>T</sup></code> 这类高层等式到机器码的端到端功能证明。</p>
+    <div class="kpi">
+      <div><div class="n">5 个目标</div><div class="k">NVIDIA（CUDA C++）、AMD（HIP C++）、Intel AVX/AMX、Arm SVE/SME、Tenstorrent（TT-Metalium C++ API）；lowering / Z3 / 融合管道共享</div></div>
+      <div><div class="n">0.83–1.36×</div><div class="k">稠密 GEMM 相对各家手调库的吞吐区间（MI350X / B200 / Xeon AMX / Apple M6；见第 5 节分平台数字）</div></div>
+      <div><div class="n">1.94×</div><div class="k">MI350X 上 Ozaki-II int8 仿真整条 Teal 流水线，相对 native hipBLAS fp64 GEMM 的最高吞吐</div></div>
+      <div><div class="n">HiFi4 持平</div><div class="k">用 agent 从文档写 Blackhole 方言后，相对 TT-Metalium 手调组播 GEMM：HiFi4 持平，LoFi 为 0.74–0.81×</div></div>
+    </div>
+    <div class="callout warn">摘要里写“最高达到 TT-Metalium 吞吐的 104.7%”，正文评测给出的是 HiFi4 持平、LoFi 0.74–0.81×，更激进、把 A/B NoC 传输解耦的 LoFi 调度会在跨核保值为义务上碰到 Z3 单次查询超时。读成绩时以正文和图 14 为准，并把“摘要峰值”和“正文区间”分开。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：硬件在分叉，调度和 lowering 绑死了</h2>
+    <p>高性能张量 kernel 的性能，很大程度上取决于执行调度：选哪条矩阵/向量指令、操作数放在哪种原生 layout、数据怎么搬、工作怎么分给不同处理器组、异步怎么同步。这些决定越来越绑在具体架构上。论文用同一个 64×64×64 bf16 子块乘法作例子：AMD 上是 <code>v_mfma_f32_32x32x16_bf16</code>，要对 32×32×16 的碎片调 16 次，操作数散布在 wave 的 64 个线程寄存器里；NVIDIA Blackwell 上可以改用 <code>tcgen05.mma.kind::f16</code> 的 64×64×16 碎片，只需 4 次收缩，操作数可以在共享内存，累加在 tensor memory，完成事件靠 barrier。指令、存储空间、同步原语都不一样，但编译器要解的是同一类问题：生成 tile 循环、算每轮的内存和寄存器偏移、把搬运和累加串起来、插入正确的同步。</p>
+    <p>现有工具停在不同抽象层，两边都不舒服。CUDA / HIP 把调度和寻址、寄存器 layout、同步缠在一起；CUTLASS、CuTe、Composable Kernel 在各自的执行模型里把这些机制结构化了，但仍然是目标相关的。更上层的编译器把关键调度决定推进不透明的、按目标特化的启发式，回归和被拒绝的调度很难诊断。即便系统暴露了显式调度或变换，编译器开发者仍要为每个架构手写把这些原语映射到指令、layout 和同步的 lowering。对自动 kernel 合成 agent 来说，这个矛盾更尖锐：改低层代码要在几百行指针和 barrier 上做易碎编辑，启发式编译器又不许它直接控制调度。Agent 需要一种能在昂贵上机测速之前就验证调度的表示。</p>
+    <p>于是有两个相连的问题：kernel 作者要一份能抓住性能关键调度、又不嵌入指针算术和线程编号的可验证表示；支持新硬件时，编译器又要用另一套 ISA 实现这些决定，而不是重写后端通道。</p>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 方法：instruction-centric lifting</h2>
+    <p>论文的核心洞察是：稠密张量计算具有规则、可静态分析的坐标和依赖结构，因此可以把“把指令组合到张量域上”和“硬件行为”分开，再交给同一个编译器一起解。传统循环中心编译从计算或迭代结构出发再选指令；Teal 反过来，从已选定的固定尺寸硬件指令出发，推导它们在更大符号张量域上的应用。这就是 instruction-centric lifting。</p>
+    <div class="fig">
+      <svg viewBox="0 0 900 230" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Teal 两面输入、共享编译器示意">
+        <style>
+          .bx { fill:#fff7ed; stroke:#c2410c; stroke-width:1.2; }
+          .bx2 { fill:#f0fdfa; stroke:#0f766e; stroke-width:1.2; }
+          .bx3 { fill:#f0f4f8; stroke:#1e3a5f; stroke-width:1.2; }
+          .lb { font: 13px "Segoe UI","PingFang SC","Microsoft YaHei",sans-serif; fill:#1c1917; text-anchor:middle; }
+          .sm { font: 11px "Segoe UI","PingFang SC","Microsoft YaHei",sans-serif; fill:#57534e; text-anchor:middle; }
+        </style>
+        <rect class="bx" x="20" y="30" width="200" height="80" rx="6"/>
+        <text class="lb" x="120" y="62">机器方言</text>
+        <text class="sm" x="120" y="86">指令 / 存储 / 同步</text>
+        <rect class="bx2" x="20" y="130" width="200" height="80" rx="6"/>
+        <text class="lb" x="120" y="162">Client 调度</text>
+        <text class="sm" x="120" y="186">视图、算子、依赖</text>
+        <rect class="bx3" x="300" y="70" width="260" height="100" rx="6"/>
+        <text class="lb" x="430" y="108">共享 Teal 编译器</text>
+        <text class="sm" x="430" y="132">Z3 检查 · 推导循环和地址</text>
+        <rect class="bx" x="640" y="80" width="230" height="80" rx="6"/>
+        <text class="lb" x="755" y="114">目标代码</text>
+        <text class="sm" x="755" y="136">CUDA / HIP / 本征 / TT</text>
+        <path d="M220 70 L300 110" stroke="#9a3412" stroke-width="1.6" fill="none"/>
+        <path d="M220 170 L300 130" stroke="#0f766e" stroke-width="1.6" fill="none"/>
+        <path d="M560 120 L640 120" stroke="#1e3a5f" stroke-width="1.6" fill="none"/>
+      </svg>
+    </div>
+    <p class="figcap">图示：硬件规格和 client 调度作为可编程输入，进入同一条编译管道。</p>
+    <p>一个算子把一条固定尺寸指令（例如 32×32×16 矩阵乘）关联到可复用的循环构造和张量访问映射；显式数据搬运、处理器作用域和同步再把这些被提升的操作组成完整调度。编译是<strong>调度保持</strong>的：client 选择指令、张量视图、处理器作用域和依赖，编译器生成 tile 循环、计算地址、导出经验证的指令序列并插入硬件同步。因此，支持新硬件主要是写它的机器方言和薄的原生绑定，而不是重写编译通道。</p>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 两边可编程，中间一份编译器</h2>
+    <div class="grid-2">
+      <div class="tile">
+        <h4>机器侧方言</h4>
+        <p>声明处理器域、状态空间、指令签名和 layout、同步变迁。新指令模块化地扩展可用词汇。论文设想硬件开发者或“把硬件文档翻译成方言的 agent”来写这份规格。</p>
+      </div>
+      <div class="tile">
+        <h4>Client 侧调度</h4>
+        <p>用通用算子作用在高层张量视图上，写出目标相关的调度。GEMM 例子里，client 分配 LDS / VGPR / AGPR，用切片和 blocking 构造面板视图，再用 chain 和 token 依赖把加载、MFMA 和等待串起来。</p>
+      </div>
+    </div>
+    <p>给定方言和 kernel，编译器构造层次化执行图，用 Z3 在代码生成前静态证明：所有张量访问不越界、指令间 layout 匹配、数据依赖被遵守、声明的同步协议合法。通过验证的调度经低层表示 GLIR 降到原生目标代码。实现是 C++ 原型；整条 lowering、Z3 验证、物化、chain 融合、token 调度和优化管道在五个目标上共享，方言加轻量 C++ 绑定扩展核心。另有详细编译轨迹模式，以及按张量形状查找合法算子的 ISA 表，方便迭代编写。</p>
+    <p>语言边界是故意收紧的。验证依赖规则、与数据无关的坐标结构。讨论部分把谓词和间接索引、MoE 路由、图与稀疏线性代数列为下一步，而不是已交付能力。验证本身证明的是调度符合性，把“这份调度在物理 layout 和等待之后是否仍算出它声称的参考值”从“这份调度是否实现高层数学规格”里拆出来；论文提到可以把区域证书导出到 Lean 一类工具，去做端到端证明，但这是展望。</p>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 评测怎么读</h2>
+    <p>硬件与协议：AMD MI350X 288 GB + ROCm 7.2；NVIDIA B200 180 GB + CUDA 13.3；Intel Xeon 6975P-C 的 32 个物理核 + oneAPI 2026.2.0；Apple M6 12 核中的评测配置 + Apple Clang 21.0.0；Tenstorrent Blackhole P150 32 GB + TT-KMD 2.4.1、TT-Metalium v0.63.0。每个基准 20 次预热，再做 20 轮、每轮 20 次计时；工作集转到超过设备 LLC 的 3 倍。报告 20 个计时轮次每 launch 平均时间的均值和样本标准差。数值上与厂商优化基线对照。需要时会生成并扫描多种 kernel 以调节块大小等参数。</p>
+    <table>
+      <thead>
+        <tr><th>场景</th><th>论文给出的相对成绩</th><th>怎么读</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>稠密 GEMM</td>
+          <td>MI350X bf16：相对 hipBLASLt 为 0.93–1.00×，并稳定超过 CK 与 Triton。B200 bf16：相对 cuBLASLt 为 0.93–0.98×，与 CUTLASS 相当、超过 Triton。32 核 Xeon AMX：相对 oneMKL 为 0.89–1.36×，相对 OpenBLAS 为 0.95–1.08×。单核 Apple M6 的 SME fp32：相对 Accelerate 为 1.04–1.21×，相对 OpenBLAS 为 0.83–1.17×。</td>
+          <td>共享管道能把目标相关调度降到完全不同的 GPU / CPU 矩阵 ISA，并接近或超过手调厂商库。区间随矩阵尺寸变化，不是单一倍数。</td>
+        </tr>
+        <tr>
+          <td>融合 residual + RMSNorm</td>
+          <td>bf16，8192 行，hidden 1024–8192。MI350X：相对手调 AITER 带宽 0.97–1.14×。B200：相对 FlashInfer 1.13–1.28×。32 核 Intel：相对 torch.compile 1.04–1.29×，相对 oneDNN 未融合基线 2.14–5.10×。4 核 Apple M6：相对 torch.compile 1.21–1.32×，相对 Accelerate BNNS Graph 3.78–4.05×。</td>
+          <td>chain 融合把残差加、平方和规约和归一化留在寄存器里。oneDNN 与 BNNS Graph 未融合这两步，多一次内存往返，后面这两个大倍数要按“未融合基线”来读。</td>
+        </tr>
+        <tr>
+          <td>非因果 GQA 前向</td>
+          <td>batch 16、64 个 query head、8 个 KV head、head dim 128，MI350X bf16：相对 Triton 1.19–1.24×，相对 CK-Tile 1.12–1.13×，相对 AITER 原始汇编 0.87–0.88×。</td>
+          <td>能表达双收缩、在线 softmax 和异步 KV prefetch 的复杂调度，但仍未赶上 AITER 的手写汇编。</td>
+        </tr>
+        <tr>
+          <td>Ozaki-II 仿真 fp64 GEMM</td>
+          <td>MI350X 上完整 Teal 流水线（fp64→int8 残差编码、批量 int8 MFMA、模归约 epilogue、CRT 重构）在所有评测尺寸上超过“Teal 编解码 + hipBLASLt int8 GEMM”的混合基线，并最高达到 native hipBLAS fp64 GEMM 的 1.94×，从 8k 起超过硬件原生 fp64 峰值。</td>
+          <td>展示的是组合 lifting 能把自定义算术 epilogue 融进矩阵核心累加，而不是“任意 fp64 工作都有 1.94×”。</td>
+        </tr>
+        <tr>
+          <td>新加速器：Blackhole</td>
+          <td>未改编译器核心。用 GPT-6.1 Sol + Codex，根据 TT-Metalium 的 NoC 传输、circular buffer、信号量同步和矩阵 FPU 原语写方言和 C++ 绑定。在匹配的 math-fidelity 下，相对手调组播 GEMM：HiFi4 持平，LoFi 0.74–0.81×。</td>
+          <td>这是“方言 + 共享编译器能否快速带起非 GPU 空间架构”的案例，不是自动搜到最优 LoFi 调度。更激进的解耦调度会超时。</td>
+        </tr>
+      </tbody>
+    </table>
+    <p>相关工作里，Teal 明确把自己放在 tile 语言、layout 代数、调度语言和 agent 合成框架的旁边：它不替代搜索（μCUTLASS、Helion、CAKE、CuTeGen 等），而是给这些系统一个紧凑、可静态验证的目标语言。仓库里已有的 Arknife、CAKE、uCUTLASS 笔记可以和这篇对读，但不必把 Teal 理解成又一个搜 kernel 的 agent。</p>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 部署可行性</h2>
+    <p>方向是对的：加速器在分叉，为每个 ISA 重写 lowering 不可持续；把硬件规格和调度都变成可编程输入，再用形式检查把地址和同步从手写里拿掉，既服务专家，也服务 kernel agent。五个目标共用一条管道，Blackhole 案例说明新架构可以先写方言而不是先改编译器。评测覆盖了计算受限的 GEMM 和内存受限的融合归一化，也覆盖了多阶段注意力和数值仿真流水线，不是只刷一道基准。</p>
+    <div class="callout">真正落地还有几道坎。第一，源码和补充材料尚未随这篇预印本公开，外部无法复现编译器、方言或数字。第二，语言目前对着规则稠密张量；MoE、稀疏和数据相关索引是明确的未完成项。第三，验证可扩展性已经在 GQA 和 Blackhole 多轴 NoC 组播上露出应力，Z3 通用启发式不是为这种混合取模、XOR 和交替量词准备的。第四，证明的是调度符合性，不是对高层数学规格的功能等价。第五，Blackhole 方言由 GPT-6.1 Sol 辅助写成，论文有 AI 使用声明，作者对正确性负责，但“agent 写方言”仍然是案例，不是测过的自动化流程。第六，部分高倍数来自未融合或不那么强的基线，和相对 hipBLASLt / cuBLASLt / AITER 汇编的接近持平或略低，要分开引用。</div>
+    <p>若要在生产编译栈里用它，更现实的位置是作为 Triton / TileLang / CUTLASS 之上或之侧的、可验证的调度中间层：人或者 agent 产出调度，Teal 负责 lowering 和编译期诊断。在源码公开、验证时间与失败模式被系统报告、并补上动态索引之前，它还是研究原型，不是可以换掉现有 Inductor 或厂商库的产品编译器。</p>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 数字速查</h2>
+    <table>
+      <thead><tr><th>条目</th><th>数字或事实</th><th>出处</th></tr></thead>
+      <tbody>
+        <tr><td>实现</td><td>C++ 原型；GLIR；Z3；五个硬件目标的声明式方言加轻量绑定</td><td>§4.4</td></tr>
+        <tr><td>测量协议</td><td>20 预热 + 20 轮 × 20 次计时；工作集 &gt; 3× LLC；与厂商优化基线做数值对照</td><td>§5</td></tr>
+        <tr><td>GEMM</td><td>见第 5 节分平台区间 0.83–1.36×（相对对象不同）</td><td>Fig. 10</td></tr>
+        <tr><td>Residual+RMSNorm</td><td>相对手调或已融合基线约 0.97–1.32×；相对未融合 oneDNN / BNNS 更高</td><td>Fig. 11</td></tr>
+        <tr><td>GQA（MI350X）</td><td>相对 Triton 1.19–1.24×，CK-Tile 1.12–1.13×，AITER 汇编 0.87–0.88×</td><td>Fig. 12</td></tr>
+        <tr><td>Ozaki-II fp64</td><td>完整 Teal 流水线最高 1.94× native hipBLAS fp64；8k 起超过原生 fp64 峰值</td><td>Fig. 13</td></tr>
+        <tr><td>Blackhole GEMM</td><td>HiFi4 持平，LoFi 0.74–0.81×；摘要另有 104.7% 的提法</td><td>Fig. 14、摘要</td></tr>
+        <tr><td>源码</td><td>声明将在后续修订公开</td><td>文末 Source Code</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>阅读笔记 · 对应 arXiv:2611.41077v1 · 不包含论文 PDF。</footer>
+</div>
+</body>
+</html>
