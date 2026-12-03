@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SALTyRN 论文分析 | 先验证再优化的 Neon 到 RVV kernel 翻译</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.PL · 公告 2026-12-02</span>
+      <span class="badge">arXiv:2612.01113v1</span>
+      <span class="badge">AI 编译器 · SIMD kernel 翻译与验证</span>
+      <span class="badge ok">artifact 已公开</span>
+      <span class="badge warn">有界符号等价，不是无界证明</span>
+      <span class="badge warn">评测在 Saturn 周期精确仿真上</span>
+    </div>
+    <h1>SALTyRN：先证明和 Neon 等价，再针对 RVV 把 kernel 调快</h1>
+    <p class="subtitle">SALTyRN: An End-to-End Tool for Verified and Optimized Neon-to-RVV Kernel Translation</p>
+    <p class="meta">
+      <strong>作者：</strong>Keagan Chern、Charles Hong、Yakun Sophia Shao、Alvin Cheung<br />
+      <strong>单位：</strong>University of California, Berkeley<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2612.01113" target="_blank" rel="noopener">arXiv:2612.01113</a>
+      · <a href="https://arxiv.org/pdf/2612.01113" target="_blank" rel="noopener">PDF</a>
+      · <a href="https://github.com/keaganchern/SALTyRN-AE" target="_blank" rel="noopener">GitHub artifact</a><br />
+      预印本标注 2026-12-01，列入 2026-12-02 新稿列表（Asia/Shanghai）。全称是 Semantically Aligned LLM-driven Translation for RVV and Neon。本文是阅读笔记，不是译文。图是根据论文结构重画的示意，不是原文插图。按仓库惯例，本稿不附论文 PDF。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：搬到 RVV，不是换一组 intrinsic</a></li>
+      <li><a href="#s3">方法：先翻译并验证，再优化并再验证</a></li>
+      <li><a href="#s4">评测怎么读</a></li>
+      <li><a href="#s5">部署可行性</a></li>
+      <li><a href="#s6">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">SALTyRN 是一篇工具论文：用带架构约束的提示让 LLM 把 ARM Neon intrinsic kernel 翻成可编译的 RVV 实现，再用对 Neon / RVV 本征语义建模的 SMT 符号执行做<strong>有界</strong>语义等价检查，最后以这份已验证的 RVV 代码为基准，对着 Saturn 后端做性能搜索，入选实现再符号重验。它要解决的不是“再写一个 auto-vectorizer”，而是把已有的手调 Neon 资产迁到向量长度无关的 RVV 上，并且先卡住正确性。</p>
+    <div class="kpi">
+      <div><div class="n">35 个 kernel</div><div class="k">XNNPack 中同时有 Neon 实现和手写 RVV 基线、且用 intrinsic 而非向量汇编的子集</div></div>
+      <div><div class="n">1.33× / 1.34×</div><div class="k">Phase 2 优化后，相对手写 XNNPack RVV 的套件几何平均：VLEN=512 为 1.33×，VLEN=128 为 1.34×</div></div>
+      <div><div class="n">5.2×</div><div class="k">VLEN=512 上，优化后的 SALTyRN 相对 GCC 自动向量化的几何平均加速（手写 RVV 为 1，自动向量化为 0.26×）</div></div>
+      <div><div class="n">13 分钟 / 2 小时 26 分</div><div class="k">Phase 1（翻译+检查+有界验证）与 Phase 2（优化+再验证）的每 kernel 平均耗时</div></div>
+    </div>
+    <div class="callout warn">摘要里的“最高 3.3× 相对手写 RVV、最高 28.3× 相对当时最强基线”，是<strong>单个 kernel</strong>在评测负载尺寸上的几何平均峰值，不是 35 个 kernel 的套件几何平均。读成绩时以 §7 的套件几何平均为准，并把摘要峰值单独标注。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：搬到 RVV，不是换一组 intrinsic</h2>
+    <p>Neon 是固定 128-bit 的 SIMD 接口，RVV 是运行时查询向量长度的向量长度无关模型。成熟的 Neon 手调 kernel 很值得迁过去，但若只按 128-bit 粒度做结构保留翻译，在宽向量机器上就只是“能跑”，用不满更长的向量。真正要改的是循环结构、尾部处理、数据搬运，以及 LMUL、软件流水、扩宽运算、标量与向量发射交织这类目标相关选择。</p>
+    <p>现有路子各管一段。编译器自动向量化吃不下手调 intrinsic kernel；SIMDe、Neon2RVV 一类可移植层靠人工映射，没有形式等价保证，而且往往保留 Neon 的固定宽度粒度。LLMLift、Autocomp 分别偏正确性提升或硬件感知优化，论文认为它们还没有组成一条端到端的 SIMD 翻译管道。</p>
+    <p>于是有两个绑在一起的目标：生成的 RVV 代码要在所建模的输入配置上与 Neon 源产生等价输出；同时不能停留在结构保留的“能用”翻译上，而要把 Saturn 这类 RVV 后端的特性用起来。</p>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 方法：先翻译并验证，再优化并再验证</h2>
+    <div class="fig">
+      <svg viewBox="0 0 960 220" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="SALTyRN 两阶段管道示意">
+        <style>
+          .bx { fill:#fff7ed; stroke:#c2410c; stroke-width:1.2; }
+          .bx2 { fill:#f0fdfa; stroke:#0f766e; stroke-width:1.2; }
+          .bx3 { fill:#f0f4f8; stroke:#1e3a5f; stroke-width:1.2; }
+          .lb { font: 13px "Segoe UI","PingFang SC","Microsoft YaHei",sans-serif; fill:#1c1917; text-anchor:middle; }
+          .sm { font: 11px "Segoe UI","PingFang SC","Microsoft YaHei",sans-serif; fill:#57534e; text-anchor:middle; }
+        </style>
+        <rect class="bx" x="20" y="70" width="150" height="80" rx="6"/>
+        <text class="lb" x="95" y="104">Neon 源</text>
+        <text class="sm" x="95" y="126">intrinsic kernel</text>
+        <rect class="bx2" x="200" y="30" width="200" height="70" rx="6"/>
+        <text class="lb" x="300" y="58">LLM 翻译 + 修复</text>
+        <text class="sm" x="300" y="80">编译 / 具体执行门</text>
+        <rect class="bx2" x="200" y="120" width="200" height="70" rx="6"/>
+        <text class="lb" x="300" y="148">有界 SMT 等价</text>
+        <text class="sm" x="300" y="170">Neon / RVV 符号本征库</text>
+        <rect class="bx3" x="440" y="70" width="170" height="80" rx="6"/>
+        <text class="lb" x="525" y="104">已验证基线</text>
+        <text class="sm" x="525" y="126">Phase 1 RVV</text>
+        <rect class="bx" x="650" y="30" width="130" height="70" rx="6"/>
+        <text class="lb" x="715" y="58">性能搜索</text>
+        <text class="sm" x="715" y="80">Saturn 测周期</text>
+        <rect class="bx2" x="800" y="70" width="140" height="80" rx="6"/>
+        <text class="lb" x="870" y="104">再验证后接受</text>
+        <text class="sm" x="870" y="126">Phase 2 输出</text>
+        <path d="M170 110 L200 65" stroke="#9a3412" stroke-width="1.6" fill="none"/>
+        <path d="M400 65 L440 100" stroke="#0f766e" stroke-width="1.6" fill="none"/>
+        <path d="M400 155 L440 120" stroke="#0f766e" stroke-width="1.6" fill="none"/>
+        <path d="M610 110 L650 65" stroke="#1e3a5f" stroke-width="1.6" fill="none"/>
+        <path d="M780 65 L800 100" stroke="#c2410c" stroke-width="1.6" fill="none"/>
+      </svg>
+    </div>
+    <p class="figcap">图示：Phase 1 先得到一份通过有界符号等价的 RVV 基线，Phase 2 再对着同一硬件做优化，并在接受前重新做符号检查。</p>
+    <p>Phase 1 的目标不是为某一款 RVV 实现做极致优化，而是产出语义等价、向量长度无关的 RVV 代码。提示里放了架构约束、本征语义和带注释的翻译例子，并点出浮点语义、融合与非融合、舍入、扩宽/缩窄这类易错行为。先用编译和具体输入执行挡掉明显坏代码，再对通过的候选做有界形式等价。验证器在相同符号输入上跑 Neon 源和 RVV 候选，向 SMT 求解器询问是否存在使任何被比较输出元素不同的赋值。输入值保持符号，输入尺寸或形状以及目标 VLEN 是固定的；从小配置往上长，直到找到反例或验证预算耗尽。每个完成的配置，是对该尺寸上所有被建模输入值的等价，不是只对抽样测试点。</p>
+    <p>Phase 2 以这份已验证实现为固定参考，用有界束搜索改 LMUL、展开或流水 <code>vsetvl</code> 循环、重排 load / 乘 / store 等。最终入选者要相对 Phase 1 基线再做符号验证。论文把正确性和优化拆开，是因为复杂 kernel 上“保持 Neon 语义”已经够难，再让同一步去发现硬件策略，会同时抬高出错风险。</p>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 评测怎么读</h2>
+    <p>基准是 35 个 XNNPack 微内核，筛选条件是同时有 Neon 和手写 RVV、且用 intrinsic 而不是向量汇编。Neon 参考的源代码行数中位数是 56，八成以上低于 150 行，最大 493 行；Neon 实现用到 165 种不同 intrinsic，Neon–RVV 语料合计大约 300 种。硬件是开源可参数化向量单元 Saturn，配 Shuttle 标量核，用 FireSim 做周期精确仿真并报告执行周期。两个配置：VLEN=128 / DLEN=64，用来对照保留 128-bit 粒度的 Neon2RVV；VLEN=512 / DLEN=256，代表更高吞吐的数据并行推理设定。不是硅片上的商品 RVV CPU。</p>
+    <p>Phase 1 翻译和反例引导修复用 Gemini 3.1 Pro，每个 kernel 总验证预算 10 分钟。Phase 2 用 Gemini 3.1 Pro 和 Gemini 3.8 Flash，束宽 <code>B=4</code>，每个保留候选生成 <code>N=4</code> 个优化计划、每计划两个实现，跑 <code>T=8</code> 轮。作者选 8 轮是因为收益明显递减：VLEN=512 上，延迟改进超过 1% 的 kernel 数从第 1 轮的 28 个降到第 8 轮的 2 个。</p>
+    <table>
+      <thead><tr><th>比较</th><th>论文给出的数字</th><th>怎么读</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>Phase 1 能否过关</td>
+          <td>35 个全部编译并通过具体执行检查；每个完成的有界符号查询也都通过。Phase 1 平均 13 分钟/kernel，Phase 2 平均 2 小时 26 分钟/kernel。</td>
+          <td>这是“在预算内完成的配置上等价”，不是对任意输入尺寸的无界证明。卷积、GEMM 等结构更复杂的 kernel，能完成的界更小。</td>
+        </tr>
+        <tr>
+          <td>具体测试漏掉、符号检查抓住的例子</td>
+          <td>Phase 1 有 3 个、Phase 2 有 5 个候选通过了具体测试但没过符号验证，随后都被修好。例如一个优化后的 FP32→FP16 转换，具体测试只从 <code>[-1,1]</code> 抽样，去掉 NaN 处理后，符号检查发现输入 <code>0xFFFFFFFF</code> 会变成负无穷 <code>0xFC00</code>。</td>
+          <td>这正是把验证放在优化前面、并且不只依赖抽样测试的理由。</td>
+        </tr>
+        <tr>
+          <td>相对手写 XNNPack RVV</td>
+          <td>Phase 1：VLEN=128 为 0.95×，VLEN=512 为 0.84×。Phase 2：1.34× 和 1.33×。VLEN=128 上 Phase 1 有 14 个更快、8 个持平、13 个更慢。</td>
+          <td>翻译阶段常常过度保留 Neon 结构，宽 VLEN 上掉得更明显；优化阶段把套件均值拉过手写基线。个别 Phase 1 已经持平的 kernel，优化后在评测尺寸上会略慢。</td>
+        </tr>
+        <tr>
+          <td>相对 GCC 自动向量化</td>
+          <td>自动向量化相对手写 RVV：VLEN=128 为 0.33×，VLEN=512 为 0.26×。由此，优化后的 SALTyRN 大约是自动向量化的 4.0× 和 5.2×。</td>
+          <td>部分 kernel 根本没发出 RVV 指令；发出的也常保留标量结构。这是对“从标量重自动向量化”路线的对照，不是对生产编译器全家桶的判决。</td>
+        </tr>
+        <tr>
+          <td>相对 Neon2RVV / SIMDe</td>
+          <td>在两者都支持的 32 个 kernel 上，相对手写 RVV：Neon2RVV 为 0.49×（VLEN=128）和 0.17×（VLEN=512），SIMDe 为 0.24× 和 0.08×。</td>
+          <td>机械移植保留了 Neon 的四元素一类固定粒度，宽向量上差距会被放大。它们解决的是能跑，不是把 RVV 用满。</td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 部署可行性</h2>
+    <p>方向很清楚，也和仓库里已有的 Teal、KernelTolerance 笔记能对上：跨 ISA 迁 kernel，正确性不能只靠抽样测试，优化最好发生在一份已验证基线之上。工具、基准和符号本征库已经放到 <a href="https://github.com/keaganchern/SALTyRN-AE" target="_blank" rel="noopener">SALTyRN-AE</a>，artifact 说明克隆后约 2 GB，装上工具链大约 60 GB，这比很多“源码稍后公开”的预印本更可跟。</p>
+    <div class="callout">落地仍有几道硬边界。第一，验证是有界的，复杂 kernel 的已验证界更小，不能把它读成对全部输入域的证明。第二，性能数字来自 Saturn 的周期精确仿真，不是商品 RISC-V 板上的墙钟时间，换微架构后 LMUL 和调度选择可能改写排名。第三，范围是 XNNPack 里同时有 Neon 和手写 RVV 的 35 个 intrinsic 微内核，中位数只有几十行，不是完整推理图，也不是 GPU / NPU 算子。第四，Phase 2 平均两个半小时一个 kernel，还绑定了特定的 Gemini 型号和束搜索预算。第五，摘要峰值和套件几何平均不是一回事，对外引用应以后者为准。</div>
+    <p>更现实的用法，是作为把已有 Neon 资产迁到 RVV 的正确性优先流水线，而不是替换 TVM / Inductor / 厂商库。若要把同样的“先验证再优化”搬到 CUDA–HIP 或 GPU 本征翻译，需要另做符号本征模型和目标后端，这篇论文没有提供那一步。</p>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 数字速查</h2>
+    <table>
+      <thead><tr><th>条目</th><th>数字或事实</th><th>出处</th></tr></thead>
+      <tbody>
+        <tr><td>范围</td><td>35 个 XNNPack kernel；Neon 行数中位 56，最大 493；165 / 约 300 种 intrinsic</td><td>§7.1</td></tr>
+        <tr><td>硬件</td><td>Saturn + Shuttle，FireSim 周期精确仿真；VLEN=128/DLEN=64 与 VLEN=512/DLEN=256</td><td>§7.1–7.2</td></tr>
+        <tr><td>模型与搜索</td><td>Phase 1：Gemini 3.1 Pro，每 kernel 验证预算 10 分钟。Phase 2：Gemini 3.1 Pro + 3.8 Flash，B=4，N=4，T=8</td><td>§7.2</td></tr>
+        <tr><td>耗时</td><td>Phase 1 平均 13 分钟/kernel；Phase 2 平均 2 小时 26 分钟/kernel</td><td>§7.3</td></tr>
+        <tr><td>相对手写 RVV</td><td>翻译 0.95× / 0.84×；优化后 1.34× / 1.33×（128 / 512）</td><td>§7.4–7.5，Fig. 6–7</td></tr>
+        <tr><td>相对自动向量化</td><td>自动向量化 0.33× / 0.26× 手写 RVV；优化后 SALTyRN 约为其 4.0× / 5.2×</td><td>§7.6</td></tr>
+        <tr><td>Neon2RVV / SIMDe</td><td>32 个共有 kernel 上 0.49× 与 0.17× / 0.24× 与 0.08×</td><td>§7.7</td></tr>
+        <tr><td>摘要峰值</td><td>单 kernel 负载几何平均最高 3.3× 手写 RVV、最高 28.3× 当时最强基线（VLEN=512）</td><td>摘要</td></tr>
+        <tr><td>源码</td><td><a href="https://github.com/keaganchern/SALTyRN-AE">keaganchern/SALTyRN-AE</a></td><td>Artifact Appendix</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>阅读笔记 · 对应 arXiv:2612.01113v1 · 不包含论文 PDF。</footer>
+</div>
+</body>
+</html>

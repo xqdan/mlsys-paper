@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FFTL 论文分析 | 领域专家指导下的 agent 可移植 FFT 库</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.MS / cs.AI / cs.SE · 公告 2026-12-02</span>
+      <span class="badge">arXiv:2612.00427v1</span>
+      <span class="badge">AI 编译器 · Agent 生成高性能算子库</span>
+      <span class="badge ok">FFTL.jl 与测量数据已公开</span>
+      <span class="badge warn">单专家、单 agent 的个案研究</span>
+    </div>
+    <h1>FFTL：一个 coding agent 在专家设定的对照标准下，做出可移植的快速傅里叶变换库</h1>
+    <p class="subtitle">Faster than the West: agentic engineering of a portable fast Fourier transform</p>
+    <p class="meta">
+      <strong>作者：</strong>Tobias Knopp<br />
+      <strong>单位：</strong>Institute of Medical Engineering, University of Lübeck, Germany<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2612.00427" target="_blank" rel="noopener">arXiv:2612.00427</a>
+      · <a href="https://arxiv.org/pdf/2612.00427" target="_blank" rel="noopener">PDF</a>
+      · <a href="https://github.com/JuliaMath/FFTL.jl" target="_blank" rel="noopener">FFTL.jl</a>
+      · 数据 <a href="https://doi.org/10.5281/zenodo.24697573" target="_blank" rel="noopener">Zenodo 24697573</a><br />
+      列入 2026-12-02 新稿列表（Asia/Shanghai）。本文是阅读笔记，不是译文。图是根据论文结构重画的示意，不是原文插图。按仓库惯例，本稿不附论文 PDF。会话转录文本未公开。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：agent 写科学软件，能赶上手调库吗</a></li>
+      <li><a href="#s3">方法：把对照标准写成可执行的规格</a></li>
+      <li><a href="#s4">评测怎么读</a></li>
+      <li><a href="#s5">部署可行性</a></li>
+      <li><a href="#s6">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">这不是又一篇“LLM 写 kernel 的基准论文”，而是一份带完整过程记录的工程个案：在一位领域专家指导下，coding agent（主要是 Claude Opus 5.5，经 Claude Code，并有 open-weight 的 opencode 辅助）用大约 60 小时有效工作、7 天内做到公开发布，写出 MIT 许可的 Julia 包 <code>FFTL.jl</code>。同一套因子分解、接口和 kernel 生成器，覆盖 ARM / x86 CPU、Apple 与 NVIDIA GPU，以及带 FFTW 接口的 C 库。公开 9 天后测量的 v0.2.0，在两个处理器家族和 Apple GPU 上，多数情况下快于当场最快的其他库，在 NVIDIA GPU 上与 VkFFT 大致持平。专家贡献的量不大，但种类不同：检查、补全目标，以及少数几次“跟谁比、比哪些例子”的决定——这些决定本身就成了规格。</p>
+    <div class="kpi">
+      <div><div class="n">76–85% / 73%</div><div class="k">v0.2.0 快于当场最快其他库的案例占比：两个 CPU（M1 Max、EPYC，含单线程与多线程）为 76–85%，Apple GPU 为 73%</div></div>
+      <div><div class="n">与 VkFFT 持平</div><div class="k">NVIDIA GPU 上中位数 0.99×：双精度 1.20×，单精度 0.91×；该平台赢面为 45%</div></div>
+      <div><div class="n">约 60 小时</div><div class="k">有效工作 59.8 小时（其中 Claude Code 事件 52.79 小时），墙钟 145.0 小时；发布前 API 标价约 450–500 美元</div></div>
+      <div><div class="n">v0.2.0</div><div class="k">公开日 2026-11-06，测量活动 2026-11-15 至 16，commit <code>1efbaf1</code></div></div>
+    </div>
+    <div class="callout warn">“快于最快的其他库”是按案例（变换种类、长度、精度）比，不是单一几何平均倍数。GPU 上留出集合明显弱于调参集合；发布后外部开发者还指出基准里没有的“光滑部分 + 大质因子”长度，以及作者机器不支持的 AVX-512 路径。不要把 CPU 上的赢面直接说成四平台全面领先。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：agent 写科学软件，能赶上手调库吗</h2>
+    <p>论文问两件事：在领域专家指导下，coding agent 写出的东西能不能达到最好的手工商用或开源库的质量；以及专家还剩下什么工作。FFT 是故意选的硬例子——FFTW 代表几十年的专家工程。现有库还把平台切开：CPU 常用 FFTW（GPL，除非另买商业许可），GPU 上 cuFFT、Apple 库和 VkFFT 的覆盖并不相同，余弦 / 正弦 / Hartley 这类实到实变换尤其不齐。一个要在所有平台上跑同一类变换的程序，往往得绑好几份依赖。</p>
+    <p>作者给 agent 的开场指令只有三条：MIT 许可、不读 GPL 源码、比 FFTW 更快。Agent 在对比现有库之后，决定新建包而不是扩展已有的 MIT 包 FFTA.jl，并选定了贯穿始终的架构：自排序的 pass 链，按 radix 生成 kernel。规格主要不是一段文字需求，而是对照库、指标和案例集合——尤其是那套可执行的基准夹具。</p>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 方法：把对照标准写成可执行的规格</h2>
+    <div class="fig">
+      <svg viewBox="0 0 960 230" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="专家设定对照、agent 工程、基准作为规格">
+        <style>
+          .bx { fill:#fff7ed; stroke:#c2410c; stroke-width:1.2; }
+          .bx2 { fill:#f0fdfa; stroke:#0f766e; stroke-width:1.2; }
+          .bx3 { fill:#f0f4f8; stroke:#1e3a5f; stroke-width:1.2; }
+          .lb { font: 13px "Segoe UI","PingFang SC","Microsoft YaHei",sans-serif; fill:#1c1917; text-anchor:middle; }
+          .sm { font: 11px "Segoe UI","PingFang SC","Microsoft YaHei",sans-serif; fill:#57534e; text-anchor:middle; }
+        </style>
+        <rect class="bx" x="20" y="50" width="220" height="130" rx="6"/>
+        <text class="lb" x="130" y="90">专家的少数决定</text>
+        <text class="sm" x="130" y="114">跟谁比、哪些例子、哪台机器</text>
+        <text class="sm" x="130" y="136">检查、补全覆盖、目标</text>
+        <rect class="bx3" x="280" y="50" width="200" height="130" rx="6"/>
+        <text class="lb" x="380" y="90">可执行规格</text>
+        <text class="sm" x="380" y="114">基准夹具与差距台账</text>
+        <text class="sm" x="380" y="136">工作区规则、决策日志</text>
+        <rect class="bx2" x="520" y="50" width="200" height="130" rx="6"/>
+        <text class="lb" x="620" y="90">Agent 做工程</text>
+        <text class="sm" x="620" y="114">生成器、计划、修差距</text>
+        <text class="sm" x="620" y="136">CPU / GPU / C 库</text>
+        <rect class="bx" x="760" y="50" width="180" height="130" rx="6"/>
+        <text class="lb" x="850" y="90">FFTL.jl</text>
+        <text class="sm" x="850" y="114">MIT，v0.2.0</text>
+        <text class="sm" x="850" y="136">四平台同一生成器</text>
+        <path d="M240 115 L280 115" stroke="#9a3412" stroke-width="1.6" fill="none"/>
+        <path d="M480 115 L520 115" stroke="#1e3a5f" stroke-width="1.6" fill="none"/>
+        <path d="M720 115 L760 115" stroke="#0f766e" stroke-width="1.6" fill="none"/>
+      </svg>
+    </div>
+    <p class="figcap">图示：对照标准和基准夹具是规格，agent 负责工程，专家负责检查和补专家自己才会提的完整性要求。</p>
+    <p>CPU 和 GPU 共用因子分解、接口和写出 butterfly 的生成器，执行层不同：处理器上是向量化阶段、cache 分块和线程，图形处理器上是片上内存里的多阶段 kernel。覆盖面是卖点之一——cuFFT 和 Apple 库不做全套实到实变换，VkFFT 有 I 到 IV 型余弦但没有正弦和 Hartley。许可证是 MIT，避免了 FFTW 的 GPL 传播问题。</p>
+    <p>过程记录表明，agent 会对照竞品找性能差距并记入台账：对“当场最好的其他库”记录了 34 个差距，关闭 10 个、部分关闭 18 个、仍开放 6 个。总共 46 个被记录的差距里，38 个是对外部库测出来的。一个很说明规格作用的情节：GPU 上实到实变换比 FFTL 自己的同尺寸复变换慢好几倍，被记了下来却搁置约 30 小时，因为当时把它当成 cuFFT 和 Apple 库没有的功能；作者把同样提供这类变换的 VkFFT 加进基准后，同一弱点在 4 分钟内变成要对着竞品修的差距。</p>
+    <p>对作者消息的编码（两个语言模型独立编码，没有人类编码员）里，最常见的是检查：追问为什么某例更慢、要求测量、质疑 agent 的断言，在关于该库的消息里约占 36% 和 33%。目标与批准次之；在 agent 已列出的选项中做选择更少。选定对照库、案例集或机器的消息很少（约 2% 和 1%），但它们决定了优化方向：VkFFT 作为竞品、每个库取更好的线程设置、留出集合，都是作者在转录里提出的。发布后，检查类消息的占比还上升了。</p>
+    <p>agent 不会自动把“每种变换都要出现在每个平台”当成自己的目标，需要被提醒；C 库也是作者提出的。12 次让某些案例变慢的改动里，合并前的 A/B 和回归集拦住了 6 次未进 main，另外 3 次用别的方式抓住，测试一个都没抓住。三个新上下文的 agent 通审还找到 12 个测试没覆盖的路径上的缺陷，其中包括有大质因子的线程实变换会返回错误结果的竞态。作者也会把夸大的声明压回去：第一晚读完代码后，追问“700 行的变换怎么就是世界上最快”，agent 把声明收窄到一台机器、单线程、复数据。</p>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 评测怎么读</h2>
+    <p>测量活动是 2026-11-15 至 16，对象是 v0.2.0，每案例七轮，取中位数。CPU 竞品是 FFTW（按机器原生编译，MEASURE 模式，不用耗时数分钟到数小时的 PATIENT）、ducc0，以及 M1 单线程面板上的 vDSP；Apple GPU 是 MPSGraph FFT 与 VkFFT 中更快者；NVIDIA GPU 是 cuFFT 与 VkFFT 中更快者。线程面板上，每个库取“多线程或单线程”里更好的那个。案例覆盖 c2c、r2c/c2r、r2r，一到三维，二的幂、光滑非二的幂、以及质因子大于 31 的长度，Float32 / Float64（Apple GPU 只有单精度），尺寸从 cache 内到远超末级 cache。调参用过的长度之外，公开四天后抽了留出集合，提交在基准夹具里，报告时分开写。</p>
+    <table>
+      <thead><tr><th>比较</th><th>论文给出的数字</th><th>怎么读</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>对当场最快的其他库</td>
+          <td>CPU 上 76–85% 的案例更快（Apple M1 Max 与 AMD EPYC 7763，含 1 线程和 8 / 16 线程）；Apple GPU 73%；NVIDIA GPU 45%。32 线程的 EPYC 上是 72%。</td>
+          <td>NVIDIA 面板的赢面明显低于其他三块。中位数加速在各图中给出，正文用赢面和“是否经常落后太多”一起说。</td>
+        </tr>
+        <tr>
+          <td>对单个竞品</td>
+          <td>单线程下快于 FFTW 的案例：M1 91%，EPYC 85%；快于 cuFFT 74%。对 NVIDIA 上的 VkFFT：中位 0.99×，双精度 1.20×，单精度 0.91×。</td>
+          <td>和 VkFFT“持平”是中位数接近 1，不是每个精度都赢。单精度和留出尺寸是 NVIDIA 路径的主要落后处。</td>
+        </tr>
+        <tr>
+          <td>留出尺寸</td>
+          <td>单线程 CPU：M1 89%、EPYC 76% 更快，对照调参集合的 82% 和 77%。GPU：M1 Max 上 63% 对 80%，A6000 上 34% 对 49%。</td>
+          <td>作者承认这里异议部分成立：选择 GPU pass 的规则在更少尺寸上调过，泛化更差。</td>
+        </tr>
+        <tr>
+          <td>很少落后太多</td>
+          <td>达到最快库速度至少 80% 的案例：CPU 91–98%，Apple GPU 88%，NVIDIA GPU 77%。同一比较里，FFTW 在这些案例中只有 34–42% 达到最快者的 80%。</td>
+          <td>这对用户更有意义，但 FFTW 的 34–42% 是在“四平台全集”这个 FFTL 才全覆盖的面板上算的，FFTW 本身并不跑 GPU。</td>
+        </tr>
+        <tr>
+          <td>精度</td>
+          <td>单线程和 GPU 的每个案例中，FFTL 误差至多为机器epsilon 的 7.3 倍；图形处理器单精度上，它的误差中位数是所比库里最小的。</td>
+          <td>速度数字不是用放宽精度换来的。误差相对双精度 FFTW 参考，超过阈值的案例不计入。</td>
+        </tr>
+        <tr>
+          <td>发布后被基准藏住的缺口</td>
+          <td>2026-11-06 公开后，4 位外部开发者提交 8 个 PR。一类“光滑部分加大质因子”的长度不在原基准里：在开发用的 EPYC 7702、45 个此类长度、单线程上，FFTL 几何平均只有最快库的 0.64，FFTW 在 89% 的例子上更快；当天被修到 1.04。AVX-512 路径缺失，由有这类硬件的开发者补上，本文未测 AVX-512 机器。</td>
+          <td>agent 一旦看到测量就会修，但发现这些缺口需要外部参照。基准选择本身就是偏差来源。</td>
+        </tr>
+        <tr>
+          <td>是不是在默写 FFTW</td>
+          <td>独立 agent 在开发过程看不到 GPL 源码的前提下对照 FFTW：计划器靠固定规则而不是测量候选，用自排序 pass 链而不是递归计划，生成器没有 FFTW 的化简器。79 个只出现在 FFTW 源码、未出现在其论文中的细节，计划器和实变换细节一个都没在 FFTL 里出现，生成器细节只有 2 个部分吻合。跨语言的字面重合也低于独立库对之间的水平。转录里有一处训练痕迹：C 头文件注释中出现了未文档化的 FFTW 函数名。</td>
+          <td>论文自己也说，不能排除被回忆出的想法；只能说明核心结构和大量私有细节对不上。</td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 部署可行性</h2>
+    <p>作为一份可以真用的库，FFTL.jl 已经在 <a href="https://github.com/JuliaMath/FFTL.jl" target="_blank" rel="noopener">JuliaMath/FFTL.jl</a> 下以 MIT 许可发布，测量版本是 v0.2.0（commit <code>1efbaf1</code>），C 库 <code>libfftl</code> 在同一仓库。运行时依赖很少，GPU 路径通过 KernelAbstractions.jl 这个弱依赖启用。数据和画图脚本在 Zenodo。这比多数“agent 写算子”论文更接近可部署产物。</p>
+    <div class="callout">作为方法论，边界同样清楚。这是一位熟悉该领域的专家与一个 agent 家族的单一个案，没有另一位专家或另一套 agent 的独立复现。作者消息由两个语言模型编码，其中一个与开发 agent 同族，在“消息做了什么”上中等一致，在“谁主动”上一致很差，所以论文声明没有任何结论建立在“主动性”上。会话转录因含私人对话和访问令牌而不公开，外部只能看到派生出的编码和计数。NVIDIA 单精度和留出尺寸、以及发布后才暴露的长度类别，说明“多数案例更快”强烈依赖于比什么、在哪台机器上比。Julia 的语言内代码生成和可热更新的现场会话被从头用到尾，换到 Rust 或 C++ 是否同样有效，文中明确说没有测过。</div>
+    <p>对做算子生成和编译器 agent 的人，这篇的可迁移教训不在某一组 radix 启发式，而在分工：当 agent 承担大部分工程时，稀缺工作变成决定对照物、检查声明、以及把目标和约束留在 agent 每轮都会读到的地方。强竞品、事先固定的案例、以及代码如何来的记录，可能要变成数值库和 kernel 仓库里与测试同等重要的部分。API 标价约 450–500 美元、大约每有效小时 9–10 美元，作者实际用的是包月订阅，标价只说明同等用量走 API 会花多少，不是实付。</p>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 数字速查</h2>
+    <table>
+      <thead><tr><th>条目</th><th>数字或事实</th><th>出处</th></tr></thead>
+      <tbody>
+        <tr><td>时间与费用</td><td>有效 59.8 小时，墙钟 145.0 小时，7 天至 2026-11-06 公开；Claude Code 11 场、作者 367 条消息、4435 次工具调用；标价 450–500 美元。开发 agent 贡献了 83% 的模型回复（Claude Opus 5.5）</td><td>Discussion，Methods</td></tr>
+        <tr><td>提交记录</td><td>发布日最后一场结束前，main 上 120 个带 Claude Code 共同作者行的提交，30 个没有</td><td>Fig. 5</td></tr>
+        <tr><td>平台与许可</td><td>ARM / x86 CPU，Apple 与 NVIDIA GPU，C 库；MIT</td><td>Results，Code availability</td></tr>
+        <tr><td>赢面</td><td>CPU 76–85%，Apple GPU 73%，NVIDIA GPU 45%；EPYC 32 线程 72%</td><td>Fig. 2 及正文</td></tr>
+        <tr><td>对 FFTW / cuFFT / VkFFT</td><td>单线程快于 FFTW：91%（M1）、85%（EPYC）；快于 cuFFT 74%；NVIDIA 上对 VkFFT 中位 0.99×</td><td>Extended Data 与正文</td></tr>
+        <tr><td>精度</td><td>误差至多 7.3× 机器 epsilon</td><td>Results，S2</td></tr>
+        <tr><td>差距台账</td><td>对最好其他库的 34 个差距：10 关闭、18 部分关闭、6 仍开放</td><td>Fig. 4</td></tr>
+        <tr><td>源码与数据</td><td><a href="https://github.com/JuliaMath/FFTL.jl">FFTL.jl</a> v0.2.0；数据 doi:10.5281/zenodo.24697573；代码归档 doi:10.5281/zenodo.24430375</td><td>Code / Data availability</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>阅读笔记 · 对应 arXiv:2612.00427v1 · 不包含论文 PDF。</footer>
+</div>
+</body>
+</html>
