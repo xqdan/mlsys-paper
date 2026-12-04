@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TensorRace 论文分析 | 在任意输入与交错下证明现代 GPU kernel 无数据竞争</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.PL · 2026-12-02</span>
+      <span class="badge">arXiv:2612.03145v1</span>
+      <span class="badge">AI 编译器 · GPU kernel 数据竞争验证</span>
+      <span class="badge ok">Rocq 机械化可靠性证明</span>
+      <span class="badge warn">只管 block 内同步；输入是 TileLang 生成的 TVM TIR</span>
+      <span class="badge warn">论文未给出代码仓库</span>
+    </div>
+    <h1>TensorRace：对带 TMA / mbarrier 异步操作的现代 GPU kernel，在任意输入和任意交错下证明无数据竞争</h1>
+    <p class="subtitle">用 happens-before 图 + SMT 逐对检查访存冲突；关键是五个 well-formedness 条件，让“静态出现次数”可以可靠地代替运行时 barrier phase。345 个真实 kernel 全部被接受，找出 12 个此前未知的有害竞争（9 个编译器引入、3 个开发者写错），全部被确认并修复。</p>
+    <p class="meta">
+      <strong>论文</strong>：Ganxiang Yang、Yi Rong、Wei Qiang、Ronghui Gu. <em>TensorRace: Verifying Data-Race Freedom of Modern GPU Kernels</em>.
+      <a href="https://arxiv.org/abs/2612.03145">arXiv:2612.03145v1</a> · <a href="https://arxiv.org/pdf/2612.03145">PDF</a>。<br />
+      <strong>单位</strong>：Columbia University（四位作者）；Ronghui Gu 同时署 CertiK。<br />
+      v1 提交于 2026-12-02 12:45（Asia/Shanghai），即 04:45 UTC。本文是阅读笔记，不是译文；数字均取自论文原文，未另行复现。全文未见作者公开代码或 artifact 链接。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#takeaway">一句话结论</a></li>
+      <li><a href="#problem">问题：异步操作把老验证器甩在后面</a></li>
+      <li><a href="#hb">方法：happens-before 图与五条公理</a></li>
+      <li><a href="#wf">五个 well-formedness 条件</a></li>
+      <li><a href="#scale">让它跑得动：闭式计数、别名分析、函数约束</a></li>
+      <li><a href="#impl">实现、可信基与实验环境</a></li>
+      <li><a href="#results">结果：345 个 kernel、12 个有害竞争</a></li>
+      <li><a href="#related">与已有工作及仓库笔记的关系</a></li>
+      <li><a href="#deploy">落地可行性</a></li>
+      <li><a href="#numbers">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="takeaway">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">TensorRace 是作者称为<strong>第一个</strong>能对<strong>未经修改的现代 GPU kernel</strong>（含 TMA_LOAD、cp.async、TMA_STORE、WGMMA 等异步操作和 Hopper mbarrier）在<strong>所有输入、所有线程交错</strong>下自动证明数据竞争自由（DRF）的框架。它不枚举交错，而是在五个可静态检查的 well-formedness 条件下，用每个节点的“静态出现次数”去估计运行时 barrier phase，据此推出 happens-before 边，再用 SMT（Z3 与 cvc5 并行）逐对检查访存。</p>
+    <div class="kpi">
+      <div><div class="n">345</div><div class="k">真实 kernel（4 个开源库），共 4,372 个配置</div></div>
+      <div><div class="n">12</div><div class="k">此前未知的有害竞争，全部确认并修复</div></div>
+      <div><div class="n">24/24</div><div class="k">真实有害竞争全检出；4 个对比验证器无一全检</div></div>
+      <div><div class="n">157m38s</div><div class="k">345 个 kernel 总验证时间（Blackwell，最大配置时间之和）</div></div>
+    </div>
+    <p>对仓库读者最有用的一点：12 个有害竞争里 <strong>9 个是 TileLang 编译器引入的</strong>，源码本身没错。也就是说，“kernel 源码看着对、测试也过了”并不够；需要在编译后的 IR 上做验证。这和 agent 自动生成 / 改写 kernel 的正确性闸门问题直接相关。</p>
+  </section>
+
+  <section class="card" id="problem">
+    <h2>2. 问题：异步操作把老验证器甩在后面</h2>
+    <p>数据竞争定义很经典：两个访存访问同一地址、至少一个是写、且 happens-before 关系在两个方向上都不排序它们。难点在现代 GPU 的<strong>异步操作</strong>：kernel 可以发出一个异步拷贝，它“像另一个线程一样”执行，完成后才对外可见；线程要通过 barrier 观察它的完成。于是验证时必须推理“每个异步操作处于 barrier 的哪个运行时 phase”。</p>
+    <p>论文对现状的归纳是：已有自动化验证器要么只支持同步 barrier（GPUVerify、FaialAA、VOLTA、M2K、ESBMC-GPU 等），要么在固定输入上展开循环、算出具体 phase（WEFT、SentryWard）。前者处理不了 mbarrier/TMA，后者遇到大的或符号化的循环边界就不可扩展，也不覆盖“所有输入”。动态检测（Compute Sanitizer、iGUARD、HiRace 等）能找到竞争，但只能在被测输入与交错触发时报告，不能证明无竞争。</p>
+    <div class="callout navy"><strong>开篇例子（TileLang issue #666，H100）</strong>：一个 warp 特化的 GEMM，producer 用 TMA_LOAD 双缓冲地把 A/B tile 搬进 shared memory，consumer 用 WGMMA 计算。被误编译的版本里，consumer 一开始对 <code>B_smem[0]</code> 做了 <code>clear</code>，而 producer 第 0 轮的 TMA_LOAD 也在写 <code>B_smem[0]</code>。两者都能到达 <code>bar_data[0].wait</code>，但互相之间没有 happens-before 路径，构成 write–write 竞争，可能静默地算错结果。</div>
+    <p>每个 mbarrier 初始化时有一个期望到达数；<code>wait(p)</code> 阻塞到 barrier 的 phase parity 与 p 不同为止。硬件只暴露 parity，几百个线程在控制流里交错 arrive / wait，所以每个节点的真实 phase 是很难精确推理的运行时量；直接为跨线程节点判定顺序要枚举交错，会状态爆炸。</p>
+  </section>
+
+  <section class="card" id="hb">
+    <h2>3. 方法：happens-before 图与五条公理</h2>
+    <p>TensorRace 为每个 kernel 建一张 happens-before（HB）图：节点是某个线程对某个访存或 barrier 操作的<strong>一次执行</strong>，边表示“在所有交错下都先于”。它建模的操作见下表（论文 Table 1）：</p>
+    <table>
+      <thead><tr><th>类型</th><th>操作</th><th>由谁“完成”</th></tr></thead>
+      <tbody>
+        <tr><td>同步</td><td>load、store</td><td>自身（issue 即生效）</td></tr>
+        <tr><td>原子</td><td>atomicAdd / Max / Min / Load …</td><td>自身；同地址原子之间由硬件串行，不算竞争</td></tr>
+        <tr><td>异步</td><td>TMA_LOAD</td><td>mbarrier.wait</td></tr>
+        <tr><td>异步</td><td>cp.async、TMA_STORE、WGMMA</td><td>wait_group</td></tr>
+        <tr><td>Barrier</td><td>mbarrier.arrive / wait、commit / wait_group、__syncthreads</td><td>自身</td></tr>
+      </tbody>
+    </table>
+    <p>边由几条公理推出：</p>
+    <div class="grid-2">
+      <div class="tile"><h4>Program_Order</h4><p>同一线程里，非异步节点 n1 在程序序上先于 n2，则 HB(n1, n2)。异步节点被排除，因为它们在完成时才生效。</p></div>
+      <div class="tile"><h4>Barrier_Sync</h4><p>对同一 mbarrier b，若 arrive 的出现次数 cnt<sub>a</sub>(n1) + δ<sub>b</sub> ≤ wait 的出现次数 cnt<sub>w</sub>(n2)，则 HB(n1, n2)。δ<sub>b</sub> ∈ {0,1} 由等待线程首个 wait 的 parity 参数决定：首个 wait(0) 会阻塞（δ=0），首个 wait(1) 直接放行（δ=1）。__syncthreads 是它的特例。</p></div>
+      <div class="tile"><h4>TMA_LOAD_Complete</h4><p>TMA_LOAD 在“最后一个字节到达的那个 phase”完成。用按字节加权的出现次数 cnt<sub>tma</sub>（累计字节 / expect_tx，向上取整）估计这个 phase，与 wait 的 cnt<sub>w</sub> 比较（同样带 δ<sub>b</sub>）。</p></div>
+      <div class="tile"><h4>Async-group 与 Transitivity</h4><p>cp.async / TMA_STORE / WGMMA：同线程中若异步操作与 wait_group(N) 之间隔了多于 N 个 commit_group，则前者先于后者——只需数 commit_group，不估 phase。HB 是上述边的传递闭包。</p></div>
+    </div>
+    <p>在开篇例子里，<code>bar_data</code>（δ=0）给出“producer 第 k 次 arrive 先于 consumer 第 k 次 wait”，<code>bar_free</code>（δ=1）给出“consumer 第 k 次 arrive 先于 producer 第 k+1 次 wait”。<code>clear</code> 经由 <code>bar_unuse.arrive → bar_unuse.wait → bar_data[0].wait</code> 有一条路径，TMA_LOAD 也能到 <code>bar_data[0].wait</code>，但两者之间无路径，于是 Race 查询可满足。</p>
+    <p><strong>SMT 编码</strong>：给每个节点一个整数时间戳 <code>ts</code>，每条 HB 边编码成 <code>ts(n1) &lt; ts(n2)</code>，这样传递闭包由整数序“免费”得到，只需写直接推出的边。每对访存节点一条查询：<code>Race(n1,n2) := (写 n1 ∨ 写 n2) ∧ same_addr ∧ ¬HB(n1,n2) ∧ ¬HB(n2,n1)</code>。sat 给出具体反例（哪些线程、哪轮循环、什么输入参数），unsat 证明这一对无竞争；全部 unsat 则 kernel 无竞争。</p>
+    <p><strong>符号化 HB 图</strong>：边对循环变量全称量化，一条 SMT 查询覆盖所有迭代，而不是逐迭代展开 K/bK 条具体边。</p>
+  </section>
+
+  <section class="card" id="wf">
+    <h2>4. 五个 well-formedness 条件</h2>
+    <p>这是全文的核心设计。条件分两类作用：第 1 条让每个节点的出现次数与交错无关、从而可静态推断；其余四条约束 mbarrier phase 的推进和观察方式，使“静态出现次数”成为运行时 phase 的可靠估计。不满足任一条件的 kernel 会被<strong>拒绝</strong>，而不是给出不可靠结论。</p>
+    <table>
+      <thead><tr><th>条件</th><th>要求</th><th>论文给的反例 / 检查方式</th></tr></thead>
+      <tbody>
+        <tr><td>1. WRITE-INDEPENDENCE</td><td>控制流与同步参数不依赖 kernel 自己的写</td><td>线程 0 写 shared 变量 <code>mask</code>，其他线程据此决定是否 arrive。用 taint 分析检查：源是 kernel 的写，汇是分支条件、循环边界、同步参数。允许依赖 <code>threadIdx.x</code> 等只读数据（warp 特化仍可）。</td></tr>
+        <tr><td>2. EXACT-ARRIVAL-COUNT</td><td>barrier 期望到达数等于能到达它的线程数</td><td>初始化期望 64，但只有 <code>threadIdx.x &lt; 32</code> 的 32 个线程 arrive。符号遍历解出线程约束即可发现。</td></tr>
+        <tr><td>3. PARITY-CORRECTNESS</td><td>同一线程对同一 barrier 的相继 wait，parity 参数交替</td><td>每轮都 <code>wait(0)</code>，parity 从不翻转。检查每个 wait 的参数是否等于 (cnt<sub>w</sub> + δ<sub>b</sub> − 1) % 2。</td></tr>
+        <tr><td>4. EXACT-COPY-BYTES</td><td>每个 phase 中 expect_tx 字节数等于本 phase 内 TMA_LOAD 发出的总字节</td><td>expect_tx 16 KB 而 TMA_LOAD 搬 32 KB：前 16 KB 到达就完成 phase，另一半仍在途。语法形式：每条路径上相邻两次 wait 之间，expect_tx 与 TMA_LOAD 的字节参数之和相等。</td></tr>
+        <tr><td>5. EXACT-PARTICIPATION</td><td>每个 phase 中每个参与线程恰好到达一次</td><td>线程 0 在 phase 0 arrive 两次，barrier 可能在线程 1 到达前就完成。语法上检查 arrive 与 wait 严格交替的两种模式。</td></tr>
+      </tbody>
+    </table>
+    <p>每个条件都有语法形式（给检查器用）和语义形式（给证明用），并在 Rocq 中证明语法形式蕴含语义形式。Theorem 1/2 证明：对 well-formed kernel，barrier 同步公理和两条异步完成公理推出的每条边在每次执行中都成立；Theorem 3 证明满足 WRITE-INDEPENDENCE 时出现次数与交错无关。论文称这五个条件覆盖了 warp 特化的 producer–consumer mbarrier、软件流水的多级 barrier、block 级 __syncthreads 及其组合；评测中 345 个 kernel 全部被证明 well-formed。</p>
+  </section>
+
+  <section class="card" id="scale">
+    <h2>5. 让它跑得动：闭式计数、别名分析、函数约束</h2>
+    <h3>5.1 闭式出现次数推断（§5）</h3>
+    <p>按结构递归计算出现次数：SEQ 相加、BRANCH 用 ITE 选择、LOOP 对迭代求和、ARRIVE 计 1[b = e]。开篇例子 producer 循环里 <code>bar_data[kp%2]</code> 的 arrive 次数被推成闭式 ⌊(kp + 2 − b)/2⌋，并推广到 S 级缓冲（槽位 k%S），覆盖了评测中所有 kernel。推出的闭式再以归纳步编码成 SMT 查询去验证。这样就不用把大的或无界的循环展开。</p>
+    <h3>5.2 访存别名分析（§6.2）</h3>
+    <p>瓶颈在于 Race 查询把便宜的 <code>same_addr</code>（无量词位向量算术，毫秒级）和昂贵的 HB（几百条带量词公理，容易触发 e-matching 爆炸）绑在一起。TensorRace 先单独查 <code>same_addr</code>：若恒不满足，这一对直接判为无竞争，不再构造完整 Race 查询。</p>
+    <h3>5.3 函数约束（§6.3）</h3>
+    <p>有些无竞争性依赖 host 侧保证、kernel 体内推不出来的输入性质。例子是 DeepSeek TileKernels 的 MoE 路由 kernel <code>expand_to_fused</code>：<code>t2p</code> 若不单射，两个 block 会写同一 <code>slot[i]</code>。开发者可在 kernel 顶部用 <code>T.assert</code> 声明约束（如 <code>forall i j, i != j =&gt; t2p[i] != t2p[j]</code>）。约束作为假设进入每条 SMT 查询，同时<strong>在每次 kernel launch 时对真实输入检查</strong>，违反就拒绝 launch，所以错误声明不会破坏可靠性。</p>
+    <table>
+      <thead><tr><th>约束类型</th><th>形式</th><th>kernel 数</th><th>总 LoC</th></tr></thead>
+      <tbody>
+        <tr><td>Injectivity</td><td>∀ t1≠t2, map(t1) ≠ map(t2)</td><td>11（attention、MoE 路由、KV-cache）</td><td>145</td></tr>
+        <tr><td>Consistency</td><td>∀ p,t, pad(p) ⇒ p ≠ row(t)</td><td>2</td><td>7</td></tr>
+        <tr><td>Monotonicity</td><td>∀ i, seqlen[i] &lt; seqlen[i+1]</td><td>3</td><td>43</td></tr>
+        <tr><td><strong>合计</strong></td><td></td><td><strong>16</strong></td><td><strong>195</strong></td></tr>
+      </tbody>
+    </table>
+    <p>作者称 16 个 kernel 的约束“几天内”写完；流程是看竞争报告给出的具体输入值，再去读 host 代码判断这些值在 launch 时能否出现。</p>
+    <h3>5.4 有害 vs 良性竞争</h3>
+    <p>TensorRace 按标准定义报告竞争，所以“同值写”（如 AllReduce&lt;Max&gt; 后多个线程把同一个值写到 <code>out_sf[threadIdx.x/8]</code>）也会被报出，作者在评测中把它们归为良性竞争单独统计。</p>
+  </section>
+
+  <section class="card" id="impl">
+    <h2>6. 实现、可信基与实验环境</h2>
+    <div class="grid-3">
+      <div class="tile"><h4>离线（Rocq，11.9K LoC）</h4><p>kernel 语法与语义 0.6K；well-formedness 条件 1.2K；语法到语义条件的细化证明 7.8K；公理可靠性（Theorem 1–3）2.3K。</p></div>
+      <div class="tile"><h4>编译期验证</h4><p>0.4K LoC 的 TIR→Rocq 翻译器；条件在 Rocq AST 上用 <code>vm_compute</code> 语法检查；4.5K LoC 符号验证器建 HB 图和 SMT 查询。</p></div>
+      <div class="tile"><h4>输出</h4><p>Race Free / Data Race（附反例）/ Reject（不 well-formed）。CUDA 由 TileLang 的 5.9K LoC TIR→CUDA 翻译器从同一份 TIR 生成。</p></div>
+    </div>
+    <p><strong>可信基（TCB）</strong>：信任 PTX 规范描述的 NVIDIA 内存模型且假设自己的语义与之一致；信任 0.4K TIR→Rocq 翻译器、4.5K 验证器和 TileLang 5.9K TIR→CUDA 翻译器；信任 Rocq、Z3、cvc5 的结果。函数约束在运行时检查，不在 TCB 内。</p>
+    <p><strong>环境</strong>：16 核 AMD Ryzen 9 9950X、128 GB 内存、Ubuntu 20.04、Linux 6.18；kernel 用 TileLang v0.1.12 编译到 TVM TIR；Z3 4.15.4 与 cvc5 1.3.3 并行求解，单查询超时 3 分钟。每个 kernel 分别针对 Hopper（sm_90）和 Blackwell（sm_120）验证，因为对一种架构无竞争不代表对另一种也无竞争；Table 2 报告的是 Blackwell 上的时间。</p>
+  </section>
+
+  <section class="card" id="results">
+    <h2>7. 结果：345 个 kernel、12 个有害竞争</h2>
+    <h3>7.1 规模（§7.1）</h3>
+    <p>345 个 kernel 来自 TileLang 自带 kernel 库 107 个、TileOPs 181 个、Qwen FlashQLA 9 个、DeepSeek TileKernels 48 个；其中 126 个是模型专用（如 DeepSeek V4 的 Manifold Hyper-Connections、Kimi Linear 的 Kimi Delta Attention），219 个是通用算子（GEMM、FlashAttention、MoE 等）。kernel 源码共 43.4K LoC。沿用上游官方默认配置（模型张量形状、流水级数等），共验证 4,372 个配置。全部 345 个 kernel 满足五个条件。单组验证时间从 BitNet（LBN）不到一秒，到 TileOPs 151 个通用 kernel（TGP）的 72m43s；总计 157m38s，即三小时以内。</p>
+    <h3>7.2 找到的竞争（§7.2）</h3>
+    <p>共发现 25 个此前未知的竞争：<strong>12 个有害、13 个良性</strong>（同值写）。12 个有害竞争分布在 9 个 kernel，来自 5 个根因，全部被开发者确认并在上游修复。</p>
+    <table>
+      <thead><tr><th>根因</th><th>位置</th><th>说明</th></tr></thead>
+      <tbody>
+        <tr><td>编译器 bug 1：warp 间未同步</td><td>FlashQLA <code>kkt_solve</code>（TileLang v0.1.7）</td><td>源码正确。TileLang 把 128 线程 consumer warpgroup 拆成 <code>tx/64==0</code> 的 if 分支和 else 分支，却把整个 if-else 当成所有线程从头跑到尾的直线代码，因此没有插 barrier，产生 {W1,W2}×{R1,R2} 共 4 个跨 warp 竞争。</td></tr>
+        <tr><td>编译器 bug 2：未跟踪的 Blackwell 写指令</td><td>TileLang 与 TileOPs 中 5 个 kernel（TileLang v0.1.12），代表例 Kimi Delta Attention 的 <code>chunk_intra_token_parallel</code></td><td>两个生命周期不相交的逻辑 buffer 被分配到同一 shared 地址；Blackwell 上 <code>T.clear</code> 被降为一次清零 1024 字节的 <code>ptx_st_bulk_shared</code>，编译器没把它当写，于是没与别名 buffer 的读排序。</td></tr>
+        <tr><td>开发者 bug</td><td>TileOPs <code>EngramGateConvBwdKernel</code>（DeepSeek V4）</td><td>block 间对 global memory 的读写竞争：block bid 读 <code>dvhat_buf[bid+1]</code>，block bid+1 写同一地址，无同步。</td></tr>
+        <tr><td>开发者 bug</td><td>TileOPs <code>MHCPostKernel</code>（DeepSeek V4）</td><td>block 内 shared memory 写写竞争：写下标用了步长 4 而不是行宽 64。</td></tr>
+        <tr><td>开发者 bug</td><td>TileOPs <code>BatchNormFwdTrainKernel</code></td><td>block 内所有线程并发读改写 <code>mean[bx]</code>，可能更新两次，训练时污染 running mean 并带进推理。</td></tr>
+      </tbody>
+    </table>
+    <p>论文强调的后果：训练中两个 DeepSeek V4 backward kernel 算错梯度；推理中 Qwen 3.6、Kimi Linear、DeepSeek 模型的六个 forward kernel 输出错误。</p>
+    <h3>7.3 与其他验证器对比（§7.3）</h3>
+    <p>在 24 个已确认的真实有害竞争（12 个新发现 + 12 个已报告；涉及 TileLang、TVM 编译器，以及 TileOPs、OpenMM、CUDA SDK、Megatron-LM 的开发者 bug）上，TensorRace 全部检出，并证明每个上游修复后的 kernel 无竞争。四个对比对象都没有全检：TileLang 自带 <code>verify_parallel_loop</code> 只查 T.Parallel 循环体内的源码级竞争，漏掉所有编译器引入的竞争，三个 TileLang 源码中的开发者竞争只抓到 MHCPostKernel；FaialAA 与 GPUVerify 不建模异步操作，遇到 mbarrier / 异步拷贝都失败，GPUVerify 还把 2 个 Megatron-LM 有害竞争判成无竞争（不可靠）；WEFT 只支持 Kepler 时代的 named barrier，缺少这些 kernel 需要的现代 PTX 指令。手写 CUDA kernel 是被移植成语义保持的 TVM TIR 再验证的。</p>
+    <h3>7.4 优化消融（§7.5）</h3>
+    <p>全部优化合计带来 <strong>20×</strong> 加速。关掉闭式计数推断会被迫展开所有同步循环，导致 78 个带符号或大边界的 kernel 在一天超时内无法完成；在其余 267 个上闭式推断带来 5.1×。别名分析在全部 345 个 kernel 上带来 1.6×，省下 87 分钟，并消掉 78% 的完整 Race 查询（总数 23,794）；对软件流水 kernel 效果最好，而在 HB 推理本就是毫秒级的组（TV32、TNS、KGP）会多出几秒开销。</p>
+  </section>
+
+  <section class="card" id="related">
+    <h2>8. 与已有工作及仓库笔记的关系</h2>
+    <ul>
+      <li><strong>SentryWard</strong>（仓库 <code>ai compiler/SentryWard_论文分析.html</code>，arXiv:2611.33817）：同样针对 warp 特化 / mbarrier / TMA，从 PTX 出发验证同步调度无关、竞争、资源生命周期与（可选）代数等价。TensorRace 在相关工作中把 SentryWard 与 WEFT 归为“展开循环、在固定输入上计算具体 barrier phase”的一类；TensorRace 的差别是用静态出现次数估计 phase，从而对一般输入成立、且不展开大循环。代价是 TensorRace 只做 DRF，不做功能等价，且输入是 TVM TIR 而不是 PTX。两者适合放在一起读。</li>
+      <li><strong>KernelArmor</strong>（<code>agent-operator/KernelArmor_论文分析.html</code>）：用大模型写注解、VerCors/SMT 在显式契约下证明 CUDA 的内存与线程安全，并把验证门放进优化回路。TensorRace 的 <code>T.assert</code> 函数约束与 KernelArmor 的“契约”扮演相似角色，但 TensorRace 会在每次 launch 时运行期检查这些约束；它也不依赖 LLM 写注解，主体自动化。</li>
+      <li><strong>KernelTolerance</strong>（<code>agent-operator/KernelTolerance_论文分析.html</code>）：指出差分测试容差通过不等于模型行为不变。TensorRace 从另一侧补洞：数据竞争是依赖交错、测试很难稳定复现的错误，差分测试过了也可能藏着；TensorRace 给的是所有输入与交错下的证明。</li>
+      <li><strong>agent 生成 kernel</strong>（CompoundingKernel、KernelOPT、DRTriton 等）：这类工作的正确性闸门大多是“编译通过 + 数值对比”。TensorRace 的结果提示：即使源码正确，编译器（这里是 TileLang）也可能在降级时引入竞争，因此闸门应放在编译后的 IR 上。若 agent 产出的是 TileLang kernel，TensorRace 理论上可直接接到搜索回路里做“竞争否决”，并把 SMT 反例（线程、迭代、输入）反馈给 agent。论文本身没有做这个实验。</li>
+      <li><strong>其他静态验证 / DSL</strong>：GPUVerify、PUG、ESBMC-GPU、FaialAA、VOLTA、M2K 只建模同步 barrier；TxVerify 在 Lean 中需要逐 kernel 手写证明。DSL 路线（Descend、Exo-GPU、Cypress、TileLang、cuTile）把同步交给编译器，而编译器本身可能引入竞争，这正是 TensorRace 验证编译后 TIR 的理由。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="deploy">
+    <h2>9. 落地可行性</h2>
+    <p>如果你的 kernel 栈是 <strong>TileLang → TVM TIR → CUDA，目标是 Hopper / Blackwell</strong>，这套方法离可用很近：不改 kernel、自动检查、给出带具体输入的反例，345 个真实 kernel 三小时内跑完，在一台 16 核工作站上就能做；而且已经在 TileLang、TileOPs、FlashQLA、TileKernels 里找到并修掉真 bug。对 AI 编译器团队来说，最直接的用法是作为编译器回归测试和 kernel 合入前的静态闸门，尤其是针对新架构降级路径（如 Blackwell 上的 bulk store）。</p>
+    <p>但要搬到更广的场景，需要坦白几点：</p>
+    <ul>
+      <li><strong>前端绑定 TVM TIR。</strong>实现以 TIR 为输入；对比实验中的手写 CUDA kernel 需先移植成语义保持的 TIR 才能验证。CUDA C++/PTX、Triton、CuTe/CUTLASS、cuTile 都需要再移植，论文把“移植到其他 kernel 语言”列为未来工作。</li>
+      <li><strong>只管 block 内同步。</strong>grid 级同步、cluster 级 barrier 不在范围内；依赖跨 block 排序的确定性 backward kernel 和 <strong>mega-kernel</strong> 被明确排除；用软件或硬件动态调度器的 persistent kernel 可能违反 well-formedness 而被拒绝。这对正在跟踪 megakernel 方向的读者是硬限制。</li>
+      <li><strong>可靠但不完备。</strong>缺函数约束或 SMT 超时会产生假阳性；需要人读 host 代码补 <code>T.assert</code>（16 个 kernel、195 LoC、“几天”）。放进全自动 agent 回路时，谁来写约束、写错了怎么办（会在 launch 时被拒）需要设计。</li>
+      <li><strong>只证 DRF。</strong>不管数值正确性、精度、越界等其他性质；扩展到功能正确性是未来工作。和 KernelTolerance / 差分测试仍需并用。</li>
+      <li><strong>TCB 不小。</strong>信任 PTX 内存模型与作者语义的一致性、0.4K 翻译器、4.5K 验证器、TileLang 5.9K 的 TIR→CUDA 翻译器以及求解器。TIR 之后的 nvcc / ptxas 阶段若引入问题，这套方法看不到。</li>
+      <li><strong>可得性。</strong>论文正文未给出代码仓库或 artifact 链接；能否直接用要等作者公开。</li>
+      <li><strong>昇腾 / 其他 NPU 无直接适用性。</strong>公理按 NVIDIA PTX 语义写；但“用静态出现次数估计 barrier phase + 条件保证可靠性”的思路，对有 set_flag / wait_flag 一类核内同步的 NPU 有借鉴价值。这是我的推断，论文未讨论。</li>
+    </ul>
+    <div class="callout">对仓库读者的建议：把它读成“编译后 IR 上的 DRF 证明器，带一套可检查的适用条件”，而不是通用的 kernel 正确性工具。最值得抄的是两件事：用五个可静态检查的条件把不可判定问题收窄成可证明的子集，以及把 host 侧假设显式化并在运行期检查。</div>
+  </section>
+
+  <section class="card" id="numbers">
+    <h2>10. 数字速查</h2>
+    <table>
+      <thead><tr><th>条目</th><th>数字</th><th>口径</th></tr></thead>
+      <tbody>
+        <tr><td>评测 kernel</td><td>345（107 / 181 / 9 / 48）</td><td>TileLang / TileOPs / FlashQLA / TileKernels；126 模型专用 + 219 通用；43.4K LoC</td></tr>
+        <tr><td>配置数</td><td>4,372</td><td>上游官方默认配置</td></tr>
+        <tr><td>well-formed</td><td>345/345</td><td>全部满足五个条件</td></tr>
+        <tr><td>新发现竞争</td><td>25 = 12 有害 + 13 良性</td><td>有害竞争：9 个 kernel、5 个根因；9 个编译器引入、3 个开发者写错</td></tr>
+        <tr><td>总验证时间</td><td>157m38s</td><td>Blackwell；每 kernel 取各配置最大时间</td></tr>
+        <tr><td>单组最长</td><td>72m43s</td><td>TileOPs 151 个通用 kernel（TGP）</td></tr>
+        <tr><td>真实有害竞争套件</td><td>24/24 检出</td><td>12 新 + 12 已知；4 个对比验证器均未全检</td></tr>
+        <tr><td>优化总加速</td><td>20×</td><td>闭式计数在 267 个 kernel 上 5.1×，并使 78 个原本一天内跑不完的 kernel 可验；别名分析 1.6×</td></tr>
+        <tr><td>别名分析</td><td>省 87 分钟；消掉 78% 完整查询</td><td>完整 Race 查询总数 23,794</td></tr>
+        <tr><td>Rocq 证明</td><td>11.9K LoC</td><td>0.6K + 1.2K 定义，7.8K + 2.3K 证明</td></tr>
+        <tr><td>函数约束</td><td>16 个 kernel，195 LoC</td><td>单射 11 / 一致性 2 / 单调 3</td></tr>
+        <tr><td>工具链</td><td>TileLang v0.1.12；Z3 4.15.4；cvc5 1.3.3</td><td>单查询 3 分钟超时；Ryzen 9 9950X、128 GB</td></tr>
+      </tbody>
+    </table>
+    <p>本笔记根据 <a href="https://arxiv.org/abs/2612.03145">arXiv:2612.03145v1</a> 原文整理，数字均来自论文，未另行复现实验。</p>
+  </section>
+
+  <footer>AI 编译器跟踪笔记 · TensorRace · 2026-12-04 · 原文：arXiv:2612.03145v1</footer>
+</div>
+</body>
+</html>
