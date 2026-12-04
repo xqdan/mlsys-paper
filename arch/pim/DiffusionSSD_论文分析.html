@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DiffusionSSD 论文分析 | 计算型 UFS 与 LPDDR-PIM 协同的扩散编解码近数据处理</title>
+  <style>
+
+
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  
+  
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge">arXiv:2611.17908v1</span>
+      <span class="badge">cs.AR · 未标注会议</span>
+      <span class="badge hot">LPDDR-PIM × 计算型 UFS · 近数据处理</span>
+      <span class="badge ok">中科院计算所 × 华为 × 北大 × 山西大学</span>
+      <span class="badge warn">目标架构是 SCALESim 风格仿真；Jetson Orin 原型里 PIM 是软件模拟（预先算好的固定延迟），不是 PIM 硅片实测</span>
+    </div>
+    <h1>DiffusionSSD：把扩散图像/视频编解码整个卸到手机的存储–内存子系统里，LPDDR-PIM 承担大部分网络层</h1>
+    <p class="subtitle">扩散编解码在极低码率（&lt; 0.01 bpp）下感知质量好，但解码慢，而且在 NPU 为中心的手机 SoC 上会长期霸占 NPU。这篇在算法侧把扩散改成“分块 + 两段单步去噪”，在架构侧把计算型 UFS（cUFS，内含小 NPU 和熵编码单元）与 LPDDR-PIM 封进同一个 uMCP，两者直连、绕开 SoC，再按“分块”粒度在 cUFS 与 PIM 之间调度。</p>
+    <p class="meta">
+      <strong>作者：</strong>Kuai Yu、Wen Li、Shengwen Liang、Jie Zhang、Ying Wang、Huawei Li、Xin Yao、Renhai Chen、Gong Zhang<br />
+      <strong>单位：</strong>中国科学院计算技术研究所；中国科学院大学；山西大学人工智能学院；北京大学；华为技术有限公司<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2611.17908">arXiv:2611.17908</a> · 2026-11-13 提交 · 15 页 · 预印本，未标注会议<br />
+      <strong>评测口径：</strong>算法在 2×A100 上训练，Tecnick 与 UVG 2K 上评质量。架构分两层：(1) Jetson Orin 上的硬件仿真原型——DLA 模拟 cUFS，DDR-to-DDR 拷贝模拟直连链路，PIM 用软件模拟；(2) 以 RK3588 类移动平台为基线的 SCALESim 风格仿真器 + 系统能耗模型，这是主要性能数字的来源。cUFS 新增模块用 UMC 28 nm 综合估面积/功耗，LPDDR-PIM 面积按 LPDDR5 公开裸片面积加近 bank 单元估算。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：扩散编解码太重，又挤占 NPU</a></li>
+      <li><a href="#s3">做法：算法、架构、调度三层</a></li>
+      <li><a href="#s4">实验怎么做的</a></li>
+      <li><a href="#s5">结果怎么读</a></li>
+      <li><a href="#s6">和已有近存笔记的关系</a></li>
+      <li><a href="#s7">落地可能性</a></li>
+      <li><a href="#s8">局限</a></li>
+      <li><a href="#s9">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">DiffusionSSD 是一篇“算法–架构–调度”联合设计的近数据处理工作，PIM 只是其中一层，但承担了大部分网络层。双段扩散（DsD）把 2K 图像解码计算量从 CDC-30 的 5,270.23 GFLOPs 降到 384.04 GFLOPs（降 92.7%），感知指标与其他扩散编解码相当，FID 落后多步扩散。架构侧在仿真里，相对 NPU+LPDDR 基线，编码、解码平均吞吐分别提升 2.42×、2.21×；解码吞吐比 DeepStore、SmartSSD、Lincoln 高 4.99×、3.02×、2.01×。但在总算力对齐到 6 TOPS 时，相对同算力的 NPU+PIM 只多 1.13×（编码）和 1.07×（解码）——大部分收益来自 PIM 本身和绕开 SoC 的直连，而不是 cUFS 的算力。</p>
+    <div class="kpi">
+      <div><div class="n">92.7%</div><div class="k">2K 解码计算量降幅：DsD-Image 384.04 GFLOPs 对 CDC-30 5,270.23 GFLOPs</div></div>
+      <div><div class="n">2.42× / 2.21×</div><div class="k">cUFS+PIM 相对 NPU+LPDDR 的平均编码 / 解码吞吐（仿真）；摘要汇总为 2.32×</div></div>
+      <div><div class="n">1.58–2.35×</div><div class="k">同样 UCIe 直连、同样总算力下，加入 51.2 GB/s 的 PIM 带来的额外提升（消融）</div></div>
+      <div><div class="n">1.79× / 1.72×</div><div class="k">Jetson Orin 仿真原型的编码 / 解码吞吐提升（PIM 为软件模拟）</div></div>
+    </div>
+    <div class="callout warn">没有任何一个数字来自真实的 LPDDR-PIM 器件。Orin 原型里 PIM 只是“按预先算好的固定延迟和访存时间回放”，作者自己也说原型无法复现目标架构的物理组织；主要结论来自仿真器和由文献、数据手册参数拼成的能耗模型。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：扩散编解码太重，又挤占 NPU</h2>
+    <p>边缘设备上视觉数据增长很快（正文举例：高帧率 VR 每分钟 17 GB）。传统编解码和神经编解码在 bpp &lt; 0.5 的极低码率区都会出现明显质量崩塌，扩散解码器能保住感知质量，但代价巨大：正文 Table I 中，CDC-30 在 A100 上解码只有 1.47 FPS，而 H.264 在 64 核 Xeon 上有 387.09 FPS。放到手机上，长时间运行的扩散编解码会占住 NPU，干扰其他 AI 应用；熵编码还要回到 CPU，数据在 UFS、DRAM、SoC 之间来回走。</p>
+    <p>直接把编解码卸到 UFS 里也不行：在 RK3588 类平台（6 TOPS NPU、50 GB/s DRAM）上做 roofline 分析，2K 编码和扩散解码都是算力受限；而 UFS 内能放的算力有限，访问主机 DRAM 又被 UFS 4.0 的 4.0 GB/s 接口卡住。正文算出 3 TOPS 的 cUFS 受 P = min(3000, 4I) GOPS 约束，把 cUFS–DRAM 带宽提到 20 GB/s 才能把拐点降到 150 OP/Byte。于是作者引入 LPDDR-PIM，既补算力又补带宽。</p>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 做法：算法、架构、调度三层</h2>
+    <div class="grid-3">
+      <div class="tile">
+        <h4>双段扩散（DsD）</h4>
+        <p>高分辨率图像先切成小块，每块独立编码、熵编码；解码时先对每块做一次局部单步去噪，拼回整图后再做一次全局单步去噪恢复整体一致性。去噪不从高噪声开始，而是用上采样特征初始化一个高信噪比状态（固定时间步 t*），只走一步。</p>
+      </div>
+      <div class="tile">
+        <h4>cUFS + LPDDR-PIM 的 uMCP</h4>
+        <p>cUFS 内嵌一个小 NPU 核和挂在闪存控制器上的张量熵编码单元（TECU）。NAND 与 PIM 裸片堆在 cUFS 控制器之上，cUFS 侧 DDR 控制器和 PHY 直接接 PIM 的 LPDDR 接口，绕开 SoC；正文另以 UCIe 描述这条直连。权重首次从闪存搬进 LPDDR-PIM 后常驻复用。</p>
+      </div>
+      <div class="tile">
+        <h4>分块–负载协同调度</h4>
+        <p>把网络看成算子序列，标出 PIM 不支持的算子（如 LayerNorm、PixelShuffle），生成若干“PIM 段 / cUFS 段”交替的执行变体，并为每个变体求最优的分块分配比例。每个分块整块交给一个设备，跨设备只在少数预定义边界传激活。</p>
+      </div>
+    </div>
+    <h3>LPDDR-PIM 本身长什么样</h3>
+    <p>每 4 个 DRAM bank 共享一个处理单元（PU），吃这 4 个 bank 的内部带宽；一个分块的操作数和激活可以条带化到这 4 个 bank，但只由这一个 PU 处理。PU 由 PIM 控制器（序列控制器 + 地址转换器）和 SIMD 引擎（多条 SIMD MAC 通道 + 轻量激活单元）组成。与只做 GEMV 的已有 PIM 不同，它支持全连接（单帧下按 GEMV 执行）、可分块的规则卷积和逐元素算子，并能执行预编译的连续算子序列，不用每个算子都回主机。不规则卷积等不支持的算子交给 cUFS。</p>
+    <p>仿真配置：4 个通道、每通道 2 颗 PIM 芯片，每通道 2.4 TOPS，通道带宽 19.2 GB/s，片内带宽 102.4 GB/s；能耗模型里 PIM 外部访存 50 pJ/byte、内部 5 pJ/byte、计算 0.4 pJ/op。</p>
+    <h3>一致性：两套控制器共用一条 LPDDR 通道</h3>
+    <p>SoC 内存控制器和 cUFS 侧 DDR 控制器都能访问 LPDDR-PIM。作者用两级机制处理：硬件所有权仲裁器在“SoC 拥有 / cUFS 拥有”两种模式间切换，同一时刻只有一个控制器管理通道；系统层分配固定的 pinned 暂存缓冲，在 cUFS 写完后做缓存失效并以只读暴露给 SoC/NPU，反之 SoC 写完做缓存清理。缓存维护只发生在主机与 cUFS 交接数据时，不是每层都做。</p>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 实验怎么做的</h2>
+    <table>
+      <thead><tr><th>层次</th><th>方法</th></tr></thead>
+      <tbody>
+        <tr><td>算法</td><td>DsD 图像/视频版本，2×A100 训练 100 轮（Vimeo-90K）；对比 CDC、DiffVC、DiffEIC 及 JPEG、H.264、H.265；Tecnick、UVG 2K 上测 PSNR、SSIM、LPIPS、DISTS，辅以 FID。W8A8 QAT：1,000 步，熵模型和少量激活保留 FP16（不到 5% 的运算）</td></tr>
+        <tr><td>原型</td><td>Jetson Orin：LPDDR5 按 DDR 通道切成两块分别代表 UFS 侧和 DRAM 侧内存；DLA 模拟 cUFS，DDR-to-DDR 模拟直连；PIM 软件模拟（预先按 PIM 配置算出每块延迟和访存时间）</td></tr>
+        <tr><td>仿真</td><td>SCALESim 风格仿真器，RK3588 类平台为基线（UFS 4.0、单 DDR 通道）；对比 NPU+LPDDR、cUFS、cUFS+DDR、cUFS+DDR+PIM、NPU+PIM，以及 DeepStore、SmartSSD、Lincoln 三种近数据处理方案（同一框架内按各自算力和数据通路建模）；性能与能耗计入首次权重搬运</td></tr>
+        <tr><td>面积/功耗</td><td>cUFS 的 NPU、TECU、PHY 用 Synopsys DC + UMC 28 nm 综合；LPDDR-PIM 按 LPDDR5 裸片面积加近 bank 单元估算</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 结果怎么读</h2>
+    <h3>算法</h3>
+    <p>2K 输入下，DsD-Image 编码/解码 141.23 / 384.04 GFLOPs、27.38 M 参数；CDC-30 为 216.15 / 5,270.23 GFLOPs、35.79 M 参数。感知质量上，DsD 的 LPIPS/DISTS 与其他扩散编解码相当，和 DiffEIC 的差距最大约 0.1（作者认为视觉上可以忽略）；FID 落后多步去噪的生成式编解码，作者归因于两步扩散以及测试样本少于 1K 时 FID 不稳定。局部（只分块）会让 FID、LPIPS、DISTS 变差，DsD 的全局第二段能把这部分损失补回，甚至略有改善。W8A8 QAT 后 PSNR 最多降 0.44 dB，LPIPS 最多升 0.046。</p>
+    <h3>吞吐</h3>
+    <p>解码上 DsD 比 CDC 快约 6×。架构上 cUFS+PIM 相对 NPU+LPDDR 平均编码 2.42×、解码 2.21×，比 DeepStore、SmartSSD、Lincoln 的解码吞吐高 4.99×、3.02×、2.01×。读这些数时要看清三件事：</p>
+    <ul>
+      <li><strong>算力对齐后差距小很多。</strong>总算力对齐 6 TOPS 时，相对 NPU+PIM 只多 1.13×（编码）、1.07×（解码），主要来自减少熵编码和 UFS 搬运的关键路径。</li>
+      <li><strong>瓶颈先是带宽。</strong>消融里给 cUFS 加 UCIe 直连最多提升 5.99×，而只把算力翻倍约 1.00×；在同样直连和总算力下加入 51.2 GB/s 的 PIM 再提升 1.58–2.35×；把 PIM 内部带宽翻倍到 102.4 GB/s 最多只多 10.9%，作者据此说收益不只是更大的内部带宽设置带来的。</li>
+      <li><strong>调度贡献。</strong>分块–负载协同调度相对按 tile 调度平均提升 1.34×，最高 1.71×（DsD 图像编码）；6 TOPS 预算下 cUFS 分 2 TOPS、cUFS:PIM = 1:2 时吞吐最高。</li>
+    </ul>
+    <h3>能耗、面积与并发</h3>
+    <p>cUFS+PIM 每帧编码约 161.48 mJ、解码约 439.73 mJ，比只用 NPU 少 17.93% 和 24.62%；PHY 能耗相对 cUFS+DDR 降 65.2%（编码）和 71.7%（解码）。面积/功耗估计：cUFS 与 TECU 合计新增 3.05 mm²、0.64 W；LPDDR-PIM 43.2 mm²、2.59 W；cUFS、TECU、PIM 合计约 3.23 W，作者拿来和 Lincoln 报告的每封装约 3.27 W 近闪存逻辑对照，以说明热上可行。与 LLM、RAG 并发时，NPU 不再被编解码占用，利用率升到 80.2%，编解码和 LLM 分别提升约 2.54× 和 1.26×；把 LLM decode 交给 PIM 能让 decode 提升 8.55×，但编解码掉 0.4 FPS。</p>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 和已有近存笔记的关系</h2>
+    <ul>
+      <li><strong>3D-NAND-CIM、CASCADE、AMMA</strong> 等笔记关注近存/存内计算服务 LLM 推理；DiffusionSSD 的目标负载是生成式视觉编解码，而且把存储（UFS）也拉进来，是“存储–内存两级近数据处理”。</li>
+      <li>它与 Lincoln（近闪存计算做 LLM 推理）、DeepStore、SmartSSD 做了同框架仿真对比；与仓库里只做 GEMV 的 HBM-PIM 系列（PIMphony、LogPIM 等）相比，这里的 LPDDR-PIM 更像“每 4 bank 一个小 SIMD 核 + 算子序列控制器”的可编程近 bank 单元。</li>
+      <li>正文的多负载实验顺带说明了 LPDDR-PIM 对 LLM decode 的价值（8.55×），但这只是在其框架下的一次并发实验，不应当作 LLM-PIM 结论引用。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 落地可能性</h2>
+    <p>这篇的卖点是“不改 SoC”：只升级 UFS 和 LPDDR，并沿用已有 uMCP 封装形态，对手机厂商和存储厂商（作者含华为）是一条现实的路径。但离落地还隔着几层：</p>
+    <ul>
+      <li><strong>LPDDR-PIM 仍是假想器件。</strong>能执行 GEMM、卷积和算子序列的 LPDDR-PIM 目前没有商品；仿真里的 PIM 参数和能耗来自文献与数据手册拼装。</li>
+      <li><strong>封装与接口改动不小。</strong>cUFS 侧要加 DDR 控制器和 PHY 直连 PIM，PIM 与 NAND 叠在 cUFS 控制器上，再加所有权仲裁和暂存缓冲协议，需要存储、DRAM、SoC 三方的固件与驱动配合。</li>
+      <li><strong>收益依赖专门训练的 DsD。</strong>分块与单步扩散是本文专门设计的编解码，不是现成模型；架构收益很大一部分绑定在“分块天然独立”这一算法性质上。</li>
+      <li><strong>同算力对比只有 1.07–1.13×。</strong>如果 SoC 侧已经有 NPU+PIM，cUFS 这一层的额外收益有限；最大的价值在于把 NPU 腾出来给其他 AI 任务。</li>
+      <li><strong>质量的边界。</strong>FID 落后多步扩散编解码，极低码率下的生成式失真风险（“看起来对但细节被编造”）在存储场景里需要额外评估。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 局限</h2>
+    <ul>
+      <li>主要性能、能耗来自仿真；Orin 原型里 PIM 是软件回放，不是硬件。</li>
+      <li>LPDDR-PIM 面积按 LPDDR5 裸片面积加近 bank 单元粗估，没有版图或 DRAM 工艺综合。</li>
+      <li>三种近数据处理基线是在作者自己的框架里重新建模的，不是各自原始实现。</li>
+      <li>摘要的 2.32× / 2.91× 是汇总口径；正文分项为编码 2.42×、解码 2.21×，以及相对 SmartSSD 的解码 3.02×，引用时建议用分项数字。</li>
+      <li>未标注会议，也没有提到开源。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s9">
+    <h2>9. 数字速查</h2>
+    <table>
+      <thead><tr><th>项目</th><th>数字</th><th>口径</th></tr></thead>
+      <tbody>
+        <tr><td>2K 解码计算量</td><td>384.04 vs 5,270.23 GFLOPs（−92.7%）</td><td>DsD-Image vs CDC-30</td></tr>
+        <tr><td>动机：CDC-30 解码</td><td>1.47 FPS</td><td>单块 A100；H.264 在 64 核 Xeon 上 387.09 FPS</td></tr>
+        <tr><td>平均吞吐</td><td>编码 2.42×，解码 2.21×</td><td>cUFS+PIM vs NPU+LPDDR，仿真</td></tr>
+        <tr><td>对近数据处理基线（解码）</td><td>4.99× / 3.02× / 2.01×</td><td>DeepStore / SmartSSD / Lincoln，同框架仿真</td></tr>
+        <tr><td>算力对齐 6 TOPS</td><td>1.13× / 1.07×</td><td>编码 / 解码，相对 NPU+PIM</td></tr>
+        <tr><td>Orin 原型</td><td>编码 14.8→26.5 FPS（1.79×），解码 5.3→9.1 FPS（1.72×）</td><td>PIM 软件模拟</td></tr>
+        <tr><td>每帧能耗</td><td>编码 161.48 mJ，解码 439.73 mJ</td><td>比只用 NPU 少 17.93% / 24.62%</td></tr>
+        <tr><td>LPDDR-PIM 配置</td><td>4 通道 × 2 芯片；2.4 TOPS/通道；19.2 / 102.4 GB/s</td><td>通道 / 片内带宽</td></tr>
+        <tr><td>面积 / 功耗</td><td>cUFS+TECU 3.05 mm²、0.64 W；LPDDR-PIM 43.2 mm²、2.59 W</td><td>UMC 28 nm 综合 + 估算</td></tr>
+        <tr><td>调度</td><td>平均 1.34×，最高 1.71×</td><td>相对按 tile 调度</td></tr>
+        <tr><td>W8A8 QAT</td><td>PSNR 最多 −0.44 dB；LPIPS 最多 +0.046</td><td>Tecnick</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>分析依据 arXiv:2611.17908v1。所有数字来自原文；目标架构性能与能耗为仿真，原型中的 PIM 为软件模拟，均不是硅片实测。</footer>
+
+</div>
+</body>
+</html>

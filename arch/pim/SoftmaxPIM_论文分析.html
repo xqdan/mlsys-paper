@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SoftmaxPIM 论文分析 | 在 HBM-PIM 里完成 GeMV 与 softmax</title>
+  <style>
+
+
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  
+  
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge">arXiv:2612.04175v1</span>
+      <span class="badge hot">IEEE CAL（预印本页脚写明已发表）</span>
+      <span class="badge hot">HBM-PIM · 近 bank softmax</span>
+      <span class="badge ok">高丽大学 × USC</span>
+      <span class="badge warn">性能是基于 DRAMSim3 的周期级仿真，面积/功耗来自 14 nm 综合加工艺缩放，不是硅片或商品 HBM-PIM 实测</span>
+    </div>
+    <h1>SoftmaxPIM：把 softmax 也塞进 HBM-PIM，让 q·K<sup>T</sup> 的 GeMV 和 softmax 在存储栈里一次做完</h1>
+    <p class="subtitle">已有 HBM-PIM 能在 bank 旁边做 GeMV，但 softmax 需要求最大值和求和两次全局规约，结果仍要搬回 GPU/NPU。SoftmaxPIM 换用 ConSmax：用学到的常数 β、γ 代替最大值和分母，于是不再需要规约；指数用“整数部分移位 + 小数部分查 DRAM 行里的 2<sup>F</sup> 表”来算，乘法复用 GeMV 的乘法器。</p>
+    <p class="meta">
+      <strong>作者：</strong>Taewoon Kang、Namhun Kim、Jihun Lee、Murali Annavaram、Gunjae Koo<br />
+      <strong>单位：</strong>Korea University（高丽大学）计算机科学与工程系；University of Southern California（南加州大学）Ming-Hsieh 电气与计算机工程系。通讯作者 Gunjae Koo。<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2612.04175">arXiv:2612.04175</a> · 2026-12-02 提交 · 页脚写明发表于 IEEE Computer Architecture Letters（DOI 10.1109/LCA.2026.3716671）· 4 页短文<br />
+      <strong>评测口径：</strong>基于 DRAMSim3 的周期级自研仿真器，内核是 (N×N)×(N×1) GeMV 接 softmax，N 取 2,048–16,384。HBM2 按 HBM-PIM（ISCA 2021 商用 DRAM PIM）配置，HBM3 参数取自 AttAcc；两种配置都是一个栈 8 层 DRAM 中 4 层为 PIM 层。对照为 Apple M4 CPU 与 RTX 3090 GPU、以及 AttAcc。精度只在 nanoGPT（WikiText-103）上验证。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：GeMV 进了存储，softmax 还在外面</a></li>
+      <li><a href="#s3">做法：ConSmax + DRAM 行内查找表</a></li>
+      <li><a href="#s4">实验怎么做的</a></li>
+      <li><a href="#s5">结果怎么读</a></li>
+      <li><a href="#s6">和已有近存笔记的关系</a></li>
+      <li><a href="#s7">落地可能性</a></li>
+      <li><a href="#s8">局限</a></li>
+      <li><a href="#s9">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">SoftmaxPIM 在 HBM-PIM 每对 bank 的 SIMD 单元旁边加一个很小的 softmax 单元和地址生成器，再加四条 PIM 指令（AGEN、LDL、MERGE、SCALE）。GeMV 结果留在 GRF 里直接做 softmax，不用回主机。仿真里，相对 RTX 3090，HBM2 配置加速 1.64–1.85×，HBM3 配置 2.35–2.64×；相对 M4 CPU 最高 42.7×。相对 AttAcc，4 个 PIM 层 1.19–1.24×，8 个 PIM 层 1.39–1.45×。softmax 单元总面积 0.057 mm²，占 HBM-PIM 处理单元 0.94 mm² 的 6.06%。代价在算法侧：必须用 ConSmax 训练出来的模型（β、γ 是学到的参数），在 nanoGPT 上困惑度从标准 softmax 的 43.67 升到 46.72。</p>
+    <div class="kpi">
+      <div><div class="n">2.35–2.64×</div><div class="k">HBM3 配置相对 RTX 3090；HBM2 配置为 1.64–1.85×（N=2,048–16,384）</div></div>
+      <div><div class="n">1.39–1.45×</div><div class="k">8 个 PIM 层时相对 AttAcc 的 GeMV–softmax 微内核加速；4 个 PIM 层时 1.19–1.24×</div></div>
+      <div><div class="n">0.057 mm² / 6.06%</div><div class="k">softmax 单元总面积，占 HBM-PIM 处理单元面积的比例；功耗为同工艺 SIMD FP16 加法器的 54.01%</div></div>
+      <div><div class="n">43.67 → 46.72</div><div class="k">nanoGPT / WikiText-103 困惑度：标准 softmax → SoftmaxPIM（ConSmax 本身 46.70）</div></div>
+    </div>
+    <div class="callout warn">不要把 2.64× 读成“LLM 端到端 decode 加速”。评测对象是一个方阵 GeMV 加 softmax 的微内核，矩阵边长取模型隐藏维度（Llama 3 8B/70B/405B 对应 4,096/8,192/16,384），不是真实的“头维 × 上下文长度”注意力形状，也不含 P·V、投影层和多请求批处理。所有 PIM 侧数字都来自仿真。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：GeMV 进了存储，softmax 还在外面</h2>
+    <p>自回归 decode 里，每个 token 都要做查询向量 q 和键矩阵 K<sup>T</sup> 的 GeMV，再接 softmax。HBM-PIM 一类设计已经能把 GeMV 放到 bank 旁边：全 bank PIM（AB-PIM）模式下，一条列命令同时广播到所有 bank，bank 旁的 16 路 FP16 SIMD 单元直接吃行缓冲里的数据。但 softmax 带两次规约（求最大值、求和），需要跨 bank 同步，现有设计只能把 GeMV 结果搬回 GPU/NPU 再做。正文引用 FlashDecoding++ 的数据：在并行处理器上，softmax 最多可占注意力延迟的 20%。</p>
+    <p>作者的判断是：只要把规约去掉，softmax 就能变成 bank 内逐元素运算，和 GeMV 串在一起留在栈内。去规约的手段是现成的 ConSmax（ICCAD ’24）。</p>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 做法：ConSmax + DRAM 行内查找表</h2>
+    <div class="grid-3">
+      <div class="tile">
+        <h4>用常数代替规约</h4>
+        <p>ConSmax(x<sub>i</sub>) = exp(x<sub>i</sub> − β) / γ。β 近似最大值，γ 近似指数和，两者都是训练时学到、推理时固定的参数，可以每个注意力头不同。主机在每次 GeMV–softmax 调用前把 β、γ 预装进 SRF，GeMV 结束后用 MOV 搬进 softmax 单元的 BETA/GAMMA 寄存器。</p>
+      </div>
+      <div class="tile">
+        <h4>指数 = 移位 × 查表</h4>
+        <p>e<sup>x</sup> = 2<sup>x·log₂e</sup> = 2<sup>I</sup>·2<sup>F</sup>。整数部分 I 变成移位；小数部分 F 生成查表地址：高位当 DRAM 列地址，最低一位选两行 LUT 中的哪一行。2<sup>F</sup> 预先存在每个 bank 保留的两行 DRAM 里，由 LDL 读进本地 LUT 缓冲。</p>
+      </div>
+      <div class="tile">
+        <h4>复用乘法器</h4>
+        <p>MERGE 把 2<sup>I</sup> 和 2<sup>F</sup> 相乘得到指数，SCALE 乘 1/γ 后写回 GRF。两步都复用 GeMV 已有的 FP16 乘法器，新增的只有 softmax 单元和地址生成器。每 128 个 FP16 元素（与 HBM-PIM 近 bank 数据通路宽度一致）的固定序列是 MOV、AGEN、两条 LDL、MERGE、SCALE，共 6 条 PIM 命令，N×1 输出总共 N/128×6 条。</p>
+      </div>
+    </div>
+    <p>数值细节：与原版 ConSmax 不同，SoftmaxPIM 对指数输入用有限范围的定点表示，小数位 18 位，量化误差上界 2<sup>−19</sup>，对指数输出的相对误差至多 1.9×10<sup>−6</sup>；超出可表示范围的值饱和到最近的表项。生成查表地址前截掉 18 位小数里最低的 8 位，得到 10 位 LUT 索引。由于 DRAM 列访问约束，不同表项的访问要串行，所以每组固定两条 LDL；正文强调这让查表延迟确定，不会因输入不同造成流水线失衡。</p>
+    <p>映射上与 AttAcc 不同：AttAcc 把矩阵行切到多个 bank、累加后在逻辑层做 softmax；SoftmaxPIM 让每个矩阵行只落在一个 bank，用 PIM 层里的近 bank 单元直接做 softmax。</p>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 实验怎么做的</h2>
+    <table>
+      <thead><tr><th>项目</th><th>设置</th></tr></thead>
+      <tbody>
+        <tr><td>仿真器</td><td>基于 DRAMSim3 的周期级自研仿真器；执行一个融合内核：(N×N)×(N×1) GeMV 后接 softmax，输出 N×1</td></tr>
+        <tr><td>规模</td><td>N = 2,048 至 16,384（2 的幂）；正文说更大或非方阵可以分块，数据通路不变</td></tr>
+        <tr><td>存储配置</td><td>HBM2：HBM-PIM 配置（依 JEDEC 规范）；HBM3：AttAcc 的参数。两者均为单栈 8 层中 4 层是 PIM 层；与 AttAcc 比较时另测 8 个 PIM 层</td></tr>
+        <tr><td>处理器对照</td><td>Apple M4 CPU（FP16 峰值约 1.5 TFLOPS）、RTX 3090 GPU（约 35.6 TFLOPS），以及两者换用 ConSmax 的版本</td></tr>
+        <tr><td>面积/功耗</td><td>Synopsys Design Compiler + SAED 14 nm FinFET 综合，用 DeepScaleTool 缩放到 130 nm，并假设 DRAM 工艺面积系数 10×；按单栈 4 个 PIM 层外推</td></tr>
+        <tr><td>精度</td><td>沿用 ConSmax 论文方法，nanoGPT 模型训练 30,000 次迭代，WikiText-103 上测困惑度与 token 准确率；数值误差用 1,000 条长度 256 的真实 nanoGPT 注意力行，以 FP16 减最大值的 softmax 为参照</td></tr>
+      </tbody>
+    </table>
+    <p>正文没有交代 M4/RTX 3090 的结果是实测还是模型估计；能确定的是 SoftmaxPIM 与 AttAcc 两侧都是仿真。</p>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 结果怎么读</h2>
+    <h3>性能</h3>
+    <p>相对 RTX 3090，HBM2 配置 1.64–1.85×、HBM3 配置 2.35–2.64×；相对 M4 CPU 最高 42.7×。一个有用的对照是“CPU/GPU + ConSmax”：只换 ConSmax 对 CPU/GPU 几乎没有帮助，正文的解释是 GeMV–softmax 流水线的时间主要花在 GeMV、数据搬运和逐元素指数/缩放上，去掉规约本身省不了多少。也就是说，收益的来源是“GeMV 之后不再把数据搬出栈”，ConSmax 只是让这件事成为可能的前提。</p>
+    <p>相对 AttAcc（HBM3），4 个 PIM 层 1.19–1.24×，8 个 PIM 层 1.39–1.45×。值得注意的是，只用 4 个 PIM 层就已经超过默认 8 个 PIM 层的 AttAcc，正文把原因归到映射方式：每行一个 bank、softmax 在近 bank 完成，省掉了 AttAcc 在逻辑层累加后再算 softmax 的串行化。</p>
+    <h3>面积与功耗</h3>
+    <p>softmax 单元总面积 0.057 mm²，是 HBM-PIM 处理单元 0.94 mm² 的 6.06%；功耗是同工艺 SIMD FP16 加法器的 54.01%，正文据此认为在 PIM 执行单元的功耗预算内。注意这是 14 nm 综合后再按工具和 10× 系数缩放到 DRAM 工艺的估计。</p>
+    <h3>精度</h3>
+    <table>
+      <thead><tr><th>方法</th><th>指数 MAE</th><th>softmax MAE</th><th>困惑度</th><th>token 准确率</th></tr></thead>
+      <tbody>
+        <tr><td>标准 softmax</td><td>–</td><td>–</td><td>43.67</td><td>35.97%</td></tr>
+        <tr><td>ConSmax（原论文式 INT8/LUT 转换）</td><td>1.88×10<sup>−2</sup></td><td>1.97×10<sup>−4</sup></td><td>46.70</td><td>35.01%</td></tr>
+        <tr><td>SoftmaxPIM</td><td>6.29×10<sup>−5</sup></td><td>3.66×10<sup>−7</sup></td><td>46.72</td><td>35.04%</td></tr>
+      </tbody>
+    </table>
+    <p>两层含义要分开看：ConSmax 相对标准 softmax 的困惑度上升约 6.93%（43.67→46.70），token 准确率降不到 1 个百分点，这是算法替换的代价；SoftmaxPIM 的硬件数值转换（格式转换、LUT 索引截断）在此基础上只多了 0.02 的困惑度，数值误差比原版 ConSmax 的 INT8/LUT 转换小两到三个数量级。</p>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 和已有近存笔记的关系</h2>
+    <ul>
+      <li><strong>LogPIM</strong>（arch/pim/LogPIM_论文分析.html）：同一组作者（高丽大学 Gunjae Koo 组 × USC Annavaram），同样是 IEEE CAL、同样以 HBM-PIM 为基线、同样把查找表放进 DRAM 行。LogPIM 在 GeMV 内部用对数算术省乘法器面积，并明确把 softmax 留给主机；SoftmaxPIM 正好补上 GeMV 之后的 softmax。两者可以看成同一条“近 bank 查表”思路的两个切面，但目前没有合在一起评测。</li>
+      <li><strong>PIMphony、Pimba、Tri-Stack-PIM</strong> 等笔记关注的是 PIM 在 LLM 服务里的系统级编排或新算子；SoftmaxPIM 是更底层的微架构改动，只证明一个微内核。</li>
+      <li>同组同日还有 SparsePIM+（arXiv:2612.04170，HBM-PIM 上的 SpMV），评测矩阵全部来自科学计算和图分析，没有 AI 负载，这次没有单写。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 落地可能性</h2>
+    <p>硬件这一侧代价很小：新增面积约为处理单元的 6%，乘法器复用，查找表只占每个 bank 两行。作者明确以商用 HBM-PIM 为目标平台，四条新指令也沿用 HBM-PIM 用常规 DRAM 命令触发 PIM 指令的机制。真正卡住落地的是软件和模型侧：</p>
+    <ul>
+      <li><strong>模型必须是 ConSmax 训练的。</strong>β、γ 是学到的参数，现成用标准 softmax 训练的 LLM 不能直接上；正文的精度验证只有 nanoGPT 一个小模型，困惑度已经比标准 softmax 高约 6.93%。在大模型上能否用微调换回精度，正文没有回答。</li>
+      <li><strong>固定 γ 与上下文长度的关系没有讨论。</strong>以下是我们的推断，不是原文结论：标准 softmax 的分母随上下文变长而变化，而 γ 在推理时固定，长上下文下的输出尺度和训练时的长度分布之间可能存在偏差；正文只在长度 256 的注意力行上测了数值误差。</li>
+      <li><strong>评测形状偏离真实 decode。</strong>方阵 N×N 对应的是隐藏维度，真实注意力是“头维 × 已生成长度”，还要接 P·V；多头、多请求、KV 布局与 bank 映射的关系都没有展开。</li>
+      <li><strong>商品 HBM-PIM 目前没有这些指令。</strong>要在真实器件上跑，需要 DRAM 厂商改 PIM 处理单元；现阶段只能看作对下一代 HBM-PIM 指令集的建议。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 局限</h2>
+    <ul>
+      <li>性能全部来自 DRAMSim3 改的仿真器，面积/功耗是综合加缩放的估计，没有硅片或改造器件数据。</li>
+      <li>只评测 GeMV–softmax 微内核，没有完整注意力层、decoder 层或端到端 token 吞吐。</li>
+      <li>精度只覆盖 nanoGPT / WikiText-103；没有 Llama 类模型的困惑度或下游任务。</li>
+      <li>CPU/GPU 对照的测量方式没有交代；与 AttAcc 的比较也只用 HBM3 一种配置。</li>
+      <li>4 页短文，没有讨论 LUT 行对刷新、行缓冲冲突以及与 GeMV 数据行交替激活的代价细节。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s9">
+    <h2>9. 数字速查</h2>
+    <table>
+      <thead><tr><th>项目</th><th>数字</th><th>口径</th></tr></thead>
+      <tbody>
+        <tr><td>相对 RTX 3090</td><td>HBM2 1.64–1.85×；HBM3 2.35–2.64×</td><td>仿真；N = 2,048–16,384</td></tr>
+        <tr><td>相对 M4 CPU</td><td>最高 42.7×</td><td>同上</td></tr>
+        <tr><td>相对 AttAcc</td><td>4 PIM 层 1.19–1.24×；8 PIM 层 1.39–1.45×</td><td>HBM3，GeMV–softmax 微内核</td></tr>
+        <tr><td>softmax 单元面积</td><td>0.057 mm²，占 0.94 mm² 处理单元的 6.06%</td><td>14 nm 综合缩放至 130 nm，单栈 4 PIM 层</td></tr>
+        <tr><td>softmax 单元功耗</td><td>同工艺 SIMD FP16 加法器的 54.01%</td><td>综合估计</td></tr>
+        <tr><td>命令数</td><td>每 128 元素 6 条（MOV、AGEN、2×LDL、MERGE、SCALE）</td><td>N×1 输出共 N/128×6 条</td></tr>
+        <tr><td>定点格式</td><td>18 位小数；误差 ≤ 2<sup>−19</sup>；LUT 索引 10 位</td><td>指数输出相对误差 ≤ 1.9×10<sup>−6</sup></td></tr>
+        <tr><td>困惑度</td><td>43.67 / 46.70 / 46.72</td><td>标准 softmax / ConSmax / SoftmaxPIM，nanoGPT WikiText-103</td></tr>
+        <tr><td>token 准确率</td><td>35.97% / 35.01% / 35.04%</td><td>同上</td></tr>
+        <tr><td>softmax MAE</td><td>ConSmax 1.97×10<sup>−4</sup>；SoftmaxPIM 3.66×10<sup>−7</sup></td><td>1,000 条长度 256 的注意力行</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>分析依据 arXiv:2612.04175v1。所有数字来自原文；PIM 侧性能为仿真，面积/功耗为综合估计，不是硅片实测。第 7 节中关于固定 γ 与上下文长度的判断是笔者推断。</footer>
+
+</div>
+</body>
+</html>
