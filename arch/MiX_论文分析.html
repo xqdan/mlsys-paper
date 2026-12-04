@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MiX 论文分析 | 把微缩放反过来：每元素私有指数、共享尾数的 VLM 低比特加速器</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="hero">
+      <div class="badge-row">
+        <span class="badge hot">MICRO 2026（录用）</span>
+        <span class="badge">低比特数据格式 · VLM 边缘加速器</span>
+        <span class="badge ok">TSMC 28nm RTL 综合 + 周期级仿真</span>
+        <span class="badge ok">代码与 RTL 已开源</span>
+      </div>
+      <h1>MiX：把微缩放「反过来」——每元素私有指数、整块共享尾数，让 VLM 低比特加速器去掉乘法器</h1>
+      <p class="subtitle">问题是视觉 token 与文本 token 的幅度差把 MX / NVFP4 的共享指数「劫持」。做法是数据格式、乘法器消除的 PE、输出量化器三件事一起设计。数字大多来自 RTL 综合和自建周期模型，不是流片实测。</p>
+      <p class="meta">
+        <strong>论文：</strong>MiX: Micro-Inverted-Scaling for End-to-End Low-Bit Vision-Language Model Acceleration<br />
+        <strong>作者：</strong>Yuan Liao、Jae-sun Seo（Cornell Tech, Cornell University）<br />
+        <strong>来源：</strong><a href="https://arxiv.org/abs/2609.19683">arXiv:2609.19683</a> v2（v2 日期 2026-10-08；v1 2026-09-17）；PDF 首页写明已被 MICRO 2026（第 59 届 IEEE/ACM MICRO）接收，本次检索到的 arXiv 页面未标 Session，此前笔记曾把它记在 Session 7C<br />
+        <strong>开源：</strong>代码 <a href="https://github.com/SeoLabCornell/MiX">github.com/SeoLabCornell/MiX</a>（论文摘要给出，检索时仓库可访问）；artifact 存档 Zenodo DOI 10.5281/zenodo.21530344；含量化与评测代码、15 种脉动阵列的 SystemVerilog RTL 与综合脚本、解析能效/面积模型。综合部分需要 Synopsys DC / VCS 和 28nm 工艺库，不可免费复现<br />
+        <strong>笔记：</strong>2026-12-04 读，Asia/Shanghai。只分析文档，不上传 PDF。
+      </p>
+    </header>
+
+    <nav class="toc">
+      <h2>目录</h2>
+      <ol>
+        <li><a href="#s1">一句话结论</a></li>
+        <li><a href="#s2">问题：微缩放塌陷</a></li>
+        <li><a href="#s3">MiX 格式：把指数私有化</a></li>
+        <li><a href="#s4">MiX-MX 点积：乘法变移位</a></li>
+        <li><a href="#s5">加速器与输出量化器</a></li>
+        <li><a href="#s6">评测设置与口径</a></li>
+        <li><a href="#s7">精度结果</a></li>
+        <li><a href="#s8">PPA 与端到端结果</a></li>
+        <li><a href="#s9">局限与落地可行性</a></li>
+        <li><a href="#s10">与仓库已有笔记的关系</a></li>
+        <li><a href="#s11">数字速查</a></li>
+      </ol>
+    </nav>
+
+    <section class="card" id="s1">
+      <h2>1. 一句话结论</h2>
+      <p class="lead">MiX 的核心是格式翻转：MX / NVFP4 是「一个共享指数 + 每元素尾数」，MiX 是「每元素 3 bit 相对指数 Δe + 整块（或 8 元素子组）共享的 3 bit 尾数」。共享尾数可以从点积里提出来，PE 里每元素只剩一次对权重尾数的右移，再接整数加法树，最后每块只做一次标量乘。作者据此做了一个无乘法器的输出固定（OS）脉动阵列，并把 MiX/MX 量化器做成单周期硬件。</p>
+      <div class="kpi">
+        <div>
+          <div class="n">+25% / +15%</div>
+          <div class="k">MiX-INT4g16 PE 面积效率 / 功率效率，相对 NVFP4（9.1 vs 7.3 TOPS/mm²，16.1 vs 14.0 TOPS/W）；28nm 综合、同吞吐 512 MAC/cycle，只算计算单元</div>
+        </div>
+        <div>
+          <div class="n">2.3–4.5× / 1.4–2.9×</div>
+          <div class="k">摘要：相对 Focus 的加速 / 能耗下降；正文给的是 LLaVA-OneVision-7B 与 MiniCPM-V-2.6、六个基准、等面积下的周期模型结果</div>
+        </div>
+        <div>
+          <div class="n">23.9% vs 38–45%</div>
+          <div class="k">Qwen2-VL-7B 第 27 层 Key 矩阵、B=32 的下溢（「死区」）比例：MiX 23.9%，MXINT4 44.8%，MXFP4 38.4%，NVFP4 38.3%</div>
+        </div>
+        <div>
+          <div class="n">69.3 vs 69.7</div>
+          <div class="k">Qwen2-VL-7B 六基准平均精度：MiX-INT4g16 vs NVFP4（INT8 不是这里的对照）；MiniCPM-V 高 1.9、LLaVA-OV 高 0.6 个点</div>
+        </div>
+      </div>
+      <div class="callout warn">摘要「25% 面积效率提升」指的是 PE 级、只含计算单元的综合结果（Table VI），不含 SRAM 和量化器；整系统里 704 KB SRAM 占总面积大头、总功耗 56.9%。「2.3–4.5× 加速」是和 Focus 在自建模型上的对比，不是硅上实测。</div>
+    </section>
+
+    <section class="card" id="s2">
+      <h2>2. 问题：微缩放塌陷</h2>
+      <p>边缘部署 7–8B 级 VLM，decode 阶段既要反复读权重，又要读由数千视觉 token 撑大的 KV cache。只量化权重（W4A16）解决不了 KV 和激活的容量，PE 还得保留 16 位逻辑。因此作者要求端到端（权重 + 激活 + 注意力 BMM + 视觉编码器 + 投影层）全量化的数据通路。</p>
+      <p>难点是视觉与文本 token 分布差异巨大。Qwen2-VL-7B 在 OCRBench 样例上，视觉 token 平均幅度 0.312、文本 token 0.0091，文中算作约 34× 的动态范围差；视觉 token 99 分位 2.07，文本 0.061。Q/K 还有跨全部 token 的通道级离群值，V 则有集中在前几个 token 的行级尖峰。</p>
+      <div class="grid-3">
+        <div class="tile">
+          <h4>MX / NVFP4：指数被劫持</h4>
+          <p>块内共享一个指数，一个巨大离群值把其他元素压到下溢，文中称 microscaling collapse。NVFP4 用 B=16 和两级缩放缓解，但仍有 38.3% 下溢，且需要 FP32 张量级缩放。</p>
+        </div>
+        <div class="tile">
+          <h4>MXFP4+ / AMXFP4：精度补上了，PE 变大</h4>
+          <p>前者把块内最大值的指数位挪作扩展尾数，后者用两个非对称 FP8 缩放。文中称 AMXFP4 的 PE 约大一倍。</p>
+        </div>
+        <div class="tile">
+          <h4>MicroScopiQ 等：靠不规则数据流</h4>
+          <p>从不重要元素借 bit，依赖多精度整数 PE 和专用片上网络收集离群值，硅面积代价高。</p>
+        </div>
+      </div>
+      <p>此外，现有 VLM PTQ（MBQ、TLQ）只量化线性层，视觉编码器、投影层和注意力 BMM 仍保持 FP16；而 Focus 这类加速器靠剪视觉 token，权重 FP16 的访存墙没动。</p>
+    </section>
+
+    <section class="card" id="s3">
+      <h2>3. MiX 格式：把指数私有化</h2>
+      <p>MX 的还原式是 <code>x_i = 2^E_block × m_i</code>。MiX 改成 <code>x̂_i = (−1)^s_i × (1.m_shared)₂ × 2^(Emax − Δe_i)</code>：元素只存符号和 3 bit 的相对指数 Δe（E3M0），块里存 4 bit 最大指数 Emax 和 3 bit 共享尾数；Δe 的 7 编码零。</p>
+      <table>
+        <thead><tr><th>变体</th><th>块结构</th><th>有效位宽</th><th>要点</th></tr></thead>
+        <tbody>
+          <tr><td>MiX-4.25b（Type 1）</td><td>B=32，一个 Emax + 一个 3 bit 共享尾数，另补 1 bit 凑满 8 bit 元数据</td><td>(8+128)/32 = 4.25 bit</td><td>比 NVFP4 少 1/4 bit，无张量级 FP32 缩放</td></tr>
+          <tr><td>MiX-4.5b（Type 2）</td><td>B=32，一个 4 bit Emax + 4 个 8 元素子组，各带 3 bit 共享尾数</td><td>144/32 = 4.5 bit</td><td>与 NVFP4 位宽相同；用子组把尾数共享范围缩小</td></tr>
+        </tbody>
+      </table>
+      <ul>
+        <li>共享尾数直接取块内最大值的尾数；作者称它在均值、加权、MSE 几种备选里精度最好，同时硬件最简单。</li>
+        <li>因为尾数固定，朴素地按对数差取 Δe 会增加噪声，所以对 Δe 在 ±1 邻域内做「指数微调」，选重构误差最小的。</li>
+        <li>非对称零编码：回收 −0 的编码，使正数 Δe 最大到 7、负数到 6。</li>
+        <li>MiX 与 MX 权重搭配成 MiX-MX 双格式：MiX-INT4 = MiX-4.25b × MXINT4，MiX-FP4 = MiX-4.25b × MXFP4；g16 版本是 MiX-4.5b × 对应 g16 的 MX 格式。</li>
+      </ul>
+      <p>块内 SQNR 曲线（Qwen2-VL-7B 第 22 层隐藏态，每点一个 32 元素块）显示：块内最大/平均比低于 4.5 时各格式 16–21 dB 相近；超过后 MXINT4 掉到约 12 dB、MXFP4 约 14.5 dB、NVFP4 平台在约 21 dB，MiX 随比值上升，超过 8 后优于所有基线，比值约 18 时约 28 dB。MXINT4/MXFP4 在比值约 13 之后的回升被作者解释为功率加权指标的假象。</p>
+    </section>
+
+    <section class="card" id="s4">
+      <h2>4. MiX-MX 点积：乘法变移位</h2>
+      <p>设激活块为 MiX、权重块为 MX。块点积里每项是 <code>m_w,i × 2^(−Δe_x,i)</code>，即「权重尾数右移激活的相对指数」，共享尾数 <code>(1.m_shared)</code> 与全局指数 <code>Emax + E_w</code> 可以提到求和外面。于是一个块的计算变成三步：</p>
+      <ol>
+        <li>移位：权重尾数按每元素 Δe 右移；</li>
+        <li>累加：整数加法树把 32 个移位结果求和；</li>
+        <li>缩放：整块只做一次乘共享尾数，并把指数相加后进 FP32 累加器。</li>
+      </ol>
+      <p>这样每个元素对的乘法被消除，MiX-4.5b 则把 32 路加法树拆成 4 棵 8 路子树，各乘各的子组尾数再合并；MiX × MXFP 的变体在移位前加一个 3 bit 加法器，把 FP4 指数与 Δe 相加。</p>
+    </section>
+
+    <section class="card" id="s5">
+      <h2>5. 加速器与输出量化器</h2>
+      <ul>
+        <li><strong>阵列：</strong>输出固定（OS）的 2D 脉动阵列，每个 PE 每周期吞入一整个量化块（32 个 MiX 元素 + 32 个 MX 元素）；权重缓冲叫 MX Memory，激活缓冲叫 MiX Memory；输出经累加器内存再进 MiX/MX 量化器或 SFU，写回 DRAM。PE 内部有 19 bit 尾数位宽的 FP 累加通路。</li>
+        <li><strong>融合量化器：</strong>单周期，比较器树取块内最大值、共享前端抽取符号/指数/4 bit 尾数；MiX 路径做进位舍入（尾数溢出时进位到指数）、指数微调（把 ±1 搜索化为与 0.5 阈值的比较，输出 +1/−1/0）和非对称零编码；MX 路径做并行减法移位。与 Algorithm 1 的软件逻辑一一对应。</li>
+        <li><strong>K 平滑：</strong>Qwen2-VL 上初测发现所有 sub-8-bit 格式在 Key 矩阵上崩溃（NVFP4 在 ChartQA 只有 29.28%，MXFP4g16 为 0.0%），原因是 K 的通道级偏置。作者采用 SageAttention 的无训练 K-smoothing（K 减 token 均值，softmax 不变），并改为 prefill 一次算好、decode 期间冻结的「静态 K 均值」，避免每步重读重量化 Key cache。Table III 称静态与动态均值在两个模型四种格式上平均差小于 1 个点。K-Smoother 面积 6258 µm²、1.8 mW，对所有格式通用。</li>
+      </ul>
+    </section>
+
+    <section class="card" id="s6">
+      <h2>6. 评测设置与口径</h2>
+      <table>
+        <thead><tr><th>项目</th><th>设置</th></tr></thead>
+        <tbody>
+          <tr><td>模型</td><td>Qwen2-VL-7B、LLaVA-OneVision-7B、MiniCPM-V-2.6（8B）；规模扫描用 Qwen2.5-VL 3B/7B/32B/72B；另测 4 个纯文本 LLM</td></tr>
+          <tr><td>基准</td><td>MMMU、OCRBench、TextVQA、ChartQA、VizWiz、SEED-Bench-2+（六个）</td></tr>
+          <tr><td>格式基线</td><td>MXINT4、MXFP4、NVFP4，并补 g16 版本；MXFP4+、AMXFP4；INT8；FP16</td></tr>
+          <tr><td>算法基线</td><td>MBQ、TLQ（只量化 LLM 骨干）</td></tr>
+          <tr><td>硬件实现</td><td>SystemVerilog RTL，Synopsys DC 综合，TSMC 28HPC、500 MHz；功耗用 SAIF 标注的仿真；同吞吐 512 MAC/cycle（4×4 阵列、32 路 PE），FP16 基线保留 32×32 MAC 阵列并归一到 512 MAC</td></tr>
+          <tr><td>系统仿真</td><td>自建周期模型：延迟与能耗参数来自 RTL 综合报告；288 KB 激活 SRAM + 288 KB 权重 SRAM + 128 KB 累加器；SRAM 面积/能耗来自 ARM memory compiler；片外为 LPDDR5X，用 Ramulator 建模；每个格式按 PE 面积比例分配 PE 数的「等面积」口径</td></tr>
+          <tr><td>Focus 对照</td><td>调用 Focus 官方仿真器，叠加到作者实现的 FP16 脉动基线上；MMMU 对 Focus 只含单图子集</td></tr>
+        </tbody>
+      </table>
+      <div class="callout navy">所有 PPA 为综合结果，没有流片、布局布线或板级实测；端到端加速/能耗是周期级解析仿真。</div>
+    </section>
+
+    <section class="card" id="s7">
+      <h2>7. 精度结果</h2>
+      <ul>
+        <li><strong>端到端全量化：</strong>MiX-INT5 在 Qwen2-VL / MiniCPM-V / LLaVA-OV 上平均 70.8% / 67.9% / 62.4%；MBQ、TLQ 在 Qwen2-VL 上约 60–61.5%，但它们只量化骨干。</li>
+        <li><strong>同位宽对 MX：</strong>MiX-INT4g16 比 MXINT4g16 高 2.1（Qwen2-VL）、1.2（MiniCPM-V）、1.6（LLaVA-OV）个点；MiX-FP4 对 MXFP4 在各档位也都更好。</li>
+        <li><strong>对 NVFP4：</strong>MiX-INT4g16 在 Qwen2-VL 为 69.3 vs 69.7，在 MiniCPM-V 高 1.9，在 LLaVA-OV 高 0.6。与 MXFP4+、AMXFP4 的 4.5b 档差距约 1 个点，但 PE 更小。</li>
+        <li><strong>MXFP4 反常：</strong>vanilla MXFP4 比 MXINT4 差，作者追到 OCP 规范里 floor 取共享指数，使 E2M1 最大值 6.0 附近的 [6,8) 区间不可表示，约 40% 的块最大元素被截断；改 ceil 后 ChartQA 最多 +10.9 个点，MiX 在此基础上仍额外领先最多 3.3 个点。文中所有 MXFP4 数字均用 ceil 修正版，对照时要注意。</li>
+        <li><strong>规模：</strong>Qwen2.5-VL 3B→72B（MMMU、OCRBench、SEED2+），MiX-INT4g16 与 FP16 的差距 8.0 / 4.1 / 2.4 / 2.3 个点；7B/32B/72B 分别领先 NVFP4 0.2 / 1.0 / 2.4，3B 落后。</li>
+        <li><strong>纯文本 LLM：</strong>弱于在 VLM 上的表现，在 Mistral 和 Qwen2.5 的推理任务上落后 NVFP4 1.3–1.7 个点，ARC-Challenge 落后 3–4 个点，WinoGrande 上 Llama-3.1-8B 领先最多 3.8 个点。</li>
+        <li><strong>Focus 的精度代价：</strong>默认剪枝配置在文字密集任务上删约 96% 视觉信号，ChartQA 掉 21–40 个点，OCRBench 掉 28–40 个点，MiniCPM-V 六任务平均 53.2%，比 FP16 低 16.2 个点。</li>
+      </ul>
+    </section>
+
+    <section class="card" id="s8">
+      <h2>8. PPA 与端到端结果</h2>
+      <h3>PE 级（Table VI，28nm、500 MHz、同吞吐、仅计算单元）</h3>
+      <table>
+        <thead><tr><th>格式</th><th>面积 µm²</th><th>功耗 mW</th><th>TOPS/mm²</th><th>TOPS/W</th></tr></thead>
+        <tbody>
+          <tr><td>FP16 基线</td><td>734236</td><td>275.8</td><td>0.7</td><td>1.9</td></tr>
+          <tr><td>INT8 基线</td><td>95843</td><td>61.4</td><td>5.3</td><td>8.3</td></tr>
+          <tr><td>MXINT4g16</td><td>56668</td><td>34.2</td><td>9.0</td><td>15.0</td></tr>
+          <tr><td>NVFP4</td><td>70391</td><td>36.5</td><td>7.3</td><td>14.0</td></tr>
+          <tr><td>MXFP4+</td><td>58394</td><td>32.5</td><td>8.8</td><td>15.8</td></tr>
+          <tr><td>AMXFP4</td><td>115380</td><td>47.7</td><td>4.4</td><td>10.7</td></tr>
+          <tr><td>MiX-INT4g16</td><td>56125</td><td>31.8</td><td>9.1</td><td>16.1</td></tr>
+          <tr><td>MiX-FP4g16</td><td>65458</td><td>37.1</td><td>7.8</td><td>13.8</td></tr>
+          <tr><td>MXINT4（4.25b 档）</td><td>47336</td><td>28.4</td><td>10.8</td><td>18.0</td></tr>
+          <tr><td>MiX-INT4（4.25b 档）</td><td>46407</td><td>26.8</td><td>11.0</td><td>19.1</td></tr>
+          <tr><td>MiX-FP4（4.25b 档）</td><td>51998</td><td>28.5</td><td>9.8</td><td>18.0</td></tr>
+        </tbody>
+      </table>
+      <p>结论：MiX-INT4g16 与 MXINT4g16 面积相当，比 NVFP4 面积效率高 25%、功率效率高 15%；4.25b 档 MiX 相对 MX 的开销最多约 4%（MiX-FP4 面积效率低 3.9%，换来 +1.5 个点精度）。加速器面积细项：1024-MAC 阵列 130118 µm²、40.4 mW；双格式量化器 2540 µm²（阵列面积的 1.9%）、0.795 mW；704 KB SRAM 占总功耗 56.9%。</p>
+      <h3>系统级（周期模型，等面积，LLaVA-OV-7B 与 MiniCPM-V-2.6，六基准）</h3>
+      <ul>
+        <li>短生成（1–2 token，计算受限）：MiX-INT4g16 最高相对 FP16 13.1×，MiX-INT4 为 15.8×（LLaVA-OV）。</li>
+        <li>MMMU 跑到 128 token（访存受限）：所有 4-bit 格式收敛到约 3.8× 的数据搬运上限。</li>
+        <li>六基准几何平均：MiX-INT4g16 在 LLaVA-OV 9.77×、MiniCPM-V 8.09×；NVFP4 8.40× / 7.55×，MXFP4+ 9.51× / 8.04×，AMXFP4 5.85× / 5.43×；MiX-INT4 为 11.29× / 8.72×。计算受限的短生成里，MiX-INT4g16 的 6.36× 反而低于 INT8 的 7.66×。</li>
+        <li>能耗：MiX-INT4g16 约为 FP16 的 0.160×（LLaVA-OV）/ 0.188×（MiniCPM-V）；MiX-INT4 为 0.152× / 0.178×，即相对 FP16 约 5.6–6.6× 下降。DRAM 流量占主导，4-bit 格式本来就把访存能耗降 5.3–6.3×。</li>
+        <li>Focus：LLaVA-OV（729 视觉 token）平均 4.32× 加速、0.232× 归一能耗；MiniCPM-V-2.6（Q-former 压到 64 token）只有 1.94×、0.515×，比 INT8 还差。MiX 与 token 数无关，两个模型都在 8–11×。</li>
+        <li>Pareto：PE 综合指标 TOPS/mm²×TOPS/W 上，MiX-INT4g16 为 147（精度 65.5%），NVFP4 为 102（65.3%）；MiX-INT4 为 211，约为 NVFP4 的 2.1×。</li>
+      </ul>
+    </section>
+
+    <section class="card" id="s9">
+      <h2>9. 局限与落地可行性</h2>
+      <p><strong>口径上要收紧：</strong>所有硬件数字是综合 + 周期模型；「2.3–4.5×」是对 Focus、等面积、自建基线的比较，并且 Focus 的加速建立在默认剪枝配置上；对 INT8 的加速甚至在计算受限的短生成里反而更低。MiX-INT4g16 对 NVFP4 的优势是 PE 面积/功耗，不是端到端能耗，因为 DRAM 能耗掩盖了 PE 差异。</p>
+      <p><strong>可迁移性：</strong>格式很适合自研 NPU：只需要桶形移位器、整数加法树和一个标量乘法器，不需要 FP 乘法器或两级缩放；量化器逻辑也已有 RTL。但它依赖「激活用 MiX、权重用 MX」的非对称组合，也依赖 K 平滑；没有 MiX 原生指令的现有 GPU/NPU 上，MiX 只能做软件模拟或仿真精度，拿不到文中的面积收益。</p>
+      <p><strong>风险点：</strong>(1) 纯文本 LLM 上不如 NVFP4，说明它是针对 VLM 离群值拓扑调的；(2) 3B 规模下落后 NVFP4；(3) 静态 K 均值是在 prefill 估计、decode 冻结，长对话里 K 偏置漂移的影响文中只给了小于 1 个点的平均差；(4) 评测只覆盖 7–8B 的 VLM 和六个基准，没有 prefill/decode 分阶段的真实服务测量，没有布局布线后的时序/功耗；(5) 与 MXFP4 比较使用了作者修正的 ceil 版本，复现要对齐。</p>
+      <p><strong>复现成本：</strong>精度部分需要 48 GB 的 RTX A6000（至多 14B）或 180 GB B200（32B/72B）；artifact 估计主扫描约 8×A6000 一周，72B 还需约 500 GB 系统内存。硬件部分需要 Synopsys DC/VCS 与 28nm 库；解析模型只需 CPU。</p>
+    </section>
+
+    <section class="card" id="s10">
+      <h2>10. 与仓库已有笔记的关系</h2>
+      <ul>
+        <li>与 <code>arch/AMMA_论文分析.html</code>、<code>arch/BitAccurateMMA_论文分析.html</code> 互补：它们分析矩阵乘加单元的数值行为；MiX 是新的块数据格式与对应无乘法器 PE，面向 VLM 边缘加速。</li>
+        <li>与 Voxel、ATLAS（3D-DRAM LLM 加速器）、TOM、8 栈近存不同：MiX 在片上 28nm 脉动阵列上做格式改造，并不改变存储组织。</li>
+        <li>和 llm inference 目录里的 KV 量化/推理系统笔记不重叠：这里的贡献是硬件数据通路和格式，而不是服务系统。</li>
+      </ul>
+    </section>
+
+    <section class="card" id="s11">
+      <h2>11. 数字速查</h2>
+      <table>
+        <thead><tr><th>数字</th><th>含义</th><th>不要读成</th></tr></thead>
+        <tbody>
+          <tr><td>25% / 15%</td><td>MiX-INT4g16 相对 NVFP4 的 PE 面积效率 / 功率效率（9.1 vs 7.3，16.1 vs 14.0）；28nm 综合，同吞吐，仅计算单元</td><td>整颗加速器或端到端能耗提升</td></tr>
+          <tr><td>2.3–4.5× / 1.4–2.9×</td><td>相对 Focus 的平均加速 / 能耗下降（摘要）；两个模型、六基准、自建周期模型、等面积</td><td>硅上实测，或对 INT8/NVFP4 的比值</td></tr>
+          <tr><td>9.77× / 8.09×</td><td>MiX-INT4g16 相对 FP16 的六基准几何平均加速（LLaVA-OV / MiniCPM-V）</td><td>相对 NVFP4（NVFP4 为 8.40× / 7.55×）</td></tr>
+          <tr><td>13.1× / 15.8×</td><td>短生成基准上 MiX-INT4g16 / MiX-INT4 相对 FP16 的最高加速（LLaVA-OV）</td><td>平均值；MMMU 长生成约 3.8×</td></tr>
+          <tr><td>0.160× / 0.188×</td><td>MiX-INT4g16 相对 FP16 的归一能耗（LLaVA-OV / MiniCPM-V）</td><td>PE 能耗；DRAM 占主导</td></tr>
+          <tr><td>69.3 vs 69.7</td><td>Qwen2-VL-7B 六基准平均，MiX-INT4g16 vs NVFP4</td><td>在所有模型和任务上都不输；纯文本 LLM 上落后 1.3–1.7 点</td></tr>
+          <tr><td>23.9% / 44.8% / 38.4% / 38.3%</td><td>Qwen2-VL-7B 第 27 层 Key 矩阵 B=32 下溢比例：MiX / MXINT4 / MXFP4 / NVFP4</td><td>整个模型或所有层的比例</td></tr>
+          <tr><td>29.28% / 0.0%</td><td>未做 K 平滑时 Qwen2-VL 的 ChartQA 精度：NVFP4 / MXFP4g16</td><td>最终结果；加 K 平滑后恢复</td></tr>
+          <tr><td>1.9% / 2540 µm²</td><td>双格式量化器相对阵列的面积占比 / 面积</td><td>含 K-Smoother（6258 µm²）和 SRAM</td></tr>
+          <tr><td>4.25 / 4.5 bit</td><td>MiX-4.25b 与 MiX-4.5b 的有效位宽；NVFP4 为 4.5 bit</td><td>不含 NVFP4 的 FP32 张量级缩放</td></tr>
+          <tr><td>8.0 / 4.1 / 2.4 / 2.3 点</td><td>Qwen2.5-VL 3B / 7B / 32B / 72B 上 MiX-INT4g16 与 FP16 的差距</td><td>六基准平均；只测了 MMMU、OCRBench、SEED2+</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <footer>
+      笔记对应 arXiv:2609.19683v2，MICRO 2026 录用。分析仓库路径：<code>arch/MiX_论文分析.html</code>。与已有 AMMA、Bit-Accurate MMA、ATLAS、Voxel 笔记互补，不重复。只上传分析文档，不上传论文 PDF。
+    </footer>
+  </div>
+</body>
+</html>
