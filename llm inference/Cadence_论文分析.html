@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cadence 论文分析 | 用逐步控制器管住投机解码的外部性</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    .num { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.DC · 2026-12-02</span>
+      <span class="badge">arXiv:2612.04294v1</span>
+      <span class="badge">投机解码 · 批量服务 · SGLang</span>
+      <span class="badge ok">Stanford × NVIDIA</span>
+      <span class="badge warn">主结果是 decode-only；论文未给出代码仓库</span>
+    </div>
+    <h1>Cadence：把批量投机的共享代价收成一步允许时延</h1>
+    <p class="subtitle">Cadence: Regulating the Speculation Externality in LLM Serving</p>
+    <p class="meta">
+      <strong>作者：</strong>Swapnil Gandhi（Stanford University）、Christos Kozyrakis（Stanford University &amp; NVIDIA）。<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2612.04294" target="_blank" rel="noopener">arXiv:2612.04294</a>
+      · <a href="https://arxiv.org/html/2612.04294v1" target="_blank" rel="noopener">HTML</a>
+      · <a href="https://arxiv.org/pdf/2612.04294" target="_blank" rel="noopener">PDF</a><br />
+      本文是阅读笔记，不是译文。图是根据论文结构重画的示意，不是原文插图。论文正文没有给出代码仓库。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：吞吐上升，一部分请求却更慢</a></li>
+      <li><a href="#s3">外部性怎么量</a></li>
+      <li><a href="#s4">做法：上限收成允许步时延</a></li>
+      <li><a href="#s5">谁的草稿填进这一步</a></li>
+      <li><a href="#s6">实验怎么做的</a></li>
+      <li><a href="#s7">结果怎么读</a></li>
+      <li><a href="#s8">和已有笔记、相关工作的关系</a></li>
+      <li><a href="#s9">落地可行性</a></li>
+      <li><a href="#s10">局限与读后判断</a></li>
+      <li><a href="#s11">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">连续批处理里，一个 decode step 推进批里的每一个请求。投机解码让这一步比「每请求只出一个 token」的自回归（AR）步更长：多出来的时间人人都等，草稿被接受的收益却只归那个请求。论文把这份共享成本叫 speculation externality。SGLang 默认 SD（SGL-SD：每请求草拟 3 个 token 并全部验证）在 112 个请求的一步里，吞吐比关掉草稿的 AR 解码高 13%，同时 29/112（26%）的请求比 AR 更慢，最慢的只有 AR 速度的 0.60 倍。Cadence 是起草之前跑一次的控制器。因为每一步至少给每个请求一个 token，一步最多能加到任何人延迟上的量，就是这一步比一个 AR step 多出来的时延，起草前就知道。于是「每个请求相对 AR step 的延迟上限」收成一个允许步时延，由离上限最近的请求决定。有余量时，投机步要么不验证草稿，要么每个请求都验证自己的第一个；剩下的名额用一条全体共用的离线接受曲线填满，再跑效用最高的那一档预算。高负载（平均 33.8 请求/秒，突发到 67.7）下，相对 AR 吞吐 1.30 倍，相对 SGL-SD 1.26 倍，回退率从 31.4% 降到 0.53%，没有请求越过延迟上限。</p>
+    <div class="kpi">
+      <div><div class="n">+13% / 26%</div><div class="k">112 请求一步：SGL-SD 相对 AR 的吞吐，以及比 AR 更慢的请求占比（29/112，最慢 0.60×）</div></div>
+      <div><div class="n">1.30× / 1.26×</div><div class="k">轨迹高负载：Cadence 吞吐相对 SGL-AR / SGL-SD。回退率 31.4% → 0.53%</div></div>
+      <div><div class="n">0</div><div class="k">同一高负载下越过 ε=0.25 延迟上限的请求。SGL-SD 是 2.25%。最差减速 2.08 → 1.21</div></div>
+      <div><div class="n">1.04×</div><div class="k">同机还做 prefill 时，整段轨迹上相对 SGL-AR 的吞吐。prefill 约占 GPU 时间的 73%</div></div>
+    </div>
+    <div class="callout warn">摘要里的 1.30× 和 1.26× 只计 decode step，而且高负载的突发会把 112 的批填满。把 prefill 放回同一张卡之后，Cadence 相对 SGL-AR 只剩 1.04×，SGL-SD 是 1.01×。平均 690 token 的提示 prefill 要 71 ms；满批时 prefill 占每个请求 GPU 时间的 73%，这台机器的服务容量降到 10.3 请求/秒。另外，回退（比关掉草稿的 AR 解码更慢）和「越过延迟上限」是两件不同的事：上限比的是带 catch-up 的 AR step，回退比的是草稿关掉的 AR 解码。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：单请求几乎免费，一批人就不再免费</h2>
+    <p>投机解码用小草稿模型先提出若干 token，目标模型一次前向验证，拒绝采样留下被接受的，再由目标模型多采样一个 bonus token。请求单独跑时，GPU 还有空闲算力，一次验证好几个草稿和出一个 token 差不多久。连续批处理把这件事放进共享服务器：批里每个请求在同一步前进。AR 步给每个请求恰好一个 token。投机步先让每个请求草拟到这一步的深度，再让目标模型一次验证整批的草稿。</p>
+    <p>批一大、空闲算力用完之后，每多验证一个草稿，都可能把验证阶段拉长，拉长的是所有人的等待。草稿被接受的请求一步出好几个 token；草稿全被拒绝的请求只拿到 AR 步本来就会给的那一个 token，却把起草和验证两段都等完。论文把「这一步比一个 AR step 多出来的时延」定义为投机外部性：批里每个人都承担，不管自己的草稿有没有被接受。成本是社会化的，收益是私有的。</p>
+    <p>吞吐把这件事掩盖了，因为它数 token，不数 token 是谁的。请求只有在自己被接受的草稿足以抵上这一步多出来的时延时才赚到；否则它回退，比关掉草稿的 AR 解码更慢。关掉 SD 会把收益一起丢掉。固定的验证 token 上限又得对着运行时、请求混合和 batch 重调，而 batch 随负载移动。就算是把吞吐做到最大的分配，也会让最不容易被接受的请求空等两段。D-cut、DSpark 按草稿置信度排序，AdaServe 按离 deadline 有多远来填一个验证预算。它们都没有给「这一步让每个请求相对 AR 多等了多久」加上界。</p>
+    <div class="fig">
+      <svg viewBox="0 0 920 168" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="同一 decode step 里，多出来的时延由全批承担，接受收益只归自己">
+        <text x="20" y="24" font-size="13" font-family="Segoe UI, sans-serif" fill="#57534e">一个 decode step，批里的请求锁步前进</text>
+        <rect x="20" y="44" width="250" height="78" rx="6" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="145" y="74" text-anchor="middle" font-size="14" font-family="Segoe UI, sans-serif" font-weight="700">AR step</text>
+        <text x="145" y="96" text-anchor="middle" font-size="12" font-family="Segoe UI, sans-serif" fill="#57534e">每人 1 个 token</text>
+        <rect x="300" y="44" width="200" height="78" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="400" y="74" text-anchor="middle" font-size="14" font-family="Segoe UI, sans-serif" font-weight="700">起草</text>
+        <text x="400" y="96" text-anchor="middle" font-size="12" font-family="Segoe UI, sans-serif" fill="#57534e">深度对全批相同</text>
+        <rect x="520" y="44" width="220" height="78" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="630" y="74" text-anchor="middle" font-size="14" font-family="Segoe UI, sans-serif" font-weight="700">验证 K 个 token</text>
+        <text x="630" y="96" text-anchor="middle" font-size="12" font-family="Segoe UI, sans-serif" fill="#57534e">接受只记在自己账上</text>
+        <text x="460" y="150" text-anchor="middle" font-size="12" font-family="Segoe UI, sans-serif" fill="#57534e">外部性 = 整步时延 − AR step 时延。旁观者也要等完。</text>
+      </svg>
+      <p class="figcap">示意按第 2 节重画。AR step 仍跑草稿的 catch-up（SGLang 里的 draft-extend），所以它比「草稿关掉」的 AR 解码更慢：满批 112 时是 1.14 倍（32.9 ms 对 28.8 ms）。</p>
+    </div>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 外部性怎么量</h2>
+    <p>主配置是 Qwen3-32B、BF16、它的 EAGLE-3 草稿、一张 H200、SGLang，batch 最多 112，贪心链式起草。一步的验证批大小是 <i>K</i> = <i>B</i> + Σ ℓ<sub><i>r</i></sub>：每个请求先算上「上一个已生成 token」，再加上这一步真正拿去验证的前 ℓ<sub><i>r</i></sub> 个草稿。步时延 <i>L</i>(<i>B</i>, ℓ<sub>max</sub>, <i>K</i>) 含 catch-up。AR step 是 <i>L</i><sub>AR</sub>(<i>B</i>) = <i>L</i>(<i>B</i>, 0, <i>B</i>)。离线在 batch、深度和 <i>K</i> 上量出来的表就是 latency profile。</p>
+    <p>图 1a：每个请求都验证完整草稿时，batch 32 的加速是 1.4–2.1 倍，随深度变化；批变大后增益缩小，最好的深度从 3 降到 1；batch 64、深度 7 已经慢于 AR 解码。验证时延在平坦段里几乎不随多一个 token 变，跨过 kernel tile 边界时会突然跳一截，论文叫 latency cliff。默认模式下，膝点大约在 163 个已验证 token 之后，再加 token 就会拉长这一步。确定性推理模式下，悬崖紧挨着 128 的整数倍。</p>
+    <p>旁观者实验把这件事单独拿出来。48 个请求、BF16、确定性模式、人人草拟到深度 7，只有 <i>K</i> 不同。11 个请求验证全部 7 个草稿、其余 37 个一个都不验证时 <i>K</i>=125。再让一个请求也验证它的 7 个，<i>K</i> 到 132，跨过 129 处的悬崖。一个在两种情况下都不验证任何草稿的旁观者，生成 8 个 token 的时间中位数多了 31.9 ms。两个对照：改成 23 个验证请求时，同样多加一个请求只把 <i>K</i> 从 209 推到 216，不跨悬崖，旁观者的时间变化不到 1 ms；把每次验证都垫到 384 个 token，两种情形的目标模型工作量对齐，差距也收到 1 ms 以内。多出来的时间来自更大的验证。</p>
+    <h3>接受率差得很开，所以均值吞吐会骗人</h3>
+    <p>请求 <i>r</i> 一步生成 <i>A<sub>r</sub></i> 个 token，1 ≤ <i>A<sub>r</sub></i> ≤ 1+ℓ<sub><i>r</i></sub>，叫接受长度。深度 7、人人验证完整草稿时，评估混合里 112 个请求的平均接受长度从 1.38 到 4.80，中位数 2.67。轨迹上深度 7 的请求平均接受长度是 2.78；饱和负载下请求之间的变异系数是 0.24。相对步时延 θ = <i>L</i> / <i>L</i><sub>AR</sub>。请求赚到，当且仅当 <i>A<sub>r</sub></i> &gt; θ。</p>
+    <p>SGL-SD（深度 3、三个草稿全验证）下，请求开始回退的平均接受长度随批变大：batch 32 是 1.22，batch 64 是 1.66，batch 112 是 2.31。batch 32 时每个请求都快于 AR；batch 64 吞吐是 AR 的 1.59 倍，但有一个请求回退；batch 112 吞吐仍高 13%，29 个请求（26%）回退。把吞吐做到最大的分配在 batch 112 只草拟到深度 1，给 112 个请求验证 110 个草稿：吞吐比 AR 高 33%，没分到草稿的那两个请求以 AR 速度的 0.74 倍回退。论文把「用批的平均吞吐来判断该不该投机」叫 throughput trap，用语和分支并行服务里的 PACE 对齐。</p>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 做法：延迟上限收成一个允许步时延</h2>
+    <p>Cadence 在起草之前做两个决定：这一步允许多长，以及这长度里填谁的草稿。步时延只通过深度和 <i>K</i> 依赖于分配，所以一个 verification budget（一个深度配一个 <i>K</i>）就定了 profile 里的时延。计划一旦定下，草稿跑到那个深度之后，起草时间已经花掉，这一步不能再退回 AR step。</p>
+    <p>每个请求有一本延迟账。一步实测时延 <i>L</i><sup>meas</sup>、生成 <i>A<sub>r</sub></i> 个 token 之后：</p>
+    <p style="text-align:center"><i>H<sub>r</sub></i> ← <i>H<sub>r</sub></i> + <i>L</i><sup>meas</sup> − <i>A<sub>r</sub></i> <i>L</i><sub>AR</sub>(<i>B</i>)，&nbsp; <i>T</i><sup>AR</sup><sub><i>r</i></sub> ← <i>T</i><sup>AR</sup><sub><i>r</i></sub> + <i>A<sub>r</sub></i> <i>L</i><sub>AR</sub>(<i>B</i>)</p>
+    <p><i>H<sub>r</sub></i> 是相对 AR step 已经亏掉的时间。上限是 <i>H<sub>r</sub></i> ≤ ε <i>T</i><sup>AR</sup><sub><i>r</i></sub> + β：容忍度 ε 乘上「同样这些 token 用 AR step 要多久」，再加一个固定的到达津贴 β（毫秒）。slack <i>R<sub>r</sub></i> = ε <i>T</i><sup>AR</sup> + β − <i>H<sub>r</sub></i>，入批时从 β 起算。没有上限的请求是 best effort。因为每步至少出一个 token，一步对 slack 的最坏变化在起草前就有下界，所以控制器只考虑 profile 时延落在允许步时延 τ 里的预算：</p>
+    <p style="text-align:center">τ = (1+ε) <i>L</i><sub>AR</sub>(<i>B</i>) + （slack 最小值为正时）ρ × 最小 slack，否则加上整个最小 slack</p>
+    <p>最小 slack 的那个 capped 请求叫 critical request，由它定 τ。批里没有 capped 请求时 τ 无上界。AR step 永远允许。节奏 ρ ∈ (0, 1] 决定一步能花掉多少正 slack；ρ=1 可以一步花光，下一步就可能被摁回 AR。主实验固定 ρ=0.8。ε=0 时，请求一旦贴上限，可以把整批按在 AR step 上直到它离开。</p>
+    <p>overshoot 是实测时延超出 profile 的部分，小于 0 就记 0。命题 A.2：若没有任何一步的 overshoot 超过「下一步那个 batch 上的 ε <i>L</i><sub>AR</sub>」，则每个 capped 请求的实测解码时间最多超出上限一个 overshoot。评估用的是 overlap scheduling：引擎在读完上一步接受结果之前就发射下一步。这时上一步先按「每人一个 token、profile 时延」入账，真正接受的 token 晚一步才记入。命题 A.4 把界放宽到两个 overshoot，条件也错开一步。满批 112 的 AR step 是 32.9 ms，ε=0.25 时 ε <i>L</i><sub>AR</sub> = 8.2 ms，ε=0.1 时是 3.3 ms。上限比的是请求所见 batch 上的 profile AR step，比的不是关掉草稿的 AR 解码。相对后者，ε=0.25 大约允许 1.43 倍（ε=0.1 为 1.26 倍），β 另计。</p>
+    <div class="callout teal">接受曲线不进入 τ。曲线差，只会浪费投机，打不破上限。控制器读的是 profile、一条离线曲线、每步实测时延和每个请求生成了几个 token，不读模型内部，所以任何链式草稿都能套。请求的 KV 和草稿状态留在同一个 decode 实例上，每个实例跑自己的控制器；prefill–decode 拆开时，控制器在 decode 侧。</div>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 谁的草稿填进这一步</h2>
+    <p>算子给每个请求一个效用 <i>u<sub>r</sub></i> 和一个批目标 <i>W</i>。默认的吞吐效用把 <i>u<sub>r</sub></i> 当成速度、<i>W</i> 当成求和。若每个请求的生存概率 <i>s<sub>r,j</sub></i>（前 <i>j</i> 个草稿全被接受）已知，期望接受长度是这些生存概率的和，期望速度是它除以（步时延 + 裕量 δ）。δ 盖的是计时抖动和主机侧工作，不进入上限。一个草稿 token 的期望收益在吞吐效用下正比于 <i>s<sub>r,j</sub></i>。</p>
+    <p>填预算之前先有一条 all-or-none floor：只要有某个允许预算还容得下「每人一个草稿」，投机步就要么一个草稿都不验证，要么每个请求都验证自己的第一个，从 critical request 开始。没分到草稿的请求每步只出一个 token，相对步时延一旦超过 1+ε 就会一直掉 slack，变成 critical 之后还会把整批的 τ 拉低。优先级权重下，floor 保留顺序，但不再强制全有或全无。生存概率不随位置上升，所以每个请求的效用对投机长度是凹的；命题 A.3 说，在含 floor 的分配里，这样填最大化吞吐或优先级效用。</p>
+    <p>真实生存概率要等验证之后才知道。Cadence 用一条离线接受曲线，全体请求共用，生存概率取曲线的上凹包，因此不随位置上升。吞吐效用下，人人的生存概率相同，填法就变成：先给每人第一个，再给每人第二个，依此类推。平局给 slack 更少的请求。预算之间再比效用，平局取更小的 <i>K</i>，然后更小的深度。</p>
+    <p><code>CandidateK</code> 只保留引擎已经捕获了 CUDA graph 的 <i>K</i>，并且在 profile 的每个平坦段只留最大的那个 <i>K</i>（验证更多不会降低期望接受）。112 个请求、深度 7 时，候选预算从 57 个收到 20 个。因此最优性是在这些候选上的，不是在每一个 <i>K</i> 上。深度 1、3、7 时，一步只排序 784 个草稿 token（每人 7 个）。注册深度在实现里是 0（AR）、1、3、7。贪心链式起草下，更深的草稿不会改掉前面 ℓ<sub><i>r</i></sub> 个 token，多跑的草稿 pass 只是让人多等。</p>
+    <div class="fig">
+      <svg viewBox="0 0 920 150" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="每步：由最小 slack 定允许时延，再在时延内选预算">
+        <rect x="16" y="36" width="200" height="78" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="116" y="68" text-anchor="middle" font-size="13" font-family="Segoe UI, sans-serif" font-weight="700">最小 slack</text>
+        <text x="116" y="90" text-anchor="middle" font-size="12" font-family="Segoe UI, sans-serif" fill="#57534e">定出允许时延 τ</text>
+        <rect x="250" y="36" width="230" height="78" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="365" y="68" text-anchor="middle" font-size="13" font-family="Segoe UI, sans-serif" font-weight="700">允许预算里选效用最高</text>
+        <text x="365" y="90" text-anchor="middle" font-size="12" font-family="Segoe UI, sans-serif" fill="#57534e">先 floor，再按共用曲线填</text>
+        <rect x="514" y="36" width="200" height="78" rx="6" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="614" y="68" text-anchor="middle" font-size="13" font-family="Segoe UI, sans-serif" font-weight="700">跑完记实测时延</text>
+        <text x="614" y="90" text-anchor="middle" font-size="12" font-family="Segoe UI, sans-serif" fill="#57534e">slack 按生成 token 回补</text>
+        <rect x="748" y="48" width="156" height="54" rx="6" fill="#f5f5f4" stroke="#a8a29e"/>
+        <text x="826" y="80" text-anchor="middle" font-size="12" font-family="Segoe UI, sans-serif" fill="#57534e">放不进就 AR step</text>
+        <path d="M216 75 H250" stroke="#1c1917" stroke-width="1.4" marker-end="url(#c)"/>
+        <path d="M480 75 H514" stroke="#1c1917" stroke-width="1.4" marker-end="url(#c)"/>
+        <defs><marker id="c" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0 0 L6 3 L0 6 Z" fill="#1c1917"/></marker></defs>
+      </svg>
+      <p class="figcap">按图 2 和算法 1 重画。主机上做决定：主配置中位数 0.4 ms、p99 1.2 ms，分别是满批 32.9 ms AR step 的 1.2% 和 3.6%。profile 已经含这段时间。</p>
+    </div>
+    <p>SGLang 的实现落在 ragged target-verify 上：把每人要验证的 1+ℓ<sub><i>r</i></sub> 个 token 打进一次变长 FlashAttention-3，<i>K</i> 个 token，并改写 <code>cu_seqlens_q</code>、cache 长度、页表和 KV slot。接受检查按链走，掩码在第 ℓ<sub><i>r</i></sub> 个草稿后停下。CUDA graph 按 token tier 捕获，tier 是 <i>b</i>(1+ℓ<sub>max</sub>)。Spec v2 为每个请求预留「已生成长度 + 两倍最大草稿深度」的 KV，预留不随 <i>K</i> 或 ℓ<sub><i>r</i></sub> 变；被拒绝草稿的 slot 由下一步覆盖，不回收。确定性推理打开时，一份更早的 eager 打包验证（无 CUDA graph、无 overlap）在全部 656 次比较里输出相同。overlap 下，第 <i>t</i>+1 步在读到第 <i>t</i> 步的接受结果之前就计划好：第 <i>t</i> 步先按每人一个 token 入账。</p>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 实验怎么做的</h2>
+    <p>主配置：Qwen3-32B，BF16 权重和 KV，EAGLE-3，一张 H200（141 GB），SGLang，thinking 关掉，无张量并行，贪心，CUDA graph，overlap scheduling，确定性推理关掉。满批 112 大约 23 GB KV，没有请求被抢占。所有策略都跑在带 Cadence 引擎改动的 SGLang 上，差别只在每步验证哪些草稿。</p>
+    <p>到达过程按 Azure LLM Inference Trace 2023 的形态：突发和安静交替，平均大约 8 秒和 10 秒，突发速率是安静的 10 倍。λ = 33.8 请求/秒，定义为 AR step 的容量：满批 112、AR step 32.9 ms、输出平均 100.6 token 时请求完成的速率。低、中、近容量、高负载的平均速率是 0.3λ、0.6λ、0.9λ 和 λ，所以高负载的突发是 2λ = 67.7 请求/秒。轨迹 600 秒，低、高、中各 200 秒。稳态跑 100 秒，饱和稳态用高负载的速率。每个配置 10 个种子，种子固定到达、数据集、提示、输出长度和类别，策略之间按种子配对。稳态在 10 秒预热后计量。区间是种子上的 95% t 区间。</p>
+    <p>负载以相等概率来自聊天（ShareGPT）、摘要（CNN/DailyMail）、数学（GSM8K）、代码编辑（InstructCoder）。提示平均约 700 token，90% 不超过 1,169（聊天 1,780）。输出长度从同一个对数正态抽取，中位数 84、均值 100.6，截断到 16–1,024，因此输出长度和接受率无关。slow class 是深度 7 平均接受长度 1.39 的请求。除非另说，消融和附录 D 用的是主配置上的饱和稳态。</p>
+    <div class="grid-2">
+      <div class="tile"><h4>四个基线</h4><p>SGL-AR 关掉草稿。SGL-SD 深度 3、全部验证，每步 4<i>B</i> 个 token。SGL-SD-D7 深度 7、全部验证，8<i>B</i>。SGL-SD-C320 深度 7，但每步最多验证 320 个 token（含每人上一个已生成 token），先每人第一个再每人第二个。九个上限里 320 在饱和时吞吐最高；224 和 256 差在 0.2% 以内，144 和 448 少 19% 和 11%。</p></div>
+      <div class="tile"><h4>Cadence 的旋钮</h4><p>吞吐效用，一条共用离线曲线，ε=0.25，β=40 ms，ρ=0.8。每步要么 AR，要么深度 1、3、7。ε=0.25 允许 capped 请求比同样 token、同样 batch 的 AR step 慢至多 25%，再加 40 ms。满批下平均至多 41.1 ms/token 加 β，低于 DistServe 给聊天、代码、摘要的 100–200 ms/token。β 大约 1.2 个 AR step，让请求在自己还没挣到 slack 时就能加入投机步。</p></div>
+    </div>
+    <p>吞吐只数「开始时队列里还有人等」的那些步的输出 token，除以这些步的实测时延之和，再相对 SGL-AR。高负载用全部 10 个种子；饱和时丢掉「有策略在不到 5% 的步上看到队列」的那一个种子，用九个。TPOT 默认从 admission（离开队列、加入在跑的批）算到离开，不含排队；表里会标明是否从 arrival 算。回退：减速 &gt; 1，减速是解码时间除以「在它见过的 batch 上用 AR 解码生成同样 token 要多久」。最差减速是一轮里最大的减速，再对轮次平均。越过上限：离开时实测解码时间超过 (1+ε) 倍 AR 时间加 β。没有上限的策略也拿 ε=0.25 来判。</p>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 结果怎么读</h2>
+    <h3>轨迹：高负载才是陷阱出现的地方</h3>
+    <p>低负载（0–200 秒）没有队列。Cadence 和 SGL-SD 一样，每人草拟 3 个、验证 4 个 token（上一个已生成 token 加三个草稿），回退率都是 0.02%。</p>
+    <p>高负载（200–400 秒）突发把批填满。SGL-SD 仍每人验证三个草稿，步时延平均 39.5 ms，Cadence 是 27.9 ms。SGL-SD 吞吐是 SGL-AR 的 1.03 倍，回退 31.4%（对照图 1c 那一步的 +13% 和 26%）。p99 减速 1.57，Cadence 是 0.96。接受率最低的四分之一，p99 TPOT：SGL-SD 50.4 ms，Cadence 29.8 ms，SGL-AR 29.1 ms。接受率最高的四分之一在 Cadence 下也更快：p99 TPOT 22.3 ms，SGL-SD 是 27.3 ms。</p>
+    <p>Cadence 投机得更少：大约每请求每步草拟 2.3 个 token。满批时每步验证 224 个 token（每人上一个已生成 token 加一个草稿），SGL-SD 是 448。任何负载下它都没有跑 AR step。吞吐是 SGL-AR 的 1.30 倍、SGL-SD 的 1.26 倍、SGL-SD-D7 的 2.08 倍、SGL-SD-C320 的 1.14 倍。队列平均 65.8，SGL-SD 183.6，SGL-AR 214.6；SGL-SD-D7 在高负载平均 919，图里没画。回退率 0.53%，SGL-SD-C320 是 14.7%。无回退吞吐（只数没回退的请求的 token）是 SGL-AR 的 1.29 倍、SGL-SD 的 1.80 倍。按种子配对，SGL-AR 的吞吐和无回退吞吐比 Cadence 低 22.96% 和 22.60%，SGL-SD 低 20.94% 和 44.45%，95% 区间都在 1.8 个百分点以内。越过上限的比例从 2.25% 到 0，十轮平均的最差减速从 2.08 到 1.21。goodput（TPOT 从 admission 起、不超过固定目标的 token）在 25、30、40、50 ms 上是 SGL-SD 的 2.50、1.65、1.30、1.27 倍，是 SGL-SD-C320 的 1.65、1.23、1.14、1.14 倍。</p>
+    <p>中负载（400–600 秒）突发是 AR 容量的 1.2 倍（40.6 请求/秒）。SGL-AR 和 SGL-SD 的队列平均 19.0 和 9.6，Cadence 是 0.9。SGL-SD 仍回退 7.8%（p99 减速 1.31），Cadence 0.08%。最低接受率四分之一的 p99 TPOT 在 Cadence 下是 21.5 ms，低于 SGL-AR 的 29.0 ms。</p>
+    <h3>饱和稳态，以及上限到底保护了谁</h3>
+    <p>表 9 的饱和数字来自稳态，不是轨迹：SGL-SD 回退 29.0%，Cadence 回退 0.4%。SGL-SD、SGL-SD-D7、SGL-SD-C320 有 2.0%、56.0%、0.2% 的请求越过上限；Cadence 在任何一轮、任何一步之后都没有请求越过，不只是离开的时候。ε=0.25 时，允许步时延在轨迹上和饱和时都没有改变任何一步的计划（附录 D.5）。吞吐来自每步选深度，上限负责把延迟圈住。</p>
+    <p>给饱和稳态加上 10% 的 slow class 之后，SGL-SD 让全体的 7.6%、slow class 的 76.8% 在 ε=0.25 越过上限，ε=0.1 时 slow class 的 84.7% 越过。Cadence 在两个容忍度下都没有请求越过，吞吐是 SGL-AR 的 1.24 倍。结论里还写：饱和时，接受长度在请求之间几乎不变的负载上，Cadence 吞吐是 SGL-SD 的 1.25 倍；把其中一半换成平均接受长度 1.39 的请求后，这个倍数是 1.48。增益随接受率有多散而变。</p>
+    <table>
+      <thead>
+        <tr><th>饱和、相对 SGL-AR（回退率）</th><th>SGL-SD</th><th>SGL-SD-D7</th><th>最好的固定 <i>K</i></th><th>Cadence</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Qwen3-32B BF16，1×H200，批 112</td><td class="num">1.03×（29.0%）</td><td class="num">0.63×（89.6%）</td><td class="num">1.14×（14.2%，<i>K</i>*=320）</td><td class="num">1.30×（0.4%）</td></tr>
+        <tr><td>Qwen3-32B FP8，1×H200，批 128</td><td class="num">1.03×（28.7%）</td><td class="num">0.66×（87.0%）</td><td class="num">1.08×（19.1%，368）</td><td class="num">1.22×（4.0%）</td></tr>
+        <tr><td>Qwen3-32B BF16，1×B200，批 160</td><td class="num">1.04×（27.0%）</td><td class="num">0.65×（87.5%）</td><td class="num">1.13×（13.7%，464）</td><td class="num">1.26×（0.6%）</td></tr>
+        <tr><td>Llama-3.3-70B INT8，2×A100，批 96</td><td class="num">1.03×（27.1%）</td><td class="num">0.64×（89.2%）</td><td class="num">1.09×（17.6%，272）</td><td class="num">1.25×（0.3%）</td></tr>
+        <tr><td>gpt-oss-120b MXFP4，1×H200，批 240</td><td class="num">1.02×（30.9%）</td><td class="num">0.63×（89.5%）</td><td class="num">1.13×（14.6%，688）</td><td class="num">1.28×（0.8%）</td></tr>
+        <tr><td>Qwen3-235B-A22B BF16，8×H100，批 304</td><td class="num">2.19×（0）</td><td class="num">1.40×（4.5%）</td><td class="num">2.09×（0，1216）</td><td class="num">2.19×（0）</td></tr>
+        <tr><td>DeepSeek-V3 FP8 + MTP，8×H200，批 512</td><td class="num">1.56×（1.4%）</td><td class="num">0.98×（43.1%）</td><td class="num">1.50×（0.3%，1456）</td><td class="num">1.67×（0.6%）</td></tr>
+        <tr><td>Llama-4-Maverick FP8，8×B200，批 512</td><td class="num">1.53×（2.2%）</td><td class="num">1.21×（14.7%）</td><td class="num">1.46×（3.1%，2560）</td><td class="num">1.53×（2.1%）</td></tr>
+      </tbody>
+    </table>
+    <p>表 13 的每一行都跑在「SGL-SD 仍至少比 SGL-AR 快 2%」的最大 batch 上（16 的倍数，不超过显存，也不超过 512）。八个配置里 Cadence 都没有请求越过上限。三个大 MoE（Qwen3-235B-A22B 每 token 22B/235B，DeepSeek-V3 37B/671B，Llama-4-Maverick 17B/400B）在深度 3 上验证相对 AR step 很便宜，SGL-SD 几乎不制造回退：0、1.4%、2.2%。Qwen3-235B 的膝点大约在 1,246 个已验证 token，满批 304 时深度 3 的 4<i>B</i> 还在膝点之下，Cadence 选了和 SGL-SD 一样的计划。Llama-4-Maverick 同样共享一个计划。它的 AR step（含 catch-up）是关掉草稿的 AR 解码的 1.51 倍，主配置这个 warm-drafter premium 只有 1.14；所以那大约 2% 的回退请求仍在上限之内。DeepSeek-V3 用自带 MTP 当草稿，膝点近 1,271，夹在「每人一个草稿」的 1,024 和「每人三个」的 2,048 之间；Cadence 深度 3、验证数落在中间，1.67 倍对 SGL-SD 的 1.56 倍。激活参数少本身不够解释陷阱：gpt-oss-120b 只用 5.1B/116.8B，SGL-SD 仍回退 30.9%。FP8 的 Qwen3-32B 上，每个已验证 token 加在步上的时延相对 AR step 更小，Cadence 会选更深的预算，回退率升到 4.0%，但仍没有请求越过上限。</p>
+    <h3>别的分配规则，以及拆掉一块会怎样</h3>
+    <p>D-cut、DSpark、AdaServe 的规则被放到 Cadence 的 EAGLE-3、profile 和引擎上重跑，因为没有发布的 DSpark 草稿对准 Qwen3-32B。规则本身不带上限，跑完再拿上限去判。按发表时的做法、每步都草拟满深度 7 时，EAGLE-3 是一条七 token 的链，满批比深度 1 每步多 5.5 ms。轨迹高负载下，D-cut / DSpark 的吞吐是 Cadence 的 0.89 / 0.91 倍，回退 8.7% / 10.7%；slow class 在 ε=0.1 时有 35.0% / 57.3% 越过上限。换成 Cadence 的深度选择（仍用它们自己的目标函数）之后，吞吐与 Cadence 持平：D-cut 差在 0.10% 以内，DSpark 在轨迹上高 0.85%，slow class 的两档容忍度上高 1.84% 和 1.92%，并且除了 D-cut 在 ε=0.1 时 slow class 的 0.03%，都留在上限内。深度决定吞吐，排序决定谁亏时间。按真实生存概率排序（草稿模型观察不到）会每步都把同一批最不容易被接受的请求排到最后：高负载下把最高接受率四分之一的 p99 TPOT 从 22.27 ms 降到 21.73 ms，却把最低四分之一从 29.8 ms 抬到 38.6 ms，并在 ε=0.1 时让 slow class 的 40.4% 越过上限。</p>
+    <p>分等级流量：25% 的请求是 tight，ε=0.25，并且用 AdaServe 那条规则的 20 ms TPOT deadline（从 admission 算）；其余 best effort。20 ms 落在单请求 AR 解码的 19.0 ms 和满批 28.8 ms 之间，所以满批要靠投机才碰得到。等权的 Cadence 让 42.2% 的 tight 请求达到 20 ms，best effort 回退 0.37%。AdaServe 在预算 224 和 320（吞吐与 Cadence 相同、满批也是深度 1）上达到 deadline 的比例是 41.3% 和 36.7%，best effort 回退更多；预算 448 退回深度 3，只有 19.9%，并且 2.4% 在离开时越过它们在 Cadence 下会带的上限。它要到预算 162 才让 72.2% 达标，吞吐是 Cadence 的 0.94 倍，best effort 回退 5.4%。Cadence 把 tight 的优先级权重设为 4，在同样 0.94 倍吞吐下让 83.7% 达标，代价是 19.7% 的 best effort 回退。带深度选择的 DSpark 不读 deadline，却有 47.4% 的 tight 在 1.01 倍吞吐下达标。</p>
+    <p>消融（表 25）把深度固定在 3，饱和评估混合上丢掉 12.6% 的吞吐，回退率高 6.9 个百分点。固定在 1，满批时和 Cadence 持平，但轨迹低负载的 TPOT 中位数从 8.6 ms 升到 11.0 ms。ε=0.25 时 τ 在 W1、W2 上不改变任何计划；在 ε=0.1 的 slow class 负载 W3 上改变 0.6% 的步，上限只花掉 0.08% 的吞吐。深度不能适应时，上限才动手：深度固定为 3 且没有上限，W3 的 slow class 有 64.7%、W2 的少数类有 27.2% 越过上限。把上限加回去，会把 W3 的 13.2% 的步变成 AR step。去掉 floor 后，每个种子上的步日志与 Cadence 逐比特相同，floor 要排除的情形没有出现。ρ 改成 1，吞吐变化不到 0.01%；账本改记 profile 时延而不是实测，变化不到 0.03%。每步选 <i>K</i> 而不是把每个深度卡在 256 个已验证 token，在 W3 上多 0.6% 吞吐，slow class 回退率低 2.5 个百分点。正文还写：饱和且 ε≥0.05 时，上限相对「没有上限」最多损失 0.22% 吞吐，但 1+ε 必须盖过实测/profile 步时延之比。</p>
+    <p>profile 在轨迹的每一段、Cadence / SGL-SD / SGL-AR 上的平均绝对百分比误差都是 1.9%。Cadence 的 overshoot 中位数 0.05 ms，p99 1.2 ms，最大约 20.5 ms，来自主机停顿。这些停顿让命题 A.2 / A.4 的条件在轨迹上 0.18% 的步上失败；ε=0.25 时仍没有请求在离开时越过上限，slack 把这些 overshoot 吸收了。512–1,856 token 的上下文之间，验证时延差 0.9%–4.8%，悬崖的位置不动（确定性模式、batch 32、eager 实现）。批 512 时决定时间中位数 0.7 ms、p99 1.6 ms；Llama-4-Maverick 上 p99 占 AR step 的 8.2%，因为它满批 512 的 AR step 只有 19.5 ms。</p>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 和已有笔记、相关工作的关系</h2>
+    <p>论文第 5 节把相关系统分成几类，它们都在调「这一步投机多少」，目标是吞吐或 deadline。D-cut 和 DSpark 面向「大约一次草稿 pass 就吐出一整块」的草稿，按置信度排序；D-cut 在启动时量整步时延，DSpark 处理「验证 token 变多时代价不是平滑上升」的台阶。ECHO 把整批当成一棵草稿树，总验证预算固定。BanditSpec 把投机长度当 bandit 臂，服务实验里一步给整批一个长度。Nightjar 只按 batch 给一个批级长度。AdaServe 用硬件 profile 定每步验证预算，预算内时延当成常数，先填离 per-token deadline 最远的请求。AdaSpec 把每步时间和 per-token 目标比。边缘设备上的 WISP 把估计完成时间和批里每个请求的 deadline 比。PACE 在分支并行里，用 deadline slack 是否盖得住额外时延来决定收不收分支。Cadence 问的是另一句：给定每个请求已经承担的延迟，这一批还允许投机多少。答案在起草前，从上限下剩下的 slack 算出来，不读置信度。</p>
+    <div class="callout navy">和仓库里的投机解码笔记并排放：<code>SuffixDecoding_vLLM_分析.html</code> 是无草稿模型的后缀匹配，高并发下要靠自适应验证，否则定宽核完 8 个槽会慢于不投机。Cadence 管的是有草稿模型（主实验是 EAGLE-3）时，验证本身把共享的一步拉长。两边都看到「批一大，投机可以比 AR 更慢」，修法不同：后缀笔记裁的是低置信槽，Cadence 裁的是整步时延，并且给每个请求相对 AR step 的亏损一个上界。<code>DFly2_论文分析.html</code> 提高的是长上下文上块草稿的接受长度，办法是复用目标已经付过费的稀疏 KV；Cadence 明确不评长上下文，也不评专家并行。同目录的 Far, Not Just Long 解释接受率为什么随距离掉下去。Cadence 用一条全体共用的曲线，论文写明：曲线差只会浪费名额。按真实生存概率把「总是不容易被接受」的请求排到最后，反而会让 slow class 越过更紧的上限。两篇没有做组合实验。</div>
+  </section>
+
+  <section class="card" id="s9">
+    <h2>9. 落地可行性</h2>
+    <p>论文的原型就做在 SGLang 上，改的是验证路径和调度，不是在外面套一个策略脚本。要复用的依赖有四样：一张按 (<i>B</i>, 深度, <i>K</i>) 量好的步时延表；能在步与步之间切换草稿深度，并且每个深度有自己的 CUDA graph（文中用的是 SGLang 的 adaptive mode）；变长验证能落在已捕获的 token tier 上，不靠 dummy token 凑数；主机能在 overlap 之前算出计划，并把深度、<i>K</i> 和每人的 ℓ<sub><i>r</i></sub> 异步拷到设备。KV 预留按最大草稿深度的两倍留余量，这样 <i>K</i> 变了也不重新抢页。这些在 Spec v2 和 FlashAttention-3 的 ragged launch 上已经串起来。论文没有说它已经合进上游 SGLang，也没有给仓库地址。</p>
+    <div class="grid-2">
+      <div class="tile">
+        <h4>什么负载吃得到 1.30×</h4>
+        <p>稠密模型、批被填满、请求之间接受率散开、服务目标是「每个人相对 AR step 慢多少」而不只是批吞吐。gpt-oss-120b 说明：激活参数少，只要验证时延仍随 <i>K</i> 涨，陷阱还在。三个最大的 MoE 在深度 3 还没碰到膝点时，Cadence 和 SGL-SD 选同一计划，控制器几乎不改变行为。</p>
+      </div>
+      <div class="tile">
+        <h4>vLLM 要重做的部分</h4>
+        <p>延迟账、允许时延、floor 和共用曲线是主机侧逻辑，可以单独写。难的是变长验证进已捕获的 graph、步间换深度、以及 overlap 下「晚一步才知道接受了几个 token」的入账。仓库里的后缀投机笔记已经在 vLLM Model Runner V2 上处理过「提案路径不能同步回主机」。Cadence 的计划同样必须在 GPU 步里完成，不能每步把接受结果拉回 CPU 再决定。</p>
+      </div>
+    </div>
+    <p>风险集中在 profile。它不带上下文长度；512 到 1,856 token 上验证时延只动几个百分点，长上下文论文没有评，只说 profile 可以加一个批平均上下文自变量，算法形式不变。请求上下文又长又不齐时，一个草稿 token 的验证代价开始依赖于它属于谁，而现在的预算假设「同样的 <i>K</i>，不管 token 来自谁，profile 时延相同」。主机停顿会打破 overshoot 条件：轨迹上 0.18% 的步、最大大约 20.5 ms。ε 太小，1+ε 盖不住实测相对 profile 的比例，界就不成立。共用曲线在请求接受率差很大时会浪费名额；换成按请求的真实生存概率，又会持续饿死 slow class。分等级时把权重调到 4，能让更多 tight 请求碰到 20 ms，best effort 的回退升到 19.7%，上限并不保护没有 cap 的请求。</p>
+  </section>
+
+  <section class="card" id="s10">
+    <h2>10. 局限与读后判断</h2>
+    <p>读下来，这篇真正能带走的是那句结构事实：每步至少给每个请求一个 token，所以「延迟不超过上限」在起草前就变成对整步时延的一个限制，不必先知道谁的草稿会被接受。吞吐倍数是另一件事。在主轨迹的 ε=0.25 上，这个限制没有改过任何一步的计划，1.30× 来自每步在 1、3、7 里选深度。上限是保证，在这组负载上几乎不付吞吐。FP8 那一行提醒：回退率可以到 4.0%，同时仍然没有人越过上限。把 1.30× 读成「线上开了投机之后端到端快三成」会高估；同机 prefill 把整段轨迹收成 1.04×。</p>
+    <ul>
+      <li>主评估是贪心链式起草、一个模型、一张 GPU。附录 D.2 加了七个配置，多卡的用张量并行。没有长上下文，没有专家并行。profile 不建模上下文如何改变步时延。</li>
+      <li>延迟上界只在 overshoot 条件成立时保证：不超过下一步（overlap 下是下下步）那个 batch 的 ε <i>L</i><sub>AR</sub>。条件失败时，论文观察到的是 slack 把轨迹上的主机停顿吸收了，这不是对所有停顿的证明。</li>
+      <li>高负载的 1.30× 是「队列非空的 decode step」。请求输出均值只有 100.6 token，提示约 700 token。生成远短于 prefill 时，SD 的批级收益会被 prefill 稀释，表 21 已经给出 1.04×。</li>
+      <li>饱和比较的 batch 是「SGL-SD 仍至少快 2%」的最大档，不是显存能装下的每一个档。三个大 MoE 上深度 3 的陷阱几乎消失，Cadence 与 SGL-SD 持平；深度 7 仍会大面积回退（DeepSeek-V3 上 SGL-SD-D7 回退 43.1%）。</li>
+      <li>共用曲线、floor 在主负载上几乎不改变日志。论文自己的消融说，这些部件在所测负载上比「每步选深度」轻得多。换一个接受率随请求剧烈变化、而且效用会跳过某些请求的场景，floor 和按请求的曲线才会变得重要。论文未给出这种在线曲线。</li>
+      <li>论文正文没有给出代码仓库。656 次输出一致是确定性推理下、无 graph、无 overlap 的较早实现，不是主评估那条路径的逐 token 证明。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s11">
+    <h2>11. 数字速查</h2>
+    <table>
+      <thead><tr><th>项目</th><th>数字</th><th>条件</th></tr></thead>
+      <tbody>
+        <tr><td>一步里的陷阱</td><td>吞吐 +13%，29/112（26%）回退，最慢 0.60×</td><td>SGL-SD，batch 112，Qwen3-32B + EAGLE-3，一张 H200。回退阈值：接受长度 2.31</td></tr>
+        <tr><td>更小的批</td><td>batch 32 无人回退；batch 64 吞吐 1.59×，1 人回退</td><td>同一图 1c。回退阈值 1.22 / 1.66。深度 7 的接受长度 1.38–4.80，中位数 2.67</td></tr>
+        <tr><td>吞吐最大分配</td><td>+33% 吞吐，两人 0.74×</td><td>batch 112，深度 1，验证 110 个草稿</td></tr>
+        <tr><td>旁观者</td><td>中位数 +31.9 ms / 8 token</td><td><i>K</i> 125→132 跨过 129 的悬崖。不跨悬崖或垫到 384 时 &lt; 1 ms</td></tr>
+        <tr><td>轨迹高负载</td><td>1.30× AR，1.26× SGL-SD；回退 0.53% vs 31.4%</td><td>平均 33.8 请求/秒，突发 67.7。步时延 27.9 vs 39.5 ms。队列 65.8 / 183.6 / 214.6</td></tr>
+        <tr><td>无回退吞吐 / 上限</td><td>1.29× AR，1.80× SGL-SD；越限 0 vs 2.25%</td><td>最差减速 1.21 vs 2.08。goodput 在 25 ms 是 SGL-SD 的 2.50×</td></tr>
+        <tr><td>饱和主配置</td><td>1.30×（回退 0.4%）vs SGL-SD 1.03×（29.0%）</td><td>稳态，不是轨迹。越限：SD 2.0%，D7 56.0%，C320 0.2%，Cadence 为 0</td></tr>
+        <tr><td>同机 prefill</td><td>1.04× AR，SGL-SD 为 1.01×</td><td>整段轨迹、含 prefill。低负载 TTFT 中位数约 100–105 ms；高负载 Cadence 21.5 s，AR 24.6 s</td></tr>
+        <tr><td>旋钮与界</td><td>ε=0.25，β=40 ms，ρ=0.8；ε <i>L</i><sub>AR</sub>=8.2 ms</td><td>满批 AR step 32.9 ms，SGL-AR 28.8 ms（1.14×）。相对 AR 解码上限约 1.43×，不含 β</td></tr>
+        <tr><td>profile</td><td>MAPE 1.9%；overshoot 中位 0.05 ms，p99 1.2 ms，最大 20.5 ms</td><td>0.18% 的步打破 overshoot 条件。决定时间中位 0.4 ms、p99 1.2 ms</td></tr>
+        <tr><td>大 MoE</td><td>235B 与 Maverick 上与 SGL-SD 同计划：2.19×、1.53×</td><td>DeepSeek-V3：1.67× vs SGL-SD 1.56×，回退 0.6% vs 1.4%。八个配置都无人越限</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>
+    阅读笔记依据 arXiv:2612.04294v1（cs.DC，2026-12-02）。一步的 +13% / 26% 来自摘要与第 2.3 节；1.30× / 1.26× / 0.53% 来自第 4.2 节的轨迹高负载；八配置来自附录 D.2 的表 12–13；prefill 来自附录 D.10 的表 21。论文正文没有给出代码仓库。
+  </footer>
+</div>
+</body>
+</html>
