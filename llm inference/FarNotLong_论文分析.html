@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Far, Not Just Long 论文分析 | 长上下文投机解码掉接受率，主要是因为远</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    .num { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.CL · 2026-12-02</span>
+      <span class="badge">arXiv:2612.03576v1</span>
+      <span class="badge">投机解码 · 长上下文 · 训练无关</span>
+      <span class="badge ok">TU Darmstadt 等</span>
+      <span class="badge warn">速度主要是单请求 H100；论文许可证 CC BY-NC-SA 4.0</span>
+    </div>
+    <h1>Far, Not Just Long：草稿接受率掉下去，主要是因为要看的文字太远</h1>
+    <p class="subtitle">Far, Not Just Long: What Limits Long-Context Speculative Decoding</p>
+    <p class="meta">
+      <strong>作者：</strong>Xiaolin Lin（TU Darmstadt；通讯 xiaolin.lin@tu-darmstadt.de）、Kai-Chiang Wu（NYCU）、Freddy Gabbay（The Hebrew University of Jerusalem）、Shaoyi Huang（Stevens Institute of Technology）、Bing Li（TU Ilmenau）、Grace Li Zhang（TU Darmstadt）。<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2612.03576" target="_blank" rel="noopener">arXiv:2612.03576</a>
+      · <a href="https://arxiv.org/html/2612.03576v1" target="_blank" rel="noopener">HTML</a>
+      · <a href="https://arxiv.org/pdf/2612.03576" target="_blank" rel="noopener">PDF</a><br />
+      本文是阅读笔记，不是译文。图是根据论文结构重画的示意，不是原文插图。论文正文没有给出代码仓库。arXiv 页面标明许可证为 CC BY-NC-SA 4.0。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：长输入让接受率掉，但掉的是哪一件</a></li>
+      <li><a href="#s3">邻近律：有效范围之内还稳</a></li>
+      <li><a href="#s4">两个原因</a></li>
+      <li><a href="#s5">FreeLong：把要用的句子搬近</a></li>
+      <li><a href="#s6">实验怎么做的</a></li>
+      <li><a href="#s7">结果怎么读</a></li>
+      <li><a href="#s8">和已有笔记、相关工作的关系</a></li>
+      <li><a href="#s9">落地可行性</a></li>
+      <li><a href="#s10">局限与读后判断</a></li>
+      <li><a href="#s11">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">EAGLE-3、DFlash、DSpark 这些已发布草稿，在目标模型还能做好的长输入上，接受率掉得很陡。论文把距离和长度拆开测：要用的文字放在草稿的有效范围之内时，接受长度还守得住；一旦放到训练时没见过、或者注意力窗口够不着的更远处，就掉下去。输入变长也会掉，但幅度更小。这叫 proximity law。由此得到放置原则：只要把要用的文字放进有效范围，丢掉的接受率能找回一大部分，跟这段文字是怎么选出来的关系更弱。FreeLong 是这条原则的一种做法，不训练、不改草稿权重。目标模型用自己的语义检索头选句子，草稿只读这些句子和最近的 token，工作集大约 2K，位置重新编号，让远句子看起来就在近处。目标模型仍对完整输入做验证，所以输出分布还是目标自己的。十个已发布草稿在 32K 和 128K 上，接受长度升到原草稿的 1.8–2.6 倍（RULER）和 1.2–2.6 倍（AgentLongBench）。SGLang 里，解码比目标单独跑快 1.6–6.6 倍，比原草稿快 1.2–2.3 倍。</p>
+    <div class="kpi">
+      <div><div class="n">30 / 36</div><div class="k">草稿×针族组合里，把针从 128 挪到 30K 比把输入从 8K 拉到 32K 更伤 τ</div></div>
+      <div><div class="n">1.67 → 4.03</div><div class="k">Qwen3-4B DFlash，RULER 32K 的 τ。Windowed 1.96，SpecExtend 2.41，长文微调 3.32</div></div>
+      <div><div class="n">1.8–2.6×</div><div class="k">十个草稿在 RULER 上相对原草稿的接受长度。AgentLongBench 是 1.2–2.6×</div></div>
+      <div><div class="n">1.6–6.6×</div><div class="k">SGLang、一张 H100、相对目标单独解码。相对原草稿 1.2–2.3×。主测是一次一个请求</div></div>
+    </div>
+    <div class="callout warn">1.6–6.6 倍是首 token 之后的每 token 时间，相对目标模型自己，大多是一次一个请求。表 14 把最多 8 个请求一起送进一张 H100，加速相对「一个请求」的变化不超过 0.3 倍。这不是把批填满之后的服务吞吐，也没有计入同目录 Cadence 笔记里那种「验证把同一步拉长、一部分请求回退」的账。无损指的是目标仍对照完整输入验证草稿，贪心解码下 384 条 RULER 请求的输出与原草稿路径相同；它不是长上下文任务分数。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：长输入同时做了两件事</h2>
+    <p>投机解码每步由草稿提出接下来几个 token，目标模型一次前向全部检查。贪心时，目标接受草稿直到第一个和自己不同的 token，再补一个自己的 token，所以每步至少一个 token。采样时用投机采样，保持目标的输出分布不变。论文报告的接受长度 τ 是一步产出的 token 数：被接受的草稿加上目标补的那一个。若目标一步的代价是 <i>c<sub>T</sub></i>、起草是 <i>c<sub>D</sub></i>，相对自回归的加速大约是 τ <i>c<sub>T</sub></i> / (<i>c<sub>T</sub></i> + <i>c<sub>D</sub></i>)。长输入把 τ 打低，也让 <i>c<sub>D</sub></i> 变大：EAGLE-3、DFlash、DSpark 都要看目标在每个输入 token 上的隐藏状态。</p>
+    <p>已有的补救分成两条。一条是用更长的数据重新训练草稿，接受的 token 会变多，但长数据稀缺、显存更大，而且每个目标都要再训一遍，所以发布出来的草稿往往比它的目标短得多。另一条不训练，只让草稿少读：最近的 token（Windowed），或者目标挑出来的块（SpecExtend）。长输入同时做两件事：草稿要读的 token 变多，要用的文字也被推得更远。两条补救都没有分开测哪一件在伤接受率。若是长度，就该少读；若是距离，就该把要用的文字搬近。</p>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 邻近律：有效范围之内还稳</h2>
+    <p>距离任务把「要用的文字离结尾有多远」和「整段输入有多长」拆开。针后面还有 <i>d</i> 个 token 才到输入结尾，草稿至少要回头看 <i>d</i>；整段输入长 <i>L</i>。<i>d</i> 取 128、512、1K、2K、4K、7K、15K、30K（1K=1,024），<i>L</i> 取 8K、16K、32K，只保留放得下的组合，21 个格子。每个格子上目标贪心回答同样的 50 个例子。三族针从纯复述到问答：八个随机 7 位数、一段维基段落，都嵌在 RULER 用的文章里，要求逐字重复；多文档问答里，针是 Liu 等人（2024）那个能回答问题的文档，混在检索到的和无关的文档中间，模型作答后再引用支持句。</p>
+    <p>12 个草稿都按作者发布的权重来测，训练长度不同。Qwen3-4B / 8B / 14B 的 DFlash、DSpark、EAGLE-3 训练序列最长 4K。Qwen3.5-9B 和 27B 的 DFlash 训练在 40K 输入上。有的层只看最近的 token：Qwen3.6-27B 的 DFlash 五层里有四层只看最后 2K。每个距离上，目标复述数字的正确率是 98–100%，复述段落是 78–94%（三个目标、32K），所以把针往后放，并没有把目标自己的任务变难。多文档问答是例外的一侧：32K 上 Qwen3-4B 从针在 128 token 前的 58% 掉到 30K 处的 42%，Qwen3.5 则停在 66–78%。过了有效范围、从 2K 到 7K，目标准确率只动 0–8 个点，草稿的 τ 掉 9–26%。</p>
+    <p>图 2 对每个草稿、每一族针比较两件事：在 32K 输入里把针从 128 挪到 30K，以及针固定在结尾前 512 token、把输入从 8K 拉到 32K。36 对里有 30 对，挪远比拉长更伤 τ。剩下 6 对是 Qwen3 草稿上的多文档问答：大约三分之一到一半的回答引用的是针以外的文档，针挪走之后，草稿真正要复述的文字还在原地。附录里再按「回答引用了哪一份文档」拆开：32K 上 35–63% 的回答引用金文档，34–52% 引用一份检索干扰文档，后者不管 <i>d</i> 是多少都停在大约 15–20K 之前。在确实引用金文档的回答里，把金文档从 128 挪到 30K，τ 下降 27–47%；12 个草稿里有 10 个，这一下比把输入从 8K 拉到 32K 更伤。</p>
+    <div class="callout">有效范围 <i>R</i> 是草稿训练长度和它的注意力窗口里更短的那一个。邻近律：要用的文字好好地落在 <i>R</i> 之内时，接受率守得住；一旦更远，就丢掉很多。文字还在范围内时，把输入拉长造成的下降，小于把文字推出范围。12 个草稿都在 <i>d</i> ≈ <i>R</i> 附近开始掉，36 对里有 33 对，相邻距离之间最陡的一跌就挨着 <i>R</i>。</div>
+    <p>训练长度解释了 4K 草稿的拐点。Qwen3-4B 的 EAGLE-3 在 32K 输入里、数字在 2K 之前时每步 6.50 个 token，到 4K 是 2.75。把训练拉长并不移动这个拐点，如果注意力根本看不了那么远：Qwen3.5-9B 的 DFlash 训练在 40K 上，六层里有五层只看最后 4K，τ 仍在 4K 处塌下去。真实推理里没有插入的针，规律还在。Qwen3-4B 解 AIME 的长过程中，很多步在重复解答里更早的文字。那段文字在 8K 之前时 DFlash 每步 2.43 个 token，在最后 256 token 之内时是 3.88。FreeLong 把「需要 8K 以前的文字」的那些步从 2.43 抬到 4.54。</p>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 两个原因</h2>
+    <div class="grid-2">
+      <div class="tile"><h4>原因 1：从没学过看那么远</h4><p>发布的 Qwen3 草稿训练序列最长 4K，训练时从不必回头看 4K 或更远。8K 输入里，DFlash 打在针上的注意力从 2K 以内的 0.99 掉到 7K 处的 0.68，目标模型停在 0.91–0.94。目标找得到远针，草稿没有学过往那儿看。把距离封顶在 2K（仍读全文，更远的 token 都算成 2K 远），针至少在 4K 之前的 8K 输入上，数字的 τ 从 4.93 升到 7.19，接近针在 1K 以内的 7.44；段落从 2.91 升到 4.74，对照 1K 以内的 6.13。数字上找回大部分，段落上找回一半多。</p></div>
+      <div class="tile"><h4>原因 2：长输入把注意力稀释了</h4><p>针已经在范围内，拉长输入仍然伤接受率。数字在 1K 以内时，DFlash 在 8K 输入上是 7.44，在 32K 上是 4.52。距离封顶拿回大约三分之二，4.52 升到 6.43，剩下的还在。针在 128 token 之前时，DFlash 给它的注意力在 8K 是 0.99，在 32K 是 0.79，因为每个新 token 都分走一份 softmax 权重。命题 1 的两参数模型在 8K 和 32K 上拟合后，预测 16K 的平均误差 3.4%；用 8K 和 16K 预测 32K，平均误差 6.9%。</p></div>
+    </div>
+    <p>封顶能拿回稀释损失的大部分，所以稀释是较小的那个原因。两件事一起规定了修法：要用的文字必须落在有效范围里，而且草稿不该再读很多别的东西。只封顶距离，远文进了范围，草稿仍读全文。只读开头和最近的 token，或者放大注意力，能对付稀释，远文仍在范围外。两件都要做到，就得知道要用的文字在哪。目标在长输入上训练过，通常找得到；很多草稿在短输入上训练，有的还用滑窗注意力。放置原则把距离这一条单独写成：一种方法只要把要用的文字放进有效范围，就能找回很多丢掉的接受率，不管它怎么选这段文字。第 5.4 节用八种选法来测这句话。</p>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. FreeLong：把要用的句子搬近</h2>
+    <p>FreeLong 不改草稿，只改它读什么。每次验证之后，从输入里建一个大约 2K token 的工作集，草稿读工作集，完整输入仍留在目标的 cache 里。2K 落在所测每个草稿的有效范围之内；表 20 里 1K 和 4K 的预算给出的 τ 差不多。</p>
+    <h3>谁来选句子</h3>
+    <p>打分用目标某一层的四个语义检索头（semantic retrieval heads，SRH）：能注意到长输入里的事实、以及事实周围文字的那些头，定义来自 CompressKV。选头的过程每个目标做一次，不需要草稿，用的是 CompressKV 发布的流程和数据，留下得分最高的那一层上最好的四个头。层和头都从 0 编号。Qwen3-4B 和 8B 是第 13 层，头 13、29、15、28；Qwen3-14B 是第 17 层，头 7、9、8、6；Llama-3.1-8B 是第 15 层，头 30、1、29、3。Qwen3.5 / 3.6 只在全注意力层里打分，这些层每隔四层出现一次：9B 用第 19 层（头 12、15、2、10），两个 27B 用第 51 层。每次验证后，这四个头里最近 8 个输出 token 的 query 去看该层已经缓存的 key，每个输入 token 的分数是它收到的注意力。句子按其中最高的 token 分来排。切句在读入时做一次：句末和换行，每句最多 128 token，113K token 的输入花 0.4 ms，之后每步的新 token 再续上。工作集永远留下最近的 512 个 token，剩下的 2K 预算用最高分的句子填。</p>
+    <h3>怎么搬近，以及为什么要抄两份</h3>
+    <p>选中的句子仍可能远在输入后部。FreeLong 按原顺序把它们放在那 512 个最近 token 的紧前面，再把工作集的位置从 0 重新编号到大约 2K。句子内部的距离不变，所以用旋转位置编码的草稿读每一句的方式和原来一样，只是整句离结尾更近。命题 2：在命题 1 的模型下，这段文字拿到的注意力至少等于它在一份 2K 输入里能拿到的，与原输入多长、原来有多远无关。有一种情况不必搬：最好的句子已经在最后 2K 里。这时把「最近 token」往回延到这句话，中间不留空，叫 near rule。2K 处的小凹陷，附录 H 把它归到这条规则。</p>
+    <p>搬进 2K 之后，要用的文字仍要和另外大约 2K 个 token 分注意力，这是第二个原因。FreeLong 因此把最好的三句再抄两份，放在最近 token 的紧前面，叫 hot block。图 5 的真实一步里，目标是 Qwen3-4B、草稿是 DFlash，要用的句子从输入位置 19,735 开始，回头 12,814 个 token，超出 <i>R</i>；工作集把它放到回头 535 个 token 的位置（位置 1,513）。整段回答的 τ 从原草稿的 1.60 升到 4.30。</p>
+    <div class="fig">
+      <svg viewBox="0 0 920 176" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="远句子被搬进 2K 工作集，位置从 0 重编号">
+        <text x="16" y="22" font-size="12" font-family="Segoe UI, sans-serif" fill="#57534e">完整输入仍在目标 cache 里</text>
+        <rect x="16" y="36" width="520" height="36" rx="4" fill="#f5f5f4" stroke="#a8a29e"/>
+        <rect x="300" y="36" width="70" height="36" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="335" y="58" text-anchor="middle" font-size="11" font-family="Segoe UI, sans-serif">远句子</text>
+        <text x="250" y="90" font-size="11" font-family="Segoe UI, sans-serif" fill="#57534e">例：位置 19735，回头 12814，超出 R</text>
+        <rect x="16" y="112" width="250" height="44" rx="4" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="141" y="138" text-anchor="middle" font-size="12" font-family="Segoe UI, sans-serif">选中句 + 最好三句的两份拷贝</text>
+        <rect x="274" y="112" width="220" height="44" rx="4" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="384" y="138" text-anchor="middle" font-size="12" font-family="Segoe UI, sans-serif">最近 512 token</text>
+        <text x="640" y="138" font-size="12" font-family="Segoe UI, sans-serif" fill="#57534e">位置从 0 重编号 · 约 2K</text>
+      </svg>
+      <p class="figcap">按图 5 重画。草稿只读工作集；目标验证时仍看完整输入。选工作集不额外跑一次目标前向。</p>
+    </div>
+    <p>代价：选句子用的 query 和 key 是目标本来就要算的，草稿去读工作集位置上的目标隐藏状态。草稿自己的 <i>c<sub>D</sub></i> 不再随输入长度涨。SGLang 里，选工作集在 H100 上对 32K 到 131K 的输入是每步 0.15–0.37 ms。打分只读一层里至多三个 KV head 的 key；验证要读每一层、每一个 KV head 的 key 和 value。首 token 时间几乎不变。输出仍是目标自己的，因为每个草稿 token 都对照完整输入验证。贪心时，384 条 RULER 请求上 FreeLong 的输出与原草稿路径相同。</p>
+    <p>部件是一块一块加上去的。32K 上，选中的句子若留在原位置，τ 只从 1.67 升到 2.14，草稿看到的仍是远处。重编号进有效范围之后升到 3.69。把最好的句子放在最后再加 0.27，hot block 再加 0.07。一份或三份拷贝的 τ 差不多；hot block 里只留一句，会从 4.03 掉到 3.84。Qwen3-4B 的 EAGLE-3 反过来：去掉 hot block，32K 的 τ 从 4.03 升到 4.20。层比头更要紧。第 13 层里，四个检索头、四个随机头、全部 32 个头在 RULER 32K 上是 3.89–4.03（表 9 里随机头 3.89、全部头 4.01、四个 SRH 4.03）；最后一层的检索头只有 2.90。</p>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 实验怎么做的</h2>
+    <p>目标是 Qwen3-4B、Qwen3-8B、Qwen3.5-9B、Qwen3.5-27B、Qwen3.6-27B 和 Llama-3.1-8B，配十个已发布草稿，权重不改。每步草稿 token 数 <i>k</i> 写在表里，τ 的上界是 <i>k</i>+1。Qwen3 的三个草稿 <i>k</i>=7，Qwen3.5-9B 和 Qwen3.6-27B 的 DFlash <i>k</i>=15。RULER 13 个任务分成四组：大海捞针（NIAH）、变量追踪（VT）、常见词与高频词抽取（Agg.）、问答（QA）。AgentLongBench 问的是 agent 历史：工具输出、环境反馈、最终猜测。Qwen3 目标在 32K 上跑，其余目标在 128K 上跑。RULER 贪心，AgentLongBench 用它官方的采样。AIME 是把草稿在目标自己的推理轨迹上回放。SWE-bench 和 LoCoDiff 的提示在 32K–128K。基线三条：原草稿读全文；Windowed 只读最近 2,048 个 token；SpecExtend 由目标最后一层用全部头的平均注意力选出 64 个 32-token 块，再重编号。速度是首 token 之后的每 token 时间，相对目标单独跑，一张 H100，一次一个请求，SGLang，六个草稿–目标对。附录 J 给 Llama-3.1-8B。</p>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 结果怎么读</h2>
+    <h3>接受长度：针类任务涨得最多</h3>
+    <p>表 1 里，每个草稿在每个任务组上的 τ 都高于原草稿，32K 和 128K 都是。十个草稿相对原草稿是 RULER 上的 1.8–2.6 倍、AgentLongBench 上的 1.2–2.6 倍，平均也高于 Windowed 和 SpecExtend。涨幅最大的是针类任务，2.1–3.0 倍。AgentLongBench 上，每个草稿的工具题都比环境题涨得多，1.4–2.3 倍对 1.1–2.1 倍：原草稿在工具题上，多数步要用的文字在 4K 或更远，环境题很少这样。两份代码任务上，每个草稿也是 FreeLong 接受得最多：SWE-bench 是原草稿的 1.3–2.3 倍，LoCoDiff 是 1.6–2.8 倍。采样、温度 1 的 RULER 上，增益是 1.7–2.6 倍（表 2）。</p>
+    <table>
+      <thead>
+        <tr><th>草稿</th><th>长度</th><th>原 τ<br>RULER / ALB</th><th>Windowed</th><th>SpecExtend</th><th>FreeLong</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Qwen3-4B EAGLE-3，<i>k</i>=7</td><td>32K</td><td class="num">2.23 / 2.77</td><td class="num">2.02 / 2.82</td><td class="num">2.56 / 3.22</td><td class="num">4.03 / 3.68</td></tr>
+        <tr><td>Qwen3-4B DFlash</td><td>32K</td><td class="num">1.67 / 1.84</td><td class="num">1.96 / 2.86</td><td class="num">2.41 / 3.00</td><td class="num">4.03 / 3.95</td></tr>
+        <tr><td>Qwen3-4B DSpark</td><td>32K</td><td class="num">1.90 / 2.58</td><td class="num">2.11 / 3.24</td><td class="num">2.67 / 3.52</td><td class="num">4.44 / 4.39</td></tr>
+        <tr><td>Qwen3.5-9B DFlash，<i>k</i>=15</td><td>128K</td><td class="num">3.53 / 5.42</td><td class="num">3.25 / 5.20</td><td class="num">6.40 / 6.74</td><td class="num">8.47 / 7.48</td></tr>
+        <tr><td>Qwen3.6-27B DFlash，<i>k</i>=15</td><td>128K</td><td class="num">4.06 / 6.41</td><td class="num">3.02 / 5.23</td><td class="num">5.75 / 6.81</td><td class="num">7.81 / 7.85</td></tr>
+      </tbody>
+    </table>
+    <p>这是表 1 的平均列，不是全部十个草稿。Qwen3-4B 的 DFlash 在 NIAH 上从 1.56 到 4.59，EAGLE-3 从 2.24 到 4.76，DSpark 从 1.77 到 5.18；Qwen3.5-9B 的 NIAH 从 3.38 到 10.25。Windowed 在若干行上低于原草稿，例如 Qwen3-4B EAGLE-3 的 RULER 平均 2.02 对 2.23，Qwen3.5-9B 的 3.25 对 3.53：只留最近 2K，把远处的针留在窗外。表 2 的采样：Qwen3-4B EAGLE-3 从 2.11 到 3.65，DFlash 从 1.47 到 3.88，DSpark 从 1.88 到 4.39，Qwen3.5-9B DFlash 从 3.05 到 7.12。</p>
+    <h3>长度拉长之后还剩多少，以及放置原则</h3>
+    <p>从 4K 拉到各目标支持的最长输入，原草稿只保住 τ 的 33–49%，FreeLong 保住 78–96%。Qwen3.5-9B 的 DFlash 从 4K 的 9.27 掉到 256K 的 3.03；FreeLong 在 256K 是 8.20（4K 时 9.34）。Qwen3-4B EAGLE-3 在 RULER 上从 4K 的 4.57 到 32K 的 2.23，FreeLong 从 4.56 到 4.03。距离任务上，Qwen3-4B DFlash 在 32K、针从 128 挪到 30K 时，从 3.63 掉到 1.50；FreeLong 只从 6.21 掉到 5.94。针已经在 1K 以内、输入却是 32K 时，FreeLong 把 4.52 抬到 7.50，这是在收稀释；8K 输入、针在 1K 以内时只从 7.44 到 7.68，几乎没有空间。针超出范围的 8K 输入上，从 4.93 到 7.66。</p>
+    <p>表 3 用召回率测放置原则：在写出答案的那些步里，工作集有没有把持有答案的针放进有效范围。Qwen3-4B DFlash、RULER 的 NIAH 加 VT、32K：最近 2K token 召回 0.4%、τ 1.63；SpecExtend 7.7%、2.24；最后一层四个 SRH 12.4%、2.78；第 13 层的 16-token 块 48.4%、3.83；四个随机头 86.7%、4.16；全部 32 个头 97.1%、4.32；第 13 层四个 SRH（FreeLong）97.5%、4.35；oracle 100%、4.39。针在范围内时，除了「只读最近 token」，各选法都是每步 3.4–4.2 个 token，在范围外是 1.2–2.2。Qwen3.5-9B DFlash、128K 上，六种选法的召回至少 99.7%，τ 在 9.42–9.84；SpecExtend 是 84.8% 和 7.14，最近 token 是 0.1% 和 2.80。</p>
+    <p>只满足一个条件的修法拿回一部分。RULER 32K、Qwen3-4B DFlash 的起点是 1.67。距离封顶到 2K 得到 3.19，只读最近 token 得到 1.96。FreeLong 两件都做，得到 4.03，高于作者在长文档上微调同一草稿得到的 3.32。微调用的是 LongAlign-10k；论文写明，更长的训练有可能更好，Qwen3 目标没有发布的长训练草稿可比（LongSpec 打的是别的模型，LongSpark 的 Qwen3 草稿训练时最多看 4,096 token）。</p>
+    <h3>SGLang 上的速度</h3>
+    <p>六个对里，FreeLong 在 RULER 上比目标单独跑快 1.6–5.5 倍，在 AgentLongBench 上快 2.0–6.6 倍；原草稿是 1.3–2.9 倍和 1.4–4.9 倍。相对原草稿是 1.2–2.3 倍。Qwen3-4B DFlash 在 RULER 32K 上从 1.3 倍到 2.8 倍。EAGLE-3 每步前向只出一个草稿 token，RULER 从 1.3 倍到 1.6 倍，AgentLongBench 从 1.7 倍到 2.0 倍。RULER 上 Qwen3.5-27B 在 128K 最高到相对目标 5.5 倍。Llama-3.1-8B 的 DFlash 在 128K 上，FreeLong 是目标的 3.0 倍，原草稿 1.3 倍，Windowed 1.9 倍，SpecExtend 2.3 倍（表 29）。</p>
+    <table>
+      <thead>
+        <tr><th>SGLang，一张 H100，相对目标</th><th>RULER 1 / 2 / 4 / 8 请求</th><th>AgentLongBench 1 / 2 / 4 / 8</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Qwen3-4B DFlash，32K，原草稿</td><td class="num">1.3 / 1.3 / 1.3 / 1.3</td><td class="num">1.4 / 1.5 / 1.5 / 1.4</td></tr>
+        <tr><td>同上 + FreeLong</td><td class="num">2.8 / 2.8 / 2.9 / 3.0</td><td class="num">3.3 / 3.5 / 3.2 / 3.3</td></tr>
+        <tr><td>Qwen3-8B DSpark，32K，原草稿</td><td class="num">1.8 / 1.8 / 1.8 / 1.8</td><td class="num">2.3 / 2.3 / 2.2 / 2.3</td></tr>
+        <tr><td>同上 + FreeLong</td><td class="num">3.2 / 3.3 / 3.3 / 3.4</td><td class="num">3.4 / 3.5 / 3.4 / 3.5</td></tr>
+        <tr><td>Qwen3.5-9B DFlash，128K，原 / FreeLong</td><td class="num">2.2 / 2.2 / 2.2 / — ； 5.1 / 5.0 / 5.0 / —</td><td class="num">2.6 / 2.8 / 2.7 / — ； 5.1 / 5.4 / 5.2 / —</td></tr>
+        <tr><td>Qwen3.6-27B DFlash，128K，原 / FreeLong</td><td class="num">2.9 / — / — / — ； 5.4 / — / — / —</td><td class="num">4.9 / — ； 6.6 / —</td></tr>
+      </tbody>
+    </table>
+    <p>表 14：64 条请求按 1、2、4、8 个一组送进同一张 H100，一组的提示顺序读入，计时从该组最后一条请求的第一个 token 起，和单请求的口径对齐。横线表示这一长度下一张 H100 放不下那么多请求。FreeLong 在每一格都快于原草稿，加速相对单请求的变化不超过 0.3 倍。表里还有一行 64K 的 DFlash（RULER 上原草稿 2.6–2.7 倍、FreeLong 4.5–4.6 倍），arXiv HTML 这一行没有填写目标模型名，这里不把它归到上面任何一个模型。</p>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 和已有笔记、相关工作的关系</h2>
+    <p>论文把相关工作分成「把草稿训到长输入上」和「少让草稿读一点」。前者有 LongSpec、为 Qwen3.5 发布的 DFlash、OWL 里的 EAGLE3-L 基线，以及同期的 DLite（训练一个不保留历史的草稿）。同期的 SharpDraft 放大草稿的 query，用来对付 key 变多之后的稀释。这些工作都没有把「要用的文字有多远」和「输入有多长」拆开。少读的一条里，Windowed-MTP 留滑窗加注意力汇，Jafari 等人只留最近 token，并认为目标的隐藏状态已经把远处上下文带到了草稿这儿。和 FreeLong 最近的是 SpecExtend：目标最后一层用全部头的平均注意力选 32-token 块。FreeLong 改成在检索最强的那一层用语义检索头选整句，再搬进有效范围。表 3 里，SpecExtend 的召回是 7.7%，第 13 层四个 SRH 是 97.5%。</p>
+    <div class="callout navy">仓库里可以并排的三篇。<code>DFly2_论文分析.html</code> 也是长上下文投机，对象是带 indexer 的原生稀疏目标：草稿直接读目标已经选出的 top-k 和已经写下的 KV，接受长度相对 DSpark 在长上下文和 agent 上多 10.0%–31.5%。FreeLong 的草稿是读目标隐藏状态的 EAGLE-3 / DFlash / DSpark，不假设目标稀疏，也不改草稿权重；它搬的是位置，不是共享 indexer。两边的模型和「无损」的含义都不一样。<code>SuffixDecoding_vLLM_分析.html</code> 没有草稿模型，靠提示和已生成文本里的后缀重复来提案，适合会复读的 agent、改代码和模板。FreeLong 要补的是答案依赖远处文字、后缀匹配够不着的那些步；工具题比环境题涨得多，和这件事同向。同目录的 Cadence 管的是批里谁来承担验证加长的那一步，并用一条全体共用的接受曲线。FreeLong 把 τ 抬高之后，谁还能在 Cadence 的盈亏线之上，两篇都没有测。Cadence 的时延表也不建模长上下文。</div>
+  </section>
+
+  <section class="card" id="s9">
+    <h2>9. 落地可行性</h2>
+    <p>论文的速度数字来自 SGLang。每次验证之后用融合的 Triton kernel 选工作集：一个 kernel 给四个检索头的缓存 key 打分，并保留每句的最高分；排序和布局 kernel 拼工作集；拷贝 kernel 把草稿的 key、value 搬进去。目标的 cache 保持完整，检索头只决定草稿读哪些句子。这和 CompressKV 用同一批头去丢掉目标 KV 的做法分开。选头是每个目标一次的配置，可以跟模型一起发布。依赖是：草稿的注意力必须能改成只看一份重编号的 2K 工作集，同时目标的 RoPE 和 KV 不能被这次重编号碰到；工作集位置上要拿得到目标的隐藏状态，DFlash / DSpark / EAGLE-3 本来就读这些状态。</p>
+    <div class="grid-2">
+      <div class="tile">
+        <h4>什么场景吃得到倍数</h4>
+        <p>要用的文字落在草稿有效范围之外：4K 训练长度，或者滑窗把大部分层限制在最后 2K–4K。针类、工具历史、要引用远处代码或文档的步，涨幅大。文字已经在最近几百 token 里、输入又不长时，表上的增益会收得很小（8K 输入、针在 1K 以内，7.44 到 7.68）。环境反馈类问题原草稿已经不太需要远文，涨幅是十个草稿里偏小的那一档（1.1–2.1 倍）。</p>
+      </div>
+      <div class="tile">
+        <h4>vLLM 要接上的三处</h4>
+        <p>验证之后从目标某一层的注意力里取出四个头、最近 8 个 query 的分数；按句切分（读入时做一次）；给草稿一份重编号的 KV / 隐藏状态视图。后缀投机那篇已经说明，vLLM 的提案路径不能每步同步回主机。FreeLong 的打分在论文里是 0.15–0.37 ms 的 GPU kernel，量级上可以留在设备侧，但论文没有在 vLLM 上做。层选错的代价是实的：最后一层四个 SRH 的召回只有 12.4%。</p>
+      </div>
+    </div>
+    <p>风险：一套工作集配置打所有草稿，论文明确没有按模型或草稿种类再调。hot block 对 DFlash 只多 0.07 的 τ，对 Qwen3-4B 的 EAGLE-3 去掉之后 τ 更高（4.20 对 4.03）。near rule 会在 2K 附近造成一个小凹陷。多文档问答里，目标若引用的是干扰文档而不是针，搬针帮不到那一步。并发只测到 8，而且是顺序读入提示后、从组内最后一条的首 token 起算，不是连续批处理把验证 <i>K</i> 堆高的服务。草稿仍要在每步把工作集的 KV 拷进自己的缓存；论文给出选工作集的时间，没有单列这份拷贝在更大 batch 上的占比。论文正文没有代码仓库。页面许可证是 CC BY-NC-SA 4.0，商用复用论文文本之前要单独看这份许可；方法本身的实现许可，论文未给出。</p>
+  </section>
+
+  <section class="card" id="s10">
+    <h2>10. 局限与读后判断</h2>
+    <p>读下来，距离任务比 FreeLong 本身更值得留下。36 对里 30 对是「挪远比拉长更伤」，12 个草稿的陡跌都挨着有效范围，而且目标自己的复述正确率几乎不随距离掉。这把「长上下文投机变差」从一句现象收成一条可以证伪的放置条件。FreeLong 是顺着这句话做的一种布局：真正把 τ 从 1.67 抬起来的是重编号（留在原处只有 2.14，搬进范围是 3.69），hot block 是零头。1.6–6.6 倍的速度是单卡、大多单请求、首 token 之后的解码，适合拿来判断「接受率回来之后草稿还值不值得跑」，不适合拿来当服务集群的吞吐。</p>
+    <ul>
+      <li>范围主要是读目标隐藏状态的草稿，目标是 Qwen3、Qwen3.5、Qwen3.6 和 Llama-3.1，输入到 256K。多数结果是贪心；投机采样在 RULER 上查过。邻近律的测量是合成距离任务、推理轨迹和 AgentLongBench。命题 1 把有效范围当成给定的。</li>
+      <li>速度在一张 H100 上，大多一次一个请求。一起送最多 8 个请求时，加速变化不超过 0.3 倍。没有满批、没有和 AR 步时延对比的回退率。</li>
+      <li>一套配置打所有草稿。距离任务显示，EAGLE-3 的下跌开始于 <i>R</i> 之前，三个带注意力窗口的草稿要到 <i>R</i> 才掉。EAGLE-3 去掉 hot block 更好。论文把「按草稿再调工作集、换一种选文、再加上注意力缩放」留成可以叠上去的部件，没有在正文里做完。</li>
+      <li>Qwen3 没有发布的长训练草稿作对照。作者自己的 LongAlign-10k 微调到 3.32，低于 FreeLong 的 4.03，同时写明更长的训练可能更好。Qwen3.5 的 DFlash 已经在 40K 上训练过，FreeLong 仍能再抬 τ，因为多数层只看最后 4K。</li>
+      <li>「无损」是目标对照全文验证。贪心 RULER 的 384 条输出与原草稿一致，说明两条草稿路径在这些请求上走到了同一个目标输出。论文没有把 FreeLong 当成一套长上下文准确率实验来报任务分。</li>
+      <li>论文正文没有给出代码仓库。SGLang 的 kernel 划分、0.15–0.37 ms 和句边界 0.4 ms 足以估计量级，第三方不能按论文直接复现那几份 Triton kernel。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s11">
+    <h2>11. 数字速查</h2>
+    <table>
+      <thead><tr><th>项目</th><th>数字</th><th>条件</th></tr></thead>
+      <tbody>
+        <tr><td>距离 vs 长度</td><td>30/36 对里挪远更伤 τ</td><td>针 128→30K（32K 输入）对比输入 8K→32K（针在 512 前）。其余 6 对是 Qwen3 的多文档问答</td></tr>
+        <tr><td>有效范围</td><td>训练长度与注意力窗口中更短者</td><td>Qwen3 草稿训练 ≤4K。Qwen3.5-9B 训练 40K，但 6 层中 5 层只看最后 4K，τ 在 4K 塌下。Qwen3.6-27B 五层中四层只看最后 2K</td></tr>
+        <tr><td>目标自己的正确率</td><td>数字 98–100%，段落 78–94%</td><td>每个距离。32K 多文档：Qwen3-4B 58%→42%（128 到 30K），Qwen3.5 停在 66–78%</td></tr>
+        <tr><td>封顶距离</td><td>数字 4.93→7.19（1K 内 7.44）；段落 2.91→4.74（6.13）</td><td>Qwen3-4B DFlash，距离封在 2K，针至少在 4K 前，8K 输入</td></tr>
+        <tr><td>稀释</td><td>7.44（8K）vs 4.52（32K）；封顶把 4.52 收到 6.43</td><td>数字在 1K 以内。注意力 0.99→0.79。预测 16K 的平均误差 3.4%</td></tr>
+        <tr><td>RULER / ALB</td><td>相对原草稿 1.8–2.6× / 1.2–2.6×</td><td>十个草稿，32K 与 128K。针类 2.1–3.0×。工具题 1.4–2.3×，环境题 1.1–2.1×</td></tr>
+        <tr><td>Qwen3-4B DFlash</td><td>1.67 → 4.03；封顶 3.19，Windowed 1.96，微调 3.32</td><td>RULER 32K。留在原位 2.14，重编号 3.69，再加末句 +0.27、hot block +0.07</td></tr>
+        <tr><td>Qwen3.5-9B 随长度</td><td>原草稿 9.27→3.03；FreeLong 在 256K 为 8.20</td><td>RULER，4K 到 256K。原草稿从 4K 到最长只剩 33–49%，FreeLong 剩 78–96%</td></tr>
+        <tr><td>放置原则</td><td>召回 0.4%→97.5%→100%，τ 1.63 / 4.35 / 4.39</td><td>表 3，最近 2K / 第 13 层四个 SRH / oracle。范围内 3.4–4.2，范围外 1.2–2.2</td></tr>
+        <tr><td>SGLang 速度</td><td>相对目标 1.6–6.6×，相对原草稿 1.2–2.3×</td><td>一张 H100。RULER 1.6–5.5×，ALB 2.0–6.6×。Qwen3-4B DFlash 的 RULER 从 1.3× 到 2.8×</td></tr>
+        <tr><td>选工作集</td><td>0.15–0.37 ms/步；切句 0.4 ms / 113K</td><td>H100，输入 32K–131K。打分最多三个 KV head、一层。首 token 时间几乎不变</td></tr>
+        <tr><td>AIME</td><td>远于 8K：2.43 → 4.54；256 token 内的原草稿是 3.88</td><td>Qwen3-4B DFlash，回放目标的推理轨迹。各距离大约多两个 token</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>
+    阅读笔记依据 arXiv:2612.03576v1（cs.CL，2026-12-02）。邻近律来自第 3 节，FreeLong 来自第 4 节，接受长度来自表 1–3 与第 5 节，速度来自第 5.3 节、图 6 与附录 I 的表 14、表 29。论文正文没有给出代码仓库。
+  </footer>
+</div>
+</body>
+</html>
