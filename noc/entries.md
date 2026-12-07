@@ -1,6 +1,6 @@
 # AI 芯片 / GPU 片上网络（NoC）条目清单
 
-截至 2026-11-30（Asia/Shanghai）。用于持续追加，不必先改综述页。本清单只收与**片上网络**直接相关的材料；片间 / 机柜级互联（NVLink、NVSwitch、UALink、TPU ICI、NeuronLink、Cerebras SwarmX、Dojo 的 Tile 间与 Z-plane 等）仅在条目里作界限说明，不作为主体。
+截至 2026-12-07（Asia/Shanghai）。用于持续追加，不必先改综述页。本清单只收与**片上网络**直接相关的材料；片间 / 机柜级互联（NVLink、NVSwitch、UALink、TPU ICI、NeuronLink、Cerebras SwarmX、Dojo 的 Tile 间与 Z-plane 等）仅在条目里作界限说明，不作为主体。
 
 摘要中的事实与数字均来自已打开的公开源（论文摘要或正文、官方文档、Hot Chips 报道、公司技术文），并标明出处。未核实的数字不写。
 
@@ -129,3 +129,23 @@
 - **2025-11-18** · 经验分享 · 加速器 · Moreh：Tenstorrent AI Data Center Solution System Architecture（合作方公开 PDF）
   把 Wormhole 写成 10×12 网格（80 Tensix + GDDR/Ethernet/PCIe 等），统一 2D torus NoC；Wormhole 每方向 32 B/cycle，Blackhole 64 B/cycle；两套方向相反的 router。片间 Ethernet 与 Galaxy 机柜 mesh 是另一层。数字需与官方 ISA（时钟、flit 宽度）交叉验证，本文提供了「谁连到 NoC 上」的系统图。
   https://moreh.io/assets/moreh-tenstorrent-ai-data-center-solution-system-architecture-251118.pdf
+
+- **2026-09** · 论文 · 加速器 / 组播 · MeshKV: A Network-on-Chip KV Cache Fabric for Scalable Transformer Decoding Accelerators（arXiv:2609.19207）
+  UCLA Dong Liu、Columbia Yanxuan Yu 把 KV cache 视为通信基底，以包化流在轻量 NoC 上搬运 KV 块；TaKV 仿射条带化分散 home 降低热点，Mare 组播带验证的去重，Pad 在 credit 对齐 FIFO 后重叠预取、tile 乘与流式 softmax。8×8 FPGA 实现，LLaMA-2-7B/Mistral-7B，8K–32K 上下文：互连流量最多降 58%，KV 带宽利用率提升 2.1×，多流吞吐最多 1.9×。
+  https://arxiv.org/abs/2609.19207
+
+- **2026-11** · 论文 · 经验分享 / 实时 · Real-Time AI Acceleration on a 2D Spatial Dataflow Architecture（arXiv:2611.31556，波士顿大学）
+  Shriram Raja、Anton Njavro 与 Richard West 对 Tenstorrent Blackhole（2D 核阵列 + NoC，开源运行时）做 profiling，建立同构同步数据流图形式的 WCET 任务模型，并在多核负载中加入 NoC 相关延迟（悲观 NoC 争用分析）。12,567 个任务配置上，估计值均高于观测最坏情况；单核多数情况高估 <100%、最大 <200%，多核 <500%。
+  https://arxiv.org/abs/2611.31556
+
+- **2026-11** · 论文 · chiplet · NoP Generator: Package-Aware Co-Design of Chiplet Systems（arXiv:2611.37169）
+  复旦 Yishan Zhang 与 Lei Shen 的 Network-on-Package 协同设计框架：输入功能块、块间通信需求与可用工艺/封装技术，联合决定 chiplet 划分、工艺分配、片间拓扑与路由、floorplan，探索 2.5D 互连与 3D 堆叠组合，目标是最小化封装成本或在成本上限下最小化片间已装带宽（installed capacity）。7 个基准模拟商用处理器/加速器的 chiplet 设计；百万量产下成本导向搜索使几何平均封装成本较人工参考降 26.9%；以参考成本为上限时，容量导向搜索使已装容量与封装成本几何平均分别降 16.8% 和 2.1%。代码与基准开源。
+  https://arxiv.org/abs/2611.37169
+   140|
+- **2026-11** · 论文 · 组播 · SparseWafer: Fast Dynamic Sparse Prefill on a Wafer-Scale Accelerator（arXiv:2611.39931，UConn）
+  Jianchang Su、Yifan Zhang 与 Wei Zhang 在静态路由、带流控组播的晶圆级引擎上发现动态块稀疏注意力收益远小于跳过的计算量，原因是组播背压——路由只有在所有目的地都有空闲缓冲时才前进，接收同一 KV 流的 PE 因工作进度不同相互阻塞。SparseWafer 通过 query 行放置（共享同一选择决策的行循环分布到同一流的 PE 上）并证明此时任意缓冲深度下这些 PE 与单 PE 一样快；再加每个 head 的起始偏移，平衡共享同一 KV 流的多条组播路由，偏移只依赖张量形状、运行前固定。在 Cerebras SDK 的 WSE-3 模拟器及校准模型上，使用 XAttention 掩码，比常规放置的稀疏 prefill 快 1.31–1.49×（各模型最长上下文），稀疏相对稠密 prefill 加速从 1.13–1.35× 提升到 1.47–1.90×；RULER 上精度至多降 1.8 点。本目录另有深度笔记。
+  https://arxiv.org/abs/2611.39931
+
+- **2026-12-02** · 经验分享 · chiplet · Chiplet 已有 D2D，为什么还需要跨 Die NoC？（电子工程专辑转载路科验证）
+  基于 Arteris 11 月 24 日技术文、FlexGen/Ncore Multi-Die 数据手册与 Chiplet Summit 2026 资料，总结：(a) FlexGen Multi-Die 在 NoC 与 PHY 间用专用 D2D Controller 把 NoC 内部协议直接封装为可配置 FLIT，不在 Die 边界恢复 AXI，可保留 VC、拥塞反馈、QoS 属性；(b) D2D Controller 支持最多 8 个独立收发虚拟通道 + Credit 流控，并延伸 Urgency/Pressure/Hurry QoS；文中给出 W ≥ B × Tcredit 的 credit 窗口估算（例：32GB/s、100ns 往返需约 3.2KB 在途窗口）；(c) Ncore Multi-Die 通过 GIU 连接各 Die 一致性 NoC（AMBA CXS.B 等接口），采用分层 NUMA 地址映射：每颗 chiplet 维护自己的地址表，每跨一次边界重新解码；(d) Ncore 支持最多 4 颗 Die、每 Die 最多 4 条链路，直接路由/经中间 Die 转发/可选多链路交织，提出 Sub-Assembly（预定义合法 Die 组合）与 Port Renaming（应对 chiplet 旋转的 GIU 逻辑端口重映射）。
+  https://www.eet-china.com/mp/a543503.html
