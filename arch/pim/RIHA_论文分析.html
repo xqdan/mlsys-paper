@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RIHA 论文分析：RRAM-in-HBM 长上下文推理架构</title>
+  <style>
+
+
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  
+  
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge">arXiv:2612.07388v1</span>
+      <span class="badge">cs.AR · 未标注会议</span>
+      <span class="badge hot">RRAM-in-HBM · BEOL 单片集成 · 原位 attention</span>
+      <span class="badge ok">KAUST</span>
+      <span class="badge warn">全部为仿真/模型结果：系统模型基于 AttAcc 模拟器扩展；“fab-backed”只是把已流片 crosspoint 存储器的器件参数代入同一套模型，RIHA 本身没有流片</span>
+    </div>
+    <h1>RIHA：把 RRAM 长在 HBM 每层 die 的后道金属上，让多出来的 KV 容量自己算 attention</h1>
+    <p class="subtitle">长上下文解码先撞容量墙，再撞带宽墙；单纯加容量只能换来 1.1–1.3× 吞吐。RIHA 观察到 HBM base die 和 DRAM die 的后道（BEOL）只有布线，而 1S1R RRAM 交叉阵列不需要晶体管，于是在 base die 上叠 5 层、每个 DRAM die 上叠 2 层 RRAM，存 KV cache 和 MoE 路由专家，并用阵列下方硅里共享的 MAC 单元原位做 q·K<sup>T</sup> 和 s·V。阵列只读不写（写只发生在存 KV 时），GPU 通过 6 条命令驱动，运行时负责放置与“影子写”。</p>
+    <p class="meta">
+      <strong>作者：</strong>Haoran Wang、Jie Ren（通讯）、Nazek El-Atab（通讯）<br />
+      <strong>单位：</strong>KAUST（沙特 Thuwal）<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2612.07388">arXiv:2612.07388</a> · 2026-12-04 提交 · 15 页预印本，未标注会议或期刊；作者称将公开模型、MAC 单元 RTL 与全部图表脚本<br />
+      <strong>评测口径：</strong>平台为 NVIDIA B200（8 个 HBM3E 栈，每栈 24 GiB、1 TB/s），与 AttAcc、Duplex 一样假设 base die 为逻辑工艺（如 HBM4）。系统模型扩展自 AttAcc 模拟器（G = 1 时与原模拟器一致，Ramulator 2 校验 attention 阶段时间误差 1% 内）；外围电路用 NeuroSim 组件模型；MAC 单元用 Yosys + Nangate 45 nm 综合并做门级仿真后缩放；热用 3D 有限体积模型；读错误率用 ngspice 蒙特卡洛。两套器件参数：“理想集”取 RACER 对微缩 ReRAM 的投影；“fab-backed 集”取已流片 crosspoint 存储器的 40 nm 节距、OTS 选择器 10 ns 开关、1S1R ReRAM 100 ns 写——两者都是把参数代入仿真，不是硅片测量。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：两堵墙与原位计算的三个条件</a></li>
+      <li><a href="#s3">做法一：堆栈里的两层 RRAM</a></li>
+      <li><a href="#s4">做法二：部分和放哪里——Cluster-MAC</a></li>
+      <li><a href="#s5">做法三：6 条命令与运行时放置</a></li>
+      <li><a href="#s6">实验与结果怎么读</a></li>
+      <li><a href="#s7">RRAM 写寿命：账算得过来吗</a></li>
+      <li><a href="#s8">和仓库已有笔记的关系</a></li>
+      <li><a href="#s9">落地可行性</a></li>
+      <li><a href="#s10">局限</a></li>
+      <li><a href="#s11">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">不换 GPU、不改 DRAM 单元、不增加栈高或封装位，只在 HBM 各 die 的后道叠 RRAM，把每栈容量从 24 GiB 提到 50 GiB（其中 DRAM 12 GiB、RRAM 37.9 GiB），并让存 KV 的阵列就地参与 attention。在 GPT-3 175B、Llama-3-70B、Qwen3-235B 九个上下文点上，仿真得到 B200 的 4.12–5.32× 解码吞吐、21%–42% 的每 token 能耗，是 Duplex 的 2.7–3.5×；换成 fab-backed 器件参数后为 2.74–4.24×；只加容量不计算（Capacity Mode）只有 1.15–1.33×。按公开请求 trace，5 年内单元最多需要 1.1×10<sup>7</sup> 次写。</p>
+    <div class="kpi">
+      <div><div class="n">24 → 50 GiB</div><div class="k">每栈容量（DRAM 12 GiB + RRAM 37.9 GiB），不增加栈高</div></div>
+      <div><div class="n">4.12–5.32×</div><div class="k">相对 B200 的解码吞吐（理想器件集，TPOT ≤ 50 ms，仿真）</div></div>
+      <div><div class="n">2.74–4.24×</div><div class="k">同上，fab-backed 器件参数（仍是仿真）</div></div>
+      <div><div class="n">≤ 1.1×10<sup>7</sup></div><div class="k">公开 trace 下单元 5 年写次数；带写校验阵列已展示的耐久为 10<sup>7</sup></div></div>
+    </div>
+    <div class="callout warn">没有任何硅片。吞吐、能耗、温度、读错误率都来自模型：系统模型（扩展 AttAcc 模拟器）、热模型、ngspice 蒙特卡洛、45 nm 综合后按文献缩放到 14 nm 的 MAC 单元。“fab-backed”指器件参数取自已流片的 crosspoint 存储器和 1S1R ReRAM 文献，RIHA 的阵列、外围和栈本身没有被制造或测量。REPA 基线也是作者按论文复现（在 7B/13B 上面积、功耗、attention 能耗对齐到 3% 以内）。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：两堵墙与原位计算的三个条件</h2>
+    <h3>容量墙之后紧跟带宽墙</h3>
+    <p>以 Llama-3-70B、128K 上下文为例：B200 的 8 个 HBM3E 栈放完权重后只能再放 6 个请求的 KV。假如容量无限，TPOT 50 ms 内可以放 10 个请求，但每步变成 1.4 倍长（34.0 ms → 48.4 ms），吞吐只涨 1.17×。三个模型从 8K 起都先撞容量墙；带宽墙在 batch 上远 1.6–2.2×，但走到那里吞吐只涨 1.1–1.3×，因为在容量上限处 attention 已占一步时间的 51%–64%。结论是：加的容量必须同时能算，即“原位计算”——每加一块存 KV 的阵列就同时加一份带宽。</p>
+    <h3>现有方案只跨一堵墙</h3>
+    <p>原文把现有方案分成 DRAM die 内 PIM（AttAcc、NeuPIMs）、base die 近存（Duplex、AMMA）、NVM 存储（HBF）、独立 ReRAM 设备（REPA）、新 DRAM 工艺（NOVA、Stratum）以及替换 GPU（SHyLA）。在最长上下文下：AttAcc 让容量少了 10.84%，GPT-3 175B 上 1.2–1.3×，两个 GQA 模型只有 0.8–1.2×（每个 KV head 要为每个 query head 各算一遍）；Duplex 带宽 4×、容量不变，1.4–1.6×，但因为每步都要把全部 KV 读出 DRAM，九个点里有六个超出栈功耗上限；REPA 在 GPT-3 175B 上 3.0–3.2×，但每 GPU 多占 8 个栈位，GQA-8 下其 NOR MAC 每 token 要 57 ms。</p>
+    <h3>原位计算要满足的三个条件</h3>
+    <div class="grid-3">
+      <div class="tile"><h4>C1 能耗</h4><p>读 1 bit 到 GPU：DRAM 3.59 pJ（其中到 base die 3.29 pJ），DRAM die 上 RRAM 3.08 pJ，base die 上 RRAM 1.33 pJ；GPU 每 MAC 4.14 pJ（MHA）/ 0.69 pJ（G = 16）。原位 MAC 必须便宜于 14.8 pJ（MHA）或 1.36 pJ（G = 16）。REPA 式纯 NOR FP16 MAC 要 688 次写、28 pJ，任何 G 下都不如读出来算。</p></div>
+      <div class="tile"><h4>C2 寿命</h4><p>这 688 次写集中在每行的 scratch 列上。按 REPA 每秒 20 步，耐久 10<sup>12</sup> 的器件在 MHA 下能用 9.2 年，GQA-8 下只剩 14 个月。</p></div>
+      <div class="tile"><h4>C3 电流与热</h4><p>同一列线上所有活跃行一起拉电流；若所有行同时激活，一个栈会耗散超过 1 kW，而允许值是 34.2 W。RIHA 靠块激活（每次 h 行）和占空比调度来满足。</p></div>
+    </div>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 做法一：堆栈里的两层 RRAM</h2>
+    <table>
+      <thead><tr><th>位置</th><th>结构</th><th>容量</th></tr></thead>
+      <tbody>
+        <tr><td>Base die（逻辑工艺）</td><td>5 层 RRAM；16 个通道各 22×103 个阵列，8×8 为一个 cluster，约占 83 mm² 的 60%；块高 h = 32</td><td>22.1 GiB RRAM</td></tr>
+        <tr><td>每个 DRAM die（共 8 个）</td><td>2 层 RRAM，替换每个 bank 32 个数据子阵列中的 16 个（DRAM die 硅面已满）；440×291 µm 的条带放 7×6 个 tile，即一个 cluster；h = 16</td><td>共 +15.8 GiB RRAM、−12.0 GiB DRAM</td></tr>
+        <tr><td>合计每栈</td><td>栈高、GPU、栈位不变</td><td>37.9 GiB RRAM + 12 GiB DRAM ≈ 50 GiB</td></tr>
+      </tbody>
+    </table>
+    <ul>
+      <li><strong>单元与读法：</strong>1S1R（阻变层串联两端选择器），V/3 偏置；只用两个阻态，读是精确的二值判断，不需要模拟 PIM 的 ADC/DAC。一个阵列 1024 行，n 层共用一套外围；每个时隙一个 h 行的块在同一列同时读出 1 bit（DRAM 子阵列一次只开一行）。h 由线上压降决定。</li>
+      <li><strong>数据映射：</strong>K 按行存（一行 = 某 head 某 token 的 128 个 INT8），V 转置存（一行 = 某一维上 128 个 token）。阵列尺寸和 KV 映射沿用 REPA，电流限制沿用 RACER。</li>
+      <li><strong>谁放 DRAM：</strong>RRAM 写耐久差，所以写得频繁的数据——激活、prefill 缓冲、每个请求最新的 KV 组（最多 128 token）以及权重——留在 DRAM；RRAM 放其余 KV 和 MoE 路由专家。栈仍是通用读写存储器。</li>
+      <li><strong>三种用法：</strong>Capacity Mode 把 KV 读到 GPU（1 TB/s/栈）；Base-Die Mode 送到 base die 上共享的 MAC 单元（每栈 32,500 个），base die 层走片上布线（4 TB/s）、DRAM die 层走 TSV（1 TB/s）；In-Place Mode 在 cluster 的 MAC 单元里完成两个矩阵-向量乘，base die 只做 softmax 和部分和归约，每个 query head 只有 7 字节在阵列与 base die 之间移动。系统在每个点上取 In-Place 与 Base-Die 中更快者。</li>
+      <li><strong>热约束：</strong>DRAM 超过 85 °C 要加倍刷新，按热模型每栈动态功耗上限 34.2 W。原文指出标准栈满带宽读在只有 25.2 W（IDD7 预算）时就到 84.6 °C，因为其中 11.4 W 集中在 I/O 路径的小面积上，而阵列内功耗分散在各 die。超限时调度器在步间暂停，吞吐按“上限/需求”下降。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 做法二：部分和放哪里——Cluster-MAC</h2>
+    <p>q（以及 GQA 下同组 G 个 query head）对一个 head 的所有 token 共享，因此从不写进阵列；剩下的设计问题是 MAC 的部分和放在哪。原文比较三种数字 PIM 放法（RRAM 只做存储读出，计算全在 CMOS）：</p>
+    <table>
+      <thead><tr><th>放法</th><th>部分和位置</th><th>每 MAC 读时隙</th><th>阵列写</th><th>能耗 pJ/MAC（G = 8，Base / DRAM die 层）</th><th>行电路（45 nm）</th></tr></thead>
+      <tbody>
+        <tr><td>Array-Logic（REPA 式）</td><td>阵列内 scratch 列</td><td>21.2 × 8 ns</td><td>11.7 次脉冲</td><td>1.36 / 2.81</td><td>27.4 µm²</td></tr>
+        <tr><td>Row-SRAM</td><td>行端 2×24-bit SRAM</td><td>21.0 × 2 ns</td><td>无</td><td>0.75 / 2.49</td><td>21.0 µm² + 48 b SRAM</td></tr>
+        <tr><td><strong>Cluster-MAC（本文）</strong></td><td>cluster 共享 MAC 单元</td><td>8/G × 2 ns</td><td>无</td><td>0.62 / 2.68</td><td>4.5 µm²</td></tr>
+      </tbody>
+    </table>
+    <ul>
+      <li><strong>Cluster-MAC：</strong>行单元只有比较器和锁存器；元素的 8 bit 用 8 个时隙读出，相邻阵列组成的 cluster（base die 8×8、DRAM die 一个 bank 的 7×6）共享阵列下方硅里的 MAC 单元。每个 MAC 单元 = 8×8 有符号乘法器 + 24-bit 加法器 + 部分和寄存器，把一个元素与 G 个 query head 的 q′ 分量相乘并累加到 G 个 24-bit 部分和（6T SRAM）。一次读服务 G 个 head，每 MAC 只需 8/G 个时隙。</li>
+      <li><strong>综合数字：</strong>Nangate 45 nm 下 311 个单元、818 µm²，门级仿真 2.0 pJ/MAC；DRAM 工艺逻辑按此取值，base die 缩放到 14 nm 为 158 µm²、0.37 pJ（1 ns 时钟）。G = 8 时阵列下方能放的单元数：base die 层每 cluster 76.4 个，DRAM die 层 27.0 个。</li>
+      <li><strong>瓶颈转移：</strong>attention 时间下界为 2L·A·h·128·G·t/u（A 为 cluster 内阵列数、u 为单元数、t 为 MAC 时间），由 MAC 单元而非读速度决定，所以对慢读容忍度高，但随 G 增大。DRAM die 层 2.68 pJ/MAC 只在 G ≤ 13 时满足 C1。</li>
+      <li>三种放法都不增加 die 面积，只改变能放下多少阵列。选 Cluster-MAC 的理由：时隙最少、无写、行电路最小，且读慢、复用高时不掉速。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 做法三：6 条命令与运行时放置</h2>
+    <h3>命令接口</h3>
+    <p>GPU 不改动，通过每个栈的存储接口驱动：栈在地址空间暴露操作数缓冲、命令队列和结果区，base die 上每个通道的 sequencer 执行 6 条命令。每步用 <code>OPERAND</code> 启动一层、<code>MIGRATE</code> 交出一个满 128 token 的组；其余四条 <code>MAC</code>（K 阶段与 V 阶段各用一次）、<code>SOFTMAX</code>、<code>REDUCE</code>、<code>RESULT</code> 组成一层的“步程序”，GPU 只加载一次。专家层复用同一程序（gate/up 投影当 K，down 投影当 V）。每层 GPU 写入 q（或专家层的 token 输入）以及所需的 block table 切片；block table 把每个（请求，KV head）的 token 组映射到阵列，放在 GPU 的 DRAM 里（10.3–25.1 MB）。base die 写回结果并带序号，GPU 轮询。</p>
+    <p>代价：每层两次 0.6 µs 的存储往返（加载操作数、看结果；是 Hopper 上实测延迟的两倍）加 0.3 µs 写结果，合每步 0.131–0.376 ms；接口最多损失 1.7% 吞吐，存储延迟放大 4 倍时为 4.4%。base die 上操作数、表切片和 s′ 的 SRAM 占 1.58–2.77 mm²。</p>
+    <h3>三个运行时机制</h3>
+    <div class="grid-3">
+      <div class="tile"><h4>Reuse-Matched Placement</h4><p>按“每次读服务多少 MAC”（KV 元素为 G，专家权重为路由到它的 r 个 token，其余权重为整个 batch）升序填充：先 DRAM die 层（复用 ≤ 13 才划算），再 base die 层（任意复用），其余留在 DRAM 由 GPU 并行算。Qwen3-235B 上 DRAM die 层放 90%–100% 的专家，base die 层再放下一批最多 6%（排在 G = 16 的 KV 之前），最多 4% 留 DRAM。去掉它，稠密模型最多掉 6%，且 Qwen3-235B 的权重放不进 DRAM。</p></div>
+      <div class="tile"><h4>Stage-Striped Placement</h4><p>模型有 2L 个阶段（每层 K、V），每个阶段一个空闲表，每个阵列在每个阶段最多一个块，避免同一阵列串行算同阶段的两块。要求层数 n ≤ 2L·h/1024（base die 5–6 层、DRAM die 2.5–3 层），5 层和 2 层的选择正好满足。改成单一空闲表，一个阶段变成 1.3–7.5 倍长，吞吐掉 2%–21%。</p></div>
+      <div class="tile"><h4>Shadow Writes</h4><p>新满的 128-token 组由 base die 量化后切成单个写脉冲，只在阵列空闲时发出；块最后一行写完才可读，之前这些 token 留在 DRAM 由 GPU 算（GPU 本来就要算最新 token）。请求结束后块回到空闲表，所以每个单元每服务一个请求只写一次。按到达即写（400 ns 脉冲）会损失 4%–30%，Shadow Writes 基本无损。</p></div>
+    </div>
+    <p>功能模型执行 6 条命令跑了 10 个请求、296 步、200 次迁移，attention 输出与集中式 INT8 计算的差在 10<sup>−15</sup> 以内——这是对接口语义的功能验证，不是硬件验证。</p>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 实验与结果怎么读</h2>
+    <table>
+      <thead><tr><th>项目</th><th>设置</th></tr></thead>
+      <tbody>
+        <tr><td>平台</td><td>B200（4.5 PFLOPS 稠密 FP8，1000 W）+ 8 × 24 GiB HBM3E；另在 H100、A100（5 × 36 GiB HBM4）和 Rubin（8 × 36 GiB HBM4）上重跑</td></tr>
+        <tr><td>模型</td><td>GPT-3 175B（G = 1，2 GPU 张量并行，8K/16K/32K）；Llama-3-70B（G = 8，1 GPU，32K/64K/128K）；Qwen3-235B（G = 16，128 选 8 专家，2 GPU，32K/64K/128K）。权重与 KV 均为 8 bit（GPU 上 FP8，RRAM 里 INT8）</td></tr>
+        <tr><td>基线</td><td>B200；AttAcc（按论文与公开模拟器，IDD7 预算）；Duplex（Logic-PIM 与公开模拟器）；REPA（作者复现，各项取有利设定，8 个设备 256 GiB/GPU，其栈位不计）；16 层 DRAM 栈（48 GiB，混合键合，热模型允许 43.3 W）上的 B200 与 Duplex</td></tr>
+        <tr><td>指标</td><td>TPOT ≤ 50 ms 下每 GPU 解码吞吐、每 token 能耗；必要时 GPU 与栈各跑一个子 batch</td></tr>
+      </tbody>
+    </table>
+    <h3>主结果（全部为仿真）</h3>
+    <ul>
+      <li>九个点上 4.12–5.32×，均为 In-Place；最长上下文 GPT-3 175B / Llama-3-70B / Qwen3-235B 分别为 5.13× / 4.12× / 4.87×，能耗为 B200 的 21% / 35% / 30%（GPT-3 175B 32K：0.96 J 对 4.58 J）。batch 从 3 → 8、6 → 15、12 → 40，单请求速度 1.5–1.9×。</li>
+      <li>最接近的对手：GPT-3 175B 上 REPA，RIHA 领先 1.63–1.71×；两个 GQA 模型上 Duplex，领先 2.73–3.54×。</li>
+      <li>fab-backed 集：每栈 43.0 GiB、读 10 ns，2.74–4.24×，Qwen3-235B 上反而 Base-Die Mode 更快。</li>
+      <li>等容量对照：16 层 DRAM 栈只跨容量墙，B200 为 1.15–1.33×、Duplex 为 2.28–3.18×；RIHA（8 层 DRAM）是该 Duplex 的 1.55–2.03×，fab-backed 为 0.93–1.62×——fab-backed 下并非全面胜出。</li>
+      <li>其他 GPU：H100 3.15–4.63×、A100 2.43–4.43×、Rubin 2.30–4.16×（fab-backed 分别 2.15–3.61×、2.10–3.46×、1.81–3.44×）；Rubin 上为 Duplex 的 1.42–2.42×。收益随“读完一整栈的时间”增长（B200 25.8 ms、H100/A100 18.9 ms、Rubin 16.1 ms）。</li>
+    </ul>
+    <h3>收益从哪来</h3>
+    <ul>
+      <li>Capacity Mode 只有 1.15–1.33×：GPT-3 175B 32K 一步 45.6 ms 里 attention 占 29.1 ms。Base-Die Mode 的 attention 16.1 ms，In-Place 只需 0.9 ms。In-Place 比 Base-Die 快 85%–90%（GPT-3）、44%–46%（Llama）、30%–50%（Qwen3），能耗为其 50%–84%。</li>
+      <li>只用 base die 层：3.24× / 3.34× / 2.95×；只用 DRAM die 层：1.93× / 2.10× / 1.49×。</li>
+      <li>Row-SRAM 对读速敏感：Llama 128K 上 1 ns 读 4.12×、5 ns 2.61×、≥ 10 ns 不可行；Cluster-MAC 到 5 ns 保持 4.1×，10 ns 3.91×，50 ns 1.97×，Base-Die Mode 为 2.86×、从 20 ns 起更快。G ≥ 16 时 Llama 上 Base-Die 更快（G = 16：3.00× 对 2.75×）；Qwen3 仍是原位更快，因为专家部分原位 4.6–6.0 ms 对 Base-Die 13.5–14.8 ms。</li>
+      <li>Array-Logic：Llama 128K 一步 47.7 ms 中 attention 34.6 ms（Cluster-MAC 6.0 ms），只有 2.02–2.11×；Qwen3 上单 attention 就 80.8 ms。</li>
+    </ul>
+    <h3>Trace、功耗与精度</h3>
+    <ul>
+      <li>每个请求都是新 prompt：3.25× / 1.40× / 1.43×；90% 上下文已缓存：4.74× / 2.53× / 2.54×。kv-cache-tester 的 739 个 agentic coding 会话（中位输入 84K、96% 已缓存）：5.72× / 2.86× / 2.75×，能耗 23%–65%，Duplex 为 1.42–1.48×。Mooncake 三条 trace 中位输入仅 6.3K–7.8K，prefill 占 56%–94% 时间，收益缩到 1.11–2.83×。fab-backed 下为 2.13–4.22× 与 1.09–2.50×。</li>
+      <li>最长上下文下只有 Llama-3-70B 触到栈功耗上限（占空比 93%）。按 AttAcc 的 IDD7 预算（25.2 W）仍有 5.13× / 3.02× / 4.47×；允许 DRAM 到 95 °C（44.9 W/栈）时 Llama 升到 4.63×。全阵列不停算的压力测试中最热 DRAM 点 ≤ 84.8 °C，8 栈温差 ≤ 1.7 K。</li>
+      <li>精度（逐比特仿真 RIHA 算术）：Llama-3.1-8B-Instruct（G = 4）上 90 道 RULER 风格题（32K/64K/128K），未量化 KV 80.0%、FP8 KV 81.1%、RIHA 80.0%；注入 10<sup>−6</sup> 比特错误仍 81.1%，10<sup>−4</sup> 时模型崩溃。OLMoE-1B-7B 专家 INT8 下 1000 道 MMLU 为 47.4%，比特错误到 10<sup>−4</sup> 变化不到 1 个点。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. RRAM 写寿命：账算得过来吗</h2>
+    <p>原文给了两档耐久：带写校验的阵列已展示的 10<sup>7</sup>，以及最好单器件的 10<sup>12</sup>。5 年所需写次数：</p>
+    <table>
+      <thead><tr><th>方案 / 场景</th><th>5 年每单元写次数</th></tr></thead>
+      <tbody>
+        <tr><td>纯 NOR FP16 MAC（REPA 式）</td><td>1.2×10<sup>12</sup> – 4.5×10<sup>12</sup></td></tr>
+        <tr><td>Array-Logic（GPT-3 175B、Llama-3-70B）</td><td>1.3×10<sup>10</sup> – 4.6×10<sup>10</sup>，高出阵列 10<sup>7</sup> 三个数量级</td></tr>
+        <tr><td>RIHA：请求都到最长上下文、输出 1024 token</td><td>7.5×10<sup>6</sup> – 8.7×10<sup>6</sup></td></tr>
+        <tr><td>RIHA：同上、输出 256 token</td><td>3.0×10<sup>7</sup> – 3.5×10<sup>7</sup></td></tr>
+        <tr><td>RIHA：公开 trace</td><td>最多 1.1×10<sup>7</sup></td></tr>
+      </tbody>
+    </table>
+    <div class="callout warn">原文的表述是“与阵列已展示的 10<sup>7</sup> 同一数量级”。按其数字：公开 trace 的 1.1×10<sup>7</sup> 略高于 10<sup>7</sup>，短输出（256 token）场景的 3.0–3.5×10<sup>7</sup> 约为其 3 倍。也就是说，在已演示的阵列耐久下，5 年寿命并没有余量，短输出、高周转的服务负载反而最伤；要么依赖器件耐久继续提升，要么需要磨损均衡/降低周转（原文的空闲表轮换已让每个单元每请求只写一次）。这一段是笔者对原文数字的对比，不是原文结论。</div>
+    <p>写延迟也是成本：trace 模型按 400 ns 脉冲计算新 KV 写入时间，fab-backed 集取 1S1R ReRAM 的 100 ns 写；Shadow Writes 把写挪到空闲时隙才让它“看起来免费”。</p>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 和仓库已有笔记的关系</h2>
+    <ul>
+      <li><strong>AMMA</strong>（arch/）：用带逻辑晶的 HBM-PNM 立方替换 GPU 计算芯粒；RIHA 相反，GPU 原封不动，只在栈内各 die 的 BEOL 加非易失容量，原文 Figure 1 把 AMMA 归为 base die 近存一类（容量仍由 DRAM 决定）。</li>
+      <li><strong>Pimba、PIMphony、SoftmaxPIM、LogPIM</strong>（arch/pim/）：都是 DRAM die 内或 bank 旁的 PIM，计算单元要占 DRAM 面积（LogPIM 正是为省这块面积），容量不变。RIHA 的计算单元放在 RRAM 阵列下方本已存在的硅里，DRAM die 上则拿出一半数据子阵列换 RRAM——同样是用 DRAM 面积换东西，但换来的是“会算的容量”。</li>
+      <li><strong>Tri-Stack-PIM</strong>：异构多 die 3D 叠层；RIHA 不新增 die，只用后道金属层。</li>
+      <li><strong>Synapse</strong>：在 HBF 底座上做近存计算，数据仍要从闪存读到底座逻辑；RIHA 原文把 HBF 归为“加容量但不计算”的一类，而它自己的 MAC 单元就在 RRAM 阵列正下方，读出的 bit 不离开 cluster，RRAM 是二值数字读、阵列只读。</li>
+      <li><strong>SmallRRAM、Retraining-Free-Analog-CIM、DLM-AIMC</strong>：模拟 RRAM/CIM，存权重、靠电导做乘加、要处理器件偏差；RIHA 只用两个阻态做精确二值读，不需要 ADC，也不存可学习权重而是存频繁写入的 KV，因此核心风险从“精度”转为“写寿命”。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s9">
+    <h2>9. 落地可行性</h2>
+    <p>以下为笔者判断。思路的吸引力在于：不动 GPU、不动 DRAM 单元、不增栈高，看起来最“兼容现有供应链”；但每一个“不动”背后都有实际门槛。</p>
+    <ul>
+      <li><strong>工艺集成是第一道坎。</strong>base die 侧依赖“逻辑工艺 base die”（原文与 AttAcc、Duplex 同样假设，HBM4 方向），并引用 28 nm 逻辑工艺 BEOL RRAM 只需多 1 张掩膜、22 nm FinFET RRAM 宏在测试时一次 forming。DRAM die 侧更难：要在 DRAM 工艺后道上单片做 2 层 1S1R crosspoint，并拿走每个 bank 一半数据子阵列——原文对 DRAM 后道热预算、良率和 DRAM 厂意愿没有讨论。原文也坦言 1S1R 单层单元 900 nm² 与 1b DRAM 单元（约 940 nm²）相当，RRAM 的密度优势全靠多层；10 nm 级 DRAM 节点下 16 个子阵列换成 RRAM 只有 7.5 MiB 而原本是 8.0 MiB DRAM。</li>
+      <li><strong>理想器件与 fab-backed 差距明显。</strong>理想集是 30 nm 节距、3 ns 写的投影值；换成已流片参数（40 nm 节距、10 ns 读）后吞吐从 4.12–5.32× 降到 2.74–4.24×，相对 16 层 DRAM 栈上的 Duplex 甚至可能落后（0.93×）。这说明收益对选择器/读速很敏感，决定成败的是 1S1R 选择器在大阵列里的阈值离散与读窗口（原文按 512 kbit 阵列的离散度估算 1.7×10<sup>−7</sup> 的单元落在 V/3 读窗外，用每阵列 8 列冗余修复，不用 ECC）。</li>
+      <li><strong>写寿命没有余量</strong>（见第 7 节）；KV 是“一次写、反复读、请求结束即释放”的数据，周转越快越伤。部署时需要把寿命当作调度约束，而不是靠平均值。</li>
+      <li><strong>命令接口思路实用。</strong>6 条命令 + 栈内 sequencer + 地址空间映射的命令队列/结果区，配合 GPU 侧 block table，这和现有 HBM-PIM“通过存储接口下发命令”一脉相承，接口开销模型里 ≤ 1.7%。但“GPU 不改”意味着要靠驱动/运行时用普通访存发命令并轮询，0.6 µs 往返的假设和 base die 上每通道 sequencer 的实现都需要厂商配合。</li>
+      <li><strong>运行时放置是可迁移的经验。</strong>按“每次读的复用度”决定数据放哪一层（DRAM die 层只放复用 ≤ 13 的数据），这条规则对任何“近存计算 vs 读出到 GPU”的分层设计都有参考价值；Stage-Striped 和 Shadow Writes 则是专门对付“阵列串行”和“慢写”的做法。</li>
+      <li><strong>适用面：</strong>收益集中在小 G、长上下文、高缓存命中的解码；MLA（G = 64–128）下原位计算不可行，只能退回 Base-Die Mode（G = 64 时 1.73×）；prefill 占比高的 trace（Mooncake）收益缩到 1.11–2.83×。</li>
+    </ul>
+    <div class="callout navy">总体判断：作为架构探索，它把“容量 + 计算”放进 HBM 后道这件事的约束（能耗 C1、寿命 C2、电流/热 C3）讲得很清楚，Cluster-MAC 让阵列只读这个设计选择也合理；但距离产品至少隔着 DRAM 后道单片 RRAM 的工艺验证、1S1R 大阵列可靠性和写耐久三件事，近期更现实的可能是只做 base die 层（原文中单 base die 层即可得 2.95–3.34×，仍是仿真）。</div>
+  </section>
+
+  <section class="card" id="s10">
+    <h2>10. 局限</h2>
+    <ul>
+      <li>无硅片：吞吐、能耗、热、读错误率全部来自模型；MAC 单元是 45 nm 综合后按文献比例缩放到 14 nm；“fab-backed”只是代入已发表器件参数。</li>
+      <li>REPA 不公开，基线为作者复现；AttAcc、Duplex 用公开模拟器，比较依赖统一的系统模型。</li>
+      <li>评测点假设每个请求都走到最长上下文；更接近真实的 trace 结果明显缩水（1.09–5.72× 区间）。</li>
+      <li>未讨论 DRAM 工艺后道集成 RRAM 的热预算、良率、测试与成本；未讨论 RRAM 保持特性（retention）在 85–95 °C 下的长期影响。</li>
+      <li>写耐久只与“同一数量级”对比，无磨损均衡或降级策略的定量分析。</li>
+      <li>预印本未标注会议；致谢中说明使用了 LLM 工具做语法检查与代码审查、脚本编写。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s11">
+    <h2>11. 数字速查</h2>
+    <table>
+      <thead><tr><th>项目</th><th>数字</th><th>口径</th></tr></thead>
+      <tbody>
+        <tr><td>每栈容量</td><td>24 → 50 GiB（RRAM 37.9 + DRAM 12）</td><td>理想集；fab-backed 为 43.0 GiB</td></tr>
+        <tr><td>RRAM 层数</td><td>base die 5 层、每 DRAM die 2 层</td><td>DRAM die 替换 32 个数据子阵列中的 16 个</td></tr>
+        <tr><td>读 1 bit 到 GPU</td><td>3.59 / 3.08 / 1.33 pJ</td><td>DRAM / DRAM die RRAM / base die RRAM</td></tr>
+        <tr><td>MAC 单元</td><td>45 nm：311 单元、818 µm²、2.0 pJ；14 nm：158 µm²、0.37 pJ</td><td>Yosys 综合 + 门级仿真，14 nm 为缩放值</td></tr>
+        <tr><td>栈功耗上限</td><td>34.2 W（85 °C）；IDD7 25.2 W；95 °C 时 44.9 W</td><td>热模型</td></tr>
+        <tr><td>吞吐 / B200</td><td>4.12–5.32×（理想）；2.74–4.24×（fab-backed）</td><td>九个点，TPOT ≤ 50 ms，仿真</td></tr>
+        <tr><td>能耗 / B200</td><td>21%–42%</td><td>GPT-3 175B 32K：0.96 J 对 4.58 J</td></tr>
+        <tr><td>相对 Duplex</td><td>2.7–3.5×（GQA 模型 2.73–3.54×）</td><td>同一系统模型</td></tr>
+        <tr><td>只加容量</td><td>1.15–1.33×</td><td>Capacity Mode</td></tr>
+        <tr><td>其他 GPU</td><td>H100 3.15–4.63×，A100 2.43–4.43×，Rubin 2.30–4.16×</td><td>HBM4 栈</td></tr>
+        <tr><td>接口开销</td><td>每步 0.131–0.376 ms；≤ 1.7%（4 倍延迟时 4.4%）</td><td>每层两次 0.6 µs 往返 + 0.3 µs</td></tr>
+        <tr><td>5 年写次数</td><td>≤ 1.1×10<sup>7</sup>（trace）；3.0–3.5×10<sup>7</sup>（256 输出）</td><td>阵列已展示耐久 10<sup>7</sup></td></tr>
+        <tr><td>读错误率</td><td>≤ 1.2×10<sup>−12</sup>（95 °C）</td><td>ngspice 蒙特卡洛</td></tr>
+        <tr><td>精度</td><td>80.0%（未量化 80.0%，FP8 81.1%）</td><td>Llama-3.1-8B-Instruct，90 道 RULER 风格题</td></tr>
+        <tr><td>设计空间</td><td>25,704 种配置；设计点 4.75×（几何均值）</td><td>4,347 种硬件配置中层数约束内最优</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>分析依据 arXiv:2612.07388v1。所有性能、能耗、热与可靠性数字均为原文仿真/模型结果（含 fab-backed 器件参数集）；第 7 节对写寿命余量的对比与第 9 节落地判断为笔者观点，不是原文结论。</footer>
+
+</div>
+</body>
+</html>
