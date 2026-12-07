@@ -1,0 +1,541 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TISA 论文分析 | 用 tile 指令把依赖交还给运行时</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">ISCA 2026</span>
+      <span class="badge">DOI 10.1109/isca66397.2026.00174</span>
+      <span class="badge">动态调度 · tile 指令集</span>
+      <span class="badge ok">湖南大学 × EVAS Intelligence</span>
+      <span class="badge ok">Epoch 已流片，W=8 硅片实测</span>
+      <span class="badge warn">动态调度只在 Epoch 上；GPU 是外部基线</span>
+    </div>
+    <h1>TISA：把算子边界和依赖类型留到 tile，让核内调度器跨单元重排</h1>
+    <p class="subtitle">Dynamic Scheduling for AI Accelerators via TISA</p>
+    <p class="meta">
+      <strong>作者：</strong>Guanghui Song、Xiaoqiang Dan（共同一作）等；湖南大学、EVAS Intelligence。通讯作者 Jie Zhao（湖南大学）<br />
+      <strong>原文：</strong><a href="https://doi.org/10.1109/isca66397.2026.00174" target="_blank" rel="noopener">DOI 10.1109/isca66397.2026.00174</a><br />
+      <strong>公开讲稿：</strong><a href="https://yaozhujia.github.io/assets/pdf/isca2026-presentation.pdf" target="_blank" rel="noopener">英文讲稿</a>
+      · <a href="https://sheensong.top/academic/file/mypaper/tisa_slides_zh.pdf" target="_blank" rel="noopener">中文讲稿</a>。讲稿只作导读，下面的数字全部以论文正文、表和图为准。<br />
+      本文是阅读笔记，不是译文。图是根据论文结构重画的示意，不是原文插图。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：静态 tile 流水对不齐</a></li>
+      <li><a href="#s3">背景：tile 为什么是这一层</a></li>
+      <li><a href="#s4">现有方案的缺口</a></li>
+      <li><a href="#s5">机制：指令、调度器、编译器</a></li>
+      <li><a href="#s6">实验怎么做的</a></li>
+      <li><a href="#s7">结果怎么读</a></li>
+      <li><a href="#s8">开销与局限</a></li>
+      <li><a href="#s9">落地可行性</a></li>
+      <li><a href="#s10">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">TISA 补的是运行时看不见的调度语义。编译器降级时保住算子边界和依赖类型；每条 tile 指令带上算子类型、操作数区间、属性和单元映射；核内调度器用就绪窗口和在途表，在 tensor、vector、DMA 之间按真实依赖重排，而不是停在编译期写死的同步点上。</p>
+    <div class="kpi">
+      <div><div class="n">1.52–1.92×</div><div class="k">相对朴素 TISA 的周期加速（表 VI，动态 vs 朴素，四模型）</div></div>
+      <div><div class="n">1.14–1.63×</div><div class="k">在强静态 tile 流水之上再加快（表 VI，动态 vs 静态）</div></div>
+      <div><div class="n">26.4%</div><div class="k">FlashAttention-3，head dim 128，利用率高于所引 H100 实现（摘要，第 VIII-B.2 节）</div></div>
+      <div><div class="n">7 拍 / 0.25 mm²</div><div class="k">W=8 调度器：1.5M 门，每核面积 1.5%，100 mW（表 IV）</div></div>
+    </div>
+    <div class="callout warn">同芯片消融是表 VI，三组配置都跑在已流片的 Epoch 上，窗口固定 W=8。表 IX 的平均 1.46× 是 Epoch 对 A100 上 TensorRT 的跨芯片延迟，峰值算力和带宽都不相同。引入表 IX 的那句话同时提到了 H100，表里没有 H100 列。H100 的定量比较是图 6 的利用率，而且 H100 的点来自 FlashAttention-3 原文，不是这篇重测的。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：静态 tile 流水对不齐运行时</h2>
+    <p>加速器已经把算力拆成异构单元。论文用表 I 把各家的叫法收成三类：tensor 单元、vector ALU、DMA / 搬运引擎。NVIDIA 是 Tensor Core、CUDA core、TMA；AMD 是 Matrix、SIMD、SDMA；TPU 是 MXU、V-ALU、异步 DMA；昇腾是 Cube、VU、片上 DMA；Tenstorrent 是 SFPU、FPU、片上 DMA。编译器把算子切成 tile，是为了对齐片上存储和带宽。tile 因此是计算、存储、DMA 还能共享的最细一层语义。</p>
+    <p>今天的主流合同仍是：编译器发出确定的指令流，硬件按序执行，控制开销小，也方便验证。这条合同和 CUDA、XLA、TensorRT 的块同步模型是对齐的。问题出在 tile 流水一旦写死，就跟不上运行时的漂移。论文点名三类漂移：DMA 反压、cache / SPM 的 bank 冲突、热节流或操作系统造成的单元失步。真实关键路径变了，静态日程不能把 tile 重新定时，也不能在单元之间重新配平。空泡留在那里。</p>
+    <p>第 II 节用 FlashAttention-3 的融合 tile 把这件事说具体。注意力被切成三种 tile：<code>M0</code> 是 QK<sup>⊤</sup>（tensor），<code>S</code> 是 softmax（vector），<code>M1</code> 是 Attention·V（tensor）。同一迭代里，<code>S<sub>i</sub></code> 依赖 <code>M0<sub>i</sub></code>，<code>M1<sub>i</sub></code> 依赖 <code>S<sub>i</sub></code>。静态流水已经会利用单元差异：vector 在做 <code>S<sub>i</sub></code> 时，tensor 可以去做同迭代的下一个 GEMM。这一层迭代内重叠，手写核和编译器都会做。</p>
+    <p>跨迭代被挡住了。<code>S<sub>i</sub></code> 和 <code>M0<sub>i+1</sub></code> 没有数据依赖，用的又是不同单元，静态日程仍用全局顺序把它们串起来。实现手段是 GPU 核里的 <code>bar.sync</code>，或者 NPU 核里编译器插入的 fence。tensor 在等 softmax，vector 在等下一轮 GEMM，两边轮流空转。软件流水（modulo scheduling）在延迟可预测、有谓词执行的 CPU 上能叠循环，论文认为加速器对不上这些前提：延迟不确定，tensor / vector 单元没有那套谓词硬件，而且核的粒度是 tile，不是细指令。所以它最多抹平静态级内的小气泡，改不了级与级之间的模板。FlashAttention-3 因此锁在固定同步点上。</p>
+    <div class="fig">
+      <svg viewBox="0 0 760 210" role="img" aria-label="静态迭代屏障与动态跨迭代重叠的示意">
+        <text x="16" y="22" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700" fill="#1c1917">静态：迭代之间有屏障</text>
+        <text x="400" y="22" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700" fill="#1c1917">动态：按就绪重排</text>
+        <text x="16" y="52" font-size="12" fill="#57534e">tensor</text>
+        <rect x="70" y="36" width="70" height="26" fill="#ffedd5" stroke="#c2410c"/>
+        <text x="105" y="54" text-anchor="middle" font-size="11">M0ᵢ</text>
+        <rect x="142" y="36" width="70" height="26" fill="#ffedd5" stroke="#c2410c"/>
+        <text x="177" y="54" text-anchor="middle" font-size="11">M1ᵢ</text>
+        <line x1="220" y1="30" x2="220" y2="100" stroke="#9a3412" stroke-dasharray="3 3"/>
+        <rect x="228" y="36" width="78" height="26" fill="#ffedd5" stroke="#c2410c"/>
+        <text x="267" y="54" text-anchor="middle" font-size="11">M0ᵢ₊₁</text>
+        <text x="16" y="88" font-size="12" fill="#57534e">vector</text>
+        <rect x="142" y="72" width="70" height="26" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="177" y="90" text-anchor="middle" font-size="11">Sᵢ</text>
+        <rect x="308" y="72" width="70" height="26" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="343" y="90" text-anchor="middle" font-size="11">Sᵢ₊₁</text>
+        <text x="400" y="52" font-size="12" fill="#57534e">tensor</text>
+        <rect x="454" y="36" width="64" height="26" fill="#ffedd5" stroke="#c2410c"/>
+        <text x="486" y="54" text-anchor="middle" font-size="11">M0ᵢ</text>
+        <rect x="520" y="36" width="72" height="26" fill="#ffedd5" stroke="#c2410c"/>
+        <text x="556" y="54" text-anchor="middle" font-size="11">M0ᵢ₊₁</text>
+        <rect x="594" y="36" width="64" height="26" fill="#ffedd5" stroke="#c2410c"/>
+        <text x="626" y="54" text-anchor="middle" font-size="11">M1ᵢ</text>
+        <text x="400" y="88" font-size="12" fill="#57534e">vector</text>
+        <rect x="520" y="72" width="64" height="26" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="552" y="90" text-anchor="middle" font-size="11">Sᵢ</text>
+        <rect x="586" y="72" width="72" height="26" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="622" y="90" text-anchor="middle" font-size="11">Sᵢ₊₁</text>
+        <text x="16" y="132" font-size="12" fill="#57534e">Sᵢ 占用 vector 时，tensor 空着，尽管 M0ᵢ₊₁ 的数据已经无关。</text>
+        <text x="16" y="156" font-size="12" fill="#57534e">动态侧让 M0ᵢ₊₁ 和 Sᵢ 同时在飞。DMA 是第三类单元，这张图只画了论文图 2 里的 tensor / vector 关系。</text>
+        <text x="16" y="188" font-size="12" fill="#57534e">论文写 E0+E2 = E1+E3：两级动态和三级动态省下的延迟相当。差别是静态模板把跨迭代的那一段让掉了。</text>
+      </svg>
+      <p class="figcap">图 2 的关系示意图。色块长度不代表论文里的周期。垂直虚线对应静态调度在迭代之间插入的同步。</p>
+    </div>
+    <p>论文把根因收成一句：静态流水在 tile 化和融合之后，算子类型、资源亲和、依赖方向都丢了。硬件只看见有序指令，分不清真依赖和为了保险加上的假依赖。运行时若还留着这些关系，就能区别“两个单元都忙”和“一个单元在空等”。前者该等，后者该把别的就绪 tile 填进去。</p>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 背景：调度该落在哪一层</h2>
+    <p>降级本身会把语义磨掉。网络从框架算子逐级变成硬件指令，算子边界、资源亲和、依赖类型都在这个过程里被丢掉。现有领域 ISA（论文举了寒武纪、TPU、Graphcore IPU）定义的是执行语义：这条张量指令算什么、在哪个单元上算。单元之间的配合靠显式屏障或顺序约束，没有一份硬件能直接消费的调度语义。</p>
+    <p>CPU 的寄存器名顺便完成了这件事：scoreboard 靠寄存器号跟踪依赖。加速器要的信息更厚，包括算子级依赖、异构单元绑定、tile 级地址范围。TISA 被放在各单元自己的执行 ISA 之上，专门携带这层调度语义。它比 kernel stream 细，比裸指令粗。</p>
+    <div class="grid-3">
+      <div class="tile"><h4>太粗：stream / graph</h4><p>CUDA stream 和图级运行时管理的是 kernel。tile 边界和 tile 之间的数据依赖在这一层已经看不见。</p></div>
+      <div class="tile"><h4>太细：warp 发射</h4><p>GPU 的 warp 发射、thread block 分配、异步拷贝都在 tile 之下。它们不做“按语义就绪，跨单元重排”。</p></div>
+      <div class="tile"><h4>这一层：tile</h4><p>一条 tile 有明确的数据范围和资源需求。运行时可以检查依赖、仲裁单元、再按现场状态改发射顺序。</p></div>
+    </div>
+    <p>软件调度器填不了这个空档。论文用 RTL 综合量到：1 GHz 下每条 tile 的派发是 7～9 拍。控制处理器上的软件运行时要取指、译码、分支和访存，开销在微秒级，慢 100–1000 倍。tile 本身常常只跑 10<sup>3</sup> 到 10<sup>5</sup> 拍。软件调度会把重叠收益吃掉，所以这份合同必须是硬件消费的 ISA 接口。</p>
+    <div class="callout navy">和仓库里 GPU 侧的动态调度对着看：<a href="DynaFlow_论文分析.html">DynaFlow</a> 在主机 Python 里决定子图怎么拆微批、怎么重叠、何时换成融合核；NanoFlow 在那套接口里是拆微批去填 GPU 流水。<a href="../llm inference/TokenWeave_论文分析.html">TokenWeave</a> 重叠的是张量并行 AllReduce 和计算。TISA 决定的是另一件事：这条 tile 的依赖已经就绪、目标单元有空、地址不冲突，就现在发给 tensor、vector 或 DMA。三篇不在一个时间尺度上。</div>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 现有方案的缺口</h2>
+    <p>第 I 节把静态 tile 流水的限制写成四条。第 IX 节再用表 X 把相邻工作放进同一张坐标系：语义留在哪、调度发生在哪、运行时能不能改顺序、能不能跨异构单元、要不要新硬件。</p>
+    <div class="grid-2">
+      <div class="tile"><h4>编译期搜索太贵</h4><p>跨单元依赖和重排对着最小完工时间和装箱，都是 NP-hard。工程上变成按架构手调的启发式，规模一大就盖不住。</p></div>
+      <div class="tile"><h4>抽象粒度两边都不合适</h4><p>stream 看不见 tile；warp 调度又把算子语义弄丢了。tile 被论文当成还能硬件调度的中间层。</p></div>
+      <div class="tile"><h4>运行时漂移无法回灌</h4><p>静态日程假设固定延迟和带宽。反压、bank 冲突、热节流会改关键路径，编译期的对齐随之失效。</p></div>
+      <div class="tile"><h4>静态 ILP 的历史对照</h4><p>论文用超标量相对 VLIW / IA-64 作类比：延迟和工作负载一变，把调度全部留在编译期就泛化不动。它主张只把有边界的、带语义的那一段挪到运行时。</p></div>
+    </div>
+    <table>
+      <thead><tr><th>路线（表 X 与第 IX 节）</th><th>语义留在</th><th>运行时改顺序</th><th>跨 tensor / vector / DMA</th></tr></thead>
+      <tbody>
+        <tr><td>CPU scoreboard / Tomasulo</td><td>寄存器</td><td>会</td><td>单类功能单元。全局比较在论文里被写成 O(N²)，不适合 tile 场景</td></tr>
+        <tr><td>Triton、TileLang、ThunderKittens</td><td>tile</td><td>不会。调度停在 warp / CTA</td><td>表 X 标为否。tile 编程模型在，跨单元的运行时仲裁不在</td></tr>
+        <tr><td>TensorIR / TVM、MLIR HLO</td><td>算子</td><td>不会。落到线程或 kernel</td><td>否</td></tr>
+        <tr><td>GPU 硬件调度</td><td>线程</td><td>会，但是 warp / CTA</td><td>有限。看不见算子或 tile 级依赖</td></tr>
+        <tr><td>cuTile、领域 ISA（寒武纪、TPU、IPU）</td><td>执行语义</td><td>发射顺序被 <code>bar.sync</code> 或 fence 钉住</td><td>单元知道自己算什么，跨 tile 的就绪重排没有接口</td></tr>
+        <tr><td>TISA</td><td>tile 指令</td><td>会</td><td>会。代价是每核一块硬件调度器</td></tr>
+      </tbody>
+    </table>
+    <p>另外两条容易混进来的工作，论文也划开了。Task Superscalar 是同构 CPU 核上的粗粒度乱序任务流水。TISA 的对象是异构引擎，tile 一就绪就发射。PTX 是细指令虚拟 ISA（论文举 <code>add.f32</code>、<code>ld.global</code>），驱动再译成原生指令；TISA 的一条指令对应一块有算子身份的 tile，例如 <code>tisa.gemm</code>、<code>tisa.softmax</code>。细指令 ISA 在降级时必然会擦掉调度要用的那层语义。</p>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 机制：三件套，调度器是本体</h2>
+    <p>图 3 把栈分成三层。软件层是框架、语义保持编译器和 TISA 指令。中间的接口层交出三样东西：语义上下文、调度信息、资源提示。硬件层是动态 tile 调度器加上异构执行单元。三者的分工可以记成：编译器负责别把边界扔掉，指令负责把边界写成硬件读得懂的字段，调度器负责用这些字段在运行时做合法性检查和重叠。</p>
+
+    <h3>5.1 TISA 指令里有什么</h3>
+    <p>一条 TISA 指令是 <code>(OpType, Operands, Attributes, UnitMap)</code>，见表 III。操作数再拆成 <code>(TileShape, TileMem, AccessType)</code>，见表 II。</p>
+    <table>
+      <thead><tr><th>字段</th><th>论文给的约束</th><th>调度器拿它做什么</th></tr></thead>
+      <tbody>
+        <tr><td><code>OpType</code></td><td>语义标识，例子是 GEMM、SOFTMAX</td><td>决定执行类别，把指令送到能跑它的单元</td></tr>
+        <tr><td><code>Operands</code></td><td>输出最多 3 个，输入最多 7 个</td><td>硬件能跟踪的操作数个数是有上限的</td></tr>
+        <tr><td><code>TileShape</code></td><td>符号化或参数化的计算边界</td><td>边角 tile 按真实形状编码，避免为了对齐去填充</td></tr>
+        <tr><td><code>TileMem</code></td><td><code>(base, scope)</code>。scope 取 Private、Local、Shared</td><td>依赖和冲突都从地址区间推出来。正文举例提到 L1 私有、L2 本地、HBM 通道；表 II 只列了三档 scope，笔记不把 Shared 单独等同于 HBM</td></tr>
+        <tr><td><code>AccessType</code></td><td>R、W、RW</td><td>和区间重叠一起决定 RAW / WAR / WAW</td></tr>
+        <tr><td><code>Attributes</code></td><td>算子属性与调度参数：重排约束、同步要求</td><td>限制哪些重排合法。位级编码论文因篇幅省略</td></tr>
+        <tr><td><code>UnitMap</code></td><td><code>(unit, quantity, affinity)</code></td><td>资源规格和亲和，供按单元分队列</td></tr>
+      </tbody>
+    </table>
+    <p>依赖写成 <code>Deps = {(src, type, condition)}</code>，<code>type</code> 是 RAW、WAR 或 WAW。编译器对 <code>TileMem</code> 做区间重叠分析：一个写、一个读，区间相交，就记一条 RAW，直到写者提交。 <code>condition</code> 表示部分就绪，例如 tile 的一块子区域已经有效，依赖者可以提前发射。这是跨迭代重叠还能保证存储安全的那一个钩子。</p>
+    <p>地址模型是连续区间 <code>[start_addr, end_addr]</code>。列向量这类跨步访问会被保守处理：步长中间的空洞可能被报成假冲突，真冲突不会漏。论文说规则的非连续访问通常在更高层被转置成连续访问，把 stride 写进 <code>TileMem</code> 是未来工作。稠密 LLM 和 CNN 本来就在大块连续地址上算，这个保守性带来的精度损失，论文认为可以忽略。</p>
+    <p>缺了这些字段会退回顺序发射，论文把它比作绕过 CPU scoreboard：结果保守，但是不错。Epoch 上有具体二进制编码，正文没有给出位宽。对上游，TISA 是语义目标 IR；对下游，<code>OpType</code> 既可以对应一个软件算子，也可以对应一条粗粒度硬件指令。GPU 和 NPU 被放在同一份合同下，运行时不用按芯片重写一套。</p>
+
+    <h3>5.2 冲突感知调度器</h3>
+    <p>调度器按执行单元拆开，tensor、vector、DMA 各有一对队列。图 4 的结构是：接收缓冲把指令送进该单元的等待队列（WQ），通过检查后进入发射队列（IQ），再进入执行。在途状态不放在一个全局记分牌里，而放在每个单元自己的在途语义表 <code>F<sub>u</sub></code> 里。表项是 <code>(idx, start_addr, end_addr, access_type, unit, inst_ptr)</code>。它记的是地址区间和算子上下文，用来在子区域就绪时叫醒依赖者。寄存器 tag 做不到这件空间上的事。</p>
+    <div class="fig">
+      <svg viewBox="0 0 760 250" role="img" aria-label="按单元的等待队列、就绪窗口和在途表">
+        <rect x="16" y="36" width="110" height="150" rx="6" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="71" y="62" text-anchor="middle" font-size="13" font-weight="700">接收缓冲</text>
+        <text x="71" y="86" text-anchor="middle" font-size="11" fill="#57534e">解析 OpType</text>
+        <text x="71" y="104" text-anchor="middle" font-size="11" fill="#57534e">Deps、UnitMap</text>
+        <text x="71" y="122" text-anchor="middle" font-size="11" fill="#57534e">按负载选单元</text>
+        <text x="71" y="148" text-anchor="middle" font-size="11" fill="#57534e">带优先级入队</text>
+        <path d="M126 70 H168" stroke="#1c1917" marker-end="url(#tisa-arr)"/>
+        <path d="M126 110 H168" stroke="#1c1917" marker-end="url(#tisa-arr)"/>
+        <path d="M126 150 H168" stroke="#1c1917" marker-end="url(#tisa-arr)"/>
+        <rect x="168" y="28" width="120" height="36" rx="4" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="228" y="51" text-anchor="middle" font-size="12">WQ tensor</text>
+        <rect x="168" y="78" width="120" height="36" rx="4" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="228" y="101" text-anchor="middle" font-size="12">WQ vector</text>
+        <rect x="168" y="128" width="120" height="36" rx="4" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="228" y="151" text-anchor="middle" font-size="12">WQ DMA</text>
+        <path d="M288 46 H330" stroke="#1c1917" marker-end="url(#tisa-arr)"/>
+        <path d="M288 96 H330" stroke="#1c1917" marker-end="url(#tisa-arr)"/>
+        <path d="M288 146 H330" stroke="#1c1917" marker-end="url(#tisa-arr)"/>
+        <rect x="330" y="28" width="130" height="136" rx="6" fill="#fffdf8" stroke="#9a3412"/>
+        <text x="395" y="52" text-anchor="middle" font-size="12" font-weight="700">就绪窗口 W</text>
+        <text x="395" y="76" text-anchor="middle" font-size="11" fill="#57534e">对照在途表 Fu</text>
+        <text x="395" y="96" text-anchor="middle" font-size="11" fill="#57534e">范围、scope、OpType</text>
+        <text x="395" y="116" text-anchor="middle" font-size="11" fill="#57534e">容量不够就推迟</text>
+        <text x="395" y="144" text-anchor="middle" font-size="11" fill="#57534e">通过才进 IQ</text>
+        <path d="M460 96 H500" stroke="#1c1917" marker-end="url(#tisa-arr)"/>
+        <rect x="500" y="36" width="110" height="120" rx="6" fill="#faf7f2" stroke="#57534e"/>
+        <text x="555" y="64" text-anchor="middle" font-size="13" font-weight="700">IQ → 执行</text>
+        <text x="555" y="90" text-anchor="middle" font-size="11" fill="#57534e">跑完为止</text>
+        <text x="555" y="110" text-anchor="middle" font-size="11" fill="#57534e">tile 边界才调度</text>
+        <text x="555" y="130" text-anchor="middle" font-size="11" fill="#57534e">完成后退休 Fu</text>
+        <text x="16" y="196" font-size="12" fill="#57534e">完成回写会叫醒 WQ 里的依赖者，并按观察到的争用改该单元的优先级。</text>
+        <text x="16" y="220" font-size="12" fill="#57534e">微结构五级：接收译码、路由到 WQ、窗口内依赖检查、无冲突指令进入 IQ、IQ 派发到单元。反馈是完成后的第四步，不在这五级的发射通路上。</text>
+        <defs><marker id="tisa-arr" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0 0 L6 3 L0 6 Z" fill="#1c1917"/></marker></defs>
+      </svg>
+      <p class="figcap">图 4 的队列关系示意图。三个单元的检查互不把对方堵住。窗口和在途表的大小见第 5.2 节的复杂度。</p>
+    </div>
+    <p>算法 1 是一个一直转的循环。接收缓冲非空时弹出一条指令，抽出语义，用自适应的单元选择（含负载均衡）按优先级放进 <code>WQ[u]</code>。然后对每个单元取出就绪窗口，窗口里的候选按自适应优先级逐条检查：没有语义冲突、资源也够，才分配资源、更新在途表、乱序发射。执行完成后再更新 <code>F<sub>u</sub></code>、触发依赖者、调整该单元的策略。</p>
+    <p>发射出去的 tile 一旦开始就跑完，不抢占。调度只发生在 tile 边界。论文说边界通常对应 10<sup>3</sup> 次以上的操作，所以控制开销还能压在大约 7～9 拍。</p>
+    <p>第 V-A 节给了四条冲突规则，这是正确性的正文：</p>
+    <ul>
+      <li><strong>数据依赖。</strong> 用 <code>TileMem</code> 的区间重叠识别 RAW / WAR / WAW。区间不相交就当独立。</li>
+      <li><strong>存储 scope 隔离。</strong> 不同层级或不同 bank（正文举例 L1 对 L2，或不同的 HBM 通道）视为不别名，可以并行。</li>
+      <li><strong>语义兼容。</strong> 兼容的 <code>OpType</code>（例子是 GEMM 对 Softmax）在数据范围不冲突、单元类别也不同时可以重叠。</li>
+      <li><strong>资源可行性。</strong> 局部缓冲或带宽当下装不下，就推迟到资源释放。</li>
+    </ul>
+    <div class="callout warn">算法 2 的书写顺序比这四条松。伪代码在判定 <code>OpType</code> 语义兼容之后直接 <code>continue</code>，不再看地址是否重叠。四条规则里的第三条仍要求数据范围不冲突。正文没有说明硅片上的实现以哪一份为准。本笔记把四条规则当作正确性条件：地址重叠的真依赖仍然要挡住。兼容的算子类型只说明它们可以占不同单元，不说明可以忽略 RAW。</div>
+    <p>复杂度写成 <code>O(U · W · |F|<sub>max</sub>)</code>。<code>U</code> 是单元数，<code>W</code> 是窗口，<code>|F|<sub>max</sub></code> 是单单元在途项的上限。论文给出的常用范围是 <code>W ≤ 8</code>、<code>|F<sub>u</sub>| ≤ 16</code>，这时每拍接近 <code>O(U)</code>。单条候选的冲突检测是 <code>O(|F<sub>u</sub>|)</code>，区间检查的空间是常数。对照对象是集中式的 Tomasulo，论文写它要做 <code>O(N²)</code> 的全局比较。</p>
+    <p>每颗加速器核一份调度器，RTL 综合结果在表 IV。硅片实验固定用 W=8 那一档。</p>
+    <table>
+      <thead><tr><th>窗口 W</th><th>派发延迟</th><th>门数</th><th>面积</th><th>功耗</th></tr></thead>
+      <tbody>
+        <tr><td>8</td><td>7 拍</td><td>1.5M</td><td>0.25 mm²（每核面积 1.5%）</td><td>100 mW</td></tr>
+        <tr><td>16</td><td>7 拍</td><td>2.0M</td><td>0.33 mm²</td><td>120 mW</td></tr>
+        <tr><td>32</td><td>8 拍</td><td>2.8M</td><td>0.46 mm²</td><td>150 mW</td></tr>
+        <tr><td>64</td><td>8 拍</td><td>3.9M</td><td>0.65 mm²</td><td>180 mW</td></tr>
+        <tr><td>128</td><td>9 拍</td><td>5.2M</td><td>0.87 mm²</td><td>240 mW</td></tr>
+        <tr><td>256</td><td>9 拍</td><td>6.8M</td><td>1.13 mm²</td><td>300 mW</td></tr>
+      </tbody>
+    </table>
+    <p>从 W=8 到 W=256，项数乘 32，门数约 4.5 倍（6.8M / 1.5M）。论文把原因归到对数级 CAM 和 W≥32 之后的流水化仲裁，延迟仍被限制在 9 拍。W=256 时功耗低于核功耗的 0.3%，因为派发稀疏，大约只占 5% 的槽位。论文的判断是：8 项窗口对多数算子够用；更大的窗口只对那些有延迟可藏的访存核有好处，面积、门数和功耗按表 IV 上涨。</p>
+
+    <h3>5.3 语义保持编译器</h3>
+    <p>编译器沿用常见的分层降级，但把算子上下文、依赖和资源亲和一直带到 TISA。第 VI 节的链路是五段。</p>
+    <ul>
+      <li><strong>框架桥。</strong> 用 torchxla 吃进 PyTorch、JAX、TensorFlow，导出到 XLA 或 StableHLO。<code>OpType</code> 的分类和 StableHLO 算子对齐，后面的依赖分析和资源分析才能跨框架共用。</li>
+      <li><strong>图编译器。</strong> MLIR 上做融合、切 tile、按局部性重排，吐出软件侧的 tile 图。自定义方言里保留算子边界和带类型的依赖边。tile 边长在 SRAM 容量约束下尽量提高算术强度，论文举例 Epoch 的 256 KB 暂存用 64×64。除不尽的边界直接编码真实的 Shape 和 <code>TileMem</code>，不靠填充。成千上万个并发 tile 时，每核本地管 256 个 tile，核与核之间的划分由编译器静态指定。</li>
+      <li><strong>融合编译器。</strong> 把图编译器给出的融合子图收成 TISA 方言，例如 <code>tisa.gemm</code>、<code>tisa.softmax</code>。方言里同时放下 <code>OpType</code>、依赖描述、<code>UnitMap</code> 和符号化的 <code>TileMem</code>。</li>
+      <li><strong>TISA 生成器与两个后端。</strong> 操作语义对照 StableHLO，数据语义是能放进 L1 / L2 或共享 SRAM 的 tile。<code>OpType</code> 在编译期绑到 tensor、vector 或 DMA。NPU 后端走 LLVM，把元数据嵌进 Epoch 二进制，交给硬件调度器。CPU 后端发出功能验证用的核：重叠的 tile 在 CPU 上串行执行，语义描述保持同一份，用来做端到端对照。</li>
+      <li><strong>运行时接口。</strong> 二进制按 tile 交出描述符，填进 WQ 和 IQ。每条 tile 跑完为止。</li>
+    </ul>
+    <p>降级停在 tile，不再降到细指令，因为硬件调度器直接消费 tile 语义。论文用乒乓缓冲说明省掉了什么：分配两块缓冲，交替发出 TISA tile 即可。循环展开和指令重排不再由编译器做，重叠交给运行时。这条选择的另一面是：融合可以发生，融合之后的边界必须还在。算子被抹成一段不透明指令流之后，第 5.2 节的检查就没有输入了。</p>
+
+    <h3>5.4 FlashAttention-3 在两边的写法</h3>
+    <p>第 VII-B 节用同一条注意力核对比写法。CUDA 侧把 QK<sup>⊤</sup>、缩放 / mask、softmax、乘 V 融进一个核，靠手写的 thread block 划分、共享内存暂存、warp 集合通信、显式屏障和预取，搭出静态流水。论文标出的同步出现在其伪代码的第 5、9、15、21、26、30、32、38 行。TISA 侧由编译器生成，每条指令带 <code>OpType</code>、依赖描述和资源映射，核内调度器在 ME、VE、DE 上按就绪编排，双缓冲和单元重叠不再写成屏障。</p>
+    <p>论文给的案例数字：编译器生成的 TISA 核，代码量减少 30%，同步次数减少 50%，性能落在手写调优基线的 5% 以内。这三句没有附表，也没有写明代码量按行数、指令数还是二进制大小来计。它说明的是“屏障从源码里消失、性能仍靠近手写”，不能拿去代替表 VI 的加速比。</p>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 实验怎么做的</h2>
+    <p>负载是 ResNet50、BERT-Base、GPT-J-6B、LLaMA2-13B、DeepSeek-R1-16B，外加 FlashAttention-3。后端实现了 CPU 和 Epoch 两套，实验跑在四台机器上。Epoch 的性能数字全部来自 1 GHz 流片后的硅片，调度器窗口是 W=8。论文写这颗芯片正在商业化，32 核，每核一块 Matrix Engine、一块 Vector Engine、一块 Data Engine，每核 1.5 MB 本地存储，核间经片上共享 SRAM 复用 tile，参数和激活放在 48 GB 片外 DDR。多核时编译器按注意力头、batch 等独立维做静态划分；每核的调度器只看自己的在途表；核间同步是共享 SRAM bank 更新触发的轻量 NoC 信号。负载均衡放在 kernel 调用之间的软件层，不在 tile 调度器里。</p>
+    <table>
+      <thead><tr><th>平台（表 V）</th><th>结构</th><th>峰值算力</th><th>存储 / 带宽</th></tr></thead>
+      <tbody>
+        <tr><td>Epoch</td><td>32 核</td><td>256T FP16</td><td>48 GB GDDR6，1 TB/s</td></tr>
+        <tr><td>H100</td><td>Hopper，132 SM</td><td>989T FP16</td><td>80 GB HBM3，3.35 TB/s</td></tr>
+        <tr><td>A100</td><td>Ampere，108 SM</td><td>312T FP16</td><td>40 GB HBM2，1.55 TB/s</td></tr>
+        <tr><td>Xeon 6348</td><td>x86-64，56 核</td><td>9.2T FP32</td><td>512 GB DDR4，204.8 GB/s</td></tr>
+      </tbody>
+    </table>
+    <p>GPU 软件栈：驱动 550.127.0，CUDA 12.1，cuDNN 9.1.0。ResNet50 和 BERT-Base 用 TensorRT 10.3.0，GPT-J、LLaMA2、DeepSeek-R1 用 TensorRT-LLM 0.12.0。</p>
+    <p>Epoch 上的三组配置用来拆开“语义还在”和“运行时重排”：</p>
+    <ul>
+      <li><strong>朴素 TISA。</strong> TISA 只做软硬件接口。单元之间用显式 fence，不重排指令。有基本优化，没有硬件介导的跨单元调度。</li>
+      <li><strong>TISA + 静态。</strong> 编译期做静态调度，仍用 fence 管依赖，但会重排指令以提高单元并行。论文把它称为面向 Epoch 调过的编译期策略，并带有指令级流水。它代表图 2(b)(d) 那类静态多级流水。</li>
+      <li><strong>TISA + 动态。</strong> 同一套编译优化和同一套算子库，执行跟踪交给第 V 节的硬件调度器。论文说这样只隔离“能容忍延迟的运行时发射”。</li>
+    </ul>
+    <p>三组共享编译器优化和算子库。因此表 VI 可以读成调度策略的差。表 IX 不能这样读：它是不同芯片、不同软件栈的端到端延迟。</p>
+    <div class="callout teal">GPU 上没有部署这份调度器。第 VIII-B 节写明原因：商用 GPU 只暴露 kernel 和 stream，warp 调度器看不到算子或 tile 语义；CUDA 的同步和依赖在运行时改不了，也做不了按单元的仲裁。Epoch 有 tile 粒度的发射队列，所以调度器做在这里。</div>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 结果怎么读</h2>
+    <h3>同芯片：周期</h3>
+    <p>表 VI 是 Epoch 上的执行周期，越小越好。GPT-J 和 LLaMA2 两行标明是 oneblk，也就是一块，不是表 IX 里的整网。表 VII、表 VIII 写明多核结果取各核算术平均；表 VI 正文只说“总执行周期”，没有写是单核、多核平均还是芯片合计。两张表也不能按芯片频率互推：ResNet50 动态一行是 5.92M 周期，论文给出的频率是 1 GHz，换算成 5.92 ms，表 IX 的 ResNet50 延迟是 6.2 ms。配置是否相同，正文也没有写。</p>
+    <table>
+      <thead><tr><th>模型（表 VI）</th><th>朴素</th><th>静态</th><th>动态</th><th>静态 / 朴素</th><th>动态 / 朴素</th><th>动态 / 静态</th></tr></thead>
+      <tbody>
+        <tr><td>ResNet50</td><td>8.98M</td><td>8.72M</td><td>5.92M</td><td>1.03×</td><td>1.52×</td><td>1.47×</td></tr>
+        <tr><td>BERT</td><td>13.16M</td><td>11.94M</td><td>7.37M</td><td>1.10×</td><td>1.79×</td><td>1.62×</td></tr>
+        <tr><td>GPT-J（oneblk）</td><td>14.44M</td><td>13.54M</td><td>8.30M</td><td>1.07×</td><td>1.74×</td><td>1.63×</td></tr>
+        <tr><td>LLaMA2（oneblk）</td><td>25.85M</td><td>15.29M</td><td>13.47M</td><td>1.69×</td><td>1.92×</td><td>1.14×</td></tr>
+      </tbody>
+    </table>
+    <p>摘要里的两段区间就是这两列：动态相对基线 1.52–1.92×，相对强静态流水再快 1.14–1.63×。四行的形态不一样，值得分开看。</p>
+    <ul>
+      <li>ResNet50 上静态几乎没动周期（1.03×），动态相对静态仍有 1.47×。编译期重排在这个网上没找到多少可压的空泡，运行时找到了。</li>
+      <li>BERT 和 GPT-J 单块的额外收益最大，动态相对静态是 1.62× 和 1.63×。静态相对朴素只有 1.10× 和 1.07×。</li>
+      <li>LLaMA2 单块相反。静态已经把周期打到朴素的 1.69×，动态在静态之上只再快 1.14×，是四行里最小的一档。手写或编译期流水已经叠满时，运行时的边际就小。</li>
+    </ul>
+
+    <h3>同芯片：重叠分不是加速比</h3>
+    <p>表 VII 把同时忙碌拆成四类：DM（data–matrix）、DV（data–vector）、MV（matrix–vector）、DMV（三者同时）。一个物理周期若有多类单元同时忙，会重复计入多类，所以累加分可以大于表 VI 的执行周期。表 VIII 是四类之和，单位百万周期。</p>
+    <table>
+      <thead><tr><th>模型（表 VIII）</th><th>朴素</th><th>静态</th><th>动态</th><th>静态 / 朴素</th><th>动态 / 朴素</th><th>动态 / 静态</th></tr></thead>
+      <tbody>
+        <tr><td>ResNet50</td><td>1.09M</td><td>1.81M</td><td>2.84M</td><td>1.66×</td><td>2.60×</td><td>1.57×</td></tr>
+        <tr><td>BERT</td><td>0.41M</td><td>1.45M</td><td>7.50M</td><td>3.54×</td><td>18.29×</td><td>5.17×</td></tr>
+        <tr><td>GPT-J（oneblk）</td><td>0.14M</td><td>1.01M</td><td>4.57M</td><td>7.21×</td><td>32.64×</td><td>4.52×</td></tr>
+        <tr><td>LLaMA2（oneblk）</td><td>0.53M</td><td>10.27M</td><td>11.30M</td><td>19.38×</td><td>21.32×</td><td>1.10×</td></tr>
+      </tbody>
+    </table>
+    <div class="callout warn">BERT 的重叠分相对朴素是 18.29×，周期加速只有 1.79×。GPT-J 单块的重叠分相对朴素是 32.64×，周期加速是 1.74×。重叠分衡量的是并发密度，而且三类同时忙会被多次计数。把它读成端到端加速会把结论放大一个数量级。</div>
+    <p>分项里有两个和上面的形态对得上的格子（表 VII）。GPT-J 单块的静态 DMV 是 0，动态 DMV 是 67171：静态流水没有让 data、matrix、vector 三者同时忙过，动态有过，对应它 1.63× 的周期差。LLaMA2 单块的静态 DMV 已经是 450134，动态是 566249，重叠分只再高 1.10×，和 1.14× 的周期差是同一量级。ResNet50 朴素的 DMV 也是 0。</p>
+
+    <h3>跨芯片：对 A100 的延迟</h3>
+    <p>表 IX 是 Epoch 上的 TISA 实现相对 A100 上 TensorRT / TensorRT-LLM 的延迟，越低越好。Speedup 列是 A100 延迟除以 Epoch 延迟。正文说平均 1.46×。六行加速比的算术平均与 1.46 一致。</p>
+    <table>
+      <thead><tr><th>模型</th><th>配置</th><th>Epoch</th><th>A100</th><th>加速比</th></tr></thead>
+      <tbody>
+        <tr><td>ResNet50</td><td>FP16，batch=128，224×224</td><td>6.2 ms</td><td>9.3 ms</td><td>1.50×</td></tr>
+        <tr><td>BERT-Base</td><td>FP16，batch=64，seq=128</td><td>7.5 ms</td><td>9.8 ms</td><td>1.31×</td></tr>
+        <tr><td>GPT-J-6B</td><td>FP16，batch=1，seq=512，prefill</td><td>29.9 ms</td><td>37.3 ms</td><td>1.25×</td></tr>
+        <tr><td>LLaMA2-13B</td><td>FP16，batch=1，seq=512，prefill</td><td>54.0 ms</td><td>77.1 ms</td><td>1.43×</td></tr>
+        <tr><td>DeepSeek-R1-16B</td><td>BF16，batch=50，seq=100，prefill</td><td>213.5 ms</td><td>412.3 ms</td><td>1.93×</td></tr>
+        <tr><td>DeepSeek-R1-16B</td><td>BF16，batch=50，seq=700，decode</td><td>51.2 ms</td><td>69.0 ms</td><td>1.35×</td></tr>
+      </tbody>
+    </table>
+    <p>A100 的峰值 FP16 算力是 312T，Epoch 是 256T；带宽是 1.55 TB/s 对 1 TB/s。论文自己也写了：按常理，算力更高、又有 TensorRT 静态调度的 A100 不该慢。实测 Epoch 仍更快。这个对比说明调度能挖出静态 GPU 运行时没有暴露的并行，但它同时换了芯片、内存和软件栈。DeepSeek-R1-16B 的 1.93× 是六行里最大的，配置是 batch 50、序列 100 的 prefill；同模型 decode（batch 50、序列 700）只有 1.35×。论文没有展开这个 16B 变体的层数或蒸馏关系，笔记不补充。</p>
+
+    <h3>FlashAttention-3：利用率，不是对 H100 的延迟</h3>
+    <p>图 6 比较的是 BF16 下 FlashAttention-3 的持续吞吐，序列长度从 512 到 16K，head dim 取 64、128、256，有无 causal mask 都画了。利用率定义为达到的 GFLOP/s 除以峰值 GFLOP/s。H100 用它原生的 vector:matrix 稠密算力比 1:8，点来自 FlashAttention-3 论文。Epoch 扫了 1:8、1:16、1:32。</p>
+    <ul>
+      <li>配平到 1:8 时，所有评测序列长度上利用率高出 10% 以上；主流配置 head dim 128 高出 26.4%。</li>
+      <li>算力比降到 1:16，仍有 15.7% 的优势。</li>
+      <li>降到 1:32，若干配置下与 H100 相当。</li>
+    </ul>
+    <p>这些差距是在带宽更低的前提下出现的：Epoch 1.0 TB/s，H100 3.35 TB/s。论文把这个差距写成 3.35× 的带宽劣势。H100 的 FA3 用了 TMA、WGMMA 和 <code>bar.sync</code> 维持 warp 专用流水，同步点仍然是静态的。TMA 若停住，后面的消费者无条件堵住。TISA 按就绪改发射顺序。结论把同一个 26.4% 写成 matrix-unit 利用率，图 6 的定义是整机达到算力相对峰值。用词不完全一样，数字是同一个。</p>
+    <div class="callout warn">正文没有给出图 6 上每个点的绝对利用率，只有上面三个汇总。26.4% 是“高出多少”的写法，不能从笔记里再换算成百分点或绝对 GFLOP/s。它也不是“Epoch 的注意力延迟比 H100 低 26.4%”。论文没有报告对 H100 的端到端延迟。峰值算力差更远：256T 对 989T FP16。</div>
+
+    <h3>CPU：只有语义，没有动态调度</h3>
+    <p>第 VIII-C 节把动态调度拿掉，只留 TISA 对编译期的提示。Torch-Manual 是普通 PyTorch 算子组合。Triton-TISA 用同一套 PyTorch 算子库，另加 TISA 语义去指导融合、循环顺序和局部性。CPU 上重叠的 tile 串行执行。图 7 是毫秒，纵轴为对数。柱顶标注和正文的加速区间是对得上的：较小的一柱是 Triton-TISA。</p>
+    <table>
+      <thead><tr><th>负载（图 7）</th><th>Triton-TISA</th><th>Torch-Manual</th><th>两柱之比</th><th>正文区间（第 VIII-C 节）</th></tr></thead>
+      <tbody>
+        <tr><td>ResNet50 单层</td><td>8.5 ms</td><td>9.6 ms</td><td>1.13×</td><td rowspan="2">1.13–1.19×</td></tr>
+        <tr><td>ResNet50 整网</td><td>34.8 ms</td><td>41.5 ms</td><td>1.19×</td></tr>
+        <tr><td>BERT 单层</td><td>124 ms</td><td>127 ms</td><td>1.02×</td><td rowspan="2">1.02–1.20×</td></tr>
+        <tr><td>BERT 整网</td><td>1,464 ms</td><td>1,754 ms</td><td>1.20×</td></tr>
+        <tr><td>LLaMA2 单层</td><td>194 ms</td><td>221 ms</td><td>1.14×</td><td rowspan="2">1.14–1.18×</td></tr>
+        <tr><td>LLaMA2 整网</td><td>1,958 ms</td><td>2,316 ms</td><td>1.18×</td></tr>
+      </tbody>
+    </table>
+    <p>CPU 实验没有再写 batch 和序列长度，不能当成表 IX 的形状。收益来自编译器还看得见 tile 语义，不来自第 V 节的硬件调度器。论文把这组成绩和 Triton、TileLang、ThunderKittens 放在一起：tile 抽象本身就能帮编译器，即使底下没有异构单元调度器。</p>
+    <p>摘要和引言写“只保留语义就能带来 1.2×”。正文没有一格正好标成 1.2×。最接近的正文数字是上面 BERT 整网的 1.20×，以及整段 CPU 区间的上沿。表 VI 的静态相对朴素是 1.03–1.69×，但静态配置还做了编译期重排，不只是“把语义留下”。1.2× 宜当作摘要的概括，引用时要回到第 VIII-C 节或表 VI，并写明比的是谁。</p>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 开销与局限</h2>
+    <h3>调度器开销</h3>
+    <p>硅片使用的 W=8 档是 7 拍、0.25 mm²、每核面积 1.5%、100 mW（表 IV）。窗口加到 256，延迟仍是 9 拍，面积 1.13 mm²，功耗 300 mW，且低于核功耗的 0.3%。论文把这块面积描述成用调度逻辑换利用率，而不是再堆执行单元。结论同时承认：端到端成绩取决于底下的 tile 算子库，库不行，动态调度的收益出不来。</p>
+    <h3>论文自己写的两条限制</h3>
+    <ul>
+      <li><strong>tile 以下盖不住。</strong> 需要亚 tile 控制的计算，例如不规则稀疏，可能退回各单元的原生指令。第 X 节把 stride 访问和调度器里的依赖分析列为后续工作。</li>
+      <li><strong>纯访存、跨单元几乎没有重叠的负载，收益有限。</strong> 表 VI 的 LLaMA2 单块已经靠近这个角落：静态流水拿走了 1.69×，动态只再贡献 1.14×。</li>
+    </ul>
+    <h3>读结果时还要自己守住的边界</h3>
+    <ul>
+      <li><strong>动态只发生在核内。</strong> tile 到核是编译器静态划分。核间没有这份调度器做的负载均衡。专家不均、请求长短不一，不在本文的机制里。</li>
+      <li><strong>不抢占。</strong> tile 一旦发射就跑完。窗口里看到的就绪，要等当前 tile 结束才能真正换上。这和 GPU warp 的细粒度切换不是一回事。</li>
+      <li><strong>跨步地址会多报冲突。</strong> 保守性对稠密连续块影响小，对稀疏和列向访问不小。论文没有给假冲突的比例。</li>
+      <li><strong>算法 2 和四条规则的顺序不一致。</strong> 见第 5.2 节。在没有实现对照的情况下，不能假设语义兼容会跳过 RAW。</li>
+      <li><strong>FA3 案例的 30%、50%、5% 没有表。</strong> 代码量和同步次数的统计口径没写。</li>
+      <li><strong>训练、分布式、自动调优都还没做。</strong> 结论把它们列为计划，本文实验是推理侧的单机核与整网延迟。</li>
+      <li><strong>跨芯片数字不能单独引用。</strong> 表 IX 的 1.46× 混有芯片差异。图 6 的 H100 曲线不是同一套测试流程采的。利用率优势不等于延迟优势。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s9">
+    <h2>9. 落地可行性：软件栈和指令集可以借什么</h2>
+    <p>这篇对 AI 芯片团队有用的部分，是一份可以单独拆下来的合同：编译器在 tile 停住，指令把依赖和单元意图交给每核一块小调度器。它不替换各单元已有的执行 ISA，也不解决 GPU 服务系统里“这一轮要不要拆微批”的问题。</p>
+
+    <h3>和 DynaFlow、NanoFlow、TokenWeave 怎么分工</h3>
+    <table>
+      <thead><tr><th></th><th>调度发生在哪</th><th>看什么做决定</th><th>重叠的是什么</th></tr></thead>
+      <tbody>
+        <tr><td>TISA</td><td>每核硬件，tile 边界。派发预算 7～9 拍（第 III 节，1 GHz）</td><td>依赖是否就绪、在途表是否冲突、单元和缓冲是否有空</td><td>tensor、vector、DMA 上的 tile，包括跨迭代</td></tr>
+        <tr><td><a href="DynaFlow_论文分析.html">DynaFlow</a> / NanoFlow</td><td>主机侧。DynaFlow 用 Python 调度子图；NanoFlow 在其实验里是拆微批策略</td><td>batch、上下文、当前哪套重叠或融合更合适</td><td>算子、通信和微批。决策频率是一轮迭代，不是一条 tile</td></tr>
+        <tr><td><a href="../llm inference/TokenWeave_论文分析.html">TokenWeave</a></td><td>融合核内部，另加一个运行时阈值决定开不开切分</td><td>token 数和 GPU wave</td><td>张量并行 AllReduce 与计算。对象是卡间通信，不是片上 ME / VE / DE</td></tr>
+      </tbody>
+    </table>
+    <p>主机策略回答“这一轮用哪套重叠模板”。片上调度器回答“这一拍哪条 tile 能上路”。论文给出的时间账是：软件运行时慢 100–1000 倍，会把 tile 级重叠吃掉。因此不该用主机上的 Python 调度去模仿 TISA 的发射，也不该用 TISA 去替代服务系统里的拆批和通信重叠。两边叠在一起才是完整的动态性：外层决定策略和切分，内层在策略给定的 tile 流里填掉屏障造成的空泡。</p>
+    <p>DynaFlow 保留算子边界，是为了让主机还能换策略、换融合核。TISA 保留算子边界，是为了让硬件还能做依赖检查。目的不同，动作一样：边界不能在降级时被抹掉。megakernel 把边界收进一颗常驻大核，换的是更低的发射开销和一份编译期日程。TISA 的实验没有和这条路线比，笔记也不把表 VI 的倍数外推到 GPU megakernel。</p>
+
+    <h3>AI 芯片软件栈</h3>
+    <ul>
+      <li><strong>降级停在 tile。</strong> 论文的做法是 StableHLO 对齐的 <code>OpType</code>，MLIR 方言里留下 <code>tisa.gemm</code> 这类带依赖的操作，LLVM 后端只负责把元数据嵌进二进制。图编译器仍然做融合和切分。融合的产物要继续带着算子类型、类型化依赖和地址区间。</li>
+      <li><strong>乒乓缓冲从编译问题变成分配问题。</strong> 两块缓冲、交替发 tile，重排不再展开循环。这条只在调度器真的会看依赖时成立。若硬件仍只认 fence，编译器把重排丢掉就会退回朴素配置。表 VI 里朴素和静态的差距说明，fence 还在时，光有接口不够。</li>
+      <li><strong>算子库仍是前提。</strong> Epoch 的核按形状参数化，由 <code>OpType</code> 映射到 ME / VE / DE，并在三个引擎上做双缓冲。结论写明端到端性能取决于这个库。只加调度器、不重写 tile 核，不会得到表 VI。</li>
+      <li><strong>多核划分保持静态。</strong> 每核本地 256 个 tile，核间用共享 SRAM 的更新做轻量同步。产品问题若是多核之间的不均衡，要另做软件层均衡，论文把这件事放在 kernel 调用之间。</li>
+      <li><strong>CPU 后端的用途是保语义，不是追性能。</strong> 同一份描述符在 CPU 上串行，换来的是功能验证。图 7 的 1.02–1.20× 说明语义对编译优化有独立价值，量级和硅片上的动态调度不是一回事。</li>
+    </ul>
+
+    <h3>指令集</h3>
+    <ul>
+      <li><strong>加一层，不换掉执行 ISA。</strong> ME / VE / DE 上原有的张量、向量、DMA 指令继续算。TISA 被硬件直接读取，字段包括 <code>OpType</code>、<code>TileMem</code>、<code>UnitMap</code>。论文强调这些字段不是交给软件解释的提示。</li>
+      <li><strong>最小字段就是表 II 和表 III。</strong> 依赖用 RAW / WAR / WAW 加一个部分就绪条件。输入 7、输出 3 是硬件跟踪能力的上限。属性里的重排约束和同步要求要留位置。二进制布局论文没给，不能从这篇还原位宽。</li>
+      <li><strong>缺字段时的失败模式要定义成顺序发射。</strong> 论文把这写成保守而不是算错。指令集若做不到这一点，调度器的漏洞会变成正确性漏洞，软件栈就不敢把 fence 拿掉。</li>
+      <li><strong>地址先用连续区间。</strong> 假冲突可以接受，漏报不可以。列向、表查找、稀疏在编译器里先打包成连续 tile；打包不了就退回原生指令。stride 描述符是论文列出的后续项，不是当前合同的一部分。</li>
+      <li><strong>调度器按核复制，窗口从 8 起。</strong> 表 IV 的 W=8 是唯一有硅片成绩的配置：7 拍，0.25 mm²，1.5% 每核面积，100 mW。窗口加大主要帮助有延迟可藏的访存核，而且第 X 节又说纯访存、缺少跨单元重叠时收益有限。这两句要一起看：更大的窗口不是默认配置。</li>
+    </ul>
+
+    <h3>GPU 栈能借到哪一层</h3>
+    <p>第 VIII-B 节已经排除了“把这份调度器放进现有 CUDA”的做法。warp 调度器看不见 tile 依赖，stream 和 barrier 又是静态的。第 IX、X 节给出的改装是两条，都还没有在 H100 或 A100 上实现：一是在 warp / CTA 调度器之上加一个语义协调器，管跨单元依赖，不动 warp 自己的发射；二是把 TISA 做成原生 ISA 外面的薄封装，各单元指令照旧，调度语义另走。</p>
+    <p>现成的 tile 语言停在编译期。表 X 把 Triton、TileLang、ThunderKittens 标成有 tile 语义、无运行时跨单元调度。cuTile 仍用 <code>bar.sync</code> 把顺序钉死。对 GPU 编译器更现实的借鉴是：融合和切 tile 之后，把算子类型、地址区间和单元意图留在 IR 里，让一个运行时或一层图调度还能看见它们。这和 DynaFlow 保留子图边界是同一方向，粒度仍比 TISA 粗，也不需要 7 拍的硬件派发。若目标是填掉 FlashAttention 这类核里的迭代屏障，论文的证据在 Epoch 的表 VI 和图 6，不在 CUDA 上的移植实验。</p>
+    <div class="callout teal">值得做的芯片画像，是核内已经有 tensor、vector、DMA 三套引擎，而编译器今天用 fence 把它们串起来的那种。W=8 的面积账在表 IV 里是每核 1.5%。不值得指望它的情况也很清楚：负载已经是一条很长的访存流、单元之间没有可重叠的就绪 tile，或者热点在多核不均衡和卡间通信。前者看表 VI 的 LLaMA2 单块，后者看本文根本没有覆盖的那一层，DynaFlow 和 TokenWeave 的笔记讨论的是那一层。</div>
+  </section>
+
+  <section class="card" id="s10">
+    <h2>10. 数字速查</h2>
+    <table>
+      <thead><tr><th>项目</th><th>数字</th><th>对照与出处</th></tr></thead>
+      <tbody>
+        <tr><td>动态 vs 朴素</td><td>1.52× / 1.79× / 1.74× / 1.92×</td><td>表 VI。ResNet50、BERT、GPT-J 单块、LLaMA2 单块。摘要写成 1.52–1.92×</td></tr>
+        <tr><td>动态 vs 静态</td><td>1.47× / 1.62× / 1.63× / 1.14×</td><td>表 VI，同一行顺序。摘要写成 1.14–1.63×。LLaMA2 单块最小</td></tr>
+        <tr><td>静态 vs 朴素</td><td>1.03× / 1.10× / 1.07× / 1.69×</td><td>表 VI。含编译期重排，不只是保留语义</td></tr>
+        <tr><td>重叠分，动态 vs 静态</td><td>1.57× / 5.17× / 4.52× / 1.10×</td><td>表 VIII，四类之和。不是延迟加速。BERT 对朴素的 18.29×、GPT-J 的 32.64× 同样不要读成加速比</td></tr>
+        <tr><td>对 A100 的延迟</td><td>1.50×、1.31×、1.25×、1.43×、1.93×、1.35×，平均 1.46×</td><td>表 IX，Epoch vs TensorRT / TensorRT-LLM。跨芯片。无 H100 列</td></tr>
+        <tr><td>FA3 利用率</td><td>1:8 时全面高于 10% 以上；head dim 128 为 26.4%；1:16 为 15.7%；1:32 若干配置持平</td><td>第 VIII-B.2 节，图 6。H100 的点引自 FlashAttention-3。无绝对利用率，无对 H100 的延迟</td></tr>
+        <tr><td>带宽与算力</td><td>Epoch 1 TB/s、256T FP16；H100 3.35 TB/s、989T FP16；A100 1.55 TB/s、312T FP16</td><td>表 V。第 VIII-B.2 节写相对 H100 有 3.35× 的带宽劣势</td></tr>
+        <tr><td>CPU 语义编译</td><td>ResNet50 1.13–1.19×，BERT 1.02–1.20×，LLaMA2 1.14–1.18×</td><td>第 VIII-C 节，图 7，Triton-TISA vs Torch-Manual。无动态调度</td></tr>
+        <tr><td>摘要中的 1.2×</td><td>正文无单独一格</td><td>最接近的是图 7 BERT 整网 1.20×。不要和表 VI 的动态加速比混用</td></tr>
+        <tr><td>调度器 W=8</td><td>7 拍，1.5M 门，0.25 mm²，每核 1.5%，100 mW</td><td>表 IV。硅片实验只用这一档</td></tr>
+        <tr><td>调度器 W=256</td><td>9 拍，6.8M 门，1.13 mm²，300 mW；门数约为 W=8 的 4.5×；功耗 &lt; 核功耗的 0.3%</td><td>表 IV 与第 V-C 节。派发约占 5% 槽位</td></tr>
+        <tr><td>软件调度差距</td><td>微秒级，比 7～9 拍慢 100–1000×</td><td>第 III 节。tile 执行常见 10³–10⁵ 拍</td></tr>
+        <tr><td>FA3 案例</td><td>代码量 −30%，同步次数 −50%，性能在手写基线的 5% 以内</td><td>第 VII-B 节。无附表，口径未说明</td></tr>
+        <tr><td>指令约束</td><td>输出 ≤3，输入 ≤7；依赖为 RAW / WAR / WAW</td><td>表 III，第 IV 节。二进制编码未给出</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>
+    阅读笔记依据 ISCA 2026 论文 <em>Dynamic Scheduling for AI Accelerators via TISA</em>（DOI 10.1109/isca66397.2026.00174）。所据 PDF 由 pdfTeX 生成，CreationDate 为 2026-04-21，共 15 页。数字来自摘要、第 II–X 节、表 I–X 与图 6–7 的正文和标注；图 6 各点的绝对利用率正文没有列出，故未抄。公开讲稿不作为数字来源。同库相关笔记：
+    <a href="DynaFlow_论文分析.html">DynaFlow</a>
+    · <a href="../llm inference/TokenWeave_论文分析.html">TokenWeave</a>
+  </footer>
+</div>
+</body>
+</html>
