@@ -1,0 +1,506 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VDCores 论文分析 | 把异步单元收成虚拟核，按依赖调度 μop</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.DC · 2026-05-04</span>
+      <span class="badge">arXiv:2605.03190v1</span>
+      <span class="badge">GPU 动态调度 · 虚拟核 / μop</span>
+      <span class="badge ok">UCSD × Cornell · GenseeAI</span>
+      <span class="badge warn">离线小 batch 解码 · 未见会议版本</span>
+    </div>
+    <h1>VDCores：把异步单元收成虚拟核，按依赖和资源就绪调度 μop</h1>
+    <p class="subtitle">VDCores: Resource Decoupled Programming and Execution for Asynchronous GPU</p>
+    <p class="meta">
+      <strong>作者：</strong>Zijian He（UCSD）、Adrian Sampson（Cornell）、Yiying Zhang（UCSD 与 GenseeAI Inc.）、Zhiyuan Guo（Cornell）<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2605.03190" target="_blank" rel="noopener">arXiv:2605.03190</a>
+      · <a href="https://arxiv.org/pdf/2605.03190" target="_blank" rel="noopener">PDF</a>
+      · 提交 2026-05-04，v1，分类 cs.DC。arXiv 页没有会议或期刊字段。标题以提交页为准，末词是 GPU。<br />
+      <strong>代码：</strong><a href="https://github.com/vdcores/vdcores" target="_blank" rel="noopener">github.com/vdcores/vdcores</a><br />
+      本文是阅读笔记，不是译文。图是根据论文结构重画的示意，不是原文插图。只写依赖驱动的运行时调度；megakernel 融合、KV 量化、投机解码和集合通信库不展开。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：异步单元被装进一次启动</a></li>
+      <li><a href="#s3">背景：kernel 仍是组合单位</a></li>
+      <li><a href="#s4">现有方案的缺口</a></li>
+      <li><a href="#s5">机制：两级调度和设备端发射</a></li>
+      <li><a href="#s6">实验设置</a></li>
+      <li><a href="#s7">结果解读</a></li>
+      <li><a href="#s8">开销与局限</a></li>
+      <li><a href="#s9">和已有笔记的调度分工</a></li>
+      <li><a href="#s10">落地可行性</a></li>
+      <li><a href="#s11">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">VDCores 把 GPU 上的异步内存单元和计算单元收成两类资源隔离的虚拟核，把一层推理降成用依赖边连起来的 micro-operation（μop）。设备端解释器在依赖满足且资源空闲时发射下一条，因此访存和计算可以跨过算子边界重排。离线解码的 48 个设置里，相对每一格的最强基线，几何平均加速 1.31×，对应每 token 延迟平均降 23%；图上最高一格是 1.68×。</p>
+    <div class="kpi">
+      <div><div class="n">1.31×</div><div class="k">48 格几何平均，相对该格最强基线（§6.1）。摘要另写吞吐平均 +24%</div></div>
+      <div><div class="n">1.68×</div><div class="k">图 10 最高标注：H100、Llama3.2-1B、batch 8</div></div>
+      <div><div class="n">3.47×</div><div class="k">动态 LoRA 的 makespan，相对 sLoRA，1 种 adapter（图 14）</div></div>
+      <div><div class="n">6 μop / 741 行</div><div class="k">Llama3-1B 的 GPU 侧实现，0 个融合任务（表 2）</div></div>
+    </div>
+    <div class="callout warn">摘要和引言写的是：解码吞吐平均高 24%，动态输入下最高 77%，内核编程与特化工作量降 90%。§6.1 写的是 1.31× 几何平均加速，以及 23% 的延迟下降；图 10 最高标注是 1.68×，没有 1.77×。77% 和 90% 在正文里没有对应的图号或计算公式。下面各节按图表引用，不把这三句改写成别的数。</div>
+    <div class="callout teal">消融把收益的来源说清楚了：跨 task 的细粒度依赖发射占大头；关掉它，VDCores 会落到和基线差不多，有的负载更慢。虚拟流在此之上再给 5%（§6.2.1，图 11）。单算子接近手写 warp 流水线（§6.3）。倍数来自调度重排，不来自一条 μop 比 cuBLAS 更快。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：异步单元被装进一次启动</h2>
+    <p>Hopper 这一代把 Tensor Core 和 Tensor Memory Accelerator（TMA）做成可以同时干活的单元。软件仍把一次计算写成一颗 kernel：主机启动，设备上同一段 SIMT 程序跑完再返回。一颗 kernel 有统一的开始和结束，里面的内存单元和计算单元被捆在同一次占用里。</p>
+    <p>论文把由此而来的损失分成两笔（§1、§2.1）。</p>
+    <ul>
+      <li>编程上，重叠要手写。warp specialization 把生产者和消费者塞进条件分支，多级缓冲和软件流水的深度也要人排。形状或 batch 一变，这套静态编排就过期。</li>
+      <li>执行上，kernel 边界会留下气泡。前一颗 kernel 还在写回时，它的计算单元已经空了，下一颗 kernel 仍要等整颗 kernel 结束才能用这块单元（图 3）。动态输入会让编译期定好的重叠和资源分配更快失效。</li>
+    </ul>
+    <p>特化因此变成叉积。论文点了两个接口的规模：Megatron-Core 有 11 个融合模块，vLLM 有 9 个融合 pass，内容以 epilogue / prologue 式融合为主（§2.2）。逻辑不复杂，但单体 kernel 下，编排稍改就要一颗新 kernel。S-LoRA 被用来说明另一类动态性：多 adapter 带来动态权重、不同的 rank 和异构 batch，固定 kernel 对不上。</p>
+    <div class="fig">
+      <svg viewBox="0 0 760 168" role="img" aria-label="kernel 边界气泡与虚拟核重排">
+        <text x="16" y="22" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">单体 kernel</text>
+        <rect x="110" y="8" width="250" height="28" rx="4" fill="#ffedd5" stroke="#c2410c"/>
+        <text x="235" y="27" text-anchor="middle" font-size="12">Kernel A：M 然后 C</text>
+        <rect x="390" y="8" width="250" height="28" rx="4" fill="#f5f5f4" stroke="#a8a29e"/>
+        <text x="515" y="27" text-anchor="middle" font-size="12">Kernel B 整段等待</text>
+        <text x="16" y="68" font-size="12" fill="#57534e">TMA</text>
+        <rect x="110" y="54" width="70" height="22" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="145" y="69" text-anchor="middle" font-size="11">M1</text>
+        <rect x="184" y="54" width="70" height="22" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="219" y="69" text-anchor="middle" font-size="11">M2</text>
+        <rect x="390" y="54" width="60" height="22" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="420" y="69" text-anchor="middle" font-size="11">M1</text>
+        <text x="16" y="104" font-size="12" fill="#57534e">计算</text>
+        <rect x="184" y="90" width="70" height="22" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="219" y="105" text-anchor="middle" font-size="11">C1</text>
+        <rect x="258" y="90" width="70" height="22" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="293" y="105" text-anchor="middle" font-size="11">C2</text>
+        <rect x="454" y="90" width="60" height="22" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="484" y="105" text-anchor="middle" font-size="11">C1</text>
+        <text x="16" y="146" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700" fill="#9a3412">VDCores</text>
+        <text x="110" y="146" font-size="12" fill="#57534e">依赖已就绪的 load 可以插到仍在等依赖的 load 前面；计算单元不必等整颗 kernel 结束。</text>
+      </svg>
+      <p class="figcap">示意对应图 3：气泡出在 kernel 的起止边界。VDCores 的调度单位改成 μop，发射条件是依赖和资源，不是 kernel 序号。</p>
+    </div>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 背景：kernel 仍是组合单位</h2>
+    <p>ML 框架把算子降成一串 kernel 再逐个启动（§2.1）。kernel 是主机启动的设备函数，同一程序铺到很多线程上。这条模型对着同步、数据并行的 GPU 是够用的。硬件改成异步、任务并行之后，高利用率要求 Tensor Core 和 TMA 同时有活。</p>
+    <p>论文把相关路线放在 §7，这里只保留和调度有关的一句：经典 dataflow 在操作数就绪时执行，decoupled access/execute 把访存流和计算流拆开，用生产者–消费者队列藏延迟。那些系统多半依赖专用硬件或通用 token matching。VDCores 把同一原则收窄成 GPU 上的 ML μop 和虚拟流，再用软件虚拟核在现有 GPU 上解释执行。</p>
+    <p>摘要把缩写展开成 Virtual Decoupled Engines，正文的名字是 virtual decoupled cores。笔记按正文，记成虚拟内存核（VMC）和虚拟计算核（VCC）。作者在 §1 把它定位成异步 GPU 上的解耦编程接口和执行栈。这篇笔记不另做「是不是第一篇」的文献核查。</p>
+    <div class="callout navy">和本仓库两条笔记的层级先分开。<a href="DynaFlow_论文分析.html">DynaFlow</a> 的调度在主机侧，粒度是子图，手段是多 stream 和 CUDA Graph。<a href="../llm inference/TokenWeave_论文分析.html">TokenWeave</a> 调度的是张量并行里的 AllReduce 与计算重叠。VDCores 的实验是单卡解码，调度对象是卡内的 TMA 与 CUDA / Tensor Core。</div>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 现有方案的缺口</h2>
+    <p>论文承认 CUTLASS、ThunderKittens、Mirage Persistent Kernel（MPK）已经在 kernel 内或跨 task 做流水（§1、§7）。缺口被写成：它们减轻了单体 kernel 和异步硬件的错位，组合单位仍是 kernel 或 task。重叠和同步在执行前排好。跨 kernel 边界时，空闲单元不能按运行时的资源情况去接别的子操作。</p>
+    <div class="grid-3">
+      <div class="tile"><h4>kernel 内特化</h4><p>CUTLASS 用 warp specialization 重叠访存和计算。TAWA 把 warp specialization 和流水做成自动调度。切分、融合、布局、同步仍在执行前决定（§7）。</p></div>
+      <div class="tile"><h4>跨 task 流水</h4><p>MPK 和 ThunderKittens 把 kernel 分成阶段，让数据移动和计算重叠。图 4 画的是单层 Llama3-8B：MPK 即使做了 task 间的 prologue–body 重叠，内存带宽仍在 task 边界对齐地下跌。图上没有标出百分比。</p></div>
+      <div class="tile"><h4>编译器生成的 kernel</h4><p>TVM、Relax、Triton、TileLang、Cypress、Fireiron 从更高层描述生成 kernel。生成结果仍以 kernel 为中心。VDCores 把协调放到运行时（§7）。</p></div>
+    </div>
+    <p>图 4 只说明「task 边界仍会让内存带宽掉下去」，没有给出利用率的绝对数。端到端对照里名叫 Mirage 的基线，引用是超优化器论文 [48]；图 4 的 MPK 引用是 [16]。两处不要合成同一个倍数。仓库里对应 <a href="../ai compiler/megakernel/Mirage_论文分析.html">Mirage</a> 和 <a href="../ai compiler/megakernel/MPK_论文分析.html">MPK</a> 两篇笔记。</p>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 机制：两级调度，再在设备上按就绪发射</h2>
+    <p>VDCores 想替换 CUDA 后端（§3）。PyTorch 里一次矩阵乘，CUDA 后端变成一串 kernel launch；VDCores 后端变成一张 μop 图：每条虚拟核一条 μop 流，流之间用依赖边约束顺序。图提交给常驻的设备端执行器。一个 μop 完成后，执行器再选一条依赖和资源都就绪的 μop，直到整张图结束。执行顺序跟 dataflow，不跟指令文本顺序。</p>
+
+    <h3>5.1 虚拟核和 μop</h3>
+    <p>硬件执行单元被拆成两类软件核（§4.1.1）。VMC 跑内存和部分控制 μop，管 TMA 一类的搬运、地址和 SM 上的本地内存。VCC 跑计算 μop，管寄存器、SIMT 和异步矩阵单元。每类核像一台轻量寄存器机器，有自己的寄存器和本地内存接口。</p>
+    <p>μop 是最小的编程和执行单位，描述「资源就绪时，这个单元能做完的一件事」。内存 μop 包括 <code>load</code>、<code>store</code>；文中例子 <code>load.dep</code> 把全局内存的一块搬到本地。计算 μop 是单资源域里的 tile，例如 <code>attn</code> 做融合的注意力分数。控制 μop 包括 <code>loop</code>、<code>continue_if</code>，两类虚拟核都能跑。</p>
+    <p>程序员扩展能力的方式是登记一条新 μop，而不是再写一颗把重叠排死的 kernel（§4.1.2，图 7）。步骤有两步：定义 opcode 和指令字段；写一个设备端 handler，入参是指令字和虚拟核上下文。上下文负责解析依赖、分配资源、改寄存器。计算 handler 用 <code>m2c</code> / <code>c2m</code> 两条队列向内存核要缓冲区，用完再还回去。系统预置一组计算、内存、控制 μop，覆盖常见 ML 操作。</p>
+
+    <h3>5.2 依赖被收窄，才能不上通用 scoreboard</h3>
+    <p>依赖驱动若做成经典乱序机的 scoreboard，要跟踪每条已发射操作，在 GPU 上的周期和内存开销会吃掉灵活性（§4.1.3）。VDCores 的办法是把依赖模型收窄，并尽量在生成 μop 时编码好。</p>
+    <ul>
+      <li>每条内存 μop 最多一条「指向其他内存 μop」的依赖，外加一条可选依赖，指向同一 SM 上的计算 μop。这样不必在硬件上表示任意 DAG。</li>
+      <li>同 SM 上内存核与计算核之间的依赖，记在内存 μop 的 <code>send</code> / <code>recv</code> 标志上。<code>send</code> 把分到的内存区交给本地计算核，<code>recv</code> 表示这块区从计算核回来。</li>
+      <li>两条 μop 之间的依赖放进 <code>depId</code> 字段，方向由 send/recv 决定。生成器不保存指向对方 μop 的指针。</li>
+      <li>每条 μop 还有 <code>virtualFlowId</code>。有直接依赖边的 μop 进同一条虚拟流；彼此独立的进不同流。同一流内按序执行，不同流在资源允许时可以重排、重叠。</li>
+    </ul>
+    <p>计算 μop 之间没有直接依赖。这个限制是后面能把每条虚拟核上的图拆成独立链的原因（§4.2.2）。</p>
+
+    <h3>5.3 两级调度</h3>
+    <p>μop 生成器从高层算子 DAG 出发，分两层做，用来平衡调度质量和调度开销（§4.2）。</p>
+    <div class="grid-2">
+      <div class="tile"><h4>全局：自适应切分</h4><p>对着整张算子 DAG 分配虚拟核，而不是一次只看一个节点。GEMM 可以沿 M、N 或 K 切，注意力可以按 token 和 head 切。不同切分得到不同的每核工作量，用拼 μop 实现，不需要一颗新 kernel。图 8 的例子是 <code>m64n16k128</code> 与 <code>m128n16k64</code> 再加 reduce，没有附加速数字。</p></div>
+      <div class="tile"><h4>挑关键路径再改切分</h4><p>每条 μop 和依赖边带一个在虚拟核上的代价模型。一条关键路径的代价若超过「每核平均代价」一个阈值以上，就算主导路径。调度器沿这些路径改 tiling，直到预期收益变小，或不再有主导路径。阈值的具体数值正文没有给。</p></div>
+    </div>
+    <p>第二层把依赖嵌进每条虚拟核的字节码（§4.2.2），叫 virtual flow assignment。</p>
+    <ol>
+      <li>每条虚拟核上的依赖图拆成独立链，一条链一个 <code>virtualFlowId</code>。有循环和分支时仍能拆：计算 μop 互不直接依赖，每条内存 μop 最多一条入边来自其他内存 μop。独立的 μop 因此可以绕过在生产者流水里堵住的那条，不必串成单链。</li>
+      <li>沿每条流展开资源分配，主要是按槽的本地内存，检查会不会超额。必要时在不破坏依赖的前提下重排。例子是把一条独立的 store 挪到后面的 load 之前，早点腾槽。一个 VMC 服务多个 VCC 时这一步更要紧。</li>
+      <li>同一虚拟流内，顺序执行已经保证就绪次序，传递依赖带来的显式 barrier 可以删掉，少做轮询。</li>
+    </ol>
+    <div class="fig">
+      <svg viewBox="0 0 760 196" role="img" aria-label="两级调度再交给虚拟核">
+        <rect x="16" y="36" width="150" height="72" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="91" y="66" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">算子 DAG</text>
+        <text x="91" y="88" text-anchor="middle" font-size="12" fill="#57534e">整图，不单看一个节点</text>
+        <rect x="200" y="28" width="170" height="88" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="285" y="58" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">全局切分</text>
+        <text x="285" y="78" text-anchor="middle" font-size="12" fill="#57534e">消掉过长的关键路径</text>
+        <text x="285" y="96" text-anchor="middle" font-size="12" fill="#57534e">改 M/N/K 或 token/head</text>
+        <rect x="404" y="28" width="170" height="88" rx="6" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="489" y="58" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">虚拟流</text>
+        <text x="489" y="78" text-anchor="middle" font-size="12" fill="#57534e">同流按序</text>
+        <text x="489" y="96" text-anchor="middle" font-size="12" fill="#57534e">异流可重排</text>
+        <rect x="608" y="28" width="136" height="88" rx="6" fill="#ffedd5" stroke="#c2410c"/>
+        <text x="676" y="58" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">设备执行器</text>
+        <text x="676" y="78" text-anchor="middle" font-size="12" fill="#57534e">VMC + VCC</text>
+        <text x="676" y="96" text-anchor="middle" font-size="12" fill="#57534e">依赖且资源就绪</text>
+        <path d="M166 72 H200" stroke="#1c1917" marker-end="url(#arr)"/>
+        <path d="M370 72 H404" stroke="#1c1917" marker-end="url(#arr)"/>
+        <path d="M574 72 H608" stroke="#1c1917" marker-end="url(#arr)"/>
+        <defs><marker id="arr" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0 0 L6 3 L0 6 Z" fill="#1c1917"/></marker></defs>
+        <text x="380" y="168" text-anchor="middle" font-size="13" fill="#57534e">图 6 的例子：matvec 接 RoPE，4 对 VCC/VMC，沿 M 切 tile。没有依赖的 load Mt 可以排在仍在等待的 load.dep V 之前。</text>
+      </svg>
+      <p class="figcap">调度发生的位置：切分和虚拟流在 μop 生成器里做完，设备端只对已经编码好的流做就绪选择。阈值本身没有数字。</p>
+    </div>
+
+    <h3>5.4 设备端执行器</h3>
+    <p>虚拟核是盖在 GPU 执行单元上的 μop 解释器。每条虚拟核在执行开始时以 persistent kernel 启动一次，之后新请求的 μop 流进来（§4.3）。作者把设计类比成一条软件里的宽流水超标量：多个虚拟执行单元组成流水，每个单元映射到 warp 和寄存器，单元内部再用 SIMT。</p>
+    <p><strong>VMC。</strong>访存 μop 的吞吐被当成硬门槛。文中举例：H200 的 DRAM 带宽最高到 4 TB/s，运行时需要维持 10K 条以上 tile 级 load/store μop/s，否则解释器自己成为瓶颈（§4.3.1）。这是设计要求，不是一节实测吞吐。实现上每条 μop 先过前端 CFU：寄存器状态、控制 μop、地址生成；再发给并行的 LDU 和 STU，依赖解析和数据移动在那里分开做。吞吐由最慢的一级决定，而不是各级相加。相对「所有工作放进一个 GPU 循环」，这条流水把有效 μop 吞吐提高 4.2×（同一数字在图 18 里被拆开，见第 8 节）。</p>
+    <p>本地内存分配也用 SIMT。一条 μop 可以要任意块连续槽，释放顺序可以和分配顺序不同，文中举的例子是 FlashAttention μop。可用性记成 shared memory 里的 32-bit bitmask，多个线程从各自的 thread id 起探测，再用 warp vote 取第一个可用位置。图 9 是单个 H100 SM：一个 VMC、两个 VCC；VCC 一侧标了 thread×128，VMC 的 CFU、两个 LDU 和一个 STU 各标了 thread×32。</p>
+    <p><strong>虚拟流到物理单元。</strong>CFU 维护这张映射。同一流的 μop 永远进同一物理单元，保持流内顺序。活跃流多于物理单元时，多条流复用一个单元。不同 LDU/STU 上，没有依赖的操作可以并行。单个 LDU 或 STU 内部则严格按「解析依赖 → 执行 → 送出依赖消息」的顺序。一条 μop 若在未就绪的依赖上自旋，会挡住分到同一单元的后续 μop。虚拟流的作用就是让就绪的工作不要全堵在这一条物理流水后面。</p>
+    <p><strong>VCC。</strong>每个 VCC 有一个 CFU 和多个执行单元（EU）。默认每个 SM 两个 EU，各 128 个 SIMT 线程（§4.3.2，图 9）。VCC 的 CFU 和 EU 不占两组独立线程，而是同一组线程上的软件流水：CFU 状态放在 EU 共享的内存里，每条指令先跑 CFU 更新状态，再让给 EU 执行目标 μop。理由是控制 μop 很稀：超过 98.6% 的执行时间在 EU 里。</p>
+    <p><strong>依赖消息。</strong>运行时用 FIFO 传依赖（§4.3.3）。VCC 只和同一执行单元上的 VMC 通信；VMC 之间都可以通信。VMC→VCC 的消息是已经从全局内存装进 shared memory、计算侧可以用的区域。VCC→VMC 把用完或新产生的区域还回来，以便回收或写回。VMC 之间按 <code>depId</code> 使用一条全局队列，传递的是全局内存块的所有权。</p>
+    <div class="callout">死锁协议写在 §4.3.4。μop 依赖不允许成环，所以死锁只会来自资源分配环：计算侧等 shared memory 里的输入，内存侧等槽被释放才肯再发 load。生成器先排一条在顺序执行下无死锁的基线顺序。运行时分配本地资源时遵守这条顺序，依赖满足后的执行步骤仍可以乱序。分配保持无环，卡住的 μop 只等无环的依赖，于是总有一条就绪的 μop 能往下走并最终释放资源。论文把这句协议概括成 in-order allocation、out-of-order execution。</div>
+    <p>实现上，SM 内的 VMC 和 VCC 共享四个物理执行槽（§5）。执行单元在 <code>pop_wait()</code> 上阻塞时会被换出，消息到达再换入，用 <code>mbarrier</code> 做同步。这样空转的单元少占周期。GH200 和 H100 额外支持用 WGMMA 做异步 Tensor Core；同一张 μop 图可以在不同架构上跑，<code>matvec</code> 的 handler 换成对应实现。</p>
+
+    <h3>5.5 动态融合和动态地址</h3>
+    <p>动态融合改的是中间数据的放置，不新写一颗融合 kernel（§4.2.3，图 6 的日程 2）。同一 VMC 上、一对一依赖的内存 μop，可以把全局内存上的 store/load 改成 <code>store.local</code> / <code>load.local</code>，依赖在本地队列里解开。调度器知道这条优化，会把一对一依赖的代价调低。同一段计算也可以保持弱耦合，把重叠留出来。因为访存和计算已经是分开的 μop，这种改写不需要代码生成或重编译。</p>
+    <p>动态地址用来压低 μop 条数（§5）。指令可以带 dynamic 标志，地址、张量坐标或 TMA descriptor 的下标由累加寄存器加一个偏移得到。累加器由控制 μop 按循环计数更新。文中写 llama-8b 的完整推理在每个虚拟核上编码成 224 条 μop。论文没有说明这 224 条是否随 batch 变化。</p>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 实验设置</h2>
+    <p>端到端是离线解码，没有 continuous batching（§6.1）。固定 batch，从 128 token 的上下文解码 64 步，报告 batch 1、2、4、8 的 token 生成吞吐。包含 KV cache 和 paged attention。四个模型：Qwen3-1.7B、Qwen3-8B、Llama3.2-1B、Llama3.1-8B。三张卡，共 4×3×4 = 48 格。</p>
+    <table>
+      <thead><tr><th>GPU</th><th>SM 数</th><th>shared memory / SM</th><th>DRAM 带宽</th></tr></thead>
+      <tbody>
+        <tr><td>H100</td><td>132</td><td>228 KB</td><td>3.35 TB/s</td></tr>
+        <tr><td>GH200</td><td>132</td><td>228 KB</td><td>4.00 TB/s</td></tr>
+        <tr><td>RTX6000 Pro</td><td>188</td><td>100 KB</td><td>960 GB/s</td></tr>
+      </tbody>
+    </table>
+    <p>表 1 还写：每张卡上每个 SM 部署 1 个 VMC 和 2 个 VCC，内存槽 8 KB。实现规模在 §5：执行器和 μop 生成器约 5K 行 C++/CUDA，面向 Hopper 和 Blackwell；其上的低层 μop API 和高层算子接口约 4K 行 Python，作为 PyTorch 后端。</p>
+    <p>基线分三类。vLLM 和 SGLang 代表一算子一 kernel，带 JIT 和 CUDA Graph。Mirage 与 ThunderKittens-llama1B 被作者称作 expert-tuned megakernel；前者引用 [48]（Mirage 超优化器），后者引用 Hazy Research 的 Llama-1B megakernel 博客 [42]。Torch+ThunderKittens 是较低工程量的对照：PyTorch 执行栈加上一颗优化过的注意力 kernel。图 10 每个格子上的倍数，是 VDCores 相对该格最强基线的吞吐增益，纵轴本身归一化到 VDCores。论文没有逐格点名最强基线是谁。</p>
+    <div class="callout warn">这组端到端不覆盖连续批、在线到达、prefill、batch 大于 8、超过 8B 的模型，也没有 MoE 路由。动态注意力和动态 LoRA 是 §6.2.3 的单独案例，协议和这 48 格不同。</div>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 结果解读</h2>
+    <h3>7.1 端到端解码</h3>
+    <p>§6.1：48 格里 VDCores 的每 token 延迟都低于 kernel 基线和 megakernel 基线。相对各格最强基线，几何平均 1.31×，对应延迟平均降 23%，最高 1.68×。增益在更小的模型上更明显，因为 task 更短，kernel 边界的空转占比更高。MPK 用 persistent 执行去掉了 kernel launch，但流水仍包在单个 task 里，跨 task 的重叠有限。TK-Llama1B 用针对该模型结构和 batch=1 的手工融合与预取，达到 VDCores 大约 96% 的性能。图 10 上，H100、Llama3.2-1B、batch 1 的标注是 1.04×；GH200 同一格是 1.01×；RTX6000 Pro 同一格是 1.34×。正文没有写明 96% 对应哪张卡，它和 1/1.04 对得上，不能套到 RTX 那一格。</p>
+    <table>
+      <thead>
+        <tr><th>GPU</th><th>模型</th><th>bs 1</th><th>bs 2</th><th>bs 4</th><th>bs 8</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>H100</td><td>Qwen3-1.7B</td><td>1.33×</td><td>1.37×</td><td>1.41×</td><td>1.53×</td></tr>
+        <tr><td>H100</td><td>Qwen3-8B</td><td>1.28×</td><td>1.31×</td><td>1.34×</td><td>1.47×</td></tr>
+        <tr><td>H100</td><td>Llama3.2-1B</td><td>1.04×</td><td>1.46×</td><td>1.54×</td><td>1.68×</td></tr>
+        <tr><td>H100</td><td>Llama3.1-8B</td><td>1.27×</td><td>1.32×</td><td>1.43×</td><td>1.47×</td></tr>
+        <tr><td>GH200</td><td>Qwen3-1.7B</td><td>1.38×</td><td>1.38×</td><td>1.35×</td><td>1.55×</td></tr>
+        <tr><td>GH200</td><td>Qwen3-8B</td><td>1.11×</td><td>1.13×</td><td>1.11×</td><td>1.30×</td></tr>
+        <tr><td>GH200</td><td>Llama3.2-1B</td><td>1.01×</td><td>1.46×</td><td>1.44×</td><td>1.61×</td></tr>
+        <tr><td>GH200</td><td>Llama3.1-8B</td><td>1.16×</td><td>1.18×</td><td>1.24×</td><td>1.27×</td></tr>
+        <tr><td>RTX6000 Pro</td><td>Qwen3-1.7B</td><td>1.37×</td><td>1.48×</td><td>1.49×</td><td>1.59×</td></tr>
+        <tr><td>RTX6000 Pro</td><td>Qwen3-8B</td><td>1.18×</td><td>1.11×</td><td>1.11×</td><td>1.16×</td></tr>
+        <tr><td>RTX6000 Pro</td><td>Llama3.2-1B</td><td>1.34×</td><td>1.38×</td><td>1.39×</td><td>1.39×</td></tr>
+        <tr><td>RTX6000 Pro</td><td>Llama3.1-8B</td><td>1.18×</td><td>1.10×</td><td>1.10×</td><td>1.16×</td></tr>
+      </tbody>
+    </table>
+    <p>表内数字是图 10 柱顶标注，含义是相对该格最强基线的吞吐倍数。最低 1.01×，最高 1.68×。不要把整表读成相对 vLLM，或相对图 4 的 MPK。</p>
+
+    <h3>7.2 自动重叠</h3>
+    <p>§6.2.1 做了一个收紧的变体：把 μop 的数据依赖改成 task 发射屏障，后一个 task 的指令即使依赖已经满足也要等。这接近一算子一 kernel。再恢复细粒度的跨 task 发射，最后打开虚拟流，让就绪 μop 绕过堵住的那条。</p>
+    <p>跨 task 重叠占收益的大头，三个负载都如此。关掉它，VDCores 与基线相当，有的情况更慢。作者据此判断优势来自依赖驱动调度暴露的重叠，不来自单个算子更快。虚拟流在重叠之上再改善 5%。图 11 把 full-overlap 归一化成 1.00×，柱上还有 0.32× 到 0.92× 的标注。正文没有逐根说明哪根柱属于 vLLM、Mirage 或哪一种消融，所以这里不把这些小数重新分配给某个系统。</p>
+
+    <h3>7.3 动态融合</h3>
+    <p>§6.2.2、图 12 拿两类人手融合的模式做对照：QKV-Projection + RoPE，以及 MLP。VDCores 靠改写相邻 task 之间的内存路径，性能收益接近手工融合 kernel。第三段 Embedding + RMS 是运行时放置自己冒出来的融合，专家 kernel 通常不融。这条路径上，执行时间从 4.30 μs 降到 3.10 μs，相对它自己的非融合路径改善 28%。图 12 上还有 44.23、36.94、17.47 μs 等标注，正文没有把它们逐根对到 TK / Mirage / VDCores，笔记不补这张对照表。</p>
+
+    <h3>7.4 动态注意力和动态 LoRA</h3>
+    <p>自适应调度的实验是重排 μop 流、按运行时的负载重新映射，而不是再写专用 task（§6.2.3）。</p>
+    <p>动态注意力在 H100 上设了四档（图 13）：0.5K = 1×512，0.5K-B = 64×512，64K = 1×65536，RAND = 64 条长度在 [256, 1024] 里随机。Mirage 各档用固定 kernel 模板，VDCores 的延迟最多比它低 6.18×。ThunderKittens 按输入在主机侧做 schedule 和处理器分配，但内核本身仍是固定的专用核。VDCores 相对它平均高 15%，短上下文上差距更大，因为固定 kernel 的开销更难摊薄。图 13 的柱没有标数字，6.18× 和 15% 只来自正文。</p>
+    <p>动态 LoRA 对照 sLoRA。sLoRA 对 expand 和 shrink 分阶段调度，阶段内部的 kernel 基本不看请求落在哪些 adapter 上。VDCores 按实际的 batch 组成改编每条 adapter 的 μop 流。图 14 把 makespan 的改善标成：1、2、4、8、16 种不同 LoRA 请求时，分别是 3.47×、3.03×、3.32×、3.00×、2.44×。正文写的「最高 3.47×」就是 1 种请求那一档。同一张图的调度时间（毫秒）是：</p>
+    <table>
+      <thead><tr><th>系统</th><th>调度时间</th></tr></thead>
+      <tbody>
+        <tr><td>Mirage</td><td>27000 ms</td></tr>
+        <tr><td>TK（attn）</td><td>2.28 ms</td></tr>
+        <tr><td>vLLM</td><td>352 ms</td></tr>
+        <tr><td>SGLang</td><td>261 ms</td></tr>
+        <tr><td>VDCores</td><td>1.4 ms</td></tr>
+      </tbody>
+    </table>
+    <p>这列是图 14(b) 的调度时间，不是 (a) 的执行时间。论文没有解释 Mirage 的 27000 ms 里有多少是编译。执行时间的柱只有倍数标注，没有标出毫秒值。</p>
+
+    <h3>7.5 代码量</h3>
+    <p>表 2 比较的是把 llama3-1b 实现出来的 GPU 侧代码，以及换模型和换硬件时的可复用性。Avg. H100 Perf. 归一化到 VDCores。</p>
+    <table>
+      <thead><tr><th>系统</th><th>独立 kernel / task / μop</th><th>行数</th><th>融合 task</th><th>融合行数</th><th>H100 性能</th><th>可复用性</th></tr></thead>
+      <tbody>
+        <tr><td>VDCores</td><td>6</td><td>741</td><td>0</td><td>—</td><td>1.00</td><td>高</td></tr>
+        <tr><td>Mirage</td><td>8</td><td>2,339</td><td>3</td><td>1,073</td><td>0.83</td><td>低（单体 task）</td></tr>
+        <tr><td>TK-llama1b</td><td>7</td><td>2,065</td><td>5</td><td>596</td><td>0.95</td><td>低（batch=1 的专用融合）</td></tr>
+        <tr><td>vLLM</td><td>14</td><td>6,424</td><td>8</td><td>3,788</td><td>0.63</td><td>高</td></tr>
+      </tbody>
+    </table>
+    <p>§6.1 说 Mirage 和 TK-Megakernel 的 GPU 代码大约是 VDCores 的 3 倍，并且各有 3 个和 5 个融合 task。表 2 的独立算子列是 Mirage 2,339 行、TK 2,065 行、VDCores 741 行。摘要的「降 90%」没有写出被减数。表 2 的 0.95 是这张代码对照表上的 H100 平均性能，和上文 batch=1 的「大约 96%」不是同一句。</p>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 开销与局限</h2>
+    <h3>单算子和解释器</h3>
+    <p>§6.3 把 VDCores 和两样东西比：VDE-manual，一条手写的 warp specialization，流水类似、开销压到很低；以及 PyTorch 的单 kernel。图 15 的算子是 Copy、GEMV、GEMM-S、GEMM-L、RMS、Attn-S、Attn-L。正文的结论是：VDCores 平均落在 peak performance 的 8% 以内，同时在 H100 上维持超过 82% 的峰值 FLOPS 和 93% 的峰值内存带宽。8% 没有写明分母是手写版本还是硬件峰值。它和 82%、93% 并列出现，不宜读成「已经用到硬件峰值的 92%」。图 15 的柱没有数字标注。</p>
+    <p>扫 I/O 块大小时，有效带宽在写 4 KB、读 16 KB 时接近裸指令的 TMA 发射率（图 16）。作者认为真实 LLM 算子的搬运粒度通常不低于这个量级，所以 VMC 的开销能被摊掉。图 16 没有标出 GB/s。图 17 用 NCU 给出虚拟核生命周期上的时间：启动延迟 422 ns，μop 初始化间隔 22 ns，平均 memory load 34 ns、store 43 ns、ctrl 22 ns，CUDA core 上的合计开销 3.1%。</p>
+    <p>图 18 把 VMC 发射路径的优化拆开，对照的是朴素实现。正文给的是周期：加上分配后从 366.9 降到 242.2；协程执行降到 112.0；流水线降到 94.2；最终设计 87.6，相对朴素实现 4.2×。图 18 把同一组优化标成 1.00×、1.52×、3.28×、3.89×、4.19×。4.19× 和 366.9/87.6 对得上，正文取了 4.2×。这一节测的是内存核的控制路径，不是端到端 token 延迟。</p>
+
+    <h3>这些倍数依赖什么</h3>
+    <ul>
+      <li><strong>端到端协议很窄。</strong>无连续批，上下文 128 token，只解码 64 步，batch ≤ 8，模型是四个稠密小模型。1.31× 不能外推到在线服务或大 batch prefill。论文没有给出那些设置的数字。</li>
+      <li><strong>摘要三句话和正文图表对不齐。</strong>吞吐 +24% 与 §6.1 的 1.31×、23% 延迟下降并排存在。1.31× 是性能倍数，23% 是正文写明由这个倍数对应的延迟下降，两个百分比不是同一句话。动态输入最高 77% 没有落到图 13 或图 14。编程量 −90% 没有公式。读结论时以 §6 的图表为准，把摘要三句当成未对齐的概括。</li>
+      <li><strong>1.31× 的分母是「该格最强基线」。</strong>Llama3.2-1B、batch 1 上，TK 已经很接近，倍数只剩 1.01×–1.04×（GH200 / H100）。换一张卡或换一个 batch，最强基线可能换人。表 2 里 vLLM 的 0.63 是另一张归一化表，不是这 48 格的平均。</li>
+      <li><strong>调度收益有前提。</strong>关掉跨 task 重叠之后，系统可以慢于基线（§6.2.1）。大块、规则、编译期就能排满的 GEMM，留给运行时重排的空隙更小。论文没有用 batch&gt;8 的端到端来画这条边界。</li>
+      <li><strong>依赖模型是收窄过的。</strong>内存 μop 最多一条跨内存依赖，计算 μop 之间不直接连边。超出这个形状的依赖，生成器这套编码覆盖不到。正文没有给反例负载。</li>
+      <li><strong>关键路径阈值没有数字。</strong>§4.2.1 的「超过平均每核代价一个阈值」没有取值，也没有单独的消融。6.18× 和 3.47× 是整套自适应重排的案例结果，不能单独记到阈值算法上。</li>
+      <li><strong>解释器要喂饱带宽。</strong>4 TB/s 量级上，作者把门槛写在 10K tile μop/s 以上（§4.3.1）。块太小会露馅：写到约 4 KB、读到约 16 KB 才接近裸 TMA（图 16）。</li>
+      <li><strong>死锁安全依赖两条不变式。</strong>μop 依赖无环，并且本地资源按生成器给出的基线顺序分配（§4.3.4）。运行时若被改成乱序分配，论文的论证不再成立。</li>
+      <li><strong>新硬件只停留在讨论。</strong>§8 说 Blackwell 的 SM 内 tensor memory、跨 SM 的 distributed shared memory，可以用新的虚拟核类型接进来。这篇没有对应的性能表。异构加速器（文中举 AWS Trainium 的 Neuron Core、DMA、CC-Core）同样只有类比，没有实验。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s9">
+    <h2>9. 和已有笔记的调度分工</h2>
+    <p>下表只比较「调度发生在哪、单位是什么」。其他笔记里的加速数字不引到这里。</p>
+    <table>
+      <thead><tr><th>工作</th><th>调度单位</th><th>调度发生在哪</th><th>和 VDCores 的关系</th></tr></thead>
+      <tbody>
+        <tr><td>VDCores</td><td>μop，按虚拟流分组</td><td>生成器做切分和虚拟流；设备端解释器按依赖和资源发射</td><td>本文</td></tr>
+        <tr><td><a href="DynaFlow_论文分析.html">DynaFlow</a></td><td>子图（模块或函数调用）</td><td>主机侧 Python，多 stream，CUDA Graph</td><td>同是「运行时再决定怎么重叠」。DynaFlow 留着 kernel 边界，策略按 batch 在主机上选。VDCores 把边界拆到 μop，策略在设备上跟就绪走</td></tr>
+        <tr><td><a href="../llm inference/TokenWeave_论文分析.html">TokenWeave</a></td><td>token 切分后的计算与 AllReduce</td><td>融合 kernel 内部，按 wave 排两路</td><td>重叠的是卡间归约和 RMSNorm。VDCores 的实验没有多卡通信</td></tr>
+        <tr><td><a href="../ai compiler/megakernel/MPK_论文分析.html">MPK</a></td><td>SM 级 task，event 触发</td><td>一颗 persistent mega-kernel 内的 scheduler warp</td><td>都用常驻 kernel，都想去掉核间屏障。图 4 认为 MPK 的重叠仍对齐在 task 边界。端到端表里的 Mirage 基线引用的是另一篇</td></tr>
+        <tr><td><a href="../ai compiler/megakernel/EventTensor_论文分析.html">Event Tensor</a></td><td>带符号 shape 的 event 张量</td><td>编译进 mega-kernel 的静态队列，或核内 push/pop</td><td>动态性放在 shape 和数据依赖的 IR 里。VDCores 的动态性是重切 μop、改内存放置，没有一张 event 张量 IR</td></tr>
+        <tr><td><a href="../ai compiler/megakernel/Weave_论文分析.html">Weave</a></td><td>MoE megakernel 内的 warp 比例</td><td>设备端，按本步路由改 comm / 计算 warp</td><td>都是运行时改资源分配。Weave 改的是已融合 MoE 核里的 warp 角色。VDCores 的端到端模型是稠密解码，没有这组 MoE 路由实验</td></tr>
+        <tr><td><a href="../ai compiler/megakernel/Mirage_论文分析.html">Mirage</a></td><td>单个 tensor program 的搜索</td><td>编译期超优化</td><td>论文的端到端基线引用这篇，并把它称作 megakernel。仓库笔记把 Mirage 放在「生成 task 内核」那一层</td></tr>
+        <tr><td><a href="../ai compiler/megakernel/PDL重构Megakernel_论文分析.html">PDL 重构 Megakernel</a></td><td>普通 kernel 之间的 launch 依赖</td><td>硬件 programmatic dependent launch</td><td>TK-llama1B 正是 VDCores 的基线之一。那篇笔记问的是常驻解释器的重叠有多少能用 PDL 在普通核上追回。本文不复述那组实验</td></tr>
+        <tr><td><a href="../ai compiler/megakernel/OneMegakernelIsNotEnough_论文分析.html">One Megakernel is Not Enough</a></td><td>融合边界，编译期规划</td><td>主机侧的切分规划器</td><td>它决定切在哪。VDCores 默认把多个算子收进一张 μop 图，再靠虚拟流保留局部顺序</td></tr>
+        <tr><td><a href="../ai compiler/megakernel/Fleet_论文分析.html">Fleet</a></td><td>Chiplet-task，绑到 die 的 L2</td><td>persistent kernel 内按 die 调度</td><td>调度约束来自多 die 的私有缓存。VDCores 的虚拟核按 SM 上的内存/计算单元划分，没有 chiplet 实验</td></tr>
+      </tbody>
+    </table>
+    <div class="callout teal">可以记成一条调度轴。主机侧选策略：DynaFlow。核间用硬件 launch 依赖：PDL。核内用 event 或 warp 比例：MPK、Event Tensor、Weave。把内存单元和计算单元拆成两条虚拟核、用收窄过的依赖在运行时重排：VDCores。融合边界该留在哪，One Megakernel is Not Enough 讨论的是规划，不是这套解释器。</div>
+  </section>
+
+  <section class="card" id="s10">
+    <h2>10. 落地可行性</h2>
+    <p>这一节按 GPU / AI 芯片软件栈来看：哪些调度决定可以搬走，哪些绑在 NVIDIA 的 SIMT 实现上。结构对照同目录的 <a href="DynaFlow_论文分析.html">DynaFlow</a> 笔记。</p>
+
+    <h3>硬件与软件栈上值得拿走的部分</h3>
+    <ul>
+      <li><strong>资源域先拆开，协调只走依赖边。</strong>内存搬运、矩阵计算、标量控制各走各的虚拟核，跨域用 FIFO 交所有权。AI 芯片上若 DMA、张量核、向量核本来就是不同引擎，这张图比「一颗 kernel 包办全部引擎」更接近硬件。论文在 §8 用 Trainium 的 Neuron Core、DMA、CC-Core 做类比，没有测量。</li>
+      <li><strong>依赖要能在生成期编码进指令，而不是运行时做通用 scoreboard。</strong><code>depId</code>、send/recv、虚拟流这三项是调度能在 SIMT 上跑起来的原因（§4.1.3）。芯片运行时若要模仿，应先限制依赖形状：内存操作一条入边，计算操作之间不直接连。任意 DAG 会把他们刻意拿掉的记账成本带回来。</li>
+      <li><strong>两级调度的分工可以照搬。</strong>全局层只看整图的关键路径，改 tiling，平衡虚拟核之间的负载。核内层保证同一条流的顺序，只允许不同流抢空闲单元。阈值在这篇里没有公开，算法骨架是清楚的。</li>
+      <li><strong>分配保序，发射乱序。</strong>这是死锁协议，不依赖某一条 GPU 指令（§4.3.4）。<code>mbarrier</code> 和「阻塞时让出 4 个物理槽」是 Hopper/Blackwell 上的实现。</li>
+      <li><strong>融合可以先做成数据放置。</strong>一对一的内存边改走本地队列，就得到融合的局部性；想要重叠时把同一条边留在全局内存。算术上的融合仍然在计算 μop 里面，例如 <code>attn</code> 本身就是融合算子（§4.1.1）。软件栈不该指望「改一条边」就替代手写的注意力内核。</li>
+    </ul>
+
+    <h3>和宿主调度、通信重叠的边界</h3>
+    <ul>
+      <li>这篇的调度发生在 batch 已经固定、μop 图已经生成之后。请求级的连续批、抢占、分页之外的 KV 管理，实验里明确关掉了 continuous batching。</li>
+      <li><a href="DynaFlow_论文分析.html">DynaFlow</a> 适合放在更外面：主机按 batch 决定要不要拆微批、要不要换成另一颗融合核。VDCores 适合放在里面：一颗已经决定要跑的计算，如何让 TMA 和 Tensor Core 按就绪重叠。两层解决的等待不一样。</li>
+      <li><a href="../llm inference/TokenWeave_论文分析.html">TokenWeave</a> 的等待在 NVLink 上的 AllReduce。VDCores 没有多卡实验。卡间通信若要接进这套模型，论文只说可以为 GPU–GPU 互联再写内存 μop（§4.1.2），没有性能数字。</li>
+    </ul>
+
+    <h3>代码与可复现性</h3>
+    <ul>
+      <li>论文给出的实现量是约 5K 行 C++/CUDA 加 4K 行 Python（§5），仓库是 <a href="https://github.com/vdcores/vdcores" target="_blank" rel="noopener">vdcores/vdcores</a>。</li>
+      <li>2026-12-07 用 GitHub API 核对：默认分支可见的最新提交是 <code>fd75b8d</code>（2026-07-07），API 未返回许可证；<code>pyproject.toml</code> 只有构建系统字段。Star 数为 27，这是仓库状态，不是论文结果。</li>
+      <li>README 写当前支持 132 个 SM 的 Hopper（例子是 GH200、H100 NVL），构建配置为 <code>sm_90a</code>，并建议 CUDA 13.0、Python 3.10+。论文表 1 包含 RTX6000 Pro（188 SM，100 KB shared memory，960 GB/s），§5 也写了移植到 Blackwell。公开 README 的硬件范围和论文评测名单不是同一句，复现 RTX 那一列时要以仓库里的编译目标为准。</li>
+    </ul>
+
+    <h3>集成成本</h3>
+    <ul>
+      <li>接入形态是 PyTorch 后端：算子 DAG 进生成器，出来的是 μop 图，不是一串 kernel launch。</li>
+      <li>表 2 的 741 行、6 个 μop 是 Llama3-1B 的 GPU 侧算子实现，不含那 5K 行运行时。换一个新算子仍要写 handler（图 7）。省下的是「每种编排一颗融合 kernel」的叉积，不是把运行时的工程量算成 741 行。</li>
+      <li>vLLM 在表 2 里可复用性同样标成高，性能列是 0.63。代码量下降和端到端谁更快，是两列不同的数。</li>
+    </ul>
+
+    <h3>局限（落到软件栈上）</h3>
+    <ul>
+      <li>解释器有一条带宽门槛。块小于约 4 KB（写）或 16 KB（读）时，虚拟内存核会离开裸 TMA（图 16）。控制核若比 SM 慢，这套模型会先卡在 μop 发射，而不是卡在矩阵单元。</li>
+      <li>CUDA core 上的记账被测成占虚拟核时间的 3.1%（图 17），VCC 里超过 98.6% 的时间在 EU（§4.3.2）。这两笔都是 NVIDIA 配置上的测量。换一套没有 SIMT、没有 mbarrier 的芯片，开销要重测，论文没有第二套数。</li>
+      <li>评测的动态性是上下文长度和 LoRA adapter 的组合，不是 MoE 路由，也不是服务系统里的连续批。Weave 那一级的 warp 比例，这篇没有对应实验。</li>
+      <li>正确性依赖「依赖无环 + 按基线顺序分配」。调度器一旦为了抢吞吐改成乱序分配，需要另证不死锁。仓库里 <a href="../ai compiler/megakernel/RESOLVE_论文分析.html">RESOLVE</a> 讨论的是 megakernel 二进制的确定性，不覆盖这套 μop 解释器。</li>
+    </ul>
+    <div class="callout navy">给软件栈的判断可以收成一句：把异步引擎收成带类型的虚拟核，用收窄的依赖在运行时重排，这一层值得做进编译器后端；主机侧的请求调度和卡间集合通信仍要留在外面。1.31× 只说明在「小模型、短上下文、无连续批」的离线解码里，跨算子的就绪发射比最强的静态 kernel / megakernel 基线更快。</div>
+  </section>
+
+  <section class="card" id="s11">
+    <h2>11. 数字速查</h2>
+    <table>
+      <thead><tr><th>项目</th><th>数字</th><th>对照与出处</th></tr></thead>
+      <tbody>
+        <tr><td>端到端解码</td><td>几何平均 1.31×；延迟平均 −23%；最高 1.68×</td><td>相对每一格的最强基线。§6.1，图 10。48 格，无连续批</td></tr>
+        <tr><td>图 10 的两端</td><td>最低 1.01×；最高 1.68×</td><td>GH200、Llama3.2-1B、bs 1；H100、同模型、bs 8。分母是该格最强基线</td></tr>
+        <tr><td>摘要概括</td><td>吞吐平均 +24%；动态输入最高 +77%；编程量 −90%</td><td>摘要与 §1。正文没有把这三句对准某一张图或一个公式</td></tr>
+        <tr><td>TK，batch 1</td><td>大约 96% 的 VDCores 性能</td><td>§6.1，针对 Llama 1B、batch=1 的手工融合。图 10 的 H100 标注是 1.04×</td></tr>
+        <tr><td>关掉跨 task 重叠</td><td>与基线相当，有的负载更慢；虚拟流再 +5%</td><td>§6.2.1，图 11。full-overlap 为 1.00×</td></tr>
+        <tr><td>Embedding+RMS</td><td>4.30 μs → 3.10 μs，28%</td><td>相对 VDCores 自己的非融合路径。§6.2.2，图 12</td></tr>
+        <tr><td>动态注意力</td><td>相对 Mirage 延迟最多低 6.18×；相对 TK 平均 +15%</td><td>§6.2.3，图 13，H100 四档上下文。柱上无数字</td></tr>
+        <tr><td>动态 LoRA</td><td>makespan 3.47 / 3.03 / 3.32 / 3.00 / 2.44×</td><td>相对 sLoRA，batch 内 1/2/4/8/16 种请求。图 14</td></tr>
+        <tr><td>调度时间</td><td>VDCores 1.4 ms；TK attn 2.28；SGLang 261；vLLM 352；Mirage 27000</td><td>图 14(b)，单位 ms。不是执行时间</td></tr>
+        <tr><td>Llama3-1B 代码</td><td>6 个 μop，741 行，0 个融合 task；H100 性能 1.00</td><td>表 2。Mirage 0.83，TK-llama1b 0.95，vLLM 0.63</td></tr>
+        <tr><td>单算子</td><td>平均在 peak 的 8% 以内；&gt;82% 峰值 FLOPS；&gt;93% 峰值带宽</td><td>H100，§6.3，图 15。8% 的分母正文没有写死</td></tr>
+        <tr><td>VMC 摊销</td><td>写约 4 KB、读约 16 KB 接近裸 TMA</td><td>图 16，§6.3。无 GB/s 标注</td></tr>
+        <tr><td>运行时开销</td><td>启动 422 ns；初始化间隔 22 ns；load/store/ctrl 34/43/22 ns；CUDA core 3.1%</td><td>图 17，NCU</td></tr>
+        <tr><td>VMC 优化</td><td>366.9 → 242.2 → 112.0 → 94.2 → 87.6 周期；4.2×</td><td>相对单循环朴素实现。§6.3，图 18 标到 4.19×</td></tr>
+        <tr><td>VCC 时间构成</td><td>超过 98.6% 在 EU</td><td>§4.3.2</td></tr>
+        <tr><td>发射门槛</td><td>4 TB/s 的 H200 上要超过 10K tile μop/s</td><td>§4.3.1 的设计要求，不是实测吞吐</td></tr>
+        <tr><td>μop 条数</td><td>llama-8b 完整推理，每虚拟核 224 条</td><td>§5，动态地址生成之后</td></tr>
+        <tr><td>部署</td><td>每 SM 1 VMC + 2 VCC，槽 8 KB</td><td>表 1。图 9：VCC thread×128；VMC 的 CFU / LDU / STU 为 thread×32</td></tr>
+        <tr><td>实现量</td><td>约 5K 行 C++/CUDA，约 4K 行 Python</td><td>§5。表 2 的 741 行不含这份运行时</td></tr>
+        <tr><td>硬件</td><td>H100 / GH200：132 SM，228 KB；RTX6000 Pro：188 SM，100 KB，960 GB/s</td><td>表 1。带宽 3.35 / 4.00 TB/s 与 960 GB/s</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>
+    阅读笔记依据 arXiv:2605.03190v1（2026-05-04 提交，cs.DC）。未检索到会议版本。数字来自摘要、§1、§4–§6、表 1、表 2 和图 10–图 18 的正文标注；图上没有标出的柱高不补。摘要中的 24%、77%、90% 与正文图表未对齐，两处都保留。同目录与相关笔记：
+    <a href="DynaFlow_论文分析.html">DynaFlow</a> ·
+    <a href="../llm inference/TokenWeave_论文分析.html">TokenWeave</a> ·
+    <a href="../ai compiler/megakernel/MPK_论文分析.html">MPK</a> ·
+    <a href="../ai compiler/megakernel/Mirage_论文分析.html">Mirage</a> ·
+    <a href="../ai compiler/megakernel/EventTensor_论文分析.html">Event Tensor</a> ·
+    <a href="../ai compiler/megakernel/Weave_论文分析.html">Weave</a> ·
+    <a href="../ai compiler/megakernel/Fleet_论文分析.html">Fleet</a> ·
+    <a href="../ai compiler/megakernel/PDL重构Megakernel_论文分析.html">PDL 重构 Megakernel</a> ·
+    <a href="../ai compiler/megakernel/OneMegakernelIsNotEnough_论文分析.html">One Megakernel is Not Enough</a> ·
+    <a href="../ai compiler/megakernel/RESOLVE_论文分析.html">RESOLVE</a>
+  </footer>
+</div>
+</body>
+</html>
