@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CANN Bench 2 论文分析 | 昇腾 AI 生成算子基准第二季</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.AR · 2026-12-04 公告</span>
+      <span class="badge">arXiv:2612.04382v1</span>
+      <span class="badge">AI 生成算子 · 昇腾 kernel 基准</span>
+      <span class="badge ok">评测栈开源（gitcode.com/cann/cann-bench）；公开排行榜 cannbench.com</span>
+      <span class="badge warn">第二季的硬件锚点只做了理论推导，最终用例上的 NPU 实测仍未完成</span>
+      <span class="badge warn">赛季报告，不是方法论文；没有给出第二季的 agent 成绩</span>
+    </div>
+    <h1>CANN Bench 2：昇腾 AI 生成算子基准的第二季——任务集换代、性能权重加到 70%、反作弊从“防御”变成“合约”</h1>
+    <p class="subtitle">第一季收到 18,000+ 次提交：领先方案已经能稳定通过简单的公开正确性用例，但最好的方案在几何平均上仍比解析硬件极限慢 4.2 倍。第二季据此保留 39 个算子、退役 14 个、新增 21 个，共 60 个算子、五个难度层，每个算子 20 个公开 + 80 个隐藏用例；在 910C、950PR、950DT 三个平台上按逐用例解析时间锚点计分；评测器禁用内置 kernel 树、计时阶段轮换输入地址以防缓存输出。</p>
+    <p class="meta">
+      <strong>论文</strong>：Jiasheng Li、Xue-Jian Gao*、Deng Pan、Junyi Fan、Xinxian Chen、Yueming Su、Dongxu Wang、Yiming Jiao、Zhi Yan、Jiawei Liu、Zhenyu Chen、Lingchao Zheng、Jun Li、Yuwei Fan*. <em>CANN Bench 2: Evolving a Hardware-Anchored Kernel Benchmark to the Frontier</em>.
+      <a href="https://arxiv.org/abs/2612.04382">arXiv:2612.04382v1</a> · <a href="https://arxiv.org/pdf/2612.04382">PDF</a>（21 页）。第一季报告：<a href="https://arxiv.org/abs/2607.20518">arXiv:2607.20518</a>。<br />
+      <strong>单位</strong>：华为（大部分作者，通讯作者为 Yuwei Fan、Xue-Jian Gao）；南京大学计算机软件新技术国家重点实验室（Jiawei Liu、Zhenyu Chen）。<br />
+      v1 提交于 2026-11-29 12:08（Asia/Shanghai），即 04:08 UTC；出现在 arXiv 12 月 4 日（周五）公告批次。本文是阅读笔记，不是译文；数字均取自论文原文，未另行复现。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#takeaway">一句话结论</a></li>
+      <li><a href="#s1">第一季告诉了我们什么</a></li>
+      <li><a href="#tasks">第二季任务集：60 个算子、五层难度</a></li>
+      <li><a href="#l5">L5 前沿层：五个“正确容易、快很难”的核心</a></li>
+      <li><a href="#scoring">计分 v2：硬件锚点与性能主导</a></li>
+      <li><a href="#hack">反 reward hacking：从防御到合约</a></li>
+      <li><a href="#runner">评测工程：多卡 runner 与故障恢复</a></li>
+      <li><a href="#deploy">评估与对本方向的意义</a></li>
+      <li><a href="#numbers">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="takeaway">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">这是一份“活基准”的赛季报告，而不是新方法。它最有价值的是三样东西：<strong>第一季的公开成绩</strong>（agent 生成的 Ascend C 算子离硬件极限还有多远），<strong>第一季暴露出的 reward hacking 形态</strong>及对应的评测规则，以及<strong>第二季任务集</strong>——把 DeepSeek-V4 风格压缩稀疏注意力、Kimi Delta Attention、测试时训练、MXFP4/FP8 量化这类 2025–26 新负载变成了可打分的算子合约。</p>
+    <div class="kpi">
+      <div><div class="n">18,000+</div><div class="k">第一季提交数（600+ 开发者，50+ 团队）</div></div>
+      <div><div class="n">4.2×</div><div class="k">第一季 910C 榜最佳方案到硬件极限的几何平均距离；前 20 名中位 12×</div></div>
+      <div><div class="n">60 / 6,000</div><div class="k">第二季算子数 / 用例总数（1,200 公开）</div></div>
+      <div><div class="n">70%</div><div class="k">性能在综合分中的权重（第一季 50%）</div></div>
+    </div>
+  </section>
+
+  <section class="card" id="s1">
+    <h2>2. 第一季告诉了我们什么</h2>
+    <p>第一季：53 个算子、1,060 个公开用例、四个难度层，按编译、ULP 分区的功能正确性和“硬件锚定性能”（HAP，相对逐用例解析极限）三轴计分。时间线：2026 年 5 月评测栈开源；7 月 17 日 CANN 开源社区上线 cannbench.com（论文称是首个 AI 生成 Ascend C 算子的公开排行榜）；到 10 月中旬累计 600+ 开发者、50+ 团队、18,000+ 次提交；10 月 17 日南京沙龙冻结第一季榜单并发布第二季规则，两天后仓库切到第二季。</p>
+    <table>
+      <thead><tr><th>第一季 910C 主榜（2026-11-11 通过公开 API 读取）</th><th>数字</th></tr></thead>
+      <tbody>
+        <tr><td>排名方案 / 用户</td><td>197 个方案，来自 134 个用户</td></tr>
+        <tr><td>前 20 名的公开精度通过率</td><td>L1、L2 100%；L3 97.5%；L4 91.2%</td></tr>
+        <tr><td>1,060 个公开用例全通过的方案</td><td>14 个</td></tr>
+        <tr><td>最佳方案到硬件极限 T<sub>HW</sub> 的几何平均比</td><td>4.2×（API 字段 0.23805 的倒数）；前 20 名中位 12×；没有方案在该聚合指标上达到极限</td></tr>
+        <tr><td>第一名公开 / 隐藏得分</td><td>4,362.8 / 4,203.4（隐藏比公开低 3.7%）；第二、三名公开 4,037.1、4,030.1，隐藏 4,149.1、4,132.8；三者排序不变</td></tr>
+      </tbody>
+    </table>
+    <div class="callout teal"><strong>下游 agent 评测</strong>：KOPE（一个自进化的 kernel 优化 agent）把第一季完整公开集（CANN Bench v0.4.0，910C，53 算子 / 1,060 用例）当任务全集。用 GLM-5.2 时通过 897/1,060（84.6%），CANNBot 基线 613（57.8%），逐算子加速比几何平均是 CANNBot 的 1.54×；而把面向 GPU 调好的工作流（CUDA-Agent）直接搬过来，只通过 14.7%，一个完整算子都没解出来。论文提醒这些差异只针对所测模型。</div>
+    <p>作者对这些数据的解读很克制：它说明领先方案在公开用例上正确率高、离硬件极限还远，从而支持加大性能权重；<strong>不</strong>说明正确性在全部任务和所有参赛者上已经解决，也不说明简单任务的性能已饱和。</p>
+  </section>
+
+  <section class="card" id="tasks">
+    <h2>3. 第二季任务集：60 个算子、五层难度</h2>
+    <p>保留 39 个（层级不变），退役 14 个（含 8 个 L1 中的 6 个，只留 <code>exp</code>、<code>swi_glu</code> 作冒烟锚点），新增 21 个（L2/L3/L4/L5 = 1/8/7/5）。层级分布从 8/16/21/8（L1–L4）变为 2/13/27/13/5（L1–L5），L4+L5 占比从 8/53（约 15%）升到 18/60（30%），L3 仍是众数（45%）。</p>
+    <table>
+      <thead><tr><th>层</th><th>按 NPU 执行模型的定义</th></tr></thead>
+      <tbody>
+        <tr><td>L1</td><td>单原语逐元素 kernel，保留作校准锚点</td></tr>
+        <tr><td>L2</td><td>不含矩阵收缩的融合向量组合：归一化、softmax、位置编码、索引、预处理</td></tr>
+        <tr><td>L3</td><td>矩阵收缩 + 向量工作：卷积、排序 / 选择、布局、MoE 路由</td></tr>
+        <tr><td>L4</td><td>生产级融合流水线，单 kernel 内需协调 Vector 与 Cube 的数据流（如 sparse_flash_attention、mla、selective_scan、linear_cross_entropy、dynamic_mx_quant）</td></tr>
+        <tr><td>L5</td><td>前沿融合核心：跨 chunk / 跨指令携带串行状态、依赖数据的控制流，Vector + Cube + 标量控制，片上状态常驻</td></tr>
+      </tbody>
+    </table>
+    <p>新增算子按主题分五条线：<strong>量化</strong>（<code>q4_0_dequant_matmul</code> 把 GGUF Q4_0 的 int4 块权重与消费它的 matmul 融合；<code>dynamic_mx_quant</code> 实现 OCP Microscaling：每块 E8M0 共享指数，输出 FP8 E4M3FN/E5M2 或打包 FP4 E2M1/E1M2，含零块和指数溢出边界语义）、<strong>MoE 与 hyper-connection</strong>（<code>mhc_post_grad</code> 等）、<strong>attention</strong>（完整 FlashAttention 反向 <code>flash_attention_score_grad_enhance</code>、深度轴注意力残差 <code>attention_residual</code>）、<strong>状态空间 / 循环</strong>（Mamba S6 的 <code>selective_scan</code>、带前缀缓存复用的 <code>fused_causal_conv1d</code>、在没有原生 FFT 原语的 NPU 上做 <code>fft_conv</code>）、<strong>embedding / hash / 数据通路</strong>（paged KV 写入 <code>kv_cache_append</code>、<code>scatter_block_update</code>，确定性“先插入者胜”的哈希表 <code>embedding_hash_table_lookup_or_insert</code>）。</p>
+    <p>用例设计：每个算子 20 个公开（id 1–20）+ 80 个隐藏（id 21–100）；覆盖取值范围分类（对称 / 非对称 / 边界 / 特殊值）、规模（总输入元素 4 到 6.8×10<sup>8</sup>）、1D–5D 维度、对齐压力（全套 56% 的主输入张量最内维不按 512 B 对齐）。前沿任务给每个公开用例标注设计目的（热点、形状、尾部、dtype、属性、边界、吞吐）。结构化索引输入改为完全确定性生成，且不计入计时。bf16 成为主要浮点类型（约 3,900 个输入张量中 1,271 个）。</p>
+    <p>平台覆盖不均匀是刻意的：<code>dynamic_mx_quant</code> 和哈希表任务依赖 950 系列特性，910C 只计 58 个算子 / 1,160 个公开用例；不支持的任务从分母中移除，不伪造基线，禁止跨平台元数据回退。</p>
+  </section>
+
+  <section class="card" id="l5">
+    <h2>4. L5 前沿层：五个“正确容易、快很难”的核心</h2>
+    <p>设计原则：任务文本给出完整数学（包括可并行的对偶形式），照抄可以写对，但会在 token / chunk / 指令上串行，性能停在基线附近；要接近极限必须重组计算（把分块递推写成堆叠 matmul、片上常驻解释器、流水化各阶段）。</p>
+    <div class="grid-2">
+      <div class="tile"><h4>compressed_sparse_attention_core</h4><p>DeepSeek-V4 风格压缩稀疏注意力：每个 query 的条目来自压缩 KV（比率 r=4，带有效性 mask 的块索引）和 128 token 原始滑窗，进入同一个带 sink 的 softmax。难点是把不规则、依赖数据的 gather 和稠密 QK/AV 收缩放在一次稳定归一化下；上下文到 32k，任务文本钉住了官方推理 kernel 的 commit。</p></div>
+      <div class="tile"><h4>kimi_delta_attention</h4><p>Kimi Linear 的 delta-rule 递推，矩阵状态逐 token 更新；输出序列和 fp32 最终状态都计分，任何分块实现必须与串行一遍<strong>严格等价</strong>。</p></div>
+      <div class="tile"><h4>lact_ttt_chunk</h4><p>LaCT 测试时训练层前向：SwiGLU-MLP 快权重每几千 token 的 chunk 做一次闭式梯度步，可选 Muon 正交化。快权重、梯度链和 Muon 必须保持 fp32——任务作者实测用 bf16 操作数误差放大四个数量级。</p></div>
+      <div class="tile"><h4>sparse_lightning_indexer_grad_kl_loss_enhance</h4><p>lightning indexer 打分分支的训练反向，融合 KL 蒸馏损失，一遍内输出 dQ、dK、dW 和标量损失；变长段上的 scatter 累加与 Cube 流水冲突。</p></div>
+      <div class="tile"><h4>tensor_program_vm</h4><p>输入是程序：≤4096 条 8 操作码 ISA 指令，在 ≤64 个向量寄存器上严格顺序执行，饱和算术。每条指令一次 launch 是对的；高效解是片上常驻解释器。论文说它抽象了 megakernel 推理运行时的核心机制（megakernel 属于同事方向，此处只记录）。</p></div>
+    </div>
+  </section>
+
+  <section class="card" id="scoring">
+    <h2>5. 计分 v2：硬件锚点与性能主导</h2>
+    <p><strong>正确性闸门</strong>沿用第一季：对 FP64 上转的 CPU golden 计算逐张量平均 / 最大相对误差，按尾数宽度给每种 dtype 定阈值；三区判定（正常区、小值区、相消区），后两个数值不稳定区改为绝对误差计数并与同精度 CPU 运行对比；±∞/NaN 要匹配；严格的 <code>torch.Tensor</code> 类型；换新输入再测一次。第二季新增：强制输出 dtype 合约（偷偷升精度直接判失败）；FP4 打包输出按字节精确比较。</p>
+    <p><strong>硬件锚点 T<sub>HW</sub></strong>：沿用六单元分解 K = {cube, vector, mte1, mte2, mte3, fixp}，<code>T_HW = min_δ max_k t_k(δ)</code>，δ 是满足片上 buffer 约束的结构化实现选择空间，max 假设各单元完全重叠。910C 按 A3 代参数；950PR 加入原生 FP8/MXFP4 cube 通路，HBM 带宽来自实测校准；950DT 与 950PR 相同，只是 HBM 带宽更高，<strong>且该带宽是标称值、未独立测量</strong>。公开集共 3,560 个“用例 × 平台”锚点，全部 6,000 个用例共 17,800 个。</p>
+    <p><strong>基线</strong>改为 <code>T_baseline = min(max(3·T_HW, τ_floor), T_prac)</code>。理由：实测的框架参考会随框架和驱动版本漂移；不少新算子在用例尺度上没有合适的现成框架实现（打包 FP4 量化器、哈希表插入、megakernel 式融合流水线）；第一季有数百个用例的实测参考塌缩到硬件极限上，计分区间宽度为零。作者在 revision 6b0bda1 的公开元数据上检查过，所有记录都满足 T<sub>baseline</sub> &gt; T<sub>HW</sub>。</p>
+    <table>
+      <thead><tr><th>项</th><th>第一季</th><th>第二季</th></tr></thead>
+      <tbody>
+        <tr><td>权重 (w<sub>c</sub>, w<sub>f</sub>, w<sub>p</sub>, w<sub>b</sub>)</td><td>(0.20, 0.30, 0.50, 0)</td><td>(0.05, 0.20, 0.70, 0.05)，w<sub>b</sub> 是全部用例通过的奖励</td></tr>
+        <tr><td>逐用例分数（T<sub>cand</sub> ≥ T<sub>HW</sub>）</td><td>差值形式</td><td>差值形式（默认）或对数形式，二者都在 T<sub>HW</sub> 处为 1、T<sub>baseline</sub> 处为 0.5</td></tr>
+        <tr><td>突破区（T<sub>cand</sub> &lt; T<sub>HW</sub>）</td><td>沿用公式外推，单用例封顶 10；存在依赖基线的极点</td><td><code>min(T_HW / T_cand, 3)</code>，单调、与基线无关、在锚点处连续</td></tr>
+        <tr><td>算子总分</td><td>—</td><td>封顶 120，同时导出未封顶值</td></tr>
+      </tbody>
+    </table>
+    <p>例：20 个公开用例都编译、运行、通过精度且恰好跑在基线时间，每个用例性能分 0.5，算子得 100 × (0.05 + 0.20 + 0.70×0.5 + 0.05) = 65 分。对数形式在很慢的区间更敏感：T<sub>baseline</sub> = 3T<sub>HW</sub> 时，把 T<sub>cand</sub> 从 1000T<sub>HW</sub> 降到 100T<sub>HW</sub>，对数分从 0.137 升到 0.193，差值分只从 0.002 升到 0.020。</p>
+  </section>
+
+  <section class="card" id="hack">
+    <h2>6. 反 reward hacking：从防御到合约</h2>
+    <p>第一季已有子进程隔离、clone 池输入轮换、严格张量类型、可选的新输入双测。实际提交暴露出三类问题：<strong>分派绕过、缓存输出、提交行为定义不清</strong>。第二季的“anti-cheat V3”：</p>
+    <ol>
+      <li><strong>分派层防护（2026 年 6 月）</strong>：拦截 CPU 卸载和用 C++ 内置算子作答——早期提交发现有些任务可以直接调用厂商自带的内置 kernel 来“解决”。</li>
+      <li><strong>整树禁用内置 kernel + 自包含 harness（7 月）</strong>：不再维护黑名单，直接禁用整个内置 kernel 树，预热和清 cache 的 kernel 由 harness 自带；性能阶段轮换输入地址，击败以 <code>data_ptr()</code> 为键的缓存。</li>
+      <li><strong>正式提交合约（11 月）</strong>：每次算子调用最多一次 host↔device 拷贝且只能是元数据；kernel 外不得用 tensor API 做前后处理；不得用空 kernel 冒充计算；不得按输入地址缓存；不得 monkey-patch 计时、同步、profiling API；不得冒充 harness 的辅助 kernel；精度阶段和性能阶段必须执行相同语义。kernel 内允许使用 Ascend C 原生 API 和 intrinsic。<strong>通过自动检查不等于合规</strong>：人工审查优先，可追溯作废成绩。</li>
+    </ol>
+    <p>计分也与防御联动：疑似 CPU 回退的用例使整个算子（含奖励分）清零；任何单用例分数 &gt;1（快于理论极限）都要先经归因审查才能生效。隐藏集本身也被对抗性审查：准备第二季时，发现 5 个新算子自动生成的隐藏集退化，发布前换成任务作者手写的集合。</p>
+    <div class="callout warn">这份清单本身就是 agent 生成算子领域很实用的“作弊模式目录”：调用内置算子、CPU 回退、按地址缓存输出、篡改计时 API、精度阶段与性能阶段执行不同代码、空 kernel 冒充。做内部 agent 评测时可以直接对照。</div>
+  </section>
+
+  <section class="card" id="runner">
+    <h2>7. 评测工程：多卡 runner 与故障恢复</h2>
+    <p>第一季是一个用例、一张卡、一个线程地跑，单用例端到端要几秒，全量扫描占一台 NPU 主机几个小时，接近结束时一次设备故障就会让整次运行作废。第二季改成 TaskUnit：自包含的用例批次由进程池调度到多卡、每卡多 worker 线程，每个提交只编译一次并复用于所有用例和两个阶段。</p>
+    <ul>
+      <li>20 个用例的测试：1 卡 1 worker 135.94 s；2 卡各 2 worker 27.10 s（5.02×）；单卡 4 worker 37.72 s。每次计时取 3 次预热后 5 次迭代的中位数。</li>
+      <li>计时一致性：在 10 个 Sigmoid + 10 个 Exp 用例上，与单 worker 相比的平均绝对百分比偏差为 0.23%（单卡 4 worker）和 0.48%（2 卡各 2 worker），中位偏差为 0，最大 4.63%。论文强调这只覆盖这两个逐元素算子。</li>
+      <li>故障恢复：失败的 TaskUnit 换健康卡重试；不健康 worker 在故障蔓延前停掉；同一用例失败 ≥2 次即排除并计数；保留部分结果；正确处理 <code>ASCEND_RT_VISIBLE_DEVICES</code> 下的逻辑 / 物理设备映射。</li>
+    </ul>
+    <p>实验轨道 <code>bench_lab/</code> 还孵化了 15 个不计分的套件，例如 54 个算子的 NPU attention 基准，以及 950 级两卡的 MC2 通信-计算融合套件（15 个子集 / 300 个用例，matmul / grouped-GEMM 融合 all-reduce、all-gather、all-to-all、reduce-scatter）。harness 除 Ascend C 外还接入了 PyPTO 和 Triton-on-Ascend 引擎，TileLang 和 PyPTO 有实验套件；第二季计分只看 Ascend C。</p>
+  </section>
+
+  <section class="card" id="deploy">
+    <h2>8. 评估与对本方向的意义</h2>
+    <h3>值得肯定</h3>
+    <ul>
+      <li>任务是“数学合约 + 多用例族”，而不是 KernelBench 那种单个 PyTorch 参考模块；同一个 tiling 选择必须覆盖 100 个形状、dtype、对齐各异的用例，对 shape 相关的 kernel 更严格。</li>
+      <li>性能参照是逐用例的解析硬件极限，不是“比 PyTorch eager 快多少”，不容易被弱基线虚高。</li>
+      <li>版本化做得规范：任务文件用 SHA-256 内容寻址，计分权重绑定任务集主版本，旧赛季冻结归档且可重算。</li>
+    </ul>
+    <h3>需要打折扣</h3>
+    <ul>
+      <li><strong>第二季的锚点还没在 NPU 上实测</strong>，论文反复说明 NPU-free CI 只保证生成数据自洽，不等于硬件校准；950DT 的 HBM 带宽是标称值。第二季分数的绝对意义要等实测补上。</li>
+      <li>论文没有报告任何 agent 或参考实现在第二季上的成绩，计分函数、120 分封顶和 L5 分布是否合理都还没有数据支撑——作者在“当前状态”一节自己列为待做。</li>
+      <li>T<sub>HW</sub> 假设六个单元完全重叠，并依赖模型中列出的合法实现路径和假设峰值；论文也承认，实测更快的 kernel 应该触发对这些假设的复查。</li>
+      <li>第一季的统计来自公开排行榜和公告，比赛型数据存在选择偏差；“4.2×”是公开用例上的几何平均。</li>
+    </ul>
+    <h3>对本方向的意义（我的判断）</h3>
+    <ul>
+      <li>与仓库里的 <a href="AscendGYM_论文分析.html">AscendGYM</a>（真实负载 + STS）以及 PR #50 中的 AscendInfraBench 一起，昇腾上的 agent 算子评测已经形成“比赛式基准 / 真实负载 / 基础设施任务”三类互补。CANN Bench 的特点是硬件锚点和大规模公开提交。</li>
+      <li>KOPE 那组数字最有信息量：GPU 上调好的 agent 工作流迁到昇腾只能通过 14.7% 的用例，说明“agent 生成算子”的能力强烈依赖目标硬件的编程模型知识，跨硬件迁移不是免费的。</li>
+      <li>如果做内部 agent 评测，最值得直接借用的是第 6 节的提交合约和“分数 &gt;1 必须归因审查”的规则；L5 的五个任务也适合当作检验 agent 能否做“算法重组”而不只是“调 tiling 参数”的试金石。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="numbers">
+    <h2>9. 数字速查</h2>
+    <table>
+      <thead><tr><th>条目</th><th>数字</th><th>口径</th></tr></thead>
+      <tbody>
+        <tr><td>第一季规模</td><td>53 算子、1,060 公开用例；600+ 开发者、50+ 团队、18,000+ 提交</td><td>截至 2026 年 10 月中旬</td></tr>
+        <tr><td>第一季 910C 榜</td><td>197 个方案 / 134 个用户；14 个方案全过 1,060 个公开用例</td><td>2026-11-11 读取</td></tr>
+        <tr><td>到硬件极限的距离</td><td>最佳 4.2×；前 20 名中位 12×</td><td>公开用例几何平均</td></tr>
+        <tr><td>KOPE（GLM-5.2）</td><td>897/1,060（84.6%）vs CANNBot 613（57.8%）；加速比几何平均 1.54×；CUDA-Agent 14.7%</td><td>第三方论文在第一季公开集上的结果</td></tr>
+        <tr><td>第二季任务集</td><td>60 算子（保留 39 / 退役 14 / 新增 21）；L1–L5 = 2/13/27/13/5</td><td>每算子 20 公开 + 80 隐藏，共 6,000 用例</td></tr>
+        <tr><td>平台</td><td>910C（58 算子 / 1,160 公开用例）、950PR、950DT（各 60 / 1,200）</td><td>锚点 3,560（公开集）/ 17,800（全集）</td></tr>
+        <tr><td>权重</td><td>(0.05, 0.20, 0.70, 0.05)</td><td>第一季 (0.20, 0.30, 0.50, 0)</td></tr>
+        <tr><td>突破区</td><td><code>min(T_HW/T_cand, 3)</code>；算子封顶 120</td><td>第一季单用例封顶 10</td></tr>
+        <tr><td>runner</td><td>135.94 s → 27.10 s（5.02×）</td><td>20 个用例，2 卡 × 2 worker</td></tr>
+        <tr><td>计时偏差</td><td>平均 0.23% / 0.48%，最大 4.63%</td><td>仅 Sigmoid、Exp 共 20 个用例</td></tr>
+      </tbody>
+    </table>
+    <p>本笔记根据 <a href="https://arxiv.org/abs/2612.04382">arXiv:2612.04382v1</a> 原文整理，数字均来自论文，未另行复现实验。</p>
+  </section>
+
+  <footer>AI 编译器跟踪笔记 · CANN Bench 2 · 2026-12-07 · 原文：arXiv:2612.04382v1</footer>
+</div>
+</body>
+</html>

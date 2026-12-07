@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TensorLean 论文分析 | 在编译后的 PTX 上形式化验证生产级 GPU kernel</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.PL · 2026-12-04 公告</span>
+      <span class="badge">arXiv:2612.05654v1</span>
+      <span class="badge">AI 编译器 · GPU kernel 形式化验证</span>
+      <span class="badge ok">Lean 4 机械化语义与可靠性证明，已开源</span>
+      <span class="badge ok">143 个生产 kernel / 2,078 个实例</span>
+      <span class="badge warn">需要人写 tensor 级规格；只支持 NVIDIA PTX、单卡、确定性 kernel</span>
+    </div>
+    <h1>TensorLean：直接在编译后的 PTX 上，对生产级 GPU kernel 证明无数据竞争、可终止、功能正确且浮点误差在容差内</h1>
+    <p class="subtitle">输入是 kernel 编译出的 PTX、一份可跨实例复用的 tensor 级规格和可选的源码断言。它在形式化的 PTX 语义上建符号化 happens-before 图，依次证明 DRF、终止、实数语义下的功能正确，再用归纳的舍入误差界把结论推到真实浮点 PTX。在 FlashAttention-2/3/4、DeepGEMM、Liger Kernel 的全部 143 个 kernel 上证明 1,180 个实例正确，在另外 888 个实例里找出 66 个此前未知的 bug。</p>
+    <p class="meta">
+      <strong>论文</strong>：Wei Qiang、Ganxiang Yang（共同一作）、Yi Rong、Ronghui Gu. <em>TensorLean: Formal Verification of Production GPU Kernels</em>.
+      <a href="https://arxiv.org/abs/2612.05654">arXiv:2612.05654v1</a> · <a href="https://arxiv.org/pdf/2612.05654">PDF</a> · 代码：<a href="https://github.com/TensorLean/TensorLean">github.com/TensorLean/TensorLean</a>（论文称开源了形式化 PTX 语义和可机器检查的证明）。<br />
+      <strong>单位</strong>：Columbia University（四位作者）；Ronghui Gu 同时署 CertiK。与仓库已有的 TensorRace 笔记是同一组作者。<br />
+      v1 提交于 2026-12-03 21:13（Asia/Shanghai），即 13:13 UTC；出现在 arXiv 12 月 4 日（周五）公告批次。本文是阅读笔记，不是译文；数字均取自论文原文，未另行复现。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#takeaway">一句话结论</a></li>
+      <li><a href="#problem">问题：生产 kernel 为什么一直没被形式化验证过</a></li>
+      <li><a href="#spec">tensor 级规格：把计算和内存布局拆开</a></li>
+      <li><a href="#method">方法：HB 图 → DRF/终止 → 实数正确 → 浮点容差</a></li>
+      <li><a href="#scale">让它跑得动：半环循环不变量与断言提示</a></li>
+      <li><a href="#impl">实现、可信基与实验环境</a></li>
+      <li><a href="#results">结果：1,180 个实例被证明，66 个 bug</a></li>
+      <li><a href="#compare">与 SOTA 验证器 / 检测器的对比</a></li>
+      <li><a href="#deploy">落地可行性与局限</a></li>
+      <li><a href="#numbers">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="takeaway">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">TensorLean 自称是<strong>第一个对生产级 GPU kernel 做端到端形式化验证</strong>的框架：不改写 kernel，不固定 shape，直接拿 CUDA C++ / CuTe DSL / Triton 编出来的 PTX，对<strong>所有合法输入、所有 launch 配置、所有线程交错</strong>一次性证明四件事——数据竞争自由、终止、功能正确（实数语义）、浮点结果在用户给定容差内。</p>
+    <div class="kpi">
+      <div><div class="n">143 / 2,078</div><div class="k">kernel / 实例（FA-2/3/4、DeepGEMM、Liger Kernel，共 80.8K 行源码）</div></div>
+      <div><div class="n">1,180</div><div class="k">实例四项性质全部证明；支持率 2,068/2,078（99.5%）</div></div>
+      <div><div class="n">66</div><div class="k">此前未知的 bug，波及 86 个 kernel、888 个实例，已全部报告</div></div>
+      <div><div class="n">89 / 91</div><div class="k">真实 bug 套件检出数；7 个基线默认最多 17，给定触发输入也最多 52</div></div>
+    </div>
+    <p>对仓库读者最有用的一点：上游测试<strong>漏掉了全部 66 个 bug</strong>，原因是测试只跑选定实例、单一编译器和硬件调度、固定的小 shape 和随机输入。很多 bug 只在“维度不是 tile 整数倍”、128K+ 长上下文、paged KV + GQA 之类的组合下出现。这对 agent 生成 / 改写 kernel 的正确性闸门是一个很直接的提醒：allclose + 几组随机 shape 远远不够。</p>
+  </section>
+
+  <section class="card" id="problem">
+    <h2>2. 问题：生产 kernel 为什么一直没被形式化验证过</h2>
+    <p>论文把障碍归为四类：</p>
+    <div class="grid-2">
+      <div class="tile"><h4>规格太难写</h4><p>直接写在 PTX 内存上的规格把计算、内存布局、数据类型搅在一起；一个模板会特化出成百上千个实例（FA-3 前向就有 220 个），每个都要重写。</p></div>
+      <div class="tile"><h4>调度相关的同步</h4><p>异步流水、warp 特化让同步依赖调度；必须在任意交错下逐实例证明。</p></div>
+      <div class="tile"><h4>低精度浮点</h4><p>舍入误差在成千上万条指令上累积，“和参考实现相等”只能理解为“在容差内”。</p></div>
+      <div class="tile"><h4>符号化 shape 与 launch</h4><p>动态调度和 tiling 带来依赖输入 / shape 的循环，展开就状态爆炸。</p></div>
+    </div>
+    <p>已有工作要么只管并发（GPUVerify、FaialAA、WEFT、TensorRace 等，只证 DRF 或终止），要么在<strong>固定 shape、固定 launch</strong>下做实数等价（VOLTA、SentryWard），都到不了生产级。</p>
+    <div class="callout navy"><strong>开篇例子（FlashAttention-3 append_kv，H100）</strong>：RoPE 只旋转 key 的前 r 维，其余维度原样拷贝进 KV cache。循环以编译期常量 kHeadDim/2 为界以便完全展开，运行时用 <code>col&lt;D</code> 过滤。当 r = D = 80 &lt; kHeadDim = 96 时，<code>col=40</code> 的线程走进拷贝分支并得到 <code>left = right = 80</code>；代码只检查了 <code>right&lt;D</code>，<code>left</code> 没检查，于是把 <code>k_smem[80…88]</code> 的零填充写进了<strong>下一个 head</strong> 的 key（<code>k_cache[(head+1)*80]</code>），静默污染之后所有 attention 结果。TensorLean 在 HB 图上发现这两个跨 CTA 的写没有任何先后关系（DRF 违例），在功能正确性上也发现 <code>mem'</code> 可能为 0 而规格期望的是旋转后的 key。</div>
+  </section>
+
+  <section class="card" id="spec">
+    <h2>3. tensor 级规格：把计算和内存布局拆开</h2>
+    <p>关键观察：kernel 的功能正确性是<strong>外延性</strong>的——只约束执行前后的内存。因此可以把规格拆成“tensor 上的计算”（所有实例共享）和“tensor 到 PTX 内存的映射”（逐实例的少量 case）。规格用 Lean 写，建立在 Mathlib 之上的 <code>Tensor.*</code> 算子库里（论文给的数字是 0.4K 行，定义 PyTorch 风格的 <code>Tensor.softmax</code>、<code>Tensor.cat</code> 等）。</p>
+    <table>
+      <thead><tr><th>组件</th><th>含义</th><th>例子（append_kv）</th></tr></thead>
+      <tbody>
+        <tr><td><code>requires</code></td><td>对 input / state 的前置条件，由 host 侧保证</td><td><code>r ≤ D ∧ r % 16 = 0</code></td></tr>
+        <tr><td><code>spec_math</code></td><td>kernel 实现的数学计算：从 state、input 到输出 tensor（实数）</td><td>attention 的 <code>softmax(scale·q@k'ᵀ)@v'</code></td></tr>
+        <tr><td><code>spec_mut</code></td><td>kernel 对持久状态的原地更新</td><td><code>state' = cat(state, rotary(k, …))</code></td></tr>
+        <tr><td><code>spec_layout</code></td><td>每个 tensor 下标到 GPU 内存地址的映射</td><td>paged / varlen / contiguous 三种实例各一个 case</td></tr>
+        <tr><td><code>spec_tol</code></td><td>输出与期望实数值之间的容差关系</td><td><code>allclose(rtol=1e-3, atol=1e-3)</code>（取官方测试配置）</td></tr>
+      </tbody>
+    </table>
+    <p>TensorLean 自动把它降成 PTX 内存上的 Hoare 三元组：前置条件要求 <code>requires</code> 成立、<code>mem</code> 在 <code>spec_layout</code> 指定地址上存着 input/state，并附加合法 launch 维度、64 位地址范围等；后置条件要求 <code>mem'</code> 上的 output / state' 在容差内等于规格值，并且规格之外的地址不变。</p>
+    <div class="callout teal">复用效果：FA-3 前向的 220 个实例（8 种 head dim × 3 种数据类型 × 10 种可选特性组合）共享同一份 attention 计算规格，只用了 <strong>113 行</strong>（含 tensor 定义）。</div>
+  </section>
+
+  <section class="card" id="method">
+    <h2>4. 方法：HB 图 → DRF/终止 → 实数正确 → 浮点容差</h2>
+    <h3>4.1 符号化 happens-before 图</h3>
+    <p>节点 <code>op@⟨cta, tid, iters⟩</code> 表示某 CTA 的某线程在某个循环迭代向量下执行的一条 PTX 操作；边是 PTX ISA 保证的序（线程内程序序、匹配的 mbarrier arrive/wait、TMA 完成等），并对所有 CTA、线程、迭代全称量化，所以一张图覆盖所有 launch。建模的同步包括 mbarrier、named barrier、warp collective、异步拷贝与 tensor core 的 wait group、cluster 级 barrier 和两 CTA cluster 的 tensor core 指令；<strong>跨 cluster 的 grid 级同步不在范围内</strong>。</p>
+    <p>为了让“静态出现次数”可靠地对应运行时 barrier phase，论文要求一组条件，其中包括：<strong>UNIFORM</strong>（同步的守卫和循环次数只依赖 CTA 内一致的值）、<strong>EXACT-BYTES</strong>（每个 phase 中各组声明的期望字节数与 TMA 实际送达字节相符）、<strong>IN-ORDER</strong>（第 J 个 phase 的所有贡献先于第 J+1 个）、<strong>NOT LAPPED</strong>（第 J+1 个 phase 完成前，第 J 个 phase 的 wait 已完成）、<strong>INIT</strong>（每个 mbarrier 生命周期只由一个线程初始化一次，重初始化前需 <code>mbarrier.inval</code>）。前几条在语法上检查，后几条在建好的图上证明。这一套思路与 TensorRace 的 well-formedness 条件一脉相承，但这里扩展到了 PTX、cluster 与 Blackwell 的 tcgen05 / TMEM。</p>
+    <h3>4.2 DRF 与终止</h3>
+    <p>两个访存访问同一地址、至少一个写、HB 两个方向都不排序它们，即构成竞争。DRF 的价值不只在于找竞争：论文的 Theorem 2（弱内存归约）证明，HB 图可靠且无环、kernel 无竞争时，PTX 弱内存模型下的任何执行，都存在一个顺序一致执行到达同一最终内存。于是后续推理只需看 HB 图。终止：给每个循环推出排名函数并证明严格递减且非负，再证每个 wait 都有来自其 phase 的到达边、边之间无环。</p>
+    <h3>4.3 功能正确（实数语义）：push/pull 模型</h3>
+    <p>每个线程组单独符号执行一次：到 arrive 或异步拷贝完成时，组把先于它的写“push”出去；到 wait 时，从匹配的 arrive / 拷贝里“pull”进来。每个读于是解析到它之前的最后一个写。得到的 <code>mem'</code> 是关于初始内存的符号表达式，用经过验证的代数改写（论文用 egglog 做 e-graph 化简）加 SMT 证明它等于规格。</p>
+    <h3>4.4 浮点容差：归纳的舍入误差界</h3>
+    <p>对符号表达式里每一项追踪四个数：实数值下界 lo、上界 hi（区间算术，输入范围来自 <code>requires</code>）和绝对 / 相对容差 atol、rtol。每条 PTX 指令的误差 = 传播误差 + 本次舍入误差（如 FP32 的单位舍入 u = 2<sup>−24</sup>），逐指令的界都在 Lean 中证明可靠。为了覆盖不同线程执行顺序，所有界都做成<strong>置换不变</strong>：对无序的原子归约，保守地对每个操作数都计 m 次舍入。最后检查推出的 (atol, rtol) 满足 <code>spec_tol</code> 的格式（如 allclose）。</p>
+    <div class="callout">Liger Kernel 的 NaN bug 就是在这一步抓到的：在线 softmax 保持运行最大值 m，若第一个块全是 <code>-inf</code>（PyTorch 常用的 mask 方式），<code>m - m_new</code> 计算 <code>-inf - (-inf)</code> = NaN，进而 loss、log-prob、梯度、batch 平均 loss 全变 NaN。上游测试只用不带 mask 的随机 logits。</div>
+  </section>
+
+  <section class="card" id="scale">
+    <h2>5. 让它跑得动：半环循环不变量与断言提示</h2>
+    <p>编译后 PTX 里定长循环大多已被展开，剩下的是次数依赖运行时 shape 的 tile 循环（N 个 key tile、⌈n/B⌉ 个行 tile、⌈K/BK⌉ 个归约 tile）。TensorLean 不展开，而是把循环携带状态写成半环上的递推 <code>f(k+1) = (a(k) ⊗ f(k)) ⊕ b(k)</code>：符号执行一次迭代抽出 a(k)、b(k)，在 Lean 中用归纳得到闭式，再用验证过的改写化简。三类典型模式：把不相交 tile 流式写进输出、经 shared memory 环形槽分级、往寄存器累加器归约。同样的机制也给出循环的排名函数和同步原语出现次数的闭式。</p>
+    <p>自动推不出来的（例如依赖数据的循环、超时的 SMT 查询）交给<strong>源码级断言</strong>：开发者在 kernel 源码里写 ghost 变量和断言，作为归纳不变量、引理实例或证明目标拆分。论文的例子是 FA-3 的动态 tile 调度器：producer 用 <code>atomicAdd</code> 取下一个 tile，只有它自己在运行时持有该值，依赖分析无法证明 UNIFORM；开发者断言“两个循环第 k 次迭代处理的都是 <code>tiles[k]</code>”，TensorLean 先对 k 归纳证明它，再假设它完成依赖分析。断言本身会被验证，写错会在自己的验证条件上失败，因此<strong>不在可信基里</strong>。</p>
+    <p>代价：不变量推导最多 6 秒（直接在 Lean 中推闭式，不调 SMT），断言证明不到 30 秒，两者合计不到端到端时间的 4%。</p>
+  </section>
+
+  <section class="card" id="impl">
+    <h2>6. 实现、可信基与实验环境</h2>
+    <table>
+      <thead><tr><th>组件</th><th>规模</th></tr></thead>
+      <tbody>
+        <tr><td>总计（Lean 4）</td><td>80.7K LoC</td></tr>
+        <tr><td>PTX 解析器</td><td>2.5K</td></tr>
+        <tr><td>tensor 库 + 规格降级器</td><td>7.3K</td></tr>
+        <tr><td>HB 图构建 + DRF + 终止</td><td>16.8K</td></tr>
+        <tr><td>功能正确性</td><td>34.9K</td></tr>
+        <tr><td>浮点舍入误差界</td><td>9.0K</td></tr>
+        <tr><td>tile 循环不变量推导 / 断言验证</td><td>6.0K / 4.2K</td></tr>
+        <tr><td>调用 egglog 的脚本</td><td>0.6K；cvc5 与 Z3 并行求解</td></tr>
+        <tr><td>可靠性证明</td><td>30.8K 行 Lean，其中逐指令舍入界 13.4K；一次性投入</td></tr>
+      </tbody>
+    </table>
+    <p><strong>可信基</strong>：作者的 PTX 语义与 NVIDIA PTX ISA 一致；ptxas 和 GPU 硬件正确实现 PTX ISA；每个 kernel 的 tensor 级规格；host 在 launch 时满足 <code>requires</code>；以及 TensorLean 实现和 Lean 4 本身。PTX → SASS 这一步（ptxas）在 TCB 里，所以 ptxas 引入的问题看不到；反过来，论文有 9 个 bug 正是“被当前 ptxas 或硬件调度掩盖的潜在问题”。</p>
+    <p><strong>实验环境</strong>：16 核 AMD Ryzen 9 9950X、128 GB 内存、RTX 5070 Ti，Ubuntu 24.04；Hopper / Blackwell 上的 bug 分别在 H100、B200 上复现确认。每个 SMT 查询 5 秒超时（论文的理由是超时的查询通常需要断言提示，而不是更长时间）。版本：FlashAttention 94e22c9、DeepGEMM 057ca59、Liger Kernel 488acbd。</p>
+  </section>
+
+  <section class="card" id="results">
+    <h2>7. 结果：1,180 个实例被证明，66 个 bug</h2>
+    <p>每个实例单独验证，因为架构、数据类型、tile 大小等编译期参数会生成不同 PTX；实例来自各库的构建、测试和 autotune 配置，组合上千时按数据类型和特性抽样。batch、序列长度、stride 等仍是符号量。</p>
+    <table>
+      <thead><tr><th>库</th><th>kernel 类型（个数）</th><th>源码</th><th>实例</th><th>✓ / 有 bug / 不支持</th><th>独立 bug</th><th>单实例最长</th></tr></thead>
+      <tbody>
+        <tr><td rowspan="3">FlashAttention（35）</td><td>FA-2（6）</td><td>3.7K</td><td>91</td><td>20 / 71 / 0</td><td>19</td><td>48m44s</td></tr>
+        <tr><td>FA-3（6）</td><td>10.1K</td><td>131</td><td>36 / 95 / 0</td><td>14</td><td>53m59s</td></tr>
+        <tr><td>FA-4（23，CuTe DSL）</td><td>43.8K</td><td>24</td><td>11 / 13 / 0</td><td>10</td><td>74m13s</td></tr>
+        <tr><td rowspan="5">DeepGEMM（20）</td><td>GEMM（7）</td><td>4.6K</td><td>24</td><td>15 / 5 / 4</td><td>2</td><td>77m31s</td></tr>
+        <tr><td>Attention（6）</td><td>4.0K</td><td>6</td><td>0 / 4 / 2</td><td>3</td><td>13m44s</td></tr>
+        <tr><td>Hyper-Connections（3）</td><td>3.1K</td><td>35</td><td>25 / 8 / 2</td><td>1</td><td>9m48s</td></tr>
+        <tr><td>Quantization（3）</td><td>0.9K</td><td>3</td><td>0 / 3 / 0</td><td>2</td><td>0m09s</td></tr>
+        <tr><td>MoE（1）</td><td>2.3K</td><td>2</td><td>0 / 0 / 2</td><td>–</td><td>–</td></tr>
+        <tr><td rowspan="10">Liger Kernel（88，Triton）</td><td>Normalization（16）</td><td>2.1K</td><td>363</td><td>323 / 40 / 0</td><td>1</td><td>4m53s</td></tr>
+        <tr><td>Loss（16）</td><td>2.5K</td><td>442</td><td>63 / 379 / 0</td><td>3</td><td>12m08s</td></tr>
+        <tr><td>Activation（14）</td><td>1.1K</td><td>140</td><td>136 / 4 / 0</td><td>1</td><td>2m25s</td></tr>
+        <tr><td>Attention（11）</td><td>1.5K</td><td>98</td><td>0 / 98 / 0</td><td>3</td><td>17m59s</td></tr>
+        <tr><td>MoE（10）</td><td>0.6K</td><td>458</td><td>451 / 7 / 0</td><td>1</td><td>8m55s</td></tr>
+        <tr><td>Hyper-Connections（9）</td><td>1.5K</td><td>27</td><td>20 / 7 / 0</td><td>1</td><td>12m06s</td></tr>
+        <tr><td>Softmax（6）</td><td>0.4K</td><td>119</td><td>80 / 39 / 0</td><td>1</td><td>3m11s</td></tr>
+        <tr><td>RoPE（3）</td><td>0.5K</td><td>90</td><td>0 / 90 / 0</td><td>2</td><td>1m12s</td></tr>
+        <tr><td>Embedding（2）</td><td>0.2K</td><td>10</td><td>0 / 10 / 0</td><td>1</td><td>0m22s</td></tr>
+        <tr><td>GEMM（1）</td><td>0.3K</td><td>15</td><td>0 / 15 / 0</td><td>1</td><td>1m40s</td></tr>
+        <tr><td colspan="2"><strong>合计（143 个 kernel）</strong></td><td>80.8K</td><td>2,078</td><td>1,180 / 888 / 10</td><td>66</td><td>中位 40 s，最长 78 min</td></tr>
+      </tbody>
+    </table>
+    <p>10 个不支持的 DeepGEMM 实例：2 个 hyper-connection 实例用 shared memory 原子票据队列调度 warp，违反 UNIFORM；8 个使用动态寻址的 mbarrier（由运行时 stage 数或依赖内存的内层循环次数算出）。</p>
+    <h3>bug 的类型与波及面</h3>
+    <ul>
+      <li>七类：算法实现错误、数值 bug（精度 / 范围不足、溢出、NaN、整数回绕）、未初始化内存、访存错误（布局错、缺边界检查）、数据竞争、不终止、PTX 未定义行为；第八类“误编译”可引出前面任一类。66 个 bug 覆盖前七类，<strong>访存错误和数值 bug 最多</strong>。</li>
+      <li><strong>57 个</strong>在真实执行中直接写坏输出或崩溃；<strong>9 个</strong>是当前 ptxas 或硬件调度下未被触发的潜在竞争、死锁或 UB。</li>
+      <li>按代码位置分四型：共享库函数（12 个，每个波及 2–4 个 kernel、2–57 个实例）、跨 kernel 复制的代码（18 个）、单个 kernel 的公共主体（18 个，波及该 kernel 的全部 1–54 个实例）、编译期分支（18 个，只波及 1–45 个实例）。共波及 143 个 kernel 中的 86 个。</li>
+    </ul>
+    <div class="grid-3">
+      <div class="tile"><h4>DeepGEMM：输出损坏 + 竞争</h4><p>masked-grouped 的 <code>sm90_bf16_gemm_impl</code> 等用 2D TMA 描述符把 <code>out[G][M][N]</code> 视作 G·M 行；M 不是 128 的倍数时，一个 CTA 的最后一个 128 行 tile 写进下一个 expert 的输出（G=2、M=200 时两个 CTA 在 200..255 行上竞争）。修复是改用 3D 描述符。上游测试只用 M=4096。该代码在四个 Hopper/Blackwell GEMM kernel 中复制。</p></div>
+      <div class="tile"><h4>Liger：在线 softmax NaN</h4><p>四个 loss / log-softmax kernel 在首块全为 -inf 时出 NaN，波及全部 282 个 autotune 实例。</p></div>
+      <div class="tile"><h4>FA-3：潜在死锁</h4><p><code>FlashAttnFwdSm90</code> 的 producer warp 缺一个 <code>__syncwarp()</code>：一个 CTA 处理 W≥2 个 tile 时，tid 0 可先独自过 wait 并推进，其余 31 个线程卡在已翻转的 phase 上。上游测试没发现，是因为 ptxas 在 wait 前让 32 个线程重新汇合；PTX 语义并不保证这一点。</p></div>
+    </div>
+    <h3>验证时间</h3>
+    <p>每实例平均：Liger 2 分钟，DeepGEMM 12 分钟，FA-2/3/4 分别 12、15、18 分钟；整体平均不到 19 分钟。时间与输入 shape、launch 大小、循环次数、交错无关，但随线程组数、同步数和展开后的 PTX 指令数增长：DRF + 终止从 FA-2 的平均 14 秒升到 FA-3 不到 2 分钟、FA-4 约 9 分钟；功能正确 + 浮点容差在 FA 和 DeepGEMM 上约 10 分钟、Liger 不到 2 分钟，占端到端时间的 70% 以上。</p>
+  </section>
+
+  <section class="card" id="compare">
+    <h2>8. 与 SOTA 验证器 / 检测器的对比</h2>
+    <p>能力对比（论文 Table 5）：FaialAA、GPUVerify 只验证同步的 CUDA C++ / OpenCL 源码；WEFT 只支持老的 sm_30 PTX；TensorRace 在 TileLang 的 TVM TIR 上只证 DRF；VOLTA、SentryWard 能对参考程序做等价检查（分别在 Ampere sm_80 和 Blackwell sm_100a PTX 上），但需要具体 shape 和 launch，并把浮点当精确实数。</p>
+    <p>bug 检出评测用 16 个开源库的 91 个去重真实 bug（66 个本文发现 + SentryWard 11 个 + M2K 9 个 + FaialAA/VOLTA 共有 5 个），对比 7 个公开基线：SentryWard、VOLTA、FaialAA、GPUVerify、CUDA Sanitizer、cuFuzz、M2K。需要具体输入的工具跑两种设置：默认（用上游测试的输入 / shape）和 †（直接给出触发 bug 的输入与 shape）。</p>
+    <table>
+      <thead><tr><th>结果</th><th>数字</th></tr></thead>
+      <tbody>
+        <tr><td>TensorLean</td><td>89/91 检出，0 漏报、0 超时；漏的 2 个是不支持：一个在依赖运行时的分支里放了 barrier（违反 UNIFORM），一个依赖无序的 shared memory 原子直方图</td></tr>
+        <tr><td>基线（默认）</td><td>最多 17 个</td></tr>
+        <tr><td>基线（† 给定触发输入）</td><td>最多 52 个</td></tr>
+        <tr><td>时间维度</td><td>10 秒内已多于任何默认基线；60 秒内超过所有 † 基线；30 分钟内 89 个</td></tr>
+        <tr><td>不支持的 kernel 数</td><td>SentryWard 默认拒 57 个、† 拒 53 个；VOLTA 拒 87；FaialAA 与 GPUVerify 拒 86；cuFuzz 在 44 个上失败；M2K 拒 58；只有 TensorLean 和 CUDA Sanitizer 直接在 PTX / 二进制上跨三代架构工作</td></tr>
+        <tr><td>默认设置下的漏报</td><td>SentryWard 13、VOLTA 3、CUDA Sanitizer 85（输入 / shape 触发不了）</td></tr>
+      </tbody>
+    </table>
+    <div class="callout warn"><strong>与 TxVerify 的对比值得注意</strong>：TxVerify 也在 Lean 4 中形式化 PTX，但把浮点当实数，每个实例要 99K–532K 行 Lean、13 个 kernel 共 1.44M 行，并依赖超出 PTX ISA 的逐 kernel 假设（例如认为 <code>tcgen05.ld</code> 不需要 <code>tcgen05.wait::ld</code> 就已完成）。TensorLean 在 FA-4 的前向 kernel 和 <code>dKGemmKernel</code> 里都发现了未等待 <code>tcgen05.ld</code> 导致的 TMEM 竞争，而 TxVerify 在其假设下“证明”了该前向 kernel 无竞争。</div>
+  </section>
+
+  <section class="card" id="deploy">
+    <h2>9. 落地可行性与局限</h2>
+    <h3>人力成本</h3>
+    <ul>
+      <li>每个库的人工量 1.5K–5.3K 行，对应 3.7K–43.8K 行源码，证明 / 代码比 0.1:1–0.5:1；平均每个实例只需额外 2–80 行布局与容差。</li>
+      <li>规格里最贵的是 <code>spec_layout</code>，占规格的 51–76%；计算部分（requires + spec_math + spec_mut）每个库最多 0.9K 行。所有库共享 <code>Tensor.*</code> 库与 0.9K 行数学引理。</li>
+      <li>代际复用明显：FA-2 → FA-4 源码从 3.7K 涨到 43.8K（12 倍），人工量只从 1.5K 涨到 3.6K。</li>
+      <li>断言提示每个库最多 1.3K 行，其中开发者手写的不变量（动态 tile 调度器这类）每个库最多 0.1K 行，其余是验证条件拆分。</li>
+    </ul>
+    <h3>局限（论文自述）</h3>
+    <ul>
+      <li>只验证<strong>单卡、确定性</strong>的 kernel：NCCL、DeepEP 这类多卡通信 kernel，top-p 采样这类随机 kernel 都不在范围内；跨 cluster 的 grid 级同步也不支持。</li>
+      <li>要求同组控制流一致（UNIFORM）和静态 barrier 下标，不支持组内依赖数据的分歧和运行时 barrier 下标。</li>
+      <li>可靠但不完备：原子操作返回的旧值在线程间不受约束（“不同线程拿到不同计数值”这类性质证不了），不建模无锁握手和良性的不同值普通竞争；最坏情况舍入界偏保守，实际误差更小的 kernel 也可能验证失败；非半环循环和超时查询需要人工断言。</li>
+      <li>只建模 NVIDIA PTX。未来工作：从 Triton / CuTe DSL 编译器已有的布局信息自动生成 <code>spec_layout</code>（论文估计可省掉一半以上的规格工作量）；把 <code>requires</code> 编译成 launch 前的 host 侧检查；跨 kernel 组合规格；扩展到 AMD 等其他 GPU。</li>
+    </ul>
+    <h3>我的评估</h3>
+    <ul>
+      <li><strong>工程含金量很高。</strong>直接对 PTX 工作，所以 CUDA C++、CuTe DSL、Triton 一视同仁，也能抓到 DSL 编译器的问题；在三个被广泛部署的库上找出 66 个真 bug，并且全部报给上游，这比在玩具 kernel 上报加速比更有说服力。</li>
+      <li><strong>对 agent 生成算子的启示</strong>（我的推断，论文未讨论）：agent 生成的 kernel 很适合这种“规格写一次、实例很多”的形态，因为参考实现（PyTorch 语义）天然就是 <code>spec_math</code>。若未来能自动生成 <code>spec_layout</code>，它可以当强化学习或搜索流水线的硬性正确性闸门，替代“allclose + 少量随机 shape”。但每个实例平均几分钟到十几分钟的验证时间，放在搜索内循环里仍然偏贵，更现实的位置是候选收敛后的最终放行。</li>
+      <li><strong>昇腾 / 其他 NPU</strong>：没有直接适用性，语义按 PTX 写。但“tensor 级规格 + 逐实例布局”“push/pull 跨组组合”“置换不变的舍入界”三件事与 ISA 关系不大，对有 set_flag/wait_flag 一类核内同步的 NPU 有借鉴价值。这也是我的推断。</li>
+      <li><strong>使用门槛</strong>：要写 Lean，要懂 PTX 同步语义，失败时还要会写断言；短期内更像库维护团队的工具，而不是普通算子开发者的一键检查。</li>
+    </ul>
+    <div class="callout">和仓库已有笔记的关系：<a href="TensorRace_论文分析.html">TensorRace</a>（笔记在 PR #50 中，尚未合并；同组，在 TIR 上只证 DRF）可以看成 TensorLean 并发部分的前身；<a href="SentryWard_论文分析.html">SentryWard</a> 是这里的主要对比对象（固定 shape、实数等价）；agent-operator 目录里的 KernelTolerance、LASSI-Verify 讲的是容差和验证在生成流水线里的用法。读完这篇，“kernel 正确性”这条线大致可以排成：动态测试 → 固定配置等价检查 → 全输入 DRF → 全输入功能正确 + 浮点容差。</div>
+  </section>
+
+  <section class="card" id="numbers">
+    <h2>10. 数字速查</h2>
+    <table>
+      <thead><tr><th>条目</th><th>数字</th><th>口径</th></tr></thead>
+      <tbody>
+        <tr><td>评测范围</td><td>143 个 kernel，2,078 个实例，80.8K 行源码</td><td>FA 35（FA-2 6 / FA-3 6 / FA-4 23）、DeepGEMM 20、Liger 88；Ampere sm_80、Hopper sm_90a、Blackwell sm_100a/sm_120</td></tr>
+        <tr><td>支持率</td><td>2,068 / 2,078（99.5%）</td><td>10 个 DeepGEMM 实例不支持</td></tr>
+        <tr><td>证明正确</td><td>1,180 个实例</td><td>DRF + 终止 + 功能正确 + 浮点容差四项全过</td></tr>
+        <tr><td>bug</td><td>66 个独立 bug，888 个实例，86 个 kernel</td><td>57 个直接损坏输出或崩溃；9 个潜在问题</td></tr>
+        <tr><td>验证时间</td><td>中位 40 s；最长 78 min；平均 &lt;19 min</td><td>最短 2 s（Liger <code>_swiglu_forward_kernel</code>），最长 DeepGEMM <code>sm90_bf16_gemm_impl</code></td></tr>
+        <tr><td>真实 bug 套件</td><td>89 / 91</td><td>基线默认最多 17、给定触发输入最多 52</td></tr>
+        <tr><td>人工量</td><td>每库 1.5K–5.3K 行；证明 / 代码 0.1:1–0.5:1</td><td><code>spec_layout</code> 占规格的 51–76%</td></tr>
+        <tr><td>FA-3 前向规格复用</td><td>220 个实例共用 113 行</td><td>8 种 head dim × 3 种 dtype × 10 种特性组合</td></tr>
+        <tr><td>实现 / 证明规模</td><td>80.7K 行 Lean 实现；30.8K 行可靠性证明</td><td>逐指令舍入界证明 13.4K 行</td></tr>
+        <tr><td>环境</td><td>Ryzen 9 9950X、128 GB、RTX 5070 Ti；SMT 单查询 5 s 超时</td><td>bug 在 H100 / B200 上复现</td></tr>
+      </tbody>
+    </table>
+    <p>本笔记根据 <a href="https://arxiv.org/abs/2612.05654">arXiv:2612.05654v1</a> 原文整理，数字均来自论文，未另行复现实验。</p>
+  </section>
+
+  <footer>AI 编译器跟踪笔记 · TensorLean · 2026-12-07 · 原文：arXiv:2612.05654v1</footer>
+</div>
+</body>
+</html>
