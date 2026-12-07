@@ -1,0 +1,435 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Bullet 论文分析 | 同一块 GPU 上按 SLO 动态切 SM</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">ASPLOS 2026 · Volume 2</span>
+      <span class="badge">arXiv:2504.19516v4</span>
+      <span class="badge">GPU 动态调度 · 同卡 prefill / decode</span>
+      <span class="badge ok">中山大学</span>
+      <span class="badge warn">摘要倍数未在正文分解</span>
+    </div>
+    <h1>Bullet：同一块 GPU 上按 SLO 动态切 SM，让 prefill 和 decode 一起跑</h1>
+    <p class="subtitle">Bullet: Boosting GPU Utilization for LLM Serving via Dynamic Spatial-Temporal Orchestration</p>
+    <p class="meta">
+      <strong>作者：</strong>Zejia Lin、Hongxin Xu、Guanyi Chen、Zhiguang Chen、Yutong Lu、Xianwei Zhang（通讯）。单位均为中山大学（Sun Yat-sen University, Guangzhou）。<br />
+      <strong>原文：</strong>
+      <a href="https://dl.acm.org/doi/10.1145/3779212.3790135" target="_blank" rel="noopener">ACM DL 10.1145/3779212.3790135</a>
+      · <a href="https://arxiv.org/abs/2504.19516" target="_blank" rel="noopener">arXiv:2504.19516</a>
+      · <a href="https://arxiv.org/pdf/2504.19516" target="_blank" rel="noopener">PDF</a>
+      · 代码：<a href="https://github.com/zejia-lin/BulletServe" target="_blank" rel="noopener">zejia-lin/BulletServe</a>（论文正文写的是 <a href="https://github.com/zejia-lin/Bullet" target="_blank" rel="noopener">zejia-lin/Bullet</a>，现跳转到同一仓库）<br />
+      <strong>会议：</strong>第 31 届 ASPLOS，Proceedings Volume 2，第 290–306 页，ACM 页面标注出版日期 2026-03-22。上面的英文题名以 ACM 页面为准。arXiv v4（2025-09-26）PDF 的题名是 <em>Boosting LLM Serving through Spatial-Temporal GPU Resource Sharing</em>，系统名仍是 Bullet，摘要里的 1.26× / 1.55× 与 ACM 摘要一致。<br />
+      本文是阅读笔记，不是译文。图是根据论文结构重画的示意，不是原文插图。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：同卡上两阶段抢同一套 SM</a></li>
+      <li><a href="#s3">背景：wave、带宽拐点和 chunk</a></li>
+      <li><a href="#s4">现有方案的缺口</a></li>
+      <li><a href="#s5">机制：模型、SLO 调度、SM 掩码</a></li>
+      <li><a href="#s6">实验怎么做的</a></li>
+      <li><a href="#s7">结果怎么读</a></li>
+      <li><a href="#s8">开销与局限</a></li>
+      <li><a href="#s9">落地可行性</a></li>
+      <li><a href="#s10">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">Bullet 把 prefill 和 decode 留在同一块 GPU、同一块显存里，但放到两条 CUDA stream 上，用 stream 级 SM 掩码把 SM 切成两份，并且每个层组都按实时延迟模型重切。decode 只拿刚够 TPOT SLO 的 SM，其余给 prefill；请求从 prefill 迁到 decode 只传元数据，不搬 KV。它比的是 chunked prefill，收益主要在 TTFT 和排队，吞吐倍数小得多。</p>
+    <div class="kpi">
+      <div><div class="n">1.09× / 1.20×</div><div class="k">单卡吞吐，平均 / 最高，相对 SGLang-1024（§4.2.1）</div></div>
+      <div><div class="n">13.5×</div><div class="k">同一对照下的 prefill 延迟改善；TPOT 为 0.94×，端到端 1.86×</div></div>
+      <div><div class="n">86.2%</div><div class="k">并发时段平均 active SM cycles，比 SGLang 高 11.2%（图 18）</div></div>
+      <div><div class="n">4.1 μs</div><div class="k">SM 重配置均值；预测 10.2 μs，元数据收发 0.21 ms（表 5）</div></div>
+    </div>
+    <div class="callout warn">摘要写「相对 state-of-the-arts，吞吐平均 1.26×、最高 1.55×」。正文没有给出这个聚合的对照、工作负载和请求率。§4.2.1 对单卡、相对 SGLang-1024 写的是平均 1.09×、最高 1.20×。两处不能当成同一个数。本笔记的实验结论以节号为准，摘要倍数只保留在这一句。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：同卡上两阶段抢同一套 SM</h2>
+    <p>Prefill 一次吃进整段输入，算力密集，延迟记为 TTFT。Decode 每次只生成一个 token，主要在搬 KV，延迟记为 TPOT。两阶段对 SM 和显存带宽的胃口相反，请求一波动，GPU 就在「算力空着」和「带宽空着」之间切换（§1、图 1）。</p>
+    <p>传统 serving 先把 prefill 跑完，decode 批因此变大，吞吐上去，但 prefill 独占 GPU 时 decode 被堵住（图 1a）。理想情况是两阶段同时占用不同的 SM，并且这条边界随负载移动（图 1c、图 6）。论文认为难在三件事：并发之后延迟还要可预测；SM 配额要跟着请求进度改；改配额的代价必须接近零，否则控制回路自己把收益吃掉（§2.4）。</p>
+    <div class="fig">
+      <svg viewBox="0 0 760 168" role="img" aria-label="同一块 GPU 上 SM 边界随时间移动">
+        <text x="16" y="22" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">时刻</text>
+        <text x="118" y="36" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">稳态</text>
+        <rect x="70" y="48" width="168" height="28" fill="#ffedd5" stroke="#c2410c"/>
+        <rect x="238" y="48" width="72" height="28" fill="#ccfbf1" stroke="#0f766e"/>
+        <text x="154" y="67" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12">prefill 多拿 SM</text>
+        <text x="274" y="67" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12">decode</text>
+        <text x="118" y="100" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">突发</text>
+        <rect x="70" y="112" width="240" height="28" fill="#ffedd5" stroke="#c2410c"/>
+        <text x="190" y="131" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12">prefill 占满，decode 暂停</text>
+        <text x="400" y="36" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">prefill 收尾</text>
+        <rect x="360" y="48" width="96" height="28" fill="#ffedd5" stroke="#c2410c"/>
+        <rect x="456" y="48" width="144" height="28" fill="#ccfbf1" stroke="#0f766e"/>
+        <text x="408" y="67" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12">prefill</text>
+        <text x="528" y="67" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12">decode 加 SM</text>
+        <text x="400" y="100" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">只剩 decode</text>
+        <rect x="360" y="112" width="240" height="28" fill="#ccfbf1" stroke="#0f766e"/>
+        <text x="480" y="131" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12">全部 SM 交回 decode</text>
+        <text x="620" y="78" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">同一块 GPU</text>
+        <text x="620" y="98" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">同一块显存</text>
+      </svg>
+      <p class="figcap">按图 6、图 11 重画。空间上两阶段同时占不同 SM；时间上边界移动。突发时 decode 可以停，TPOT 仍在 SLO 内才允许这样做。</p>
+    </div>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 背景：wave、带宽拐点和 chunk</h2>
+    <h3>Prefill 自己就填不满 SM</h3>
+    <p>线程块数不能整除 SM 数时，最后一波有的 SM 先结束。论文把空转比例写成 <code>idle = (N − tail) / (N w)</code>，<code>w</code> 是波数（§2.2.1）。A100 108 个 SM、H100 132 个，都不是 2 的幂，和 kernel 常用的 2 的幂 grid 对不上。表 1 是理论上的 SM 空转比例，和图 2 放在同一小节；图 2 明确是 Llama-3.1-8B 的 prefill、A100。表题本身没有再写型号。</p>
+    <table>
+      <thead><tr><th>序列长度</th><th>QKV</th><th>Attn</th><th>O</th><th>MLP</th><th>整层</th></tr></thead>
+      <tbody>
+        <tr><td>1024</td><td>11.1%</td><td>21.0%</td><td>40.7%</td><td>13.0%</td><td>19.4%</td></tr>
+        <tr><td>2048</td><td>11.1%</td><td>5.2%</td><td>21.0%</td><td>7.6%</td><td>10.4%</td></tr>
+        <tr><td>4096</td><td>11.1%</td><td>5.2%</td><td>5.2%</td><td>7.6%</td><td>9.1%</td></tr>
+        <tr><td>16384</td><td>1.9%</td><td>0.2%</td><td>0.2%</td><td>0.4%</td><td>0.5%</td></tr>
+      </tbody>
+    </table>
+    <p>实测和这张表对得上：短序列 O-proj 的计算利用率是 49% 和 70%，对应理论界 59% 和 79%（100% 减表 1 的空转）。MLP 最高到 92% 计算利用率，整层只有 70%–76%。长序列上 attention 仍占运行时间的 34%，利用率低于 GEMM（§2.2.2、图 2）。所以「prefill 是算力密集」不等于「prefill 占满 GPU」。空出来的 SM 就是后面分给 decode 的理由。</p>
+    <h3>SM 少了之后，算力和带宽不是同一条曲线</h3>
+    <p>图 3：prefill 加速比接近 SM 比例的线性；decode 在上下文 2048 时是超线性的。图 8 把带宽写成带拐点的模型：SM 数到 <code>N<sub>d</sub></code> 之前带宽按比例涨，之后保持峰值。A100 的例子里 <code>N<sub>d</sub> = 30</code>；用 54 个 SM 时带宽仍在峰值，平台下降、斜率不变；用 20 个 SM 时斜率和平台一起降。H20 也画在图 8a 里，正文没有给出它的拐点数字。</p>
+    <h3>Chunked prefill 用 token 预算把两阶段焊死</h3>
+    <p>Chunk 大小 <code>cs</code> 先填进 <code>ds</code> 个 decode token，剩下的才给 prefill。长序列要 <code>N = ⌈sl / (cs − ds)⌉</code> 次迭代，KV 被重复装入 <code>N(N+1)/2</code> 次（§2.3.1）。Chunk 小则 TPOT 好、TTFT 和吞吐差；chunk 大则相反。</p>
+    <p>图 5 在 16k token 的 prefill 上测，这一次还没有把 decode 混进 hybrid batch。1k chunk 的计算效率从 71% 掉到 61%，低于能达到的 77% 峰值；最后一个 chunk 的时间是第一个的 1.9×；总 prefill 延迟是不切块的 1.13×。2k chunk 把利用率跌幅从 −18% 收到 −7%，但平均每 chunk 延迟增加到 1.86×。论文的判断：为了 TPOT 把 chunk 压在填不满 GPU 的尺寸上，wave 气泡和重复读 KV 会把 TTFT 拉长，排队请求再级联变慢（§2.3.2）。</p>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 现有方案的缺口</h2>
+    <div class="grid-3">
+      <div class="tile"><h4>跨卡拆开</h4><p>DistServe、Splitwise 一类把两阶段放到不同 GPU。比例要按负载调，改得慢，KV 迁移吃互联（§1、§5）。Bullet 的实验没有和这条线比。</p></div>
+      <div class="tile"><h4>Chunk 上做核融合或重叠</h4><p>PodAttention 融合 hybrid batch 的 attention，去不掉切块本身的延迟（§2.3.3）。NanoFlow 用固定流水重叠 attention 和线性层；后续 chunk 的 attention 变长之后，重叠窗口消失。</p></div>
+      <div class="tile"><h4>静态 SM 配额</h4><p>MuxServe 用 MPS 把两阶段分成两个进程，SM 配额手工固定，延迟不可预测（图 4 下）。Semi-PD 改配额要重启引擎。Drift 用预先定好的 SM 分区做 lock-step（§5）。</p></div>
+    </div>
+    <p>Takeaway 2（§2.3.3）：chunked prefill 和未经协调的空间共享，都把吞吐–延迟曲线做歪了。缺的是细粒度、同时还可预测的执行。</p>
+    <div class="callout navy">和仓库里两篇笔记的分工可以先放在这里。DynaFlow 在主机侧用 Python 决定子图拆不拆批、重叠不重叠、要不要换成融合核，不切 SM。<a href="../llm inference/TokenWeave_论文分析.html">TokenWeave</a> 解决的是张量并行 AllReduce 与计算的重叠，把通信加归一化收进很少的 SM，再按 wave 把 token 切成两路。Bullet 切的是 prefill 与 decode 的 SM 边界。三件事都叫动态调度，决策对象不同。第 5.6 节再对照机制，第 9 节写软件栈上怎么叠。</div>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 机制：模型、SLO 调度、SM 掩码</h2>
+    <p>运行时是一条微秒级控制回路（§3.1、图 7）。性能模型先给出「这组 batch、这段上下文、这份 SM」的延迟；调度器每步读引擎状态，用模型看 SLO 会不会破，再决定下一批请求和 SM 比例；资源管理器改 stream 掩码；两条引擎并发发射 kernel。在线统计同时回写模型。</p>
+    <div class="fig">
+      <svg viewBox="0 0 760 196" role="img" aria-label="Bullet 的四段控制回路">
+        <rect x="16" y="28" width="160" height="64" rx="6" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="96" y="54" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">性能估计</text>
+        <text x="96" y="74" text-anchor="middle" font-size="12" fill="#57534e">SRM + α 标定</text>
+        <rect x="210" y="28" width="170" height="64" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="295" y="54" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">SLO 调度器</text>
+        <text x="295" y="74" text-anchor="middle" font-size="12" fill="#57534e">请求、层组、SM 比例</text>
+        <rect x="414" y="28" width="150" height="64" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="489" y="54" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">资源管理</text>
+        <text x="489" y="74" text-anchor="middle" font-size="12" fill="#57534e">libsmctrl 掩码</text>
+        <rect x="598" y="18" width="146" height="36" rx="6" fill="#ffedd5" stroke="#c2410c"/>
+        <text x="671" y="41" text-anchor="middle" font-size="12">prefill 引擎</text>
+        <rect x="598" y="66" width="146" height="36" rx="6" fill="#ccfbf1" stroke="#0f766e"/>
+        <text x="671" y="89" text-anchor="middle" font-size="12">decode 引擎</text>
+        <path d="M176 60 H210" stroke="#1c1917" marker-end="url(#arr1)"/>
+        <path d="M380 60 H414" stroke="#1c1917" marker-end="url(#arr1)"/>
+        <path d="M564 48 H598" stroke="#1c1917" marker-end="url(#arr1)"/>
+        <path d="M564 78 H598" stroke="#1c1917" marker-end="url(#arr1)"/>
+        <rect x="210" y="128" width="360" height="44" rx="6" fill="#faf7f2" stroke="#e7e0d4"/>
+        <text x="390" y="155" text-anchor="middle" font-size="12">共享显存：权重 + KV　·　/dev/shm：TTFT / TPOT / batch</text>
+        <path d="M671 102 V128 H250 V92" fill="none" stroke="#1c1917" stroke-dasharray="4 3" marker-end="url(#arr1)"/>
+        <defs><marker id="arr1" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0 0 L6 3 L0 6 Z" fill="#1c1917"/></marker></defs>
+      </svg>
+      <p class="figcap">按图 7、图 12 重画。调度发生在主机侧、层组粒度。两条引擎是两个进程，GPU 地址空间共用，所以阶段切换不搬 KV。</p>
+    </div>
+
+    <h3>5.1 延迟模型：SM 缩放的 roofline，再乘一个标定系数</h3>
+    <p>一次执行状态有六个量：prefill 的序列长度、batch、SM 数，decode 的上下文长度、batch、SM 数（§3.2.1）。组合太多，不能穷举 profile。模型分三层。</p>
+    <ul>
+      <li><strong>单 kernel、无干扰。</strong>算力按 SM 比例线性缩小。显存带宽和网络带宽按 SM 比例涨到拐点后封顶。延迟取计算时间和访存时间里更慢的那个（式 1）。算术强度用 llm-viewer 算，各 kernel 相加得到整段 LLM 的预测 <code>T'</code>。</li>
+      <li><strong>标定。</strong><code>α = T<sub>measured</sub> / T'</code>（式 2）。未测过的配置靠「相近输入的利用率接近线性」来外推。图 9：只沿 SM 数量变化时，2 个采样点就够描述 decode 延迟。这和表 2 的几百个点不是同一件事，见表注。</li>
+      <li><strong>隔离 SM 之后还剩下的干扰。</strong>计算核被掩码隔开，显存和网络仍共享。最坏显存干扰用「一份 SM 上跑 memcpy、其余 SM 上跑 up-gate GEMM」来量，因为正常的 prefill / decode 利用率低于这两者。图 10：up-gate 在占用超过 60% SM 时性能下降不到 8%。Decode 则改用「与长度为 <code>sl</code> 的 prefill 共存时的可达带宽」更新 roofline。网络流量随 <code>sl</code> 或 decode batch 走，论文认为阶段间网络干扰低于 memcpy，已经含在这条带宽标定里。</li>
+    </ul>
+    <p>稳定性是另一组数，不要和模型误差混用。A100 上跑 Llama3.1-8B、8×H20 上跑 Qwen3-32B，共 7360 个并发执行状态，每个重复 30 次：95% 的延迟测量落在该组重复均值的 ±6.8% 以内（§3.2.3）。这里的 Qwen3-32B 只用于干扰实验，端到端用的 MoE 是 Qwen3-235B-A22B-FP8。</p>
+    <table>
+      <thead><tr><th>阶段（被预测的范围）</th><th>标定样本</th><th>MAPE</th></tr></thead>
+      <tbody>
+        <tr><td>Prefill，<code>sl ≤ 32k</code></td><td>18 个，只覆盖 <code>sl ≤ 16k</code></td><td>9.1%</td></tr>
+        <tr><td>Prefill，<code>sl ≤ 32k</code></td><td>30 个，覆盖到 32k</td><td>5.3%</td></tr>
+        <tr><td>Decode，<code>cl ≤ 32k</code>、<code>bs ≤ 256</code></td><td>308 个，<code>cl ≤ 16k</code> 且 <code>bs ≤ 128</code></td><td>10.5%</td></tr>
+        <tr><td>Decode，同上</td><td>364 个，覆盖到全范围</td><td>7.7%</td></tr>
+      </tbody>
+    </table>
+    <p>表 2 的标题是「7360 条数据上的平均绝对相对误差」。样本数少于全范围时，MAPE 含外推。论文认为这个精度够做实时调度。预测本身的耗时见表 5，均值 10.2 μs。</p>
+
+    <h3>5.2 调度：decode 拿最少的 SM，prefill 优先</h3>
+    <p>Prefill 和 decode 各有一个调度器，每步从共享元数据里读对方的 batch 和延迟，用模型预测，再排队列（§3.3.1）。目标写得很明确：在 TPOT SLO 内尽量缩短 prefill，因为 prefill 越短，decode batch 越大，吞吐越高。并发时 decode 只分配「刚好满足 SLO」的最少 SM。Prefill 快做完时，把 SM 加回 decode，避免从「两阶段共存」切到「只剩 decode」时抖一下。重切期间允许短暂的部分重叠，免得为了对齐而空等；论文同时说完美的互不重叠做不到，靠层组粒度把重叠限制在可预测的一小段。</p>
+    <p>Prefill 每步只发射固定层数，然后同步回 CPU 再决策（图 11）。图里的例子是 L0–3、L4–8，正文没有给出部署时的层数常数。Decode 的小 kernel 收成一张 CUDA Graph，按步发射，避免逐 kernel 的 launch 开销。高负载且 TPOT 仍满足时，decode 可以暂时停掉（图 11-②）。</p>
+    <p>状态是 <code>S = (ES, PS, RS)</code>：执行状态、prefill 进度（等待队列 Q、在飞集合 P、已跑层数）、每请求的到达时间和 decode 开始时间。Algorithm 1 是 prefill 侧，decode 侧对称。队列按预测延迟从短到长排，正文说前提是重排不破坏等待请求的 TTFT；算法列表第 5 行没有写出这个条件。</p>
+    <table>
+      <thead><tr><th>条件（Algorithm 1）</th><th>动作</th><th>调度含义</th></tr></thead>
+      <tbody>
+        <tr><td>在飞集合 P 非空</td><td>下一步仍跑 P，不从 Q 加请求</td><td>先把已经开始的 prefill 做完</td></tr>
+        <tr><td>P 为空</td><td>从 Q 取请求，直到当前 SM 下算术强度到顶</td><td>新的 prefill 步才重新组 batch</td></tr>
+        <tr><td>TTFT 未满足，且 TPOT 的 P90 也超过 SLO</td><td><code>SetBalancedSM</code></td><td>两边都守不住，改用折中比例。正文说这表示已经超过系统容量</td></tr>
+        <tr><td>TPOT 的 P90 仍在 SLO 内</td><td><code>ReduceDecodeSM</code></td><td>从 decode 抽 SM 给 prefill。极端情况就是暂停 decode</td></tr>
+        <tr><td>其余：TPOT 的 P90 超了，而 TTFT 还满足</td><td><code>ReducePrefillSM</code></td><td>把 SM 退回 decode</td></tr>
+      </tbody>
+    </table>
+    <div class="callout warn">正文把「优先 prefill」说成第 15 行，把「折中比例」说成第 14 行。算法列表里第 14–15 行是 <code>SetBalancedSM</code>，减 decode SM 在第 16–17 行。策略本身读算法是清楚的，行号对不上。三个函数内部怎么选具体 SM 数，论文没有给步长或候选集合。概述里的「快速搜索最优配置」，落地就是这三段贪心。</div>
+    <p>SLO 用的是预测延迟的 P90，加上在飞请求各自的 TTFT 是否还在门槛内。门槛本身见表 4，是归一化后的输入延迟和 TPOT，公式沿用先前工作，正文没有展开。</p>
+
+    <h3>5.3 改 SM：掩 stream，不复制上下文</h3>
+    <p>MPS 加 CUDA Green Context 能切 SM。论文引用 Drift（Cui et al., 2025）：LLM serving 里 4 个静态策略的显存开销就超过 700 MB。这是引用，不是 Bullet 自己测的。Bullet 改用 libsmctrl 的 <code>libsmctrl_set_stream_mask</code>：给 stream 写元数据，这条 stream 上后续 kernel 只能落在指定 SM 上（§3.4，Bakita and Anderson, RTAS 2023）。§4.3.3 说运行时只有微秒级开销、不额外占显存。表 5 的重配置均值是 4.1 μs，P99 是 5.9 μs。每条引擎一条 stream，调度器一下令就改掩码，下一组 kernel 生效。论文点名 AMD 的 <code>hipExtStreamCreateWithCUMask</code> 是同类接口，没有在 AMD 上测。</p>
+
+    <h3>5.4 两套引擎共享地址空间</h3>
+    <p>Prefill 和 decode 是两个进程，各自挂在 SGLang worker 上，MPS 打开（§3.5）。权重和 KV 由单独的初始化进程分配，再用 <code>cudaIpcGet/OpenMemHandle</code> 映射进两个引擎。请求 prefill 完成后只通过 ZeroMQ 异步送元数据，不搬 KV。输出 token 由 decode 引擎直接交给前端。CPU 侧用 <code>/dev/shm</code> 交换系统状态，靠控制位表示数据是否就绪。分配和释放用一把原子锁串行。论文说因此现有的 KV cache 和 prefix cache 优化还能用。这一段是调度结构：阶段切换的代价从「搬缓存」变成「传元数据」。实现是 SGLang v0.4.6、PyTorch 2.6.0 之上约 4100 行 Python，外加改过的 libsmctrl。</p>
+
+    <h3>5.5 和 DynaFlow、TokenWeave 的调度粒度</h3>
+    <table>
+      <thead><tr><th></th><th>Bullet</th><th><a href="DynaFlow_论文分析.html">DynaFlow</a></th><th><a href="../llm inference/TokenWeave_论文分析.html">TokenWeave</a></th></tr></thead>
+      <tbody>
+        <tr><td>决定什么</td><td>哪几条请求、哪几层、prefill / decode 各多少 SM</td><td>子图拆批、重叠，或换成融合核</td><td>AllReduce 与计算是否切成两路 token；通信核占多少 SM</td></tr>
+        <tr><td>何时决定</td><td>每个 prefill 层组；decode 每步一张 CUDA Graph</td><td>主机侧一次迭代的 Python 调度函数</td><td>token 数过阈值才做完整重叠，否则只留融合核</td></tr>
+        <tr><td>依据</td><td>SRM 预测的 TTFT / TPOT，看 P90</td><td>batch、上下文等运行时条件</td><td>wave 数和通信占比。笔记里 8×H100 上通信加归一化是 2–8 个 SM</td></tr>
+        <tr><td>隔离手段</td><td>stream 掩码 + MPS，两进程</td><td>多 stream，不划分 SM</td><td>融合核自己少占 SM，其余留给另一路计算</td></tr>
+      </tbody>
+    </table>
+    <p>DynaFlow 的 1.29× 和 TokenWeave 的 1.28× 都是它们自己论文里的上限，基线、模型和负载都不同，不能和 Bullet 的 1.09× 比大小。能对照的是「动态」落在哪一层：DynaFlow 换的是算子日程，TokenWeave 把集合通信嵌进层内，Bullet 移动的是两阶段的 SM 边界。</p>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 实验怎么做的</h2>
+    <p>基线全是 chunked prefill（§4.1）：vLLM v0.8.5，chunk 1024；SGLang v0.4.6，chunk 1024 和 2048；NanoFlow，chunk 1024。没有 DistServe、Splitwise 或 MuxServe 的端到端数字。到达过程是泊松。负载是 ShareGPT、Azure-Code、arXiv-Summary，长度分布在图 13，正文没有把分位数写成数字。模型是 Llama3.1-8B、Llama3.1-70B，以及 FP8 的 MoE Qwen3-235B-A22B。多卡一律张量并行。CUDA 12.4。硬件指标用 Nsight Systems。</p>
+    <table>
+      <thead><tr><th>服务器（表 3）</th><th>网络带宽</th><th>每卡 SM</th></tr></thead>
+      <tbody>
+        <tr><td>8× A100-80GB</td><td>20 GB/s</td><td>108</td></tr>
+        <tr><td>8× H100</td><td>600 GB/s</td><td>132</td></tr>
+        <tr><td>8× H20</td><td>400 GB/s</td><td>78</td></tr>
+      </tbody>
+    </table>
+    <p>表 3 的「网络带宽」不要读成 HBM 带宽。A100 这一行是 20 GB/s，和 H100 的 600 GB/s、H20 的 400 GB/s 不是同一量级，多卡曲线不能横比。</p>
+    <table>
+      <thead><tr><th>SLO（表 4）</th><th>ShareGPT</th><th>Azure-Code</th><th>arXiv-Sum</th></tr></thead>
+      <tbody>
+        <tr><td>归一化 TTFT</td><td>3.0 ms</td><td>1.5 ms</td><td>1.5 ms</td></tr>
+        <tr><td>TPOT</td><td>150 ms</td><td>200 ms</td><td>175 ms</td></tr>
+      </tbody>
+    </table>
+    <p>达标要两个门槛同时满足。序列长度不同，所以用先前工作的归一化输入延迟和生成延迟。正文没有写出除以 token 数的式子。</p>
+    <div class="callout warn">§4.2.1 的标题是 Single GPU，图 14 的图题没有写模型和 GPU。后文把时间线拆解放在 Llama3.1-8B 上（图 17 的 Azure-Code 5.0 req/s，图 18 的 ShareGPT 20 req/s），SM 刻度到 108，与 A100 一致。下面引用单卡倍数时，只写论文给出的对照，不把图 14 没标的型号补成事实。</div>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 结果怎么读</h2>
+    <h3>单卡：TTFT 的倍数远大于吞吐</h3>
+    <p>图 14 扫了三份负载的平均 TTFT、平均 TPOT、请求吞吐和 P90 SLO 达标率。相对 SGLang-1024，Bullet 的吞吐平均 1.09×、最高 1.20×；prefill 延迟改善 13.5×；TPOT 为 0.94×；端到端加速 1.86×（§4.2.1）。0.94× 是延迟比，小于 1 表示比 SGLang-1024 略低，论文称之为 acceptable。1.86× 是端到端加速，和 1.09× 的吞吐不是同一个指标。</p>
+    <p>Chunked prefill 的 TTFT 在论文称为较低的请求率上就已经很长。ShareGPT、20 req/s 时，prefill 延迟从 NanoFlow 的 1.8 s 到 vLLM 的 14.9 s。论文把原因写成 chunk 限制了 prefill 的处理能力，排队级联（§2.3.2）。因此后面的几十倍 TTFT，含有「基线已经堵死」这一部分。</p>
+    <h3>SLO：大倍数来自把排队压下去</h3>
+    <p>§4.2.2：Bullet 的平均 TTFT 0.16 s，P90 尾延迟 0.31 s，相对 SGLang-1024 是 54.9× 和 78.5×。句子没有给出这两个绝对时间对应的负载和请求率。同一段写吞吐和 SLO 达标被放大 1.49×，括号没有单独标明是哪一个；吞吐在上一小节已经写成 1.09× / 1.20×，所以这里不把 1.49× 再记成吞吐。</p>
+    <p>SGLang-2048 相对 SGLang-1024：TTFT 改善 3.20×，吞吐 1.18×，TPOT「0.78× worse」。同一段里 NanoFlow 的「2.37× longer」「0.86× shorter」方向是清楚的；「0.78× worse」没有同样干净，笔记不把它换算成另一个倍数。Bullet 相对 SGLang-2048：TTFT 低 4.2×，TPOT 好 1.20×。NanoFlow 相对 Bullet：TTFT 长 2.37×，TPOT 为 0.86×，SLO 达标低 5.2%，吞吐低 20.0%。NanoFlow 的静态 kernel 重叠把 TPOT 做短了，chunk 造成的 TTFT 尾延迟还在。</p>
+    <h3>多卡：要看请求率是不是同一个点</h3>
+    <p>图 15，Llama3.1-70B，8×A100，vLLM 和 SGLang 的 chunk 都是 2048。ShareGPT、3.0 req/s：Bullet 平均 173 ms/token，P99 223 ms/token；vLLM 207 ms/token；SGLang 319 ms/token。Azure-Code 的输入更长：Bullet 在 0.5 req/s 维持 203 ms/token；vLLM 和 SGLang 在更低的 0.3 req/s 已经是 213 ms/token 和 291 ms/token。这不是同一请求率上的加速比。</p>
+    <p>图 16 左是 Llama3.1-70B、8×H100，右是 Qwen3-235B-A22B、8×H20，负载都是 Azure-Code。H100 那段正文只说显存带宽缓解了 chunked prefill 的开销，Bullet 仍然快于 SGLang 和 vLLM，没有抽出毫秒数。Qwen 这段给出了数：4.0 req/s 时 Bullet 为 110 ms/token，TTFT 1.4 s，TPOT 45 ms，论文写这三个量分别比 vLLM 低 17.7×、16.2×、4.2×。句子用了 respectively，按生成延迟、TTFT、TPOT 的顺序理解。17.7× 属于这段 Qwen3、8×H20。8×H100 上的 Llama3.1-70B 在正文里没有毫秒数。</p>
+    <h3>动态切 SM 在突发时把满卡让给 prefill</h3>
+    <p>图 17，Azure-Code，5.0 req/s，Llama3.1-8B。请求率尖峰时 prefill 的 SM 提到整卡（刻度到 108），decode 可以推迟；队列消化后再回到两阶段都有的比例。SGLang 的 decode token 占用 chunk 预算，prefill 要更多迭代。论文给出 SGLang-2048 的排队延迟是 4.17×；Bullet 的 TTFT 和 TPOT 分别降到 1/9.15 和 1/1.33，也就是降低 9.15× 和 1.33×。对照对象是这一段里的 SGLang-2048。</p>
+    <p>图 18，ShareGPT，20 req/s，Llama3.1-8B。0–27 s 两阶段并发时，Bullet 平均 86.2% active SM cycles，比 SGLang 高 11.2%；Tensor Core 利用率高 11.8%；显存带宽利用率高 19.3%。平均端到端请求延迟从 25.8 s 降到 21.4 s。论文没有给出 SGLang 的绝对 SM 利用率，这里不反推。</p>
+    <h3>固定配额没有一个点同时守住两边</h3>
+    <p>图 19 把 prefill 的 SM 固定住，decode 仍可使用全部 SM。Azure-Code 上，不分区的 SM-108：TPOT 低，但平均 TTFT 是 Bullet 的 1.20×，P90 尾延迟差 1.19×，吞吐和 SLO 达标都低 13%。84 个 SM：TTFT 比 chunked prefill 基线还差 1.78×，吞吐低 5.9%。5.9% 这一句没有再次点名对照。论文的结论是不存在一份始终最优的固定配额：给 prefill 的 SM 少，TPOT 变好，TTFT 和尾延迟变差，反过来也一样。</p>
+    <p>图 20 的消融只有定性结论。Naive 是并发但不分区、不调度，TPOT 高、TTFT 低。只加分区能改善 Azure-Code 的 TPOT，但不会重排等待请求，TTFT 不可接受。只加调度（重排和推迟 decode）能压 Azure-Code 的 TPOT。两边都开才在所有负载上把延迟做平。图上标了 0.95×、1.48×、0.72×、0.69×，正文没有定义对照，本笔记不采用。</p>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 开销与局限</h2>
+    <table>
+      <thead><tr><th>组件（表 5）</th><th>均值</th><th>标准差</th><th>P90</th><th>P99</th></tr></thead>
+      <tbody>
+        <tr><td>元数据收发</td><td>0.21 ms</td><td>0.44 ms</td><td>0.89 ms</td><td>1.54 ms</td></tr>
+        <tr><td>性能预测</td><td>10.2 μs</td><td>5.1 μs</td><td>24.5 μs</td><td>25.8 μs</td></tr>
+        <tr><td>SM 重配置</td><td>4.1 μs</td><td>0.79 μs</td><td>4.2 μs</td><td>5.9 μs</td></tr>
+      </tbody>
+    </table>
+    <p>掩码和预测都在微秒。可能露出来的是 Python 对象序列化：元数据 P99 1.54 ms。相对表 4 的 TPOT 门槛（150–200 ms）仍然小。论文没有给出单步 decode 的 GPU 时间，所以不能判断 1.54 ms 能否被每一个 decode step 盖住。预测 P99 25.8 μs，和「模型在微秒内返回」一致。</p>
+    <ul>
+      <li><strong>低算力 GPU 上并发空间变窄。</strong>§4.6：decode 要占更大比例的 SM 才能喂饱带宽（图 8a），稠密模型的共存收益会小一点。论文认为这对 MoE 基本不成立，因为计算更轻，并指向图 16。H20 只有 78 个 SM，正是这张图里的低算力平台；Qwen 的 17.7× 是 MoE、8×H20 上的数，不能反过来证明稠密模型在 H20 上同样大。</li>
+      <li><strong>隔离还可以再放松。</strong>§3.3 已经允许重配置时短暂共享 SM。§4.6 又把「改成部分共享」写成与本文正交、以后可以补上的实验。不要把任意时刻的 SM 重叠读成已经完成的设计。</li>
+      <li><strong>MLA 一类结构，论文自己认为跨卡拆分更合适。</strong>DeepSeek-MLA 被点名。延迟模型扩到新的 attention 或 LoRA 被说成直接，留给以后。</li>
+      <li><strong>实验基线只有 chunked prefill。</strong>跨卡拆分、静态 MPS、Drift 都在相关工作里，没有同行的吞吐表。摘要的 state-of-the-arts 因此不能读成「包括 DistServe」。</li>
+      <li><strong>单卡实验未写明型号。</strong>§4.2.1 的 1.09× / 13.5× 没有点名模型和 GPU。拆解实验是 Llama3.1-8B，SM 数为 108。</li>
+      <li><strong>多卡 Azure-Code 的绝对延迟不在同一请求率。</strong>203 ms/token 对 213 / 291 ms/token 时，Bullet 在 0.5 req/s，基线在 0.3 req/s。</li>
+      <li><strong>模型误差和测量波动是两套数。</strong>表 2 的 decode MAPE 到 10.5%（外推）和 7.7%（样本覆盖全范围）。±6.8% 是重复运行的波动，不是预测误差。调度用 P90，10% 的模型误差会不会把请求刚好推过 SLO，论文没有单独测。</li>
+      <li><strong>Algorithm 1 的行号和正文不一致，SM 搜索没有参数。</strong>见第 5.2 节。固定层组大小也没有给出常数。</li>
+      <li><strong>700 MB 是引用。</strong>Green Context 的显存代价来自 Drift 的报告，Bullet 没有在自己的引擎里复测这 4 个静态策略。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s9">
+    <h2>9. 落地可行性：GPU / AI 芯片软件栈能借什么</h2>
+    <h3>该进驱动和运行时的接口</h3>
+    <p>Bullet 真正依赖的硬件能力很窄：按 stream（或队列）指定下一批 kernel 能用的 CU/SM，切换不复制上下文、不额外占 HBM，延迟在微秒（表 5，均值 4.1 μs）。官方的 MPS / Green Context 能分区，但论文引用的代价是 4 个静态策略超过 700 MB，进不了「每个层组改一次」的回路。libsmctrl 走的是改 stream 元数据。自研栈如果只有进程级配额、改配额要重建 context，就只能做成 MuxServe 那种静态切分，做不到图 17 那种突发时把满卡让给 prefill、几秒内再切回来。</p>
+    <p>AMD 的 <code>hipExtStreamCreateWithCUMask</code>、以及 <code>hipIpcOpenMemHandle</code>，论文只用来说明接口形态存在。没有 ROCm 实验，不能把 A100 上的 1.09× 或 H20 上的 17.7× 写成跨厂商结果。</p>
+    <h3>调度器要的是可在线更新的延迟，不是峰值 roofline</h3>
+    <p>式 1 的 roofline 单独不够用，要乘 α，还要用 memcpy 对 up-gate 的共存带宽修正 decode。离线只扫一遍 SM–带宽曲线，再加稀疏的执行状态样本；在线用同一条式 2 更新。对芯片软件栈，值得留的是这条闭环的形状：模型必须在几十微秒内返回（预测 P99 25.8 μs），误差要单独报告外推（表 2，decode 10.5% / 7.7%），并且假设「CU 隔离之后只剩内存和网络干扰，干扰在重复运行里是稳的」（95% 落在 ±6.8%）。换了内存层次、换了 attention，α 和拐点都要重标定。H20 的拐点论文没有给数字，不能沿用 A100 的 <code>N<sub>d</sub> = 30</code>。</p>
+    <h3>SLO 是配额的输入，不是事后统计</h3>
+    <p>策略可以收成三句话，而且都不需要新的指令：TPOT 的 P90 还在门槛内，就从 decode 抽 SM；TPOT 破了而 TTFT 还在，就把 SM 退回 decode；两边都破了，用折中比例，并承认已经超容量。Decode 侧用 CUDA Graph 把控制频率降到「每步一次」，prefill 侧用层组同步换更密的控制。软件栈要提供的是「层组边界上能读到对方阶段的 batch 和延迟」，Bullet 用共享内存做。元数据 P99 1.54 ms 是这条路径上最慢的一截。</p>
+    <h3>同卡两阶段共享 KV，是为了让调度不要付迁移</h3>
+    <p>跨卡拆分的慢，有一块在 KV 迁移。Bullet 用 CUDA IPC 把权重和 KV 映射进两个进程，阶段切换只送元数据。这和 KV 压缩、量化无关，FP8 只是被测的 Qwen 检查点。芯片栈对应的能力是跨进程（或跨引擎）映射同一块设备内存，加上分配器的互斥。没有这条，SM 掩码仍然可以做，但请求一过阶段就要搬缓存，图 17 的时间线不再成立。</p>
+    <h3>和已有两条调度笔记叠在一起时会抢 SM</h3>
+    <p><a href="DynaFlow_论文分析.html">DynaFlow</a> 适合放在 Bullet 外面：它决定算子级的拆批和融合核，Bullet 决定两阶段的 SM。两者都是主机侧决策。DynaFlow 的动态模式有毫秒级 CPU 时间（见该笔记），Bullet 的元数据 P99 也是 1.54 ms。叠加之前要先量主机关键路径，论文都没有测过这种组合。</p>
+    <p><a href="../llm inference/TokenWeave_论文分析.html">TokenWeave</a> 已经在层内为 AllReduce 预留一小块 SM。Bullet 又按阶段把其余 SM 切成两份。多卡实验虽然开了张量并行，正文只说并发有机会重叠计算、通信和访存（§4.2.3），没有报告通信核实际占了多少 SM，也没有和 TokenWeave 的融合 AllReduce 比。网络干扰在模型里被当成低于 memcpy（§3.2.3）。A100 服务器的网络带宽只有 20 GB/s（表 3），这份假设在 H100 的 600 GB/s 上是否仍成立，正文没有分开给误差。</p>
+    <div class="callout teal">比较可行的落地顺序：先在 NVIDIA 上把 stream 级 SM 掩码接进现有 serving 的两个 worker，确认重配置保持在表 5 的微秒、并且不增加显存；SLO 策略先实现 Algorithm 1 的三段贪心，不要先做搜索器。验收看 TTFT 和排队是否下来，同时看 TPOT 有没有被 0.94× 这种「略好」伪装成大幅改善。吞吐若只看到相对 SGLang-1024 约 1.09×，与正文一致。摘要的 1.26× / 1.55× 在正文里对不上账，不适合当验收线。跨卡 PD 拆分、MLA、以及没有 CU mask 的芯片，不在这篇的实测范围内。</div>
+    <h3>代码</h3>
+    <p>论文写实现约 4100 行 Python。仓库 <a href="https://github.com/zejia-lin/BulletServe" target="_blank" rel="noopener">BulletServe</a> 的许可证是 Apache-2.0；核对时约 57 star，最近一次推送在 2026-09-23。本笔记没有逐行对照实现和 v4 正文是否一致。ACM 排版是 17 页（290–306），arXiv v4 PDF 是 14 页，数字全部来自 v4。</p>
+  </section>
+
+  <section class="card" id="s10">
+    <h2>10. 数字速查</h2>
+    <table>
+      <thead><tr><th>项目</th><th>数字</th><th>对照与出处</th></tr></thead>
+      <tbody>
+        <tr><td>摘要吞吐</td><td>平均 1.26×，最高 1.55×</td><td>摘要，对照只写 state-of-the-arts。正文未分解。不要和下一行混用</td></tr>
+        <tr><td>单卡吞吐</td><td>平均 1.09×，最高 1.20×</td><td>相对 SGLang-1024，§4.2.1、图 14</td></tr>
+        <tr><td>单卡延迟</td><td>prefill 13.5×；TPOT 0.94×；端到端 1.86×</td><td>同一对照。0.94× 是延迟比，小于 1 表示略低</td></tr>
+        <tr><td>ShareGPT 20 req/s 的 prefill</td><td>1.8 s 到 14.9 s</td><td>NanoFlow 到 vLLM，§4.2.1。Bullet 的对应值未在这句给出</td></tr>
+        <tr><td>TTFT 绝对值和倍数</td><td>均值 0.16 s、P90 0.31 s；相对 SGLang-1024 为 54.9×、78.5×</td><td>§4.2.2。未写明负载和请求率。含排队</td></tr>
+        <tr><td>相对 SGLang-2048</td><td>TTFT 低 4.2×，TPOT 好 1.20×</td><td>§4.2.2。SGLang-2048 相对 1024：TTFT 3.20×、吞吐 1.18×、TPOT「0.78× worse」</td></tr>
+        <tr><td>括号里的 1.49×</td><td>1.49×</td><td>§4.2.2 写在「吞吐和 SLO 达标」之后。吞吐已另报 1.09× / 1.20×，这个括号未单独标明对象</td></tr>
+        <tr><td>相对 NanoFlow</td><td>NanoFlow 的 TTFT 为 Bullet 的 2.37×，TPOT 为 0.86×；SLO 达标低 5.2%，吞吐低 20.0%</td><td>§4.2.2</td></tr>
+        <tr><td>8×A100，Llama3.1-70B</td><td>ShareGPT 3.0 req/s：173 ms/token（P99 223）；vLLM 207；SGLang 319</td><td>图 15，chunk 2048。Azure-Code：Bullet 0.5 req/s 为 203；基线在 0.3 req/s 为 213 和 291</td></tr>
+        <tr><td>8×H20，Qwen3-235B-A22B-FP8</td><td>4.0 req/s：110 ms/token，TTFT 1.4 s，TPOT 45 ms；比 vLLM 低 17.7×、16.2×、4.2×</td><td>§4.2.3，图 16 右图。左图 8×H100 无正文毫秒数</td></tr>
+        <tr><td>突发时的排队</td><td>SGLang-2048 排队 4.17×；Bullet 的 TTFT、TPOT 低 9.15×、1.33×</td><td>图 17，Azure-Code 5.0 req/s，Llama3.1-8B</td></tr>
+        <tr><td>利用率</td><td>active SM 86.2%（高 11.2%）；Tensor Core 高 11.8%；显存带宽高 19.3%；请求延迟 25.8 s → 21.4 s</td><td>图 18，0–27 s，ShareGPT 20 req/s，Llama3.1-8B，相对 SGLang</td></tr>
+        <tr><td>固定 SM</td><td>SM-108：TTFT 1.20×，P90 1.19×，吞吐和 SLO 低 13%。84 SM：TTFT 比 chunk 基线差 1.78×，吞吐低 5.9%</td><td>图 19，相对 Bullet；5.9% 的对照句中没有再次点名</td></tr>
+        <tr><td>控制开销</td><td>重配置 4.1 μs；预测 10.2 μs；元数据 0.21 ms（P99：5.9 μs / 25.8 μs / 1.54 ms）</td><td>表 5 的均值和 P99</td></tr>
+        <tr><td>模型误差</td><td>prefill MAPE 9.1% / 5.3%；decode 10.5% / 7.7%</td><td>表 2。样本 18、30、308、364。外推的那一列误差更大</td></tr>
+        <tr><td>重复运行波动</td><td>95% 落在重复均值的 ±6.8%</td><td>7360 个 ES，各 30 次。A100 + Llama3.1-8B，8×H20 + Qwen3-32B。不是 MAPE</td></tr>
+        <tr><td>Prefill 填不满</td><td>整层利用率 70%–76%；MLP 最高 92%；长序列 attention 占 34% 时间</td><td>§2.2.2，图 2，Llama-3.1-8B，A100</td></tr>
+        <tr><td>1k / 2k chunk</td><td>16k prefill：效率 71%→61%（峰值 77%），末 chunk 1.9×，总延迟 1.13×；2k chunk 每 chunk 延迟 1.86×</td><td>图 5，未混入 decode</td></tr>
+        <tr><td>实现</td><td>约 4100 行 Python</td><td>SGLang v0.4.6，PyTorch 2.6.0，§3.5.2</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>
+    阅读笔记的数字依据 arXiv:2504.19516v4（PDF 标注 2025-09-26，cs.DC）。会议信息依据 ACM DL：ASPLOS 2026，Proceedings of the 31st ACM International Conference on Architectural Support for Programming Languages and Operating Systems, Volume 2，第 290–306 页，出版日期 2026-03-22，DOI <a href="https://doi.org/10.1145/3779212.3790135">10.1145/3779212.3790135</a>。ACM 题名与 arXiv v4 题名不同，见文首。未读 ACM 相机版 PDF。同目录：<a href="DynaFlow_论文分析.html">DynaFlow</a> · <a href="../llm inference/TokenWeave_论文分析.html">TokenWeave</a>
+  </footer>
+</div>
+</body>
+</html>
