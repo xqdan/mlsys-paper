@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>XPool 论文分析 | 稀疏注意力解码的零冗余多层 KV 池</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.DC · 2026-12-03</span>
+      <span class="badge">arXiv:2612.05921v1</span>
+      <span class="badge">LLM 推理 · 稀疏注意力 KV</span>
+      <span class="badge ok">腾讯 × 香港科技大学</span>
+      <span class="badge warn">自研 vLLM 引擎；论文未给出代码仓库</span>
+    </div>
+    <h1>XPool：让 GPU 显存也算进稀疏解码的 KV 容量</h1>
+    <p class="subtitle">XPool: A Zero-Redundancy, Near-Zero-Overhead Multi-Tier KV Pool for Sparse-Attention LLM Serving</p>
+    <p class="meta">
+      <strong>作者：</strong>DongHua Jiang、YuQing Yang、YangJia Hu、Wei Liu、Kai Liu、JianChen Zhu；腾讯、香港科技大学。通讯作者 Wei Liu。<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2612.05921" target="_blank" rel="noopener">arXiv:2612.05921</a>
+      · <a href="https://arxiv.org/html/2612.05921v1" target="_blank" rel="noopener">HTML</a>
+      · <a href="https://arxiv.org/pdf/2612.05921" target="_blank" rel="noopener">PDF</a><br />
+      本文是阅读笔记，不是译文。图是根据论文结构重画的示意，不是原文插图。论文正文没有给出代码仓库。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：算力还空着，显存先满了</a></li>
+      <li><a href="#s3">零冗余池，以及它多出来的往返</a></li>
+      <li><a href="#s4">缩短交换链</a></li>
+      <li><a href="#s5">把交换藏进计算</a></li>
+      <li><a href="#s6">实验怎么做的</a></li>
+      <li><a href="#s7">结果怎么读</a></li>
+      <li><a href="#s8">落地可行性</a></li>
+      <li><a href="#s9">局限：这些倍数依赖什么假设</a></li>
+      <li><a href="#s10">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">原生稀疏注意力每步只读被 indexer 选中的那一小段 KV，历史却一条都不能扔。主流卸载把完整历史留在主机内存，GPU 上只放热副本，于是显存越大，这份副本越浪费。XPool 改成稳态下一份 KV 只住一层：GPU 显存和主机内存都算进容量，总和从主机预算 <i>C</i> 变成 <i>C</i>+<i>G</i>。多出来的代价是驱逐时必须先写回主机，再把缺的条目拉回来。论文把这段往返收进解码 CUDA Graph，用 prefill 热度放置、按年龄分桶的驱逐、层类型不同的重叠，以及暂停门控的 PCIe 调度，让它尽量不出现在关键路径上。</p>
+    <div class="kpi">
+      <div><div class="n">2.40–3.44×</div><div class="k">相对同一引擎 GPU-only 的最大活跃解码 batch。四组平均 2.86×</div></div>
+      <div><div class="n">+42.0%–62.6%</div><div class="k">同一对照的八卡节点输出吞吐。平均 +51.6%。上沿是 HY4 Code.Debug：15,853 → 25,776 tok/s</div></div>
+      <div><div class="n">1.24–1.46× / 1.18–2.51×</div><div class="k">相对 SGLang + HiSparse 的活跃 batch 与输出吞吐。ECHO 上吞吐是 2.79–7.82×</div></div>
+      <div><div class="n">+14%</div><div class="k">3P1D 里打开 PCIe 暂停门，相对关掉门的解码吞吐。这不是相对 GPU-only 的数字</div></div>
+    </div>
+    <div class="callout warn">62.6% 是持续批处理下的节点输出吞吐，不是 kernel 峰值，也不是单步时延的倒数。HY4 Code.Debug 上 batch 扩大 2.53 倍，吞吐只高 62.6%，两边没有按「batch 倍数 ≈ 吞吐倍数」对齐。120k 输入的单步分解里，2.53 倍 batch 只让每步时间多 24.5%，那是另一张图、另一个口径。动机实验关掉了 MTP，端到端实验开着 MTP = 3。论文未给出 GPU 型号，也未给出代码仓库。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：稀疏省了每步读取，没省历史容量</h2>
+    <p>DeepSeek Sparse Attention（DSA）把打分和主注意力拆开。每个 token 有一份主 KV <i>c<sub>s</sub></i>，外加一条很短的索引键。Lightning indexer 用 FP8 点积给全部历史位置打分，再取 top-<i>k</i>（论文里的例子和两个评测模型都是 <i>k</i> = 2048）。主注意力只读这 <i>k</i> 条。索引键扫的是长度为 <i>t</i> 的紧凑键，主 KV 仍然要整段留着，因为下一步选中的位置会变，现在没读到的条目以后可能被选中。</p>
+    <p>每步计算变少之后，要把 GPU 喂饱就得把活跃解码 batch 做大。论文在八卡节点上用 GPU-only 的 HY4（DP8、EP8、MTP = 0、长提示）测到：吞吐一直涨到显存能放下的最大完整模型 batch <i>b</i><sub>max</sub>，中间没有平台。再用带真实权重的四层前缀（同时覆盖会自己算索引的层和复用索引的层）外推到全部层，计算侧的吞吐还能继续涨到 4<i>b</i><sub>max</sub>。限制吞吐的是 HBM 容量。四层外推不是完整模型在 4<i>b</i><sub>max</sub> 上的实测。</p>
+    <p>现有卸载（论文点名 ECHO、SGLang HiSparse；vLLM HiSparse 对新生成 token 推迟写回，但召回的历史条目仍在主机留副本）走的是 GPU-as-Cache：主机 DRAM 留全量历史，GPU 只缓存热副本。早年主机内存远大于可用显存时，重复一份副本损失不大。论文的八卡机器上，扣掉权重、常驻 indexer 状态、元数据、staging 和运行时预留之后，可用显存预算 <i>G</i> 已经接近可用主机预算 <i>C</i>，<i>G</i>/<i>C</i> = 95.0%。这种缓存的不同条目容量上限仍是 <i>C</i>，跟显存变大无关。相对收益会随每一代 GPU 缩小；传输和管理开销还可能把吞吐打到纯 GPU 以下。第 7.2 节里 ECHO 在四个负载上都低于 GPU-only 的 SGLang，就是这个判断的实测。</p>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 零冗余池，以及它多出来的往返</h2>
+    <p>记两种容量：多级缓存 <i>U</i><sub>cache</sub> = <i>C</i>，零冗余池 <i>U</i><sub>pool</sub> = <i>C</i> + <i>G</i>。相对缓存多出来的比例就是 <i>G</i>/<i>C</i>。论文测试台上这个比例是 95%，Figure 1(b) 把零冗余池画成 GPU-only 容量的 2.05 倍。紧凑的 indexer 键留在池外的 GPU Indexer State 里，池子只管理主 KV。稳态下每条主 KV 只住一层：<i>K</i> = <i>K</i><sub>GPU</sub> ∪ <i>K</i><sub>CPU</sub>，两层交集为空。召回会释放主机槽；GPU 驱逐必须先把条目写回主机，才能复用那个槽。传输进行中会短暂占着链路，稳态才回到一份。</p>
+    <div class="fig">
+      <svg viewBox="0 0 860 196" role="img" aria-label="GPU-as-Cache 与 GPU-as-Capacity">
+        <rect x="16" y="16" width="400" height="164" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="216" y="42" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">GPU-as-Cache（ECHO / HiSparse）</text>
+        <text x="216" y="70" text-anchor="middle" font-size="13">主机留全量历史，容量上限 = C</text>
+        <text x="216" y="94" text-anchor="middle" font-size="12" fill="#57534e">GPU 上的热条目是副本</text>
+        <text x="216" y="118" text-anchor="middle" font-size="12" fill="#57534e">驱逐只改元数据，没有 D2H</text>
+        <text x="216" y="150" text-anchor="middle" font-size="12" fill="#9a3412">显存变大，不增加不同条目数</text>
+        <rect x="444" y="16" width="400" height="164" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="644" y="42" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">GPU-as-Capacity（XPool）</text>
+        <text x="644" y="70" text-anchor="middle" font-size="13">稳态一份，容量 = C + G</text>
+        <text x="644" y="94" text-anchor="middle" font-size="12" fill="#57534e">召回释放主机槽；驱逐先写回</text>
+        <text x="644" y="118" text-anchor="middle" font-size="12" fill="#57534e">indexer 键仍常驻 GPU，不进这个池</text>
+        <text x="644" y="150" text-anchor="middle" font-size="12" fill="#0f766e">本机 G/C = 95%，图上为 GPU-only 的 2.05×</text>
+      </svg>
+      <p class="figcap">按第 2.4 节和第 3.2 节重画。2.05× 是 Figure 1(b) 相对 GPU-only 的节点级不同主 KV 容量，不是吞吐。</p>
+    </div>
+    <p>活跃 batch 为 <i>b</i> 时，输出吞吐大约是 <i>b</i> / (<i>T</i><sub>base</sub>(<i>b</i>) + <i>T</i><sub>exposed</sub>(<i>b</i>))。batch 变大要换成吞吐，露出的交换时延必须接近 0。论文把这段时延写成</p>
+    <p style="text-align:center;font-size:16px;"><i>T</i><sub>exposed</sub> ≈ (1 − ρ) × (<i>T</i><sub>decision</sub> + <i>V</i><sub>writeback</sub> / <i>B</i><sub>D2H</sub> + <i>V</i><sub>recall</sub> / <i>B</i><sub>H2D</sub>)</p>
+    <p>ρ 是决策和搬运能藏在模型计算后面的比例。<i>T</i><sub>decision</sub> 是缺页判断、选受害者和解析 GPU 槽地址的时间。两条 <i>V</i> 是写回和召回的字节，两条 <i>B</i> 是对应方向的有效 PCIe 带宽。稳态下 GPU 池满了之后，一次召回就要一次同样大小的写回，所以命中率同时压住两边的字节。</p>
+    <p>HY4、120k 的单步分解里，即便命中率已经很高、管理也已经进了图，双向交换链在侧流上仍占解码步的 28%。若把它串行摊开（ρ = 0），步时间拉长 28%，吞吐下降 22%。「近零开销」指的是这段链被计算盖住，不是链本身的物理时延变成了零。</p>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 缩短交换链</h2>
+    <p>解码工人跑在 prefill–decode 分离之下。Prompt KV 经每卡 GPUDirect RDMA 进 Reception Buffer。Prefill 热的条目直接放进 GPU KV，冷的由 PCIe Manager 异步排到主机。之后每一步的 Token-Level KV Manager 在 CUDA Graph 里做缺页、选受害者、写回、召回和两边映射的更新。</p>
+
+    <h3>4.1 用局部性把字节做小</h3>
+    <p>一次选择 <i>k</i> 条时，召回条数是 <i>k</i> × (1 − 命中率)。Figure 3 在 HY4 的第 6、38、76 层上把历史位置按 64 token 分箱：连续解码步上有竖直的访问带，最新位置还有一条很密的带。反复被用到的是一小撮历史 token 加上刚生成的 token，其余位置是冷的。</p>
+    <div class="grid-2">
+      <div class="tile">
+        <h4>冷启动：prefill 热度放置</h4>
+        <p>刚从 prefill 过来时还没有解码访问史。把整段 prompt 倒进主机，或随便留一个前缀在 GPU，都会在最初几步打出一串 miss。XPool 用 prefill 期间算出的 token 热度把 prompt 分成热、冷两段，热的留在 GPU，冷的异步下到主机。热度分数怎么计算，论文未给出公式。</p>
+      </div>
+      <div class="tile">
+        <h4>稳态：按年龄分桶</h4>
+        <p>每条 GPU 条目记下最近访问的逻辑 epoch。有效条目分成 32 个冷桶，每桶跨 8 个 epoch，再加一个热类。需要槽时只从最老的合格冷桶往新扫，扫够就停。热的、当前注意力要用的、还在传输中的，都不驱逐。这是为了 CUDA Graph 的固定形状，避开对全部驻留条目做 <i>O</i>(<i>N</i> log <i>N</i>) 全排序。</p>
+      </div>
+    </div>
+    <p>管理器在 GPU 和主机各维持一张逻辑到物理的映射，引擎看到的逻辑位置不变。一次 miss 只搬这个 token 的 KV，哪怕它所在的逻辑块里还有别的 token。缺页检测、选桶、槽解析、双向搬运和映射更新都是图里捕获好的 kernel 序列，不再每层做一次 CPU–GPU 同步。</p>
+
+    <h3>4.2 保住写回带宽：暂停门、1 MiB 分块、双流</h3>
+    <p>分离部署里，prefill 冷 KV 从 Reception Buffer 下到主机，走的是每张 GPU 到主机的同一条上行，论文写这条链路是 63 GB/s。零冗余的受害者写回也走这条 D2H。多级缓存没有这条争用，因为驱逐不写回。写回被拖慢会推迟槽的释放，召回就可能赶不上下一层注意力。</p>
+    <p>Token-Level KV Manager 在紧急交换窗（含规划和本地解析）之前拉起暂停门。PCIe Manager 在提交每一块摄入之前看这扇门：门关着就不再向任何拷贝流提交新的本地 D2H，已经提交的 DMA 照常做完，偏移保留。解码这段结束后门打开，摄入接着做。进来的 RDMA 不关。</p>
+    <p>暂停取消不了已经提交的 DMA，所以摄入被切成软件块，默认 1 MiB，用来换一个比较短的排空时间。两块 1 MiB 轮流放在两条 CUDA 拷贝流上，共用同一扇门和同一个在途上限：一条流在查状态、提交时，另一条流上的 DMA 还在走。第 7.6.5 节的扫描里，1 MiB 是 40.38 GB/s、平均排空 11.12 μs；4 MiB 是 51.81 GB/s、28.76 μs。默认值选的是「带宽还够、让路够快」，不是带宽最高的那一档。</p>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 把交换藏进计算</h2>
+    <p>链缩短之后，ρ 靠层的类型来拉高。HY4 有 78 层，其中 21 层自己算索引（index-computing），57 层复用更早一层选出的 token 集合（index-sharing）。共享的是位置，不是 KV：每一层仍有自己的条目和驻留映射。DeepSeek-V3.2 每一层都自己算索引，没有跨层前瞻。</p>
+    <div class="grid-2">
+      <div class="tile">
+        <h4>共享层：MoE 窗里做完往返</h4>
+        <p>上游计算层一选出集合，下一共享层的 miss 和受害者就已知。整条链（决策、D2H 写回、H2D 召回）放到当前层 MoE 期间的侧流上。交换 kernel 默认 8 个 CTA：太少喂不饱 PCIe，太多会跟专家 GEMM 抢 SM 和带宽。稳态大约 2% miss 时，这条链短于 MoE 窗。</p>
+      </div>
+      <div class="tile">
+        <h4>计算层：解析融合进注意力</h4>
+        <p>计算层（以及 V3.2 的每一层）在自己的注意力之前才得到选择，没有跨层的 MoE 窗可用来预取这一层。不融合的路径会先把槽地址数组写入 HBM，注意力再整段读回。XPool 把槽解析融进注意力 kernel，地址留在寄存器或共享内存里，并和已经在 GPU 上的 KV 访问重叠。与此同时，下一共享层的交换在这一层的 MoE 阶段发出。</p>
+      </div>
+    </div>
+    <p>进窗之前图里会先拉起暂停门，写回必须先于对同一槽的召回。传输完成后再在图内改驻留映射、放开暂停门。CPU 不插在这条循环里。</p>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 实验怎么做的</h2>
+    <p>端到端跑在一台双路八卡服务器节点上。并行是 DP8、EP8，注意力 TP1。端到端的多 token 预测是 MTP = 3；第 3.1 节那张「吞吐还没到平台」的动机图是 MTP = 0。GPU 型号、单卡 HBM 容量、主机 DRAM 总量，论文都未给出，只给出扣完预留后的 <i>G</i>/<i>C</i> = 95.0%，以及每卡到主机 63 GB/s 的上行。分离评测是 3P1D：三个 prefill 节点经 RDMA 喂一个解码节点。</p>
+    <table>
+      <thead><tr><th>项目</th><th>论文给出的设定</th></tr></thead>
+      <tbody>
+        <tr><td>模型</td><td>HY4：78 层 = 21 个索引计算层 + 57 个索引共享层。线性层 FP8（E4M3），MoE 专家（含 MTP）4-bit，部分层保持 BF16，KV 为 FP8 MLA。DeepSeek-V3.2：每层独立 lightning indexer，无跨层共享；权重大部分是分块 FP8（E4M3），部分层 BF16，KV 同样是 FP8 MLA。两边 <i>k</i> = 2048</td></tr>
+        <tr><td>负载</td><td>InfiniteBench Code.Debug，80k–120k token，在长代码上下文里找出导致崩溃的函数。NarrativeQA，50k+ token 的单轮长文档阅读理解</td></tr>
+        <tr><td>五个配置</td><td>SGLang；SGLang + HiSparse；ECHO；vLLM-Ours（同一自研 vLLM 引擎、KV 只留 GPU）；XPool（同一引擎里的零冗余池）。3P1D 另加 XPool（Pause OFF），只改暂停门</td></tr>
+        <tr><td>对齐方式</td><td>硬件、DP8+EP8、注意力 TP1、MTP = 3、权重精度、FP8 MLA、请求序列相同。指标是稳态持续批处理下的最大活跃解码 batch，以及八卡节点合计输出吞吐（tok/s）</td></tr>
+        <tr><td>微基准</td><td>第 7.6 节单独拆公式里的每一项。Miss 分三档：稳态约 2%（41 条/请求）、突发 10%（205 条）、压力 50%（1,024 条）</td></tr>
+      </tbody>
+    </table>
+    <p>论文未报告任务准确率。主 KV 按 token 原样搬迁，数值上应当与留在 GPU 相同，但这是从机制推出来的，不是文中的评测表。也没有 TPOT 的分位数，没有 TTFT。</p>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 结果怎么读</h2>
+    <h3>同一引擎里，batch 放大得比吞吐多</h3>
+    <p>相对 vLLM-Ours，四个模型×负载格子上，最大活跃 batch 是 2.40–3.44 倍，平均 2.86 倍；输出吞吐高 42.0%–62.6%，平均 51.6%。论文点名的绝对值只有 HY4 Code.Debug：batch 2.53 倍，吞吐从 15,853 到 25,776 tok/s（+62.6%）。3.44 倍落在这个区间的上沿，正文没有把它标到某一个具名格子上。HY4（有跨层共享）和 DeepSeek-V3.2（每层自己算索引）两边都有收益，所以收益不依赖跨层前瞻。</p>
+    <p>跨引擎的对照要分开读。相对 SGLang + HiSparse，batch 是 1.24–1.46 倍，吞吐是 1.18–2.51 倍。相对 ECHO，batch 是 1.16–1.42 倍，吞吐是 2.79–7.82 倍。相对普通 SGLang，吞吐是 1.83–3.37 倍。HiSparse 和 ECHO 相对 SGLang 也能把 batch 做到 1.55–2.38 倍，因为主机内存避开了 GPU 上的权重占用；开销吃掉了大部分收益。HiSparse 在 DeepSeek-V3.2 的 InfiniteBench 上，1.55 倍 batch 只换来 10.2% 吞吐。ECHO 在四个负载上都低于 GPU-only 的 SGLang。五个配置对齐了硬件、并行、MTP、精度和请求。SGLang 与自研 vLLM 是两套引擎；ECHO 作为独立卸载系统列入，论文未写明它跑在哪一个代码库上。同一引擎的 62.6% 是更干净的那一个数。</p>
+
+    <h3>单步：交换短于 MoE 窗，但步时间仍然变长</h3>
+    <p>Figure 7 是 HY4、120k 输入、GPU-only 与 XPool 各自取最大活跃 batch、八卡平均。服务 2.53 倍的 batch，每步解码时间多 24.5%。索引和注意力大致随 batch 涨，因为它们读的是每请求状态。MoE 活跃时间只多 18.5%：这个专家 token 数下，GEMM 卡在加载专家权重，多出来的 token 复用已经付过的加载。投影、FFN、MTP、运行时，以及图内的决策逻辑，几乎不涨。</p>
+    <p>侧流交换短于它所压着的 MoE：计算层 167.4 μs 对 211.8 μs，共享层 170.8 μs 对 199.0 μs。论文据此写 ρ ≈ 1、<i>T</i><sub>exposed</sub> ≈ 0。这是这一组 120k、高命中率下的单步测量。端到端那 62.6% 并没有写成「2.53 / 1.245」。两个数字不要互相当成验算。</p>
+
+    <h3>命中率守在 98% 以上，压力档就藏不住</h3>
+    <p>HY4、120k 提示、prefill 热度放置之后，GPU 命中率从 93.69% 起步，输出 64–255 token 这一段到 98.09%，一直到 8,191 个生成 token 仍高于 98%。稳态 miss 大约 2%，也就是 2,048 个被选位置里大约 41 条。论文没有报告更长生成把工作集打散之后的曲线。</p>
+    <table>
+      <thead><tr><th>机制</th><th>数字</th><th>口径</th></tr></thead>
+      <tbody>
+        <tr><td>分桶 vs 全排序</td><td>图内快 3.38–3.95×</td><td>HY4 轨迹快照，三层各 43,071 条驻留，三种 miss 档。未来 64 步内再次被选中的比例，第 6 层下降、第 38 与 76 层上升，最大多 6.40 个百分点</td></tr>
+        <tr><td>解析–注意力融合</td><td>1.132–1.361×</td><td>单卡、稳态、打包 FP8 KV，每卡 query 数 128–512。三次重复、每次 150 个样本，只计本地解析加注意力</td></tr>
+        <tr><td>MoE 重叠</td><td>合并完成快 1.157–1.722×</td><td>八卡、W4A8 MoE、EP8、HY4 形状的合成权重、均匀随机路由。交换 batch 固定 32/rank，MoE batch 32–256/rank，8 个交换 CTA。稳态完全藏住；突发要 MoE batch ≥ 128/rank 才完全藏住；压力档只藏住一部分</td></tr>
+        <tr><td>摄入下的交换 P99</td><td>关掉门膨胀 1.60–1.73×；打开门再降 1.59–1.74×</td><td>单卡、batch 32、上下文 4,096、16 个 256 MiB 外层摄入、1 MiB 块、8 个在途。例：41 次 miss 时 67.39 → 38.82 μs。三次重复、每次数 2,000 个 CUDA event 的 P99 中位数</td></tr>
+      </tbody>
+    </table>
+    <p>3P1D 上，只打开暂停门，端到端解码吞吐相对 Pause OFF 高 14%。这 14% 保护的是 <i>B</i><sub>D2H</sub>，不要和 62.6% 相乘。</p>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 落地可行性</h2>
+    <p>实现落在作者自己的 vLLM 引擎里，评测是八卡真实节点上的持续批处理，不是仿真。要接到上游 vLLM 或 SGLang，论文没有给行数、没有给仓库、也没有给上游 PR。SGLang 在文中只作为 HiSparse 的基线出现。能复用的接口是 vLLM 的块管理：管理器把块接口翻译成 token 粒度的池，图捕获要求决策和搬运都是静态形状。</p>
+    <p>值得用的场景很窄，而且硬件前提要先满足。</p>
+    <ul>
+      <li><strong>模型得是 DSA 这一类：每步只读固定的 <i>k</i> 条，但历史必须留全。</strong> 评测是 HY4 和 DeepSeek-V3.2，<i>k</i> = 2048。稠密全量注意力没有「大约 2% miss」这种工作集，压力档的微基准已经显示交换藏不满 MoE 窗。</li>
+      <li><strong>显存先于算力见顶，而且 <i>G</i> 和 <i>C</i> 同量级。</strong> 动机图是 MTP = 0 的 HY4。短上下文已经放得进 HBM 时，零冗余换来的是写回，不是容量。主机内存远大于显存的老机器上，多级缓存的重复副本没那么亏，XPool 相对它的容量增益 <i>G</i>/<i>C</i> 会变小。</li>
+      <li><strong>链路是普通 PCIe，不是超级芯片的 C2C。</strong> 争用点是 63 GB/s 的 GPU 到主机上行，外加 GPUDirect RDMA。暂停门专门处理「冷 KV 摄入和写回抢同一条 D2H」。NVLink / C2C 超节点、三层 NVMe，第 8.2 节写成可推广的抽象，没有实测。</li>
+      <li><strong>14% 来自分离部署里的摄入争用。</strong> 第 7.2 节的 batch 和吞吐是八卡解码节点上的对比；第 7.3 节才是 3P1D。不做 PD 分离、没有并发的冷 KV 下刷时，暂停门没有那 14% 可拿，池子本身的容量账还在。</li>
+      <li><strong>工程量集中在图内的 token 级管理和拷贝调度，不在改注意力数学。</strong> 要捕获的是缺页、分桶、槽解析、D2H 先于 H2D、映射更新和暂停门。共享层把链放进 MoE 侧流并限到 8 个 CTA；计算层要改注意力 kernel 做融合解析。热度公式、桶的 epoch 长度（正文给出 32 桶 × 8 epoch）之外的线上默认阈值，论文没有单独的配置表。</li>
+    </ul>
+    <div class="callout navy">和同目录已有笔记的分工：<code>TideCache_论文分析.html</code> 管的是混合模型在 GH200 / GB300 上、GPU 显存内部的异构 cache 切分，历史前缀经 NVLink-C2C 按层流进共享槽，新生成的 KV 仍常驻，引擎是 SGLang。<code>MoRI_UMBP_NVMe_KV_分析.html</code> 管的是 agent 下一轮还要用的前缀，用本地 NVMe 代替大 DRAM 池来买留存时间，引擎是 vLLM，机器是 MI355X；同容量下吞吐差在 1% 量级，池服务的是跨 turn 的命中，不是解码步里微秒级的双向交换。<code>RebaseKV_论文分析.html</code> 管的是多智能体交接时角色前缀对不上精确缓存，用一段乐观前景把 TTFT 挪出关键路径，不扩大 KV 容量。SealKV、LoomKV、RoCoKV 改的是字节或稀疏模式。XPool 不压缩、不丢历史，它把已经在 GPU 和主机上的主 KV 从「副本」改成「两层都计数」，服务的是正在解码的稀疏请求。</div>
+    <div class="callout teal">论文 Table 1 自己把近邻划开了：ECHO 和 HiSparse 的容量是 <i>C</i>，没有 HBM 随显存线性变大，也没有对 PD 摄入的仲裁。同期的 UlaCache 同样做到 <i>C</i>+<i>G</i>，重点在跨 rank 的 TP 划分，不处理 PD 写回和摄入抢上行，也没有按层把交换藏进图。Mooncake、LMCache、AttentionStore 池的是不活跃的共享前缀，粒度是块，时间尺度是毫秒级的 TTFT。这几条和 XPool 的微秒级、token 级、活跃解码不是同一笔账。</div>
+  </section>
+
+  <section class="card" id="s9">
+    <h2>9. 局限：这些倍数依赖什么假设</h2>
+    <ul>
+      <li><strong>GPU 型号和两级容量的绝对值都没给。</strong> 能核对的只有八卡、双路、<i>G</i>/<i>C</i> = 95.0%、上行 63 GB/s、Figure 1(b) 的 2.05 倍 GPU-only 容量。换一张 HBM 或主机内存比例不同的机器，容量增益和 PCIe 是否还藏得住，都要重测。</li>
+      <li><strong>端到端只有四个模型×负载格子，绝对值只公布了一格。</strong> 15,853 → 25,776 tok/s 是 HY4、InfiniteBench Code.Debug。NarrativeQA 和 DeepSeek-V3.2 只有区间。没有准确率、没有 TPOT 分位数、没有把 prefill 节点的 TTFT 算进同一张端到端表。</li>
+      <li><strong>「近零」建立在大约 2% 的稳态 miss 上。</strong> 突发 10% 要 MoE batch 足够大才完全重叠；压力 50% 只藏住一部分。命中率曲线停在 8,191 个生成 token。更长的生成、或注意力不再竖着打在同一批位置上时，<i>V</i><sub>writeback</sub> 会回到公式里。</li>
+      <li><strong>分桶换速度，质量不是全面更好。</strong> 图内选择快 3.38–3.95 倍，但未来 64 步复用率在部分层上升，最多 +6.40 个百分点。热度放置的打分公式论文未给出。</li>
+      <li><strong>MTP 和单步分解不要串台。</strong> 动机图 MTP = 0，端到端 MTP = 3。单步 +24.5% 与端到端 +62.6% 不是用同一个公式乘出来的。四层外推到 4<i>b</i><sub>max</sub> 不是完整模型实测。</li>
+      <li><strong>跨引擎倍数里混着 SGLang 和 vLLM。</strong> ECHO 低于 GPU-only SGLang，说明卸载可以更慢；不能把 7.82 倍读成「零冗余比任何多级缓存都快将近八倍」而不看引擎差异。论文对齐了硬件和请求，没有单独拆引擎效应。</li>
+      <li><strong>NVMe 第三层和超节点只在讨论里。</strong> 第 8.2 节建议把映射推广到 GPU ↔ 主机 ↔ NVMe，并提到 NVLink/C2C 上冷 KV 可以直接放进共享层。这些都没有实验。</li>
+      <li><strong>代码未公开。</strong> 文中写的是 “our vLLM-based engine”。没有仓库、没有提交号、没有与上游 vLLM 或 SGLang 的差异列表。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s10">
+    <h2>10. 数字速查</h2>
+    <table>
+      <thead><tr><th>项目</th><th>数字</th><th>对照与口径</th></tr></thead>
+      <tbody>
+        <tr><td>活跃解码 batch</td><td>2.40–3.44×，平均 2.86×</td><td>相对同一 vLLM 引擎的 GPU-only。HY4 与 DeepSeek-V3.2 × Code.Debug 与 NarrativeQA。MTP = 3</td></tr>
+        <tr><td>节点输出吞吐</td><td>+42.0%–62.6%，平均 +51.6%</td><td>同上，八卡合计 tok/s。HY4 Code.Debug：15,853 → 25,776（+62.6%），batch 2.53×</td></tr>
+        <tr><td>相对 HiSparse / ECHO / SGLang</td><td>batch 1.24–1.46× / 1.16–1.42×；吞吐 1.18–2.51× / 2.79–7.82× / 1.83–3.37×</td><td>跨引擎。HiSparse 在 V3.2 InfiniteBench 上 1.55× batch 只换 +10.2% 吞吐。ECHO 四个负载都低于 GPU-only SGLang</td></tr>
+        <tr><td>暂停门</td><td>3P1D 解码吞吐 +14%</td><td>只相对 Pause OFF。单卡微基准：P99 从最多 1.73× 的膨胀拉回，41 miss 时 67.39 → 38.82 μs</td></tr>
+        <tr><td>单步时间</td><td>+24.5%（batch 2.53×）；MoE 活跃时间 +18.5%</td><td>HY4、120k、各自最大 batch、八卡平均。侧流交换 167.4 / 170.8 μs，短于 MoE 窗 211.8 / 199.0 μs</td></tr>
+        <tr><td>若交换不重叠</td><td>步时间 +28%，吞吐 −22%</td><td>同一 120k 分解：侧流链已占步时间 28%，ρ = 0 时的推算</td></tr>
+        <tr><td>命中率</td><td>93.69% → 98.09% → 8,191 token 仍 &gt; 98%</td><td>HY4、120k 输入、prefill 热度放置。稳态约 41 / 2,048</td></tr>
+        <tr><td>容量</td><td><i>C</i>+<i>G</i>；<i>G</i>/<i>C</i> = 95.0%；图上 2.05× GPU-only</td><td>不同主 KV，不含常驻 indexer 键。GPU 型号与绝对 GB 论文未给出</td></tr>
+        <tr><td>默认调度</td><td>32 冷桶 × 8 epoch；交换 8 CTA；摄入块 1 MiB</td><td>1 MiB：40.38 GB/s、排空 11.12 μs。4 MiB：51.81 GB/s、28.76 μs</td></tr>
+        <tr><td>代码</td><td>论文未给出</td><td>实现描述为自研 vLLM 引擎</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>
+    阅读笔记依据 arXiv:2612.05921v1（2026-12-03）。倍数来自摘要与第 7 节；单步分解、微基准和端到端吞吐在第 7、9 节分开写。未给出的 GPU 型号、绝对容量、热度公式和代码仓库保持为「论文未给出」。
+  </footer>
+</div>
+</body>
+</html>
