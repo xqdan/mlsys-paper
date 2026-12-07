@@ -1,6 +1,116 @@
 # AI for Chip 条目清单
 
-截至 2026-11-30（Asia/Shanghai）。用于每周追加，不必先改叙述页。
+截至 2026-12-07（Asia/Shanghai）。用于每周追加，不必先改叙述页。
+
+## 2026-12-07 周报新增
+
+- **2026-11-25** · 论文 · 前端 · 有界到无界 RTL 证明（arXiv:2611.35233）
+  智能体构造辅助断言：13 个设计族 587 个目标平均证明 80.5%（最强基线 36.4%）；唯一证完 6.84 万行生产设计全部 104 个目标。
+  https://arxiv.org/abs/2611.35233
+
+- **2026-11-25** · 论文 · 前端 · LASER（arXiv:2612.02483）
+  LLM 语义推理与 SBFL 双向结合做 RTL 缺陷定位；摘要未给出具体数字。
+  https://arxiv.org/abs/2612.02483
+
+- **2026-11-25** · 论文 · 跨层 · IC-Atlas（arXiv:2612.04375）
+  规格到版图端到端基准：六个智能体 396 次运行中数字 25.0%、模拟 35.2% 合格。
+  https://arxiv.org/abs/2612.04375
+
+- **2026-11-26** · 论文 · 前端 · SecRTL-Bench（arXiv:2611.35437）
+  413 个漏洞实例、31 类 CWE；九个 LLM 中最好综合分 59.83/100。
+  https://arxiv.org/abs/2611.35437
+
+- **2026-11-27** · 论文 · 前端 · ChipArc（arXiv:2611.37679）
+  CVDP 非商业智能体子集 89/92；ChipBench 平均解 38/43。
+  https://arxiv.org/abs/2611.37679
+
+- **2026-11-27** · 论文 · 前端 · QiMeng-TheoremV（arXiv:2611.36857）
+  Lean 4 证明香山 Fudian、NVDLA CMAC、PicoRV32 与高层参考等价；发现 PicoRV32 FENCE 规范缺陷。
+  https://arxiv.org/abs/2611.36857
+
+- **2026-11-27** · 论文 · 后端 · PILOT-Agent（ASP-DAC 2027 / arXiv:2611.37032）
+  分阶段 MCTS + LLM 提议调物理设计参数：超体积与覆盖误差较最强基线降 31% / 52%。
+  https://arxiv.org/abs/2611.37032
+
+- **2026-11-28** · 论文 · 前端 · VeriSegue（arXiv:2611.38811）
+  本地 RL + 云端 LLM：覆盖率较 FLAME +20.2%–41.4%，报告 20 个新根因。
+  https://arxiv.org/abs/2611.38811
+
+- **2026-11-28** · 论文 · 跨层 · OriGent（arXiv:2611.38637）
+  18,257 个可执行硬件任务；HWE-Bench v1.1 解决率 40.8%→74.2%；代码与权重开源。
+  https://arxiv.org/abs/2611.38637
+
+- **2026-11-28** · 论文 · EDA（模拟版图）· L2P（arXiv:2611.38565）
+  版图→物理建模后仿真标签需求最多减少 96.8%。
+  https://arxiv.org/abs/2611.38565
+
+- **2026-11-29** · 综述 · 前端 · LLM for RTL 综述（arXiv:2612.02496）
+  一个 LLM 生成 PID 控制器 ASIC 面积约为参考 5.7 倍；强调实现质量评测。
+  https://arxiv.org/abs/2612.02496
+
+- **2026-11-29** · 论文 · 后端 · SDCoder（arXiv:2611.39330）
+  14B 本地 SDC 生成：SDCBench-X 通用 87/100、稀有类型 39/40。
+  https://arxiv.org/abs/2611.39330
+
+- **2026-11-29** · 论文 · 后端 · EvoPath（DATE 2027 / arXiv:2611.39308）
+  SRAM 晶体管级伪路径：12 个设计上与开关级符号参考一致。
+  https://arxiv.org/abs/2611.39308
+
+- **2026-11-29** · 论文 · EDA（模拟）· STRATA（arXiv:2611.39313）
+  824 个已验证拓扑；OpAmp 尺寸优化快 1.31 倍；数据集开源。
+  https://arxiv.org/abs/2611.39313
+
+- **2026-11-30** · 论文 · 前端 · RTLuminate（arXiv:2611.41490）
+  断言反馈让 1.3B–14B 小模型 VerilogEval-Human v2 最多 +34.6 个百分点。
+  https://arxiv.org/abs/2611.41490
+
+- **2026-11-30** · 论文 · 前端 · MonteBianco（arXiv:2612.04389）
+  香山昆明湖 Chisel→可读 SV：1,617 个无界 SEC 证明零失败，找出 55 个原有缺陷。
+  https://arxiv.org/abs/2612.04389
+
+- **2026-11-30** · 论文 · EDA（模拟）· 本地 LLM 模拟电路推理组合失败（arXiv:2612.02497）
+  Qwen3-8B 组合任务 0.585（单项 0.924 / 0.987）。
+  https://arxiv.org/abs/2612.02497
+
+- **2026-12-01** · 论文 · 前端 · Beyond Equivalence（NeurIPS 2026 AI for Chip / arXiv:2612.01783）
+  任务级验证下面积×运行时间最多降 82%（等价约束 62%）。
+  https://arxiv.org/abs/2612.01783
+
+- **2026-12-01** · 论文 · 前端 · VeriScope（NeurIPS 2026 E&D / arXiv:2612.01356）
+  568 题；最好约 84/100；L3–L4+ 仿真通过者 29.6% 产物分低于 6。
+  https://arxiv.org/abs/2612.01356
+
+- **2026-12-01** · 论文 · 前端 · VeriPower（arXiv:2612.01084）
+  螺旋式前端插件：三任务中两项通过完整验收（单独智能体为零）。
+  https://arxiv.org/abs/2612.01084
+
+- **2026-12-01** · 业界 · 前端（验证）/ 跨层 · Synopsys × NVIDIA（GTC DC 2026）
+  后训练 Nemotron 配 Verification AgentEngineer：官方称 token 效率 11 倍、UVM 覆盖通过率 +11%；AMS 完成率 +25%。
+  https://news.synopsys.com/2026-12-01-Synopsys-Showcases-Engineering-and-Design-Achievements-on-Anniversary-of-Strategic-Partnership-with-NVIDIA
+
+- **2026-12-02** · 论文 · 前端 · Gradus（arXiv:2612.03410）
+  难命中覆盖点：RISC-V 94.4%、IP 92.1%；token / 时间最多降 48.5% / 40.9%。
+  https://arxiv.org/abs/2612.03410
+
+- **2026-12-02** · 论文 · EDA（模拟版图）· TSUMIKI（arXiv:2612.03056）
+  27B 本地模型 155/164 叶子模块；迁移商用 65nm（18/32 通过 Calibre）与 16nm（11/32）。
+  https://arxiv.org/abs/2612.03056
+
+- **2026-12-02** · 创业公司 · EDA（模拟）· ChipAgents：IC-star 用于模拟设计（EE Times）
+  内部 LDO 实验约 515 分钟对人工预算约 7,200 分钟（约 14 倍）；作者称不代表普遍加速。
+  https://www.eetimes.com/can-ai-master-the-art-of-analog-design/
+
+- **2026-12-03** · 论文 · 后端 · Physics-Grounded Graph Agents for DRC Closure（arXiv:2612.05220）
+  DAC26 DRC Benchmark 违例减少 91.0%。
+  https://arxiv.org/abs/2612.05220
+
+- **2026-12-03** · 论文 · 前端 · LeanHardware（arXiv:2612.05355）
+  VerilogEval / RTLLM / CVDP / ChipBench 功能正确率 98% / 98% / 94% / 91%；规格澄清 81.5%→96.0%。
+  https://arxiv.org/abs/2612.05355
+
+- **2026-12-03** · 创业公司 · 前端（验证）· ChipAgents CEO 访谈（Mashdigi）
+  访谈称累计融资逾 1.3 亿美元、200 多家企业、1 万多活跃用户；均为公司口径。
+  https://mashdigi.com/intl/en/chipagents-ai-agent-chip-design/
 
 ## 2026-11-30 周报新增
 
