@@ -1,0 +1,461 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NanoFlow 论文分析 | 单卡内重叠计算、访存和网络</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin: 0 0 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">OSDI 2025 · Boston</span>
+      <span class="badge">arXiv:2408.12757v2 · 2025-05-25</span>
+      <span class="badge">GPU 动态调度 · 设备内重叠</span>
+      <span class="badge ok">华盛顿大学 · 清华 · UC Berkeley · 密歇根</span>
+      <span class="badge warn">自有服务栈，主实验只有 A100</span>
+    </div>
+    <h1>NanoFlow：把一次迭代拆成 nano-batch，在单卡里叠计算、访存和网络</h1>
+    <p class="subtitle">NanoFlow: Towards Optimal Large Language Model Serving Throughput</p>
+    <p class="meta">
+      <strong>作者：</strong>Kan Zhu、Yufei Gao、Yilong Zhao、Liangyu Zhao、Gefei Zuo、Yile Gu、Dedong Xie、Tian Tang、Qinyu Xu、Zihao Ye、Keisuke Kamahori、Chien-Yu Lin、Ziren Wang、Stephanie Wang、Arvind Krishnamurthy、Baris Kasikci。单位以华盛顿大学为主；Yufei Gao、Tian Tang、Qinyu Xu、Ziren Wang 同时署清华大学，Yilong Zhao 同时署加州大学伯克利，Gefei Zuo 署密歇根大学。<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2408.12757" target="_blank" rel="noopener">arXiv:2408.12757</a>
+      · <a href="https://arxiv.org/pdf/2408.12757" target="_blank" rel="noopener">PDF</a>
+      · <a href="https://www.usenix.org/conference/osdi25/presentation/zhu-kan" target="_blank" rel="noopener">OSDI 2025 报告页</a>
+      · <a href="https://github.com/efeslab/Nanoflow" target="_blank" rel="noopener">代码</a><br />
+      本文是阅读笔记，不是译文。图是根据论文结构重画的示意，不是原文插图。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：三种资源轮流空转</a></li>
+      <li><a href="#s3">背景：整次迭代是算力墙</a></li>
+      <li><a href="#s4">现有方案的缺口</a></li>
+      <li><a href="#s5">调度机制</a></li>
+      <li><a href="#s6">实验设置</a></li>
+      <li><a href="#s7">结果解读</a></li>
+      <li><a href="#s8">开销与局限</a></li>
+      <li><a href="#s9">落地可行性</a></li>
+      <li><a href="#s10">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">常见负载下，一次 LLM 服务迭代的墙在算力。现有引擎把计算、解码注意力和集合通信在一块 GPU 上串行执行，算力在空泡里闲着。NanoFlow 把同一个 batch 切成互不依赖的 nano-batch，复制算子，让这三类操作同时占用这块卡；nano-batch 的数量、大小、顺序和资源份额由两阶段搜索决定，搜索里单独建了内核干扰表。运行时再用异步 CPU 调度把组 batch 藏到 GPU 后面。它是一套自有服务栈，主实验在 8×A100 上。</p>
+    <div class="kpi">
+      <div><div class="n">1.91×</div><div class="k">真实轨迹上相对 TensorRT-LLM 的平均离线吞吐（§6.2）</div></div>
+      <div><div class="n">68.5%</div><div class="k">LLaMA-2-70B 最好情况占理论最优吞吐；§6.5 的平均算力利用率同数</div></div>
+      <div><div class="n">1.07× / 1.17×</div><div class="k">同栈消融：只叠网络 / 网络加访存，相对不重叠基线（§6.4）</div></div>
+      <div><div class="n">1.64×</div><div class="k">LMSYS 上、200 ms 归一化延迟内可承受的请求率，相对 TensorRT-LLM（§6.3）</div></div>
+    </div>
+    <div class="callout warn">1.91× 是 NanoFlow 整套运行时在三条真实轨迹上相对 TensorRT-LLM v0.8.0 的平均离线吞吐。同一套异步调度和内核库里，只把输入拆成 nano-batch、仍串行执行，吞吐先掉 13.2%。重叠网络是 1.07×，网络和访存一起重叠是 1.17×（§6.4，对照的是这个不重叠基线）。读摘要时把「整栈差距」和「重叠本身」分开。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：一块卡上三种资源轮流空转</h2>
+    <p>服务吞吐按每设备每秒处理的 token 计，含预填充和解码（§3.1）。模型很大，解码注意力要按序列加载 KV cache，所以业界常把整次服务当成带宽墙。NanoFlow 的判断相反：把预填充和解码合成一个大 batch 之后，权重加载被摊薄，GEMM 变成算力墙；GQA 让同样的显存装下更多解码请求；模型越大，GEMM 的计算越盖过注意力。网络在数据中心 GPU 的高带宽互连上通常也短于计算（§3.3）。</p>
+    <p>单算子其实不差。引言写：现有引擎里，每个操作对自己瓶颈资源的利用率约 80%；因为一次只跑一种操作，端到端算力利用率只有 40%，并指向 §6.2。§6.2 正文没有再写出 40% 这个数。能对上号的明确比例在 §3.6 / 图 7：离线请求下，vLLM、DeepSpeed-FastGen、TensorRT-LLM 只达到理论最优吞吐的 22.0%、22.9%、37.8%。</p>
+    <div class="fig">
+      <svg viewBox="0 0 760 168" role="img" aria-label="串行执行留下算力空泡">
+        <text x="16" y="22" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">现有引擎：一个大 batch，三种操作串行（图 4 的结构）</text>
+        <rect x="16" y="40" width="150" height="36" rx="4" fill="#ffedd5" stroke="#c2410c"/>
+        <text x="91" y="63" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13">GEMM</text>
+        <rect x="174" y="40" width="110" height="36" rx="4" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="229" y="63" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13">解码注意力</text>
+        <rect x="292" y="40" width="100" height="36" rx="4" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="342" y="63" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13">AllReduce</text>
+        <rect x="400" y="40" width="150" height="36" rx="4" fill="#ffedd5" stroke="#c2410c"/>
+        <text x="475" y="63" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13">下一层 GEMM</text>
+        <rect x="174" y="92" width="218" height="28" rx="4" fill="#fff7ed" stroke="#fdba74" stroke-dasharray="4 3"/>
+        <text x="283" y="111" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#9a3412">这段时间算力空着</text>
+        <text x="16" y="150" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">黄：算力墙　绿：访存墙　蓝：网络墙。空泡是论文图 4 里标成 WASTED 的那段。</text>
+      </svg>
+      <p class="figcap">调度问题在单卡内部，比张量并行、流水并行再下一层：卡间怎么切权重已经定了，卡内仍是算完再访存、访存完再通信。</p>
+    </div>
+    <p>张量并行会在算子之间插入 AllGather 或 AllReduce（图 1：两次 AG 加一次 AR，或两次 AR，传输量按激活算两次，§3.2）。这些通信和 GEMM、解码注意力抢的是不同的资源，串行就把没在忙的那一种浪费掉。</p>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 背景：成本模型为什么说是算力墙</h2>
+    <p>论文把一层里的操作分成四类（§2.2）。密集算子（KQV、O、Up、Gate、Down）在大批次上共享权重，算力墙。注意力在预填充时算力墙，在解码时要为每条序列加载 KV，访存墙。集合通信是网络墙。LayerNorm、激活、位置编码太短，归进「其他」，不进主调度。</p>
+    <p>在显存能装下的最大 batch 上，一次迭代的三笔时间是：访存约等于整卡容量除以带宽，因为权重和 KV 的复用距离太长，缓存不住（式 1）；计算约等于 <code>2 × B<sub>dense</sub> × 参数量 / 算力</code>（式 2，密集算子占了绝大部分 FLOP）；网络约等于每层激活来回搬运，八卡张量并行下写成 <code>4 × GPU 数 × B<sub>dense</sub> × 隐层 × 字节 × 层数 / 网络带宽</code>（式 3，用单向带宽）。最优吞吐在算力被吃满时是 <code>算力 / (2 × 参数量)</code>，和上下文长度、显存容量解耦（式 5，§3.5）。</p>
+    <p>GQA 改变的是 <code>B<sub>dense</sub></code> 能有多大。LLaMA-2-70B 在 8×A100 上，解码请求的最大 batch 在千这条量级（文中写 on the order of 1024）；再加预填充 token，<code>B<sub>dense</sub></code> 可以到 2048。同样大小、不用 GQA 的模型只有 256。batch 一大，式 4 的 <code>T<sub>mem</sub> / T<sub>compute</sub></code> 就掉到 1 以下，整次迭代变成算力墙。图 3 里 Splitwise、LMSYS、ShareGPT 和定长负载大多如此。边界是 LLaMA-3-8B 上很长的解码（512–1024），这个比值在 1 附近，算力和访存分不出高下。</p>
+    <p>表 2 在 LLaMA-2-70B、dense batch 2048、8×A100 上把模型和实测对上。估计时间加总：算力 114.17 ms，访存 45.09 ms，网络 31.33 ms。算力大约是访存的两倍多，这是后文「多读一遍权重也划算」的依据（§3.7：整体算力墙的因子大于 2，图 3 和表 2）。</p>
+    <table>
+      <thead><tr><th>操作</th><th>计算 (GFLOP)</th><th>加载 (GB)</th><th>估计计算 / 访存 / 网络 (ms)</th><th>实测 (ms)</th></tr></thead>
+      <tbody>
+        <tr><td>KQV</td><td>27487.8</td><td>19.5</td><td>11.01 / 1.22 / 0</td><td>16.08</td></tr>
+        <tr><td>O</td><td>21990.2</td><td>16.1</td><td>8.81 / 1.01 / 0</td><td>16.01</td></tr>
+        <tr><td>Up+Gate</td><td>153931.6</td><td>96.6</td><td>61.67 / 6.04 / 0</td><td>69.92</td></tr>
+        <tr><td>Down</td><td>76965.8</td><td>49.7</td><td>30.84 / 3.11 / 0</td><td>34.96</td></tr>
+        <tr><td>解码注意力</td><td>3665.9</td><td>462.2</td><td>1.47 / 28.89 / 0</td><td>35.60</td></tr>
+        <tr><td>预填充注意力</td><td>916.3</td><td>2.1</td><td>0.37 / 0.13 / 0</td><td>4.56</td></tr>
+        <tr><td>网络</td><td>18.8</td><td>75.2（网络用量同数）</td><td>0.01 / 4.70 / 31.33</td><td>47.92</td></tr>
+        <tr><td>合计</td><td></td><td></td><td>114.17 / 45.09 / 31.33</td><td>正文未加总</td></tr>
+      </tbody>
+    </table>
+    <p>方向对，绝对值偏乐观。GEMM 的实测都长于估计（KQV 16.08 对 11.01）。预填充注意力的估计只有 0.37 ms，实测 4.56 ms，论文归因于内核启动。网络实测 47.92 ms，估计 31.33 ms。调度若按屋顶线排程，会把 GEMM 和通信都排得过紧。</p>
+    <p>§3.5 写：CUTLASS 测得的 FP16 峰值算力是 280 TFLOPS，参数量 70B，代入式 5 得到 1857 token/s/GPU。后文所有「占最优百分之几」都对这根 1857 的线。按 280 TFLOPS 和 70B 直接除 <code>280×10<sup>12</sup> / (2×70×10<sup>9</sup>)</code> 是 2000，和 1857 对不上。两个数字都出自同一段，笔记照录，不自行调和。</p>
+    <div class="callout navy">表 1 扫了 NVIDIA、AMD、Intel 几代加速器。算力/带宽、网络/带宽的比值跨厂商、跨代差不多，所以「算力墙」这句分类不绑在 A100 上。实验本身只跑了 A100。</div>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 现有方案的缺口</h2>
+    <p>相关工作把已有服务优化按粒度排开（§7）。Orca 在迭代边界补 batch。DistServe 和 Splitwise 把预填充和解码拆到不同集群。DeepSpeed-FastGen 和 Sarathi-Serve 把预填充切成 chunk，和解码请求拼在一起。这些都抬高了设备利用率，调度粒度停在请求或阶段，不决定一块卡里下一个 GEMM 和注意力能不能同时跑。</p>
+    <p>一个大 batch 的好处是权重少加载几次。成本模型说整体已经是算力墙、而且富余超过两倍，于是多加载一次权重可以藏在计算后面。NanoFlow 的切口是：把原操作复制成若干 nano-op，每个只吃 batch 的一段；段与段没有数据依赖，不同瓶颈的 nano-op 就能在同一块 GPU 上并行。例子写在 §3.7：Up 投影原来的 batch 是 2048，可以拆成 0–768 和 768–2048 两段，算的仍是同一个投影。</p>
+    <div class="grid-3">
+      <div class="tile"><h4>请求级调度</h4><p>连续 batch、chunked prefill、预填充/解码分离。管的是「这一轮放进多少 token」，不管这一轮内部算力、带宽、网络是否同时忙。</p></div>
+      <div class="tile"><h4>算子融合与 tile 编译</h4><p>Rammer、Unity、ASPEN、Welder 把操作拆到功能单元或 tile。tile 之间仍有顺序依赖，而且常常要从头编译。NanoFlow 不融核，靠复制算子制造重叠窗口。</p></div>
+      <div class="tile"><h4>单算子优化</h4><p>PagedAttention、量化被论文当成可替换的内核。换内核之后重新 profile 时间和干扰，再交回自动搜索。量化、投机解码、KV 压缩不是这篇的调度贡献。</p></div>
+    </div>
+    <p>和同目录的两篇对照，缺口的位置更清楚。DynaFlow 后来把「拆 batch、在主机上决定子图怎么重叠」收成 <code>torch.compile</code> 里的一小段 Python。TokenWeave 把张量并行的 AllReduce 和 RMSNorm 融进一颗占很少 SM 的内核，用两路 token 切分去叠。NanoFlow 做的是整层三种资源的设备内流水线，粒度在完整算子，资源份额要搜索，而且跑在自己的服务进程里。</p>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 调度机制</h2>
+    <p>系统分两块（§4）：自动搜索产出 nano-batch 流水线，运行时按这条流水线组 batch、发内核、管 KV。搜索只在模型结构或输入/输出长度「显著变化」时重跑，论文认为相对长期部署可以忽略。什么叫显著，正文没有给阈值。</p>
+
+    <h3>5.1 切 nano-batch，并复制算子</h3>
+    <p>一个 nano-op 就是原操作的一份副本，输入换成 batch 的一段。两段 nano-op 有依赖，当且仅当它们的父操作在 PyTorch 实现里有依赖，而且输入区间相交（§4.1.2）。区间不相交就可以并行，哪怕父操作本来串行。同一种瓶颈的操作禁止叠在一起：两个 GEMM 抢同一批执行单元，叠了也不提高利用率。网络集合可以换成等价形式再搜，例如 AllGather 换成另一种权重切分下的 AllReduce（引用 Megatron 的两种切法）。</p>
+    <p>切得越细，权重加载的摊薄越差，所以 nano-op 的个数从 2 开始，只有计算侧还有空泡时，才在空泡附近把个数加一，直到 MILP 不再变好。batch 大小只允许从 128 取到 dense batch，步长 128，因为 128 对 GEMM tile 友好。执行时间先用「独占 GPU」的 profile。</p>
+
+    <h3>5.2 资源份额：用 GEMM 性能当代理，再量干扰</h3>
+    <p>理想情况是给每个 nano-op 分配计算、显存带宽、网络带宽的一个分数 <code>R<sub>physical</sub></code>。NVIDIA GPU 不提供这三种带宽的直接旋钮，所以搜索控制不了 <code>R<sub>physical</sub></code>。NanoFlow 改用 GEMM 的相对性能当代理 <code>R</code>：和另一个内核重叠时，若 GEMM A 只打到单独运行最佳性能的 40%，就记 <code>R<sub>A</sub> = 0.4</code>，并规定对方 <code>R<sub>B</sub> = 1 − R<sub>A</sub></code>。真正测量的是非计算内核的归一化性能 <code>P</code>。计算内核上 <code>P<sub>A</sub> = R<sub>A</sub></code> 是定义；<code>P<sub>B</sub></code> 才是「把这么多资源让给 GEMM 之后，注意力或网络还剩多少」。</p>
+    <p>实现上，旋钮是内核形态：thread block 数、warp 数、tile。GEMV 和网络内核的 thread block 数限制在 8 到 128、步长 8，因为 128 个 block 已经能打满它们。更慢还更占 block 的 GEMM 被丢掉。组合数仍会到百万级，所以只做两两干扰（计算–访存、计算–网络），并假设两两测到的 <code>R→P</code> 在三种内核同时跑时仍然成立。70B 的流水线在层开头确实把三种资源叠在一起，这条假设会被用到，但没有单独的三路测量。</p>
+    <p>图 5 在 A100 上测了约 100 对 GEMM–GEMV，形状 <code>(M,N,K) = (384, 4096, 4096)</code>，GEMV batch 384、序列 1024。按 GEMM 性能从高到低排，丢掉「GEMM 更差、GEMV 也更差」的点。一个标在图上的例子：要换到 0.3 的 GEMV 性能，GEMM 得从 1 降到 0.8，也就是 <code>R = 0.2</code> 对应 <code>P<sub>GEMV</sub> = 0.3</code>。对评测模型里全部 GEMM 形状、64 组 batch 做敏感性分析，<code>R→P</code> 的标准差在均值的 5% 以内，于是后面的搜索共用一张表。</p>
+    <table>
+      <thead><tr><th>操作的 P</th><th>R=0</th><th>0.1</th><th>0.2</th><th>…</th><th>0.8</th><th>0.9</th><th>1</th></tr></thead>
+      <tbody>
+        <tr><td>GEMM（按定义）</td><td>0</td><td>0.1</td><td>0.2</td><td>…</td><td>0.8</td><td>0.9</td><td>1</td></tr>
+        <tr><td>GEMV</td><td>0</td><td>0.2</td><td>0.3</td><td>…</td><td>0.85</td><td>0.95</td><td>1</td></tr>
+        <tr><td>网络</td><td>0</td><td>0.3</td><td>0.5</td><td>…</td><td>0.9</td><td>1</td><td>1</td></tr>
+      </tbody>
+    </table>
+    <p>表 3 的中间列是省略号，正文没有把每个 0.1 档都印出来。能读出的形状是：GEMV 和网络在低 <code>R</code> 时比 GEMM 「赚」，网络在 <code>R = 0.9</code> 已经到 1。小份额的 thread block 就够把通信或解码注意力喂到接近饱和，其余留给 GEMM。这是 SM 占用上的间接控制：论文没有调用 MPS 或按 SM 切分的 API，thread block 数决定了内核铺到多少 SM。</p>
+
+    <h3>5.3 两阶段搜索</h3>
+    <div class="fig">
+      <svg viewBox="0 0 760 168" role="img" aria-label="两阶段自动搜索">
+        <rect x="16" y="36" width="220" height="96" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="126" y="62" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">阶段 I · 结构</text>
+        <text x="126" y="84" text-anchor="middle" font-size="12" fill="#57534e">个数、大小、顺序</text>
+        <text x="126" y="104" text-anchor="middle" font-size="12" fill="#57534e">假设内核互不干扰</text>
+        <rect x="270" y="36" width="220" height="96" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="380" y="62" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">阶段 II · 份额</text>
+        <text x="380" y="84" text-anchor="middle" font-size="12" fill="#57534e">结构冻结，只分配 R</text>
+        <text x="380" y="104" text-anchor="middle" font-size="12" fill="#57534e">任意时刻 ΣR ≤ 1</text>
+        <rect x="524" y="36" width="220" height="96" rx="6" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="634" y="62" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">运行时</text>
+        <text x="634" y="84" text-anchor="middle" font-size="12" fill="#57534e">按 R 选已 profile 的内核</text>
+        <text x="634" y="104" text-anchor="middle" font-size="12" fill="#57534e">CUDA event 守依赖</text>
+        <path d="M236 84 H270" stroke="#1c1917" marker-end="url(#n)"/>
+        <path d="M490 84 H524" stroke="#1c1917" marker-end="url(#n)"/>
+        <defs><marker id="n" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0 0 L6 3 L0 6 Z" fill="#1c1917"/></marker></defs>
+      </svg>
+      <p class="figcap">两段都是混合整数线性规划，目标都是缩短流水线、去掉计算空泡。阶段 I 用无干扰时间；阶段 II 把时间改成 <code>D<sub>best</sub> / P</code>，P 查表 3。可用方案大约 10 分钟；要证明最优，论文写要数小时到数天（§4.1.2）。</p>
+    </div>
+    <p>阶段 II 不能回头改切法。干扰如果大到「应该改成三段而不是两段」，这套近似看不见。某个 <code>R</code> 直接对应 §4.1.1 里 profile 出来的那组内核实现，运行时不再在线重选。</p>
+
+    <h3>5.4 搜出来的流水线长什么样</h3>
+    <p>70B 这一档（LLaMA-2-70B、LLaMA-3-70B、Qwen2.5-72B、Deepseek-67B）日程相近。LLaMA-3-70B 的词表到 128K，采样变长；Deepseek-67B 的层数和隐层略有差别；Qwen2.5-72B 的 KQV 带 bias。论文说这些都没有改变性能特征（§4.1.4）。图 6 以 LLaMA-2-70B 为例：实心底是 batch 0–768，阴影是 768–2048。</p>
+    <p>层开头的 KQV 同时碰到计算、访存和网络，搜索在这一段用了 4 个 nano-op。解码注意力的资源份额是 0.4，也就是 GEMM 性能被打掉 40%，注意力自己达到单独运行峰值的 80%。后面的流水线把 GEMM 放在优先，只留 2 个 nano-op。8B 放得进单卡，没有网络；全部操作切成两段，解码注意力叠在 Up/Gate/Down 上。MoE 因为专家不均衡改用张量并行，FFN 用 grouped-GEMM，另有一个 gate。搜索流程相同，效率看 §6 的 Mixtral 柱。</p>
+    <div class="fig">
+      <svg viewBox="0 0 760 200" role="img" aria-label="70B 流水线示意">
+        <text x="16" y="20" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">LLaMA-2-70B，图 6 的结构示意。数字只标正文写明的那些。</text>
+        <rect x="16" y="40" width="250" height="52" rx="4" fill="#ffedd5" stroke="#c2410c"/>
+        <text x="141" y="62" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">KQV 段 · 4 个 nano-op</text>
+        <text x="141" y="80" text-anchor="middle" font-size="12" fill="#57534e">三种资源同时出现</text>
+        <rect x="278" y="40" width="200" height="52" rx="4" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="378" y="62" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">解码注意力</text>
+        <text x="378" y="80" text-anchor="middle" font-size="12" fill="#57534e">R = 0.4，性能到峰值的 80%</text>
+        <rect x="490" y="40" width="250" height="52" rx="4" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="615" y="62" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">其后 GEMM 优先</text>
+        <text x="615" y="80" text-anchor="middle" font-size="12" fill="#57534e">只留 2 个 nano-op</text>
+        <rect x="16" y="112" width="348" height="40" rx="4" fill="#faf7f2" stroke="#e7e0d4"/>
+        <text x="190" y="137" text-anchor="middle" font-size="13">batch 0–768</text>
+        <rect x="376" y="112" width="364" height="40" rx="4" fill="#f5f0e6" stroke="#e7e0d4"/>
+        <text x="558" y="137" text-anchor="middle" font-size="13">batch 768–2048</text>
+        <text x="16" y="180" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">两段不等长。图 6 上每个小块还标了各自的 R，正文只把解码注意力的 0.4 / 80% 写进段落。</text>
+      </svg>
+      <p class="figcap">不等分是搜索结果，不是手写的 50/50。DynaFlow 的 <code>split([bs1, …])</code> 后来把这种不等分收成了主机侧原语。</p>
+    </div>
+
+    <h3>5.5 异步 CPU 调度</h3>
+    <p>实例假设请求充足、优先级相同。请求不够时，由外部控制面减少实例数，而不是在一个实例里把 batch 做小（§4.2.1）。组 batch 时先留下未完成的解码请求，再用 Sarathi 的方式按 token 把预填充切碎，填满预先选定的 dense batch。LLaMA-2-70B 上这个 dense batch 是 2048，也是吞吐最好的那个点（§6.2）。token batch 可以是「1 条 2048 token 的预填充加 256 条解码」，请求数仍是几百，论文认为大规模服务里容易凑齐。</p>
+    <p>显存用平均解码长度预测峰值。预测会爆，就把请求卸到 CPU，显存回来再装回，不重算。PagedAttention 的页表更新、结束请求的回收，都发生在 CPU 上。常见引擎要等这一轮 GPU 结束、看见 EOS，才能补下一轮，GPU 在这段时间空着。</p>
+    <div class="fig">
+      <svg viewBox="0 0 760 150" role="img" aria-label="异步组 batch">
+        <text x="16" y="22" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">GPU</text>
+        <rect x="70" y="8" width="200" height="28" rx="4" fill="#ffedd5" stroke="#c2410c"/>
+        <text x="170" y="27" text-anchor="middle" font-size="12">迭代 i</text>
+        <rect x="280" y="8" width="200" height="28" rx="4" fill="#ffedd5" stroke="#c2410c"/>
+        <text x="380" y="27" text-anchor="middle" font-size="12">迭代 i+1</text>
+        <rect x="490" y="8" width="200" height="28" rx="4" fill="#ffedd5" stroke="#c2410c"/>
+        <text x="590" y="27" text-anchor="middle" font-size="12">迭代 i+2</text>
+        <text x="16" y="78" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">CPU</text>
+        <rect x="150" y="60" width="180" height="28" rx="4" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="240" y="79" text-anchor="middle" font-size="12">组 batch i+1</text>
+        <rect x="360" y="60" width="200" height="28" rx="4" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="460" y="79" text-anchor="middle" font-size="12">组 i+2，看见 i 的 EOS</text>
+        <text x="70" y="120" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">迭代 i 的 EOS 要到组 i+2 时才退休。多解码一个 token。</text>
+        <text x="70" y="140" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">表 4 的平均输出长度是 211 / 222 / 322，都超过 100，论文把这笔开销写成 &lt;1%。</text>
+      </svg>
+      <p class="figcap">依赖用 CUDA event 串起来（§5）。实现规模：约 1 万行 CUDA，约 6 千行 Python。公开仓库 README 另写「约 4 千行的 C++ 后端加 Python 前端」，和 §5 不是同一个计数，笔记以论文为准。</p>
+    </div>
+
+    <h3>5.6 和调度有关的 KV 卸载</h3>
+    <p>多轮对话要把上一轮的 KV 留在 CPU 和 SSD 上。卸载插在 KQV 之后、FFN 的算力段里做设备到主机的拷贝，拷贝走 GPU 发起、占用较少（§4.2.2）。主机侧 LRU。因为用了 PagedAttention，回拷先落到一块连续 GPU 缓冲再散到页上，主机到设备的带宽是直接写入碎片页的 7–10 倍。这是把拷贝嵌进已有流水线，不是另一套 KV 策略。量化、投机解码、编译器融合不在这条路径上。</p>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 实验设置</h2>
+    <p>硬件是 8×A100 80GB SXM，NVLink。权重和激活都是 FP16。LLaMA-3-8B 的那一组改在单张 A100 上，因为模型放得下、不需要网络（§6.6）。主模型是 LLaMA-2-70B，另有 LLaMA-3-70B、LLaMA-3-8B、Qwen2-72B（流水线一节写作 Qwen2.5-72B）、Deepseek-67B、Mixtral 8×7B。</p>
+    <table>
+      <thead><tr><th>基线</th><th>版本</th><th>论文写明打开的旋钮</th></tr></thead>
+      <tbody>
+        <tr><td>vLLM</td><td>v0.5.3.post1，commit <code>38c4b7e</code></td><td>PagedAttention、chunked prefill</td></tr>
+        <tr><td>DeepSpeed-FastGen</td><td>v0.2.3，commit <code>429bc5c</code></td><td>扫 max-ragged-batch-size，取吞吐最高的 batch</td></tr>
+        <tr><td>TensorRT-LLM</td><td>v0.8.0，commit <code>5955b8a</code></td><td>按 KV 容量设 max-num-tokens；paged KV、dynamic batching</td></tr>
+      </tbody>
+    </table>
+    <p>最优线用 CUTLASS 在 token batch 2048 上测得的峰值算力，经式 5 得到 1857 token/s/GPU，和具体问答长度无关。NanoFlow 实例在 LLaMA-2-70B 上使用 dense batch 2048。吞吐是输入 token 加输出 token，除以执行时间，再按 GPU 数平均。</p>
+    <table>
+      <thead><tr><th>数据</th><th>规模</th><th>平均输入（标准差）</th><th>平均输出（标准差）</th></tr></thead>
+      <tbody>
+        <tr><td>Splitwise</td><td>全轨迹，约 2 万条</td><td>1155（1109）</td><td>211（163）</td></tr>
+        <tr><td>LMSYS-Chat-1M</td><td>随机抽 5 万条</td><td>102（169）</td><td>222（210）</td></tr>
+        <tr><td>ShareGPT</td><td>随机抽 5 万条</td><td>246（547）</td><td>322（244）</td></tr>
+      </tbody>
+    </table>
+    <p>延迟实验用指数到达，每个请求率生成 5 分钟轨迹。归一化延迟是端到端延迟除以输出 token 数，再对请求取平均。200 ms 的 SLO 沿用先前工作，论文也把它对应到典型阅读速度。其他模型的吞吐用固定输入 1024、输出 512。</p>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 结果解读</h2>
+    <h3>离线吞吐：倍数取决于基线有多远</h3>
+    <p>图 7 上 NanoFlow 在所有定长和三条轨迹里都是最高，最好情况到最优线的 68.5%（§6.2）。定长平均：相对 vLLM 2.62×，相对 DeepSpeed-FastGen 2.78×，相对 TensorRT-LLM 1.73×。轨迹长度从数据集里抽：相对三者分别是 4.18×、3.45×、1.91×。摘要和结论里的 1.91× 就是这最后一档，对照的是当时的 TensorRT-LLM，不是 vLLM。</p>
+    <p>vLLM 的倍数更大，和 §3.6 的 22.0% 对得上：基线离最优更远，同样的绝对吞吐会写成更大的倍数。TensorRT-LLM 已经到最优的 37.8%（§3.6 的离线数字），所以 1.73× 到 1.91× 更接近「还剩多少空泡」。图 7 柱顶还有逐格的 token/s，正文没有逐格列表。笔记不把图上的小字再抄一列，避免和正文平均数混用。</p>
+
+    <h3>其他模型：正文区间和图上的最高柱不一致</h3>
+    <p>引言写这些模型的流水线达到最优的 50%–72%，相对 vLLM 平均 2.66×。§6.6 复述 50%–72%。图 11 的说明写「最高 78.5%」。下表是图 11 柱顶标注，负载是输入 1024、输出 512。除 LLaMA-3-8B 在单卡外，都是 8×A100。单位是 token/s/GPU，括号里是占该模型最优吞吐的比例。</p>
+    <table>
+      <thead><tr><th>模型</th><th>vLLM</th><th>NanoFlow</th></tr></thead>
+      <tbody>
+        <tr><td>LLaMA-3-70B</td><td>593（32.0%）</td><td>1306（70.6%）</td></tr>
+        <tr><td>Qwen2-72B</td><td>554（30.8%）</td><td>1213（67.4%）</td></tr>
+        <tr><td>Deepseek-67B</td><td>532（27.4%）</td><td>1147（59.1%）</td></tr>
+        <tr><td>Mixtral 8×7B</td><td>997（9.7%）</td><td>5188（50.4%）</td></tr>
+        <tr><td>LLaMA-3-8B（单卡）</td><td>5187（31.9%）</td><td>12756（78.5%）</td></tr>
+      </tbody>
+    </table>
+    <div class="callout warn">78.5% 在图上，50%–72% 在摘要、引言和 §6.6。LLaMA-3-8B 的 78.5% 落在正文区间外面，Mixtral 的 50.4% 卡在下沿。2.66× 是引言给的平均数，不是每一根柱子的倍数。Mixtral 上 vLLM 只有最优的 9.7%，这根柱子的倍数会被基线拉得很大，正文没有单独解释。</div>
+
+    <h3>延迟：低负载略慢，高负载接得住</h3>
+    <p>请求率低的时候，NanoFlow 和最好的基线 TensorRT-LLM 接近，但略高。原因是它为吞吐选了很大的 dense batch（§6.3）。三条轨迹上，它都能在 200 ms 归一化延迟内撑住更高的请求率。正文只给了一个倍数：LMSYS-Chat-1M 上，相对 TensorRT-LLM 的请求率高 1.64×。接近最大吞吐时，P99 延迟是平均延迟的 1.07×，论文归因于 dense batch 大小固定，尾部不会被某一轮的超大 batch 拉开。</p>
+
+    <h3>消融才是调度本身的数字</h3>
+    <p>§6.4 的基线和 NanoFlow 共用异步请求调度和内核库。只拆 nano-batch、仍按顺序执行，性能掉 13.2%。这是切分税：batch 变小，权重加载和占用率变差。预填充为主（输入 512、输出 0）时，把网络重叠进去是 1.07×。解码更重（输入 512、输出 1024）时，网络和访存一起重叠是 1.17×。对照都是那个不重叠基线。</p>
+    <p>打开 KV 卸载，流水线慢 3.0%，论文归因于 KV 搬运带来的内核干扰。多轮 LMSYS-Chat 上，卸载少做 3.02 倍计算（复用上一轮 KV，少做预填充）。3.0% 是延迟代价，3.02× 是计算量，不是吞吐倍数。</p>
+    <p>§6.5 / 图 10 对比单层的资源曲线：不重叠时同一时刻大多只用一种资源；NanoFlow 同时吃计算、访存和网络，平均算力利用率 68.5%。论文把没到 100% 归于内核干扰。这个 68.5% 和 §6.2「最好情况占最优吞吐 68.5%」是同一个数字出现在两处，正文没有说明是不是同一次测量。</p>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 开销与局限</h2>
+    <ul>
+      <li><strong>切分本身先亏 13.2%。</strong> 重叠要先把这笔补上。batch 不够大、或者像 LLaMA-3-8B 长解码那样算力和访存已经打平，多读一遍权重就没有地方藏。</li>
+      <li><strong>搜索是近似。</strong> 阶段 I 假装没有干扰就把个数和顺序定死；阶段 II 只调 <code>R</code>。可用方案约 10 分钟，证明最优要数小时到数天。输入输出长度的「显著变化」没有阈值。</li>
+      <li><strong>干扰模型是两两的，三路在用。</strong> 70B 流水线在 KQV 段同时叠三种资源，用的却是「两两表在三路仍然成立」的假设。标准差 5% 只覆盖形状和 batch，不覆盖这个假设。</li>
+      <li><strong><code>R</code> 不是物理份额。</strong> <code>R<sub>B</sub> = 1 − R<sub>A</sub></code> 是记账。硬件不暴露带宽配额，thread block 只是间接地占 SM。换一家把 SM 或存储通道切得开的加速器，这张代理表要重做，搜索约束可以改成真实配额。</li>
+      <li><strong>多解码一个 token。</strong> 异步调度看不见当前迭代的 EOS。表 4 的平均输出超过 100，论文写成不到 1%。短回答上这个比例会变，正文没有另测。</li>
+      <li><strong>低请求率略慢于 TensorRT-LLM。</strong> 大 dense batch 是为吞吐选的。控制面要靠缩实例来维持 batch，论文没有测「一个实例上请求稀」的曲线，只测了指数到达下逐步加请求率。</li>
+      <li><strong>平台停在 A100、FP16、自有栈。</strong> 基线是 2024 年的 vLLM 0.5.3、DeepSpeed-FastGen 0.2.3、TensorRT-LLM 0.8.0。没有 H100 / B200，没有和后来的 vLLM V1 对打。TokenWeave 的笔记记录了他们把实现改到 H100 之后的另一次比较，那不是这篇的实验。</li>
+      <li><strong>正文和图、公式有两处对不齐。</strong> 50%–72% 与图 11 的 78.5%；280 TFLOPS、70B 与 1857 token/s/GPU。引言的 40% 在 §6.2 没有对应的句子。引用时带上出处，不要合成一个「官方数字」。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s9">
+    <h2>9. 落地可行性</h2>
+    <p>对 GPU 和 AI 芯片的软件栈，值得拿走的是调度分工，不是那套自有运行时。</p>
+    <div class="grid-2">
+      <div class="tile"><h4>先定结构，再定份额</h4><p>个数、区间、顺序和资源分配是两类变量。无干扰下先搜结构，再在 <code>ΣR ≤ 1</code> 里填份额，搜索才收得住。干扰大到要改切法时，这套两阶段会漏，芯片侧如果有真实 SM 分区，至少应允许第二阶段退回改个数。</p></div>
+      <div class="tile"><h4>干扰表比线性切分有用</h4><p>低 <code>R</code> 上 GEMV 和网络的 <code>P</code> 高于 <code>R</code>（表 3：<code>R=0.2</code> 时 GEMV 已是 0.3，网络已是 0.5）。把 SM 按延迟比例切，会多给通信、少给 GEMM。表要按自家内核重测。</p></div>
+      <div class="tile"><h4>CPU 组 batch 单独异步</h4><p>这笔和重叠正交，消融基线已经带着它。代价是多解码一个 token，论文在平均输出超过 100 时写成不到 1%。短回答服务要单独算这笔。</p></div>
+      <div class="tile"><h4>切分税要有开关</h4><p>只切不叠掉 13.2%。重叠在同栈里是 1.07× 和 1.17×。batch 低于某个点就应退回单个 batch。论文自己用固定的大 dense batch，开关做在控制面的实例数上。</p></div>
+    </div>
+
+    <h3>和 DynaFlow、TokenWeave 不是同一个倍数</h3>
+    <p>DynaFlow（<a href="DynaFlow_论文分析.html">同目录笔记</a>）把 NanoFlow 的拆批收成 vLLM / SGLang 里的主机侧调度：分图规则 8 行，调度 22 行。它报告的是自己在更新硬件、更新 vLLM 上的数字，例如 vLLM 里 Llama-3-8B / 70B 与 Qwen-2.5-72B 最高 1.17× / 1.29× / 1.29×。那是子图粒度和多 stream，没有这篇的 thread block 级 <code>R</code>，也没有干扰表。1.29× 不能拿来替换 1.91×，反过来也不行。</p>
+    <p>TokenWeave（<a href="../llm inference/TokenWeave_论文分析.html">llm inference 笔记</a>）叠的是张量并行 AllReduce 和 RMSNorm，内核占 2–8 个 SM，两路切分按 GPU wave 对齐，接在 vLLM 里。笔记转述该文图 15：原 NanoFlow 实现只支持 A100，改到 H100 之后，vLLM-V1 0.8.5 的绝对吞吐已经高于 NanoFlow 的框架，于是改比「各自相对自己的基线收回多少通信」。那边 NanoFlow 大约 1.04–1.09 倍，接近本篇 §6.4 的 1.07×；TokenWeave 在宽范围上大约 1.19 倍。1.04–1.09 和 1.19 是 TokenWeave 论文的实验，不是本篇的表。</p>
+    <table>
+      <thead><tr><th></th><th>NanoFlow</th><th>DynaFlow 里的 NanoFlow 策略</th><th>TokenWeave</th></tr></thead>
+      <tbody>
+        <tr><td>调度发生在哪</td><td>离线 MILP，运行时按表发内核</td><td>主机 Python，每迭代可改</td><td>内核内融合，外加两路 stream</td></tr>
+        <tr><td>重叠对象</td><td>计算、解码注意力、集合通信</td><td>子图级拆批，可换成融合核</td><td>AllReduce 与 RMSNorm</td></tr>
+        <tr><td>资源旋钮</td><td>thread block / warp / tile，用 <code>R</code> 记账</td><td>不切 SM，靠 stream 和 CUDA Graph</td><td>通信侧 2–8 个 SM，其余留给计算</td></tr>
+        <tr><td>落在哪套栈</td><td>自有进程，A100</td><td>vLLM / SGLang 等，笔记所记为 B200 等</td><td>vLLM 0.8.5 V1，H100 / B200</td></tr>
+        <tr><td>和本篇 1.91× 的关系</td><td>相对 TensorRT-LLM 的整栈吞吐</td><td>另一篇论文、另一套基线</td><td>通信这一小段，和 §6.4 的 1.07× 同一量级</td></tr>
+      </tbody>
+    </table>
+
+    <h3>vLLM 里的一次移植</h3>
+    <p><a href="https://github.com/vllm-project/vllm/pull/23592" target="_blank" rel="noopener">vLLM PR 23592</a>（Nanoflow-style overlap，作者 Conless，合作者里有本篇的 Zhu、Zhao、Wang、Wang、Kasikci）试图用 Torch FX 图变换做同一件事：按计算/通信把图切开，复制算子，处理不同的 nano-batch。PR 正文写：核心改动少于 50 行，不改具体模型；某些大 batch 大约 10% 加速；token 数低于 <code>min_nano_split_tokens</code>（默认 1024）则不切。评测是 LLaMA 3-8B、2×H200、TP=2、<code>use_cudagraph=False</code>、<code>benchmark_throughput.py</code>。正文写单迭代延迟降 13%，端到端吞吐最多升 8%。表里的原始吞吐是：</p>
+    <table>
+      <thead><tr><th>输入 / 输出</th><th>vLLM（token/s）</th><th>vLLM + Nanoflow（token/s）</th></tr></thead>
+      <tbody>
+        <tr><td>512 / 0</td><td>69533.7</td><td>74532.8</td></tr>
+        <tr><td>512 / 512</td><td>23018.2</td><td>24066.4</td></tr>
+        <tr><td>1024 / 512</td><td>31135.3</td><td>32587.0</td></tr>
+      </tbody>
+    </table>
+    <p>这些数字只属于该 PR 的描述和表，不是 OSDI 论文的结果。笔记不把表内 token/s 再换算成百分比。PR 自己也写明还没做 CUDA Graph，也还没叠计算和访存、没做 MoE 的 dual-batch overlap。评审意见里有两条和调度直接相关：实现当时只能切到两个 nano-batch，和配置项 <code>max_num_nano_batches</code> 不一致；把 <code>splitting_ops</code> 设死之后，和 piecewise CUDA Graph 的注意力切分冲突。页面状态为作者关闭，时间线没有合并记录（页面更新于 2026-06-02）。</p>
+    <div class="callout teal">芯片软件栈比较稳的顺序是：先把组 batch 异步化；再为 GEMM、GEMV、集合通信建一张实测的干扰表；只在 dense batch 大到盖过 13.2% 切分税时打开重叠，并用同栈的不重叠基线验收，预期在 1.07× 到 1.17× 这一档。1.91× 是 2024 年 A100 上整套服务栈相对 TensorRT-LLM 0.8 的差距，不能当作在现有 vLLM 里打开一个图变换之后的收益。</div>
+  </section>
+
+  <section class="card" id="s10">
+    <h2>10. 数字速查</h2>
+    <table>
+      <thead><tr><th>项目</th><th>数字</th><th>对照与出处</th></tr></thead>
+      <tbody>
+        <tr><td>真实轨迹离线吞吐</td><td>4.18× / 3.45× / 1.91×</td><td>相对 vLLM、DeepSpeed-FastGen、TensorRT-LLM 的平均。§6.2。摘要的 1.91× 是最后一档</td></tr>
+        <tr><td>定长离线吞吐</td><td>2.62× / 2.78× / 1.73×</td><td>同上三个基线，§6.2</td></tr>
+        <tr><td>占理论最优</td><td>最好 68.5%；其他模型正文写 50%–72%</td><td>最优线 1857 token/s/GPU（§3.5）。图 11 最高柱标到 78.5%</td></tr>
+        <tr><td>基线占最优</td><td>22.0% / 22.9% / 37.8%</td><td>vLLM / DeepSpeed-FastGen / TensorRT-LLM，离线，§3.6、图 7</td></tr>
+        <tr><td>同栈重叠</td><td>只切不叠 −13.2%；叠网络 1.07×；网络+访存 1.17×</td><td>对照共用异步调度和内核库的不重叠基线。§6.4。输入 512 输出 0，以及输入 512 输出 1024</td></tr>
+        <tr><td>算力利用率</td><td>平均 68.5%</td><td>NanoFlow 单层资源曲线，§6.5。引言另写现有引擎端到端 40%、单算子瓶颈资源约 80%</td></tr>
+        <tr><td>请求率</td><td>LMSYS 上 1.64×</td><td>200 ms 归一化延迟内，相对 TensorRT-LLM。§6.3。低请求率略慢于该基线</td></tr>
+        <tr><td>尾延迟</td><td>P99 = 1.07× 平均</td><td>接近最大吞吐，§6.3</td></tr>
+        <tr><td>一次迭代的三笔时间</td><td>114.17 / 45.09 / 31.33 ms</td><td>估计的计算 / 访存 / 网络，表 2，LLaMA-2-70B，batch 2048</td></tr>
+        <tr><td>解码注意力的份额</td><td>R = 0.4，性能到单独峰值的 80%</td><td>70B 流水线，§4.1.4。该段 4 个 nano-op，其后 2 个</td></tr>
+        <tr><td>切分例子</td><td>0–768 与 768–2048</td><td>dense batch 2048，§3.7、图 6</td></tr>
+        <tr><td>干扰表</td><td>GEMV：R=0.2 时 P=0.3；网络：R=0.2 时 P=0.5</td><td>表 3 印出的档。标准差在均值的 5% 内，§4.1.1</td></tr>
+        <tr><td>搜索时间</td><td>可用方案约 10 分钟</td><td>证明最优要数小时到数天，§4.1.2</td></tr>
+        <tr><td>异步调度</td><td>多 1 个解码 token，&lt;1%</td><td>平均输出 &gt;100，表 4 为 211 / 222 / 322。§4.2.1</td></tr>
+        <tr><td>KV 卸载</td><td>流水线慢 3.0%；多轮少 3.02× 计算；回拷带宽 7–10×</td><td>§6.4 与 §4.2.2。3.02× 是计算量</td></tr>
+        <tr><td>实现规模</td><td>约 10K 行 CUDA，约 6K 行 Python</td><td>§5</td></tr>
+        <tr><td>vLLM PR 23592</td><td>延迟 −13%，吞吐最多 +8%；表见 §9</td><td>PR 原文，2×H200，LLaMA 3-8B，CUDA Graph 关闭。未合并</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>
+    阅读笔记依据 arXiv:2408.12757v2（2025-05-25），对应 OSDI 2025（7 月 7–9 日，Boston）同题论文。数字来自摘要、§3–§6 和表 2、表 3、表 4、图 11 的柱顶标注；图 7 的逐格柱顶未逐一抄录。vLLM PR 的数字单独标出，不并进论文结果。同仓库：
+    <a href="DynaFlow_论文分析.html">DynaFlow</a>
+    · <a href="../llm inference/TokenWeave_论文分析.html">TokenWeave</a>
+  </footer>
+</div>
+</body>
+</html>
