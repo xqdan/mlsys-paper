@@ -1,0 +1,504 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OverlapAdvisor 论文分析 | 启动时按配置选择 MoE 重叠策略</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.DC · 2026-11-09</span>
+      <span class="badge">arXiv:2611.11857v1</span>
+      <span class="badge">MoE 专家并行 · 重叠策略选择</span>
+      <span class="badge ok">上海交通大学 × 阿里巴巴</span>
+      <span class="badge warn">未见会议版本 · 端到端只在 8×H20</span>
+    </div>
+    <h1>OverlapAdvisor：启动时按配置选择 MoE 重叠策略</h1>
+    <p class="subtitle">OverlapAdvisor: Modeling and Adapting Computation–Communication Overlap for Distributed MoE Serving</p>
+    <p class="meta">
+      <strong>作者：</strong>Chutong Ding、Kaixuan Zhang、Shiyou Qian、Jian Cao（上海交通大学）；Luping Wang、Cheng Huang、Guodong Yang、Liping Zhang（阿里巴巴）。论文首页没有标注共同一作或通讯作者。<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2611.11857" target="_blank" rel="noopener">arXiv:2611.11857</a>
+      · <a href="https://arxiv.org/pdf/2611.11857" target="_blank" rel="noopener">PDF</a>（笔记依据 v1，提交 2026-11-09）
+      · 主分类 cs.DC，兼 cs.PF。arXiv 页面没有会议评论，检索时也没有录用信息。<br />
+      本文是阅读笔记，不是译文。图是根据论文结构重画的示意，不是原文插图。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：固定一种重叠会错过别的配置</a></li>
+      <li><a href="#s3">背景：EP 层在调度什么</a></li>
+      <li><a href="#s4">现有方案的缺口</a></li>
+      <li><a href="#s5">机制：用粒度模型在启动时选策略</a></li>
+      <li><a href="#s6">实验怎么做的</a></li>
+      <li><a href="#s7">结果怎么读</a></li>
+      <li><a href="#s8">开销与局限</a></li>
+      <li><a href="#s9">落地可行性</a></li>
+      <li><a href="#s10">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">OverlapAdvisor 把 MoE 专家并行的计算–通信重叠当成一道选择题。它用同一套性能模型，在服务进程启动时，从已有策略里挑出预测最快的一个。模型按两个阶段、两种粒度描述依赖，再为每套策略、每台机器拟合“峰值用不满”的效率。103 种生产形状、10 档 token 数、四款 GPU 上，最快策略会换人；图 5 里单策略最高只占一个平台测试配置的 80.6%。</p>
+    <div class="kpi">
+      <div><div class="n">80.6%</div><div class="k">单策略最高胜出占比：GB200-II 上的 MegaMoE（图 5）</div></div>
+      <div><div class="n">1.16× / 1.59×</div><div class="k">核级，相对各平台最强固定策略的平均 / 最高（§6.2.1）</div></div>
+      <div><div class="n">+1.78% / +31.72%</div><div class="k">端到端：相对 MegaMoE 的平均，相对 DeepEP 的最大（§6.2.2）</div></div>
+      <div><div class="n">88.43%</div><div class="k">选中最快策略的 top-1；预测 MAPE 3.3%–15.9%（图 9、图 11）</div></div>
+    </div>
+    <div class="callout warn">1.16× 的分母是<strong>各平台最强的那条固定策略</strong>，不是 Torch。Group II 上相对 MegaMoE 只有 1.02×–1.03×，因为 MegaMoE 已经赢下多数配置。31.72% 是相对 DeepEP 的最大格子；相对 MegaMoE、UniEP、DeepEP 的平均分别是 1.78%、4.57%、9.97%，最大按同一顺序是 9.28%、9.95%、31.72%（§6.2.2）。摘要里的 “up to 31.7%” 是 31.72% 的四舍五入。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：固定一种重叠会错过别的配置</h2>
+    <p>专家并行把专家切到多张 GPU 上。每个 token 只激活 top-k 个专家，Dispatch 把 token 送到专家所在的卡，Combine 把结果送回来。两段都是 All-to-All，通信量随 token 数、隐藏维和并行度涨。论文把计算–通信重叠看成压这段开销的主要手段（§1、§2.1）。</p>
+    <p>已有实现各自把重叠写死：Comet 在设备侧解决细粒度依赖，FlashMoE 用设备发起原语把阶段融进核里，UniEP 用参数化 megakernel 把多种策略收成一种抽象。评测却各测各的。表 3 对比了论文自己统计的配置规模：Comet 22 个配置（H800、L20），FlashMoE 14 个（H100），UniEP 24 个（两套 Hopper 集群）。没有同一平台、同一配置表，就得不出“谁在什么地方更快”。</p>
+    <p>作者在统一条件下重测之后，结论是配置会改排名。图 2 在 DeepSeek-V3/R1、Qwen3-30B-A3B、Qwen3-235B-A22B、Qwen3-Next-80B-A3B 的单层核上，把每条策略归一化到该配置的最快者。BF16 标准 MLP 和 FP8 门控 MLP 都没有一条曲线贴着 100%。正文没有逐点读出图 2 的胜者，只确认优势区域随 token 数、模型形状和硬件移动（§3）。</p>
+    <p>更大的扫面在第 6 节。103 种 <code>(H, I, E, k)</code>、10 档每 rank token 数、四款 GPU 上，图 5 把“谁最快”堆成 100%。标出来的最高一块是 GB200、Group II 上 MegaMoE 的 80.6%。H800-I 上 DeepEP 占 70.8%，A100-I 上 FlashMoE 占 48.4%。重叠核会赢，串行的 DeepEP 也会赢。服务引擎若把某一种后端写成默认值，就在其余区域付固定策略的亏。SGLang 和 vLLM 的使用者现在靠手测，或者接受这个默认值（§1）。</p>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 背景：EP 层在调度什么</h2>
+    <p>一篇 MoE 层在专家并行下的主路径是：路由、Dispatch、第一段 GroupGEMM、激活、第二段 GroupGEMM、Combine，中间还有按专家重排 token 的 permute / unpermute。OverlapAdvisor 不重写这条路径。它把整层收成两个<strong>分析阶段</strong>，用来比较策略，而不是用来划 kernel 边界（§2.3，图 1）：</p>
+    <ul>
+      <li><strong>Dispatch + 第一段 GroupGEMM。</strong> 通信先把 token 送到本地专家，计算才能开始。切得越细，先到的那一批可以先算。</li>
+      <li><strong>第二段 GroupGEMM + Combine。</strong> 算完的 tile 才能送回原 rank。切得越细，送回可以更早开始。</li>
+    </ul>
+    <p>一个策略可以把一个阶段拆成多个 kernel，也可以把两个阶段融成一个 megakernel。FlashMoE 和 MegaMoE 是单核，内部仍保持这两个阶段的顺序；Comet 和 UniEP 拆成 Dispatch+GroupGEMM、激活、GroupGEMM+Combine 三个 kernel；Torch 和 DeepEP 则是通信与计算串行（§5.1）。模型对这三种外壳用同一套阶段时间，所以选择器可以跨“多 kernel”和“单 megakernel”比较。megakernel 在这里只是候选策略的一种外壳，笔记不展开融核本身。</p>
+    <p>同样叫重叠，数据怎么搬并不一样。表 1 把差异收成四列。通信可以走拷贝引擎（CE）、TMA 或 LD/ST；本地 HBM 到共享内存可以走 LD/ST 或 TMA；专家 GEMM 都用 Tensor Core；代码则是 CUTLASS、cuBLASDx、Triton 或 CUDA C++。表 1 里 DeepEP-v2 只填了 Dispatch 和 Combine 都是 TMA，内存、计算和实现三列是空的，这里不补。</p>
+    <table>
+      <thead><tr><th>策略</th><th>Dispatch</th><th>Combine</th><th>本地访存</th><th>实现</th></tr></thead>
+      <tbody>
+        <tr><td>Comet</td><td>CE</td><td>LD/ST</td><td>LD/ST、TMA</td><td>CUTLASS</td></tr>
+        <tr><td>FlashMoE</td><td>LD/ST</td><td>LD/ST</td><td>LD/ST</td><td>cuBLASDx</td></tr>
+        <tr><td>UniEP</td><td>TMA</td><td>LD/ST</td><td>TMA</td><td>Triton</td></tr>
+        <tr><td>MegaMoE</td><td>TMA</td><td>LD/ST</td><td>TMA</td><td>CUDA C++</td></tr>
+        <tr><td>DeepEP-v1</td><td>LD/ST</td><td>LD/ST</td><td>TMA</td><td>CUDA C++</td></tr>
+        <tr><td>DeepEP-v2</td><td>TMA</td><td>TMA</td><td>表 1 空白</td><td>表 1 空白</td></tr>
+      </tbody>
+    </table>
+    <p>计算都走 Tensor Core。机制和实现会改变指令调度和资源效率，所以“粒度差不多”的 MegaMoE 和 UniEP 仍然会有速度差。这是后面必须加数据拟合项的原因（§2.2、§4.2.2）。</p>
+    <p>工作负载被定义成与硬件、策略无关的元组 <code>(H, I, E, k, S_Rin, D)</code>：隐藏维、MoE 中间维、专家总数、每 token 专家数、每 rank 输入 token 数、专家并行度。不均衡系数 <code>ρ = S_max_Ra / S_Ra</code>，ρ = 1 表示各 rank 收到的 token 一样多。核级实验把 ρ 固定成 2.0（表 6）。模型用最忙 rank 的平均专家负载近似瓶颈，<strong>不建模同一 rank 内专家之间的不均衡</strong>（§4.2.2）。</p>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 现有方案的缺口</h2>
+    <p>第 3 节把缺口收成三条观察。三条合在一起，才需要一个放在具体重叠实现之上的选择层。</p>
+    <div class="grid-3">
+      <div class="tile"><h4>没有通用最优</h4><p>先前工作默认存在一条普遍最快的策略，评测又只覆盖自己选的十几个到二十几个配置（表 3）。统一重测后，优势区域随形状、EP 度、token 数和硬件移动。</p></div>
+      <div class="tile"><h4>性能模型各说各话</h4><p>常见近似是 <code>max(T_comp, T_comm)</code>。加上不能重叠的修正项之后，修正仍绑在某一种策略上。没有共同公式，就无法在启动前给候选排序。</p></div>
+      <div class="tile"><h4>该适配的量太多，手调不了</h4><p>路由造成的依赖要到运行时才知道；token 落进目标缓冲要额外元数据和同步；重叠还会抢 SM、显存带宽和 L2。多流调度在生产里也不确定。</p></div>
+    </div>
+    <p>第三条引用了资源争用方面的工作，其中包含 NanoFlow。OverlapAdvisor 没有把 NanoFlow 放进候选，也没有和它对打。NanoFlow 在本文里只作为“重叠会抢 SM / 带宽 / L2”的旁证（§3，参考文献 41）。</p>
+    <p>因此作者明确不再写一个新的重叠实现。他们把“给定 MoE 形状、输入长度和 EP 度，该用哪条已有策略”写成优化问题（§4 开头）。相关工作表 10 把 DynaFlow 放在“策略集成”一格，并写明它没有预测型选择器。OverlapAdvisor 占的是旁边那一格：EP 重叠的性能模型、策略适配和粒度调参。这就是它相对 Comet 一类实现、也相对 DynaFlow 这种可编程调度宿主的位置。</p>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 机制：用粒度模型在启动时选策略</h2>
+    <p>系统分三块（图 3）。统一性能预测器（UPP）给每条策略估 MoE 时间。配置感知适配器（CSA）在启动时取预测最短的策略。策略发射器（SSL）通过现有启动参数把这个选择接到 SGLang 或 vLLM。选择在服务进程启动时完成，大约 6 μs，没有在线剖析，服务期间也不再切换（§4.1、§4.3、§6.3）。</p>
+    <div class="fig">
+      <svg viewBox="0 0 760 168" role="img" aria-label="OverlapAdvisor 位于服务引擎和重叠策略之间">
+        <rect x="16" y="36" width="150" height="88" rx="6" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="91" y="68" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">服务引擎</text>
+        <text x="91" y="90" text-anchor="middle" font-size="12" fill="#57534e">SGLang / vLLM</text>
+        <text x="91" y="108" text-anchor="middle" font-size="12" fill="#57534e">只换 MoE 后端</text>
+        <rect x="210" y="28" width="210" height="104" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="315" y="56" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">OverlapAdvisor</text>
+        <text x="315" y="78" text-anchor="middle" font-size="12" fill="#57534e">UPP 估每条策略的时间</text>
+        <text x="315" y="96" text-anchor="middle" font-size="12" fill="#57534e">CSA 在启动时取最小</text>
+        <text x="315" y="114" text-anchor="middle" font-size="12" fill="#57534e">约 6 μs，之后固定</text>
+        <rect x="464" y="28" width="276" height="104" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="602" y="52" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">策略库里的既有日程</text>
+        <text x="602" y="76" text-anchor="middle" font-size="12" fill="#57534e">Comet · FlashMoE · MegaMoE</text>
+        <text x="602" y="94" text-anchor="middle" font-size="12" fill="#57534e">UniEP · DeepEP · Torch</text>
+        <text x="602" y="114" text-anchor="middle" font-size="12" fill="#57534e">多 kernel 或单个 megakernel</text>
+        <path d="M166 80 H210" stroke="#1c1917" stroke-width="1.6" marker-end="url(#oa)"/>
+        <path d="M420 80 H464" stroke="#1c1917" stroke-width="1.6" marker-end="url(#oa)"/>
+        <defs><marker id="oa" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0 0 L6 3 L0 6 Z" fill="#1c1917"/></marker></defs>
+      </svg>
+      <p class="figcap">示意，不是原文图 1。选择层读部署配置，不改非 MoE 层。Comet、NanoFlow 一类工作若只提供“一种重叠日程”，就落在右侧；OverlapAdvisor 落在中间。</p>
+    </div>
+
+    <h3>5.1 两个阶段，外加不能重叠的杂项</h3>
+    <p>预测的整层时间是两段阶段时间再加上杂项（式 1）。杂项是访存型小核：SwiGLU / GELU、permute、unpermute。阶段时间落在两个极端之间。串行是 <code>T_comp + T_comm</code>。完全重叠是 <code>max(T_comp, T_comm)</code>。真实依赖卡在某个粒度上，所以用两个整数把阶段切开：<code>G_comp</code> 是计算被分成的轮数，<code>G_comm</code> 是通信被分成的轮数（§4.2.1）。</p>
+    <p>闭合形式是式 (2)：</p>
+    <p><code>T = max(T_comp, T_comm) + min(T_comp, T_comm) / min(G_comp, G_comm)</code></p>
+    <p>长的那一项决定主体，短的那一项只能藏起一部分，藏不掉的比例是较粗粒度的倒数。两边粒度都是 1 时，公式退回相加，对应 Torch / DeepEP。粒度很大时，第二项变小，接近完美重叠。图 4 画了八种组合：谁先开始、谁更长、两边粒度是否相同。式 (2) 用 <code>min(G_comp, G_comm)</code> 把“较粗的那一边限制流水深度”收成一个数。SM、L2 和带宽争用<strong>不写进这个式子</strong>，交给下一节的效率参数（§4.2.1）。</p>
+    <div class="fig">
+      <svg viewBox="0 0 760 196" role="img" aria-label="粒度决定叠不掉的尾巴">
+        <text x="16" y="28" font-size="13" font-family="Segoe UI, sans-serif">G = 1，串行</text>
+        <rect x="150" y="12" width="220" height="26" fill="#ffedd5" stroke="#c2410c"/>
+        <text x="260" y="30" text-anchor="middle" font-size="12">计算</text>
+        <rect x="370" y="12" width="160" height="26" fill="#ccfbf1" stroke="#0f766e"/>
+        <text x="450" y="30" text-anchor="middle" font-size="12">通信</text>
+        <text x="560" y="30" font-size="12" fill="#57534e">T = 两者相加</text>
+        <text x="16" y="84" font-size="13" font-family="Segoe UI, sans-serif">较粗，G = 2</text>
+        <rect x="150" y="62" width="380" height="26" fill="#ffedd5" stroke="#c2410c"/>
+        <text x="340" y="80" text-anchor="middle" font-size="12">计算（更长）</text>
+        <rect x="150" y="92" width="90" height="18" fill="#ccfbf1" stroke="#0f766e"/>
+        <rect x="250" y="92" width="90" height="18" fill="#ccfbf1" stroke="#0f766e"/>
+        <text x="560" y="80" font-size="12" fill="#57534e">尾巴 ≈ 通信 / 2</text>
+        <text x="16" y="150" font-size="13" font-family="Segoe UI, sans-serif">较细</text>
+        <rect x="150" y="128" width="380" height="26" fill="#ffedd5" stroke="#c2410c"/>
+        <rect x="150" y="158" width="46" height="16" fill="#ccfbf1" stroke="#0f766e"/>
+        <rect x="200" y="158" width="46" height="16" fill="#ccfbf1" stroke="#0f766e"/>
+        <rect x="250" y="158" width="46" height="16" fill="#ccfbf1" stroke="#0f766e"/>
+        <rect x="300" y="158" width="46" height="16" fill="#ccfbf1" stroke="#0f766e"/>
+        <text x="560" y="146" font-size="12" fill="#57534e">尾巴更短</text>
+        <text x="560" y="166" font-size="12" fill="#9a3412">每轮体积也更小</text>
+      </svg>
+      <p class="figcap">示意式 (2)。细切能缩短叠不掉的尾巴，但每轮数据变少，带宽效率会掉。第 6.5 节的 FlashMoE 就是切得过细的例子。谁更长会随中间维 I 切换：通信量是 O(S·H)，计算量是 O(S·H·I)（§4.2.1）。</p>
+    </div>
+    <p>式 (2) 在两种粒度互不整除时会偏。块边界对不齐，计算可能要多等一轮通信。实现里改成按轮推进（式 12）：每一轮计算开始之前，既要前一轮算完，也要这一轮需要的数据已经到达。GroupGEMM+Combine 把计算和通信的角色对调（§5.2）。</p>
+
+    <h3>5.2 粒度从每条策略的切分方式读出来</h3>
+    <p>表 4 不是又一组可学习参数。<code>G_comp</code> 和 <code>G_comm</code> 由该策略已经写死的调度推出。下面只保留和调度直接相关的结构，tile 数 <code>W1</code>、<code>W2</code> 和 SM 划分是策略自己的量（§5.1）。</p>
+    <table>
+      <thead><tr><th>策略</th><th>Dispatch 侧通信怎么数轮</th><th>Combine 侧通信怎么数轮</th></tr></thead>
+      <tbody>
+        <tr><td>Comet</td><td>环上 All-Gather，每步一个 peer 的完整分片，<code>G_comm = D − 1</code></td><td>沿输出维切成 <code>N_split</code> 轮</td></tr>
+        <tr><td>FlashMoE</td><td>每个 (peer, 本地专家) 一个传输任务，摊到通信专用 block 上</td><td>每个 block 算完一个 tile 就送回；留一个 block 给核内调度器，所以除数是 <code>N_SM − 1</code></td></tr>
+        <tr><td>MegaMoE</td><td>token 级任务，每个 SM 上用 warp 专门做通信，<code>G_comm = ⌈S_Rin·k / N_SM⌉</code></td><td>送回融进 GEMM epilogue，通信轮数等于计算轮数</td></tr>
+        <tr><td>UniEP</td><td>同样是 token 级任务，但通信占用专用 SM</td><td>由通信 SM 按已路由 token 送回</td></tr>
+        <tr><td>Torch / DeepEP</td><td>1</td><td>1</td></tr>
+      </tbody>
+    </table>
+    <p>计算轮数大致是最忙 rank 上的输出 tile 数除以参与计算的 SM 数，但 wave 数会高估能重叠的程度：一个 tile 要等该专家的 <code>B_M</code> 个 token 到齐才能算。Comet 各专家的 token 以同样速率到达，于是被最热专家的 <code>⌈ρ·S_E / B_M⌉</code> 卡住，<code>G_comp</code> 取这个上界和 wave 数的较小值。MegaMoE 和 UniEP 按专家累积 token，上界放宽到本地专家数乘同一项。FlashMoE 的 (peer, 专家) 任务没有这层额外门闩，计算轮数就是 wave 数（§5.1）。</p>
+    <p>这段是调度模型的核心：流水深度由<strong>数据依赖的颗粒</strong>决定，不由 kernel 个数决定。环的步数不随 token 变多而变深，所以 Comet 的通信粒度偏粗。FlashMoE 把 Combine 做到 tile 级，轮数可以过百，粒度偏细。选择器要比较的就是这两种日程，再加上串行。</p>
+
+    <h3>5.3 峰值用不满，所以每条策略单独拟合</h3>
+    <p>式 (2) 只描述依赖结构。真正的带宽和 GEMM 效率随数据量、平台和搬数方式变化，而且低于硬件峰值。小体积时启动开销占比大；体积变大后效率上升，饱和值仍可以低于峰值，还取决于 CE、TMA 还是 LD/ST（§4.2.2）。</p>
+    <p>通信和 HBM 共用一条封顶的幂律：效率是 <code>min(η_cap, (V / V_ref)^α)</code>。体积按<strong>每一轮</strong>去除，也就是 <code>V / G</code>。因此把 G 加大，重叠尾巴变短，同时每轮更小、效率更低。这是“越细越好”不成立的模型原因。通信体积分两种拓扑：环（Comet 的 Dispatch、Torch）按 <code>(D − 1)·S_Rin·H·β</code>；点对点（Comet 的 Combine，以及 FlashMoE、MegaMoE、UniEP、DeepEP）按最忙 rank 的接收量。GroupGEMM 走 roofline：token 多、权重复用高就偏向算力，token 少就偏向访存。算力侧拟合一个 <code>η_gemm</code>；访存侧再用同一条幂律。token 维不是 <code>B_M</code> 的整数倍时，用 padding 膨胀系数把浪费的计算算进去。</p>
+    <p>这些参数不能从规格书读出。每个 ⟨策略, 平台⟩ 对 Dispatch、permute、GroupGEMM、激活等核分别拟合，目标是最小化 MAPE。式子里有 min、max 和向上取整，不可导，所以用差分进化，不用梯度法。物理范围把 α 和 <code>η_gemm</code> 限制在 (0, 1)。一条策略大约 17–23 个可解释参数（表 7）。DeepEP-v1 的低延迟模式和普通模式分开拟合，选择器仍把它们当成一条策略：<code>S ≤ 256</code> 走低延迟，否则走普通模式（表 6 脚注）。</p>
+
+    <h3>5.4 启动时选一次，预填充和解码可以不同</h3>
+    <p>预填充和解码的每核 token 数落在效率曲线的不同位置，最优后端可以不同。解码的每核 token 数等于该 rank 上并发请求数，因为每步每请求一个 token。预填充的每核 token 数由 chunked-prefill 预算决定。论文的例子：32 个解码请求给出 <code>S_dec = 32</code>，满的 4096 token chunk 给出 <code>S_pre = 4096</code>（§4.3）。</p>
+    <p>每个阶段在本平台可用集合里取预测时间最小的策略（式 10）。输入在服务期间不变，所以只算一次。论文把这条路和三种替代比较：固定策略会踩空；每次启动把候选都剖析一遍，成本在集群上；运行时切换要付评估、切换和预热。式 (10) 对每条候选只做几百次算术，大约 6 μs。</p>
+    <div class="grid-2">
+      <div class="tile"><h4>PD 分离</h4><p>预填充和解码在两组 GPU 上，EP 度可以是 <code>D_p</code> 和 <code>D_d</code>。两边独立套式 (10)。因此允许预填充用 DeepEP、解码用 MegaMoE 这种异构组合。固定后端的系统做不到。</p></div>
+      <div class="tile"><h4>混部，共用一个后端</h4><p>权重是调用次数。L 层 MoE、每 rank B 个请求、输入长度 ISL、输出长度 OSL 时，预填充调用次数是 <code>L·B·ISL / S_pre</code>，解码是 <code>L·OSL</code>（式 11）。最小化的是加权后的 MoE 时间，不是整步端到端时间。</p></div>
+    </div>
+    <div class="callout navy">目标函数里没有注意力、KV 传输和采样。所以核级排序变好，端到端吞吐不一定同比例变好。第 7 节的 1.16× 和 1.78% 不能当成同一个倍数。</div>
+
+    <h3>5.5 同一模型用来诊断粒度，而不是只做排序</h3>
+    <p>效率参数固定之后，把原生粒度乘上 λ，<code>G(λ) = max(1, λ·G_native)</code>，找让预测时间最小的 λ。λ &gt; 1 表示原生切分太粗，λ &lt; 1 表示太细。这是调度旋钮，不是新的通信算法。诊断结果和据此改代码的测量放在第 7.5 节。</p>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 实验怎么做的</h2>
+    <h3>平台</h3>
+    <p>四款 NVIDIA GPU，覆盖 Ampere、Hopper、Blackwell。表 5 的峰值如下。GB200 的 EP 度只测了 2 和 4，另外三款是 2、4、8。端到端没有用这张表里的 A100、H800 和 GB200，只用了一台 NVLink 全连接的 8×H20。</p>
+    <table>
+      <thead><tr><th>平台</th><th>BF16 / FP8（TFLOP/s）</th><th>HBM（GB/s）</th><th>NVLink（GB/s）</th><th>SM 数</th><th>EP 度</th></tr></thead>
+      <tbody>
+        <tr><td>A100</td><td>312 / —</td><td>2039</td><td>600</td><td>108</td><td>2 / 4 / 8</td></tr>
+        <tr><td>H20</td><td>148 / 296</td><td>4022</td><td>900</td><td>78</td><td>2 / 4 / 8</td></tr>
+        <tr><td>H800</td><td>989 / 1979</td><td>3350</td><td>400</td><td>132</td><td>2 / 4 / 8</td></tr>
+        <tr><td>GB200</td><td>2500 / 5000</td><td>8000</td><td>1800</td><td>152</td><td>2 / 4</td></tr>
+      </tbody>
+    </table>
+    <p>H800 这行的 NVLink 是 400 GB/s，低于同表的 H20（900 GB/s）。选择结果绑在这套规格上。把 H800 上拟合的参数挪到更高 NVLink 的 Hopper，论文没有给证据。</p>
+
+    <h3>核级配置</h3>
+    <p>形状来自 2026-05-01 时 Hugging Face 上下载量至少 3000 的 MoE checkpoint，对 <code>(H, I, E, k)</code> 去重，得到 103 种。范围是 H ∈ [1024, 8192]，I ∈ [256, 5120]，E ∈ [8, 512]，k ∈ [2, 12]，覆盖 DeepSeek-V3/V4、Qwen3、GLM-4.x/5、Kimi-K2、Mixtral、gpt-oss、Phi-3 七个家族（§6.1.2）。论文称它们为 production shapes。下载量门槛不等于某家线上的流量分布。</p>
+    <p>每种形状测 <code>S_Rin ∈ {32, 64, 128, 256, 512, 1K, 2K, 4K, 8K, 16K}</code>。摘要和引言写成从解码到 16K token 的 chunked prefill；§6.1.2 的句子写成覆盖到 8K token 的 chunked prefill，集合本身包含 16K。103 × 10 = 1030 个形状×长度配置。再乘 20 个策略–硬件对，共 20,600 个组合，其中 13,734 个（66.7%）能测。其余撞上实现约束，例如 E、k 或 <code>B_M</code> 的整除条件。测不了的配置不记入该策略的失败。</p>
+    <p>精度和 MLP 结构拆成两组，不能混着比（表 6）。两组的路由都不均匀，ρ 都固定为 2.0。计时默认 CUDA Graph；Comet 和 DeepEP-v1 的普通模式用 CUDA Event。正确性相对两条串行参照：Group I 对 Torch，Group II 对 DeepEP。相对 ℓ2 误差，BF16 低于 10<sup>−2</sup>，FP8 低于 5×10<sup>−2</sup>。</p>
+    <table>
+      <thead><tr><th></th><th>Group I</th><th>Group II</th></tr></thead>
+      <tbody>
+        <tr><td>精度 / MLP</td><td>BF16，标准 MLP，GELU</td><td>FP8，门控 MLP，SwiGLU</td></tr>
+        <tr><td>A100</td><td>Comet、FlashMoE、Torch</td><td>不测</td></tr>
+        <tr><td>H20、H800</td><td>再加 DeepEP-v1</td><td>MegaMoE、UniEP、DeepEP-v1</td></tr>
+        <tr><td>GB200</td><td>不测</td><td>MegaMoE、UniEP、DeepEP-v2</td></tr>
+      </tbody>
+    </table>
+    <p>脚注说明两处移植：Hopper 上的 MegaMoE 沿用 SM90 megakernel 设计，Blackwell 上的 UniEP 从 Hopper 移植，两者保留原来的重叠结构。它们不是原论文在该架构上的官方二进制。</p>
+
+    <h3>拟合协议</h3>
+    <p>每个策略–硬件对随机抽 20% 实测样本拟合，平均 137 个样本，其余 80% 做测试。五个种子同时控制划分和差分进化的初始化。参数远少于样本，这是作者控制过拟合的理由。外推实验另做：只用四档最短 token（<code>S_Rin ≤ 256</code>，占配置的 40%）训练，在六档更长 token（<code>≥ 512</code>）上测试（§6.4.2）。</p>
+
+    <h3>端到端</h3>
+    <p>只评 Group II，一台 8×H20。SGLang v0.5.15-post1，vLLM 0.28.0，CUDA 13.0（nvcc 12.8），PyTorch 2.13.0，NCCL 2.30.7。两边都是 DP attention 等于 EP 度、TP = 1。SGLang 用 FlashInfer、Mooncake 的 PD KV 传输和 PD 路由器，回放 Mooncake 生产轨迹。vLLM 用 FlashAttention-3 / FA-MLA、走 NVLink 的 NIXL，回放 ShareGPT V3。三个后端只替换 MoE 层，用启动参数或环境变量选择，例如 SGLang 的 <code>--moe-a2a-backend</code>、vLLM 的 <code>--all2all-backend</code>。</p>
+    <p>每个场景新起一个服务进程。重叠 / 异步调度、前缀缓存、共享专家融合都关掉；解码 CUDA Graph 打开；每 rank 预填充预算 8192 token；每卡显存预算 80%。BF16 权重在加载时量化成 block-FP8；Qwen3-235B-A22B-FP8 用原生 block-FP8。总并发是 32D 个请求（每 rank 32 个）。每个场景一次热身，报告三次运行的中位数。</p>
+    <table>
+      <thead><tr><th>编号</th><th>模型</th><th>H / I / E / k</th><th>部署</th></tr></thead>
+      <tbody>
+        <tr><td>E2E-1</td><td>Qwen3-30B-A3B</td><td>2048 / 768 / 128 / 8</td><td>PD 2+2</td></tr>
+        <tr><td>E2E-2</td><td>GLM-4.7-Flash</td><td>2048 / 1536 / 64 / 4</td><td>PD 2+2</td></tr>
+        <tr><td>E2E-3</td><td>Qwen3-Next-80B</td><td>2048 / 512 / 512 / 10</td><td>PD 4+4</td></tr>
+        <tr><td>E2E-4、E2E-5</td><td>Qwen3-235B-A22B-FP8</td><td>4096 / 1536 / 128 / 8</td><td>8 卡混部；两条轨迹子集，分别偏预填充和偏解码</td></tr>
+      </tbody>
+    </table>
+    <p>摘要写四个模型、30B–235B。表 8 就是这四个名字。GLM-4.7-Flash 的总参数量正文没有单列。图 2 把与 E2E-3 相同的形状写成 Qwen3-Next-80B-A3B。基线在端到端只有 MegaMoE、UniEP、DeepEP，并且 PD 分离时预填充和解码用同一个固定后端。OverlapAdvisor 允许两边不同。</p>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 结果怎么读</h2>
+    <h3>7.1 没有一条策略覆盖一个平台的全部配置</h3>
+    <p>图 5 是堆叠的胜出占比，每个平台加总为 100%。下面只列图上印出来的数字。未标注的薄层不估算。</p>
+    <table>
+      <thead><tr><th>平台</th><th>图上标出的胜出占比</th></tr></thead>
+      <tbody>
+        <tr><td>A100-I</td><td>Torch 14.4%，Comet 37.2%，FlashMoE 48.4%（三者之和 100%）</td></tr>
+        <tr><td>H20-I</td><td>Comet 32.1%，DeepEP 62.7%</td></tr>
+        <tr><td>H800-I</td><td>Comet 25.9%，DeepEP 70.8%</td></tr>
+        <tr><td>H20-II</td><td>MegaMoE 68.6%，UniEP 29.1%</td></tr>
+        <tr><td>H800-II</td><td>MegaMoE 52.4%，UniEP 38.4%，DeepEP 9.2%（三者之和 100%）</td></tr>
+        <tr><td>GB200-II</td><td>MegaMoE 80.6%，DeepEP 14.4%</td></tr>
+      </tbody>
+    </table>
+    <p>80.6% 是这张图里最高的单策略占比，也是摘要“没有任何策略能主导超过 80.6% 的配置”的那个数。Group I 的 H20 和 H800 上，胜出最多的是串行的 DeepEP，不是重叠核。候选集合里必须留着不重叠的实现。</p>
+    <p>胜出次数多，也不等于适合当唯一默认。A100-I 上 FlashMoE 占 48.4%，图 6 里 OverlapAdvisor 相对它的平均加速仍是 1.94×。它赢的配置上选择器也会选它、加速接近 1；平均还能到 1.94×，说明它没赢的配置慢得更多。GB200-II 上 MegaMoE 占 80.6%，相对它的平均加速只剩 1.02×。胜率和“固定使用的平均损失”是两件事情。</p>
+
+    <h3>7.2 核级加速：先看最强固定策略，再看弱基线</h3>
+    <p>§6.2.1 先给出相对各平台最强固定策略的加速：Group I 的 A100 上相对 Comet 为 1.59×；H20 和 H800 上相对 DeepEP-v1 为 1.15× 和 1.14×；三块 Group II 平台上相对 MegaMoE 为 1.02×–1.03×。两组放在一起，平均 1.16×，峰值 1.59×。2%–3% 的 Group II 平均增益，是因为大量配置上 MegaMoE 已经最快，选择没有空间。</p>
+    <p>即便如此，MegaMoE 并非处处够好。OverlapAdvisor 比它快超过 5% 的测试配置占：Group II-H20 为 107/773（13.84%），H800 为 184/772（23.83%），GB200 为 55/504（10.91%）（图 7 的文字说明）。引言里“即便在 MegaMoE 常常最优的地方，仍有至多 23.83% 的配置超过 5%”指的就是 H800 这一格。</p>
+    <p>图 6 的柱顶还标了相对每条基线的平均加速。柱上有五个种子的误差线，正文没有给出每根误差线的数值，下表只记柱顶数字。顺序与图例一致。</p>
+    <table>
+      <thead><tr><th>组别 / 平台</th><th>相对各固定策略的平均核级加速（图 6）</th></tr></thead>
+      <tbody>
+        <tr><td>I / A100</td><td>Torch 2.21×，Comet 1.59×，FlashMoE 1.94×</td></tr>
+        <tr><td>I / H20</td><td>Torch 3.90×，Comet 1.77×，FlashMoE 5.62×，DeepEP-v1 1.15×</td></tr>
+        <tr><td>I / H800</td><td>Torch 6.32×，Comet 2.03×，FlashMoE 7.15×，DeepEP-v1 1.14×</td></tr>
+        <tr><td>II / H20</td><td>MegaMoE 1.02×，UniEP 1.08×，DeepEP-v1 1.86×</td></tr>
+        <tr><td>II / H800</td><td>MegaMoE 1.03×，UniEP 1.06×，DeepEP-v1 1.89×</td></tr>
+        <tr><td>II / GB200</td><td>MegaMoE 1.02×，UniEP 1.66×，DeepEP-v2 1.55×</td></tr>
+      </tbody>
+    </table>
+    <div class="callout warn">正文写“在 Group I-H800 上相对 FlashMoE 达到 5.62×”，引言写“相对基线最高 5.62×”。图 6 的 5.62× 标在 Group I-H20 的 FlashMoE 柱上；H800 的 FlashMoE 柱是 7.15×，同图 Torch 柱还有 6.32×。两处正文和柱标对不上。本笔记的表按柱标抄，不把 5.62× 改记到 H800。</div>
+    <p>图 7 是相对最快实测核的后悔值 CDF。正文没有给出分位点，只说明 OverlapAdvisor 的曲线更靠近左上，以及上面那三组成超过 5% 的比例。不从曲线上读百分比。</p>
+
+    <h3>7.3 端到端吞吐增益小一个数量级</h3>
+    <p>五个部署、两个引擎上（图 8），相对 MegaMoE、UniEP、DeepEP 的平均吞吐提升是 1.78%、4.57%、9.97%，最大是 9.28%、9.95%、31.72%（§6.2.2）。图 8 的柱没有逐项标数。SGLang 子图的纵轴从 −5% 画起，说明存在非正的格子，但哪个格子、差多少，正文没写，这里不估。</p>
+    <p>31.72% 出现在相对 DeepEP 的最大项。DeepEP 在 Group II 的核级对比里本来就常常不是最快（图 6 里相对它有 1.55×–1.89×）。相对已经很强的 MegaMoE，端到端平均只有 1.78%，最大 9.28%。这和核级 1.02×–1.03× 是同一方向：选择器的端到端价值集中在 MegaMoE 不合适的那些部署，而不是全面改写吞吐。</p>
+    <p>还有三个实验条件会把端到端读小或读偏。目标函数只优化 MoE 时间。服务端关掉了前缀缓存、异步调度和共享专家融合，对照的是“换 MoE 后端”，不是满优化栈。每个格子只有三次重复的中位数。平台只有 8×H20。</p>
+
+    <h3>7.4 预测误差和选对的比例</h3>
+    <p>图 9 的柱顶是各策略–平台的 MAPE，范围 3.3%–15.9%，中位数 9.9%（§6.4.1）。最小的 3.3% 是 Group I、H800 上 DeepEP-v1 低延迟模式；最大的 15.9% 是 Group II、H800 上同一模式。随机划分上，各对的平均 MAPE 是 9.76%，XGBoost 13.23%，MLP 13.30%（表 9）。XGBoost 和 MLP 的输入是配置、硬件规格，以及派生量通信体积、访存体积和 GEMM 计算量；它们不用本文的粒度公式和效率函数（§6.4.2）。</p>
+    <table>
+      <thead><tr><th>平台</th><th>Group I MAPE（图 9）</th><th>Group II MAPE（图 9）</th></tr></thead>
+      <tbody>
+        <tr><td>A100</td><td>Torch 4.2%，Comet 10.5%，FlashMoE 11.3%</td><td>—</td></tr>
+        <tr><td>H20</td><td>Torch 5.6%，Comet 6.9%，FlashMoE 12.7%，DeepEP-v1 普通 14.0%，低延迟 8.1%</td><td>MegaMoE 11.3%，UniEP 10.7%，普通 7.1%，低延迟 15.3%</td></tr>
+        <tr><td>H800</td><td>Torch 5.7%，Comet 12.6%，FlashMoE 12.1%，普通 14.5%，低延迟 3.3%</td><td>MegaMoE 9.2%，UniEP 9.0%，普通 8.9%，低延迟 15.9%</td></tr>
+        <tr><td>GB200</td><td>—</td><td>MegaMoE 7.7%，UniEP 12.8%，DeepEP-v2 9.2%</td></tr>
+      </tbody>
+    </table>
+    <p>把式 (2) 换成“总是串行”或“总是完美重叠”，效率仍照常拟合。随机划分上三者差不多：9.76%、9.99%、9.89%，粒度模型只好最多 0.23 个百分点。效率若锁死在 0.80，差距就拉开：粒度模型 55.68%，串行 62.95%，完美重叠 59.08%。外推划分上差距又回来：30.97% 对 39.31% 和 35.45%，最多好 8.34 个百分点（表 9）。</p>
+    <div class="callout">拟合把随机划分上的 MAPE 从 55.68% 收到 9.76%，结构项在这个划分里几乎被效率曲线补掉。一旦训练 token 短、测试 token 长，补出来的曲线漂到 30.97%。粒度公式的用处主要在外推，不在把已经见过的长度再抠零点几个百分点。</div>
+    <p>训练比例从 5% 增到 20%，MAPE 从 13.36% 降到 9.76%，选择准确率从 83.52% 升到 88.43%，之后变平（图 10）。20% 时每个种子大约 2.75K 个硬件–策略样本，8 核 Xeon 2.50 GHz 上 13 分钟。加到 40% 要 5.50K 个样本，收益变小。作者用拐点选了 20%。</p>
+    <p>top-1 按平台（图 11，方括号是五个种子的最小–最大）：Group I 的 A100 / H20 / H800 为 89.2% [88.6, 89.9]、85.4% [83.6, 88.3]、89.9% [86.0, 92.9]；Group II 的 H20 / H800 / GB200 为 89.2% [85.8, 93.5]、85.3% [82.5, 88.1]、91.6% [89.4, 93.7]。平均 88.43%。引言里的 85.3%–91.6% 是这六个平台均值的范围，不是种子极值。准确率下降的地方，是领先的两条策略几乎一样快：Group II 小 token 上的 MegaMoE 与 UniEP，以及 GB200 大 token 上的 MegaMoE 与 DeepEP-v2。论文认为这时选到第二名惩罚小，但没有单独给出“选错时的后悔值”数字（§6.4.4）。</p>
+
+    <h3>7.5 粒度诊断：一边要切细，一边要切粗</h3>
+    <p>固定效率参数后扫描 λ，得到三档（§6.5，图 12 的分布；下面的中位数在正文里）：</p>
+    <ul>
+      <li><strong>太粗。</strong> Torch 和 DeepEP-v1 没有原生重叠，λ 的中位数是 6.58 和 5.30，预测改进的中位数是 1.123× 和 1.149×。Comet 能重叠，但两段通信被环的 <code>D − 1</code> 步和 <code>N_split</code> 轮封住，流水深度不随负载变深。λ 中位数 3.67，预测空间只有 1.036×。</li>
+      <li><strong>太细。</strong> 只有 FlashMoE 的 λ 中位数小于 1，是 0.57，预测把粒度变粗的中位加速是 1.047×。</li>
+      <li><strong>粒度已经不是瓶颈。</strong> MegaMoE 和 UniEP 的 λ 中位数是 1.35 和 1.41，预测空间只有 1.017× 和 1.015×。GB200-II 上，配置 <code>(S_Rin, H, I, E, k, D) = (8K, 2048, 512, 512, 10, 4)</code> 时，MegaMoE 用 2.328 ms，DeepEP-v2 用 1.862 ms。MegaMoE 更细，但 GEMM、HBM、NVLink 有效效率是 (0.576, 0.701, 0.598)，DeepEP-v2 是 (0.763, 0.790, 0.804)。只拧粒度补不上这截效率差。</li>
+    </ul>
+    <p>作者按诊断改了两处实现，并给了实测。</p>
+    <p><strong>把 DeepEP-v1 的 Dispatch 切细。</strong> token 分成 g 组，g 在 2 到 8 之间随 token 数变化：512 token 用 2，16K 用 8。一组到齐就可以开始该组的 GroupGEMM，不必等完全部 Dispatch。第一阶段的两种粒度从 1 变成 g。图 12(c) 的实测中位加速 1.099×，<code>S_Rin = 16K</code> 时 1.158×，594 个配置里 511 个变快。摘要把这个中位数写成 1.10×。正文没有说明 594 的取样口径，只给出这个分数。λ 扫描的预测改进中位数是 1.149×，和这次分组改动同向，但不是对这次补丁的单独预测。</p>
+    <p><strong>把 FlashMoE 的 Combine 切粗。</strong> 例子取 H800-I、<code>(4096, 4096, 2048, 128, 8, 8)</code>、ρ = 2、<code>B_M = B_N = 128</code>。132 个 SM 留 1 个给核内调度器，剩下 131 个拆成 98 个计算 block 和 33 个通信 block。于是第一阶段 <code>G_comp = ⌈W1 / 98⌉ = 84</code>，<code>G_comm = ⌈D·E_L / 33⌉ = 4</code>。第二阶段每个 block 算完就送一个 tile，<code>G_comp = G_comm = ⌈W2 / 131⌉ = 126</code>。改动只动第二阶段通信：同一行块的 <code>⌈H / B_N⌉ = 32</code> 个 tile 共用一个信号。Combine 载荷增大 32 倍，信号减少 32 倍，<code>G_comm</code> 从 126 降到 4。式 (2) 的重叠除数也从 126 降到 4，重叠变差，通信效率变好；模型用来判断哪头更大。8×H800 上 1030 个实测配置的中位加速是 1.217×，910 个变快（图 12(d)）。摘要写成 1.22×。预测的变粗收益中位数只有 1.047×。方向对了，幅度没有对齐。诊断可以指出该往哪边拧，不能当成收益已经算准。</p>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 开销与局限</h2>
+    <h3>开销</h3>
+    <ul>
+      <li>拟合是一次性的。§6.3 写每个种子、全部策略和平台大约 13 分钟，机器是 8 vCPU 的 Intel Xeon（2.50 GHz、16 GB）。§6.1.3 写 90 个拟合实例大约 13 分钟。五个种子的合计时间正文没有给。</li>
+      <li>启动时选择大约 6 μs，不剖析、不预热。24 个模型的代码和参数大约 26 KB（§6.3）。服务期间后端固定。</li>
+      <li>接入是加性改动。SGLang 大约 0.7k 行、11 个文件，相对约 600k 行 Python 是 0.1% 量级；vLLM 大约 0.4k 行、3 个文件，相对约 320k 行也是 0.1% 量级（§4.4）。分项：每引擎构建与启动约 0.03k 行；SGLang 加载时权重布局转换约 0.15k 行，vLLM 在线 block-FP8 约 0.05k 行；运行路径 SGLang 约 0.5k 行、vLLM 约 0.35k 行。同一缓冲和权重约定下，再加一条策略通常只要几十行 kernel 调用。</li>
+    </ul>
+    <h3>局限</h3>
+    <ul>
+      <li><strong>选择在启动时冻住。</strong> 混部权重用的是启动时假定的 ISL、OSL 和并发度。请求混合在服务中途变了，模型不会重选。论文把“运行时切换的预热成本”当成要避开的东西，于是也放弃了按步改策略。</li>
+      <li><strong>外推误差比标题里的 MAPE 大。</strong> 3.3%–15.9% 是 token 长度在训练集里出现过的随机划分。只拟合 ≤256、测试 ≥512 时，MAPE 是 30.97%（表 9）。</li>
+      <li><strong>争用没有结构化。</strong> SM、L2、带宽争用和多流的非确定性都折进效率参数。未来工作写明要单独建 SM 和 warp 级争用，并希望不再按平台各拟合一套（§8）。</li>
+      <li><strong>核级不均衡是常数 ρ = 2.0。</strong> 模型可以吃 ρ，实验没有扫 ρ，也不使用真实路由器轨迹。rank 内专家不均衡被明确忽略（§4.2.2、表 6）。端到端轨迹是 Mooncake 和 ShareGPT，和核级的固定 ρ 不是同一分布。</li>
+      <li><strong>三分之一组合测不了。</strong> 20,600 里只有 66.7% 可测。可行性是实现约束。选择器只能在该平台真正编得过的策略里挑。</li>
+      <li><strong>端到端样本窄。</strong> 一台 8×H20、三个 Group II 后端、五个部署、每格三次重复。A100、H800、GB200 只有核级。GB200 的 EP 度没有 8。</li>
+      <li><strong>计时路径不统一。</strong> Comet 和 DeepEP-v1 普通模式用 CUDA Event，其余用 CUDA Graph。论文没有量化这会不会改变排名。</li>
+      <li><strong>两处跨架构移植。</strong> Hopper 上的 MegaMoE、Blackwell 上的 UniEP 是移植，保留重叠结构，不保证等于上游在该芯片上的实现。</li>
+      <li><strong>相对最强基线的平均空间不大。</strong> Group II 上 1.02×–1.03×。把摘要读成“换上就能快 1.16 倍、端到端快三成”，会把弱基线和最大格子当成典型值。</li>
+      <li><strong>单机。</strong> 未来工作的第一句就是扩展到多机。跨节点的集合、拓扑和启动开销都不在当前模型里。</li>
+      <li><strong>正文与图 6 有一处数字对不上。</strong> 见第 7.2 节。引用“最高 5.62×”之前要先看柱标。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s9">
+    <h2>9. 落地可行性</h2>
+    <p>对 GPU / AI 芯片的软件栈，这篇的可迁移部分是调度策略，不是某一条 CUTLASS 或 cuBLASDx 内核。它回答的问题是：多种合法的计算–通信日程已经存在时，谁在启动前决定用哪一种。</p>
+    <h3>放在哪一层</h3>
+    <p>图 1 把 OverlapAdvisor 画在服务引擎和 MoE 策略内核之间。实现也是这样：非 MoE 层不动，只在 SGLang / vLLM 已有的 All-to-All 后端开关上填选择结果（§4.4）。它不生成集合通信库，不替换 NCCL，也不做通用编译器。DeepEP 在实验里是一条候选后端（通信用 DeepEP，计算用 DeepGEMM），被拿来和重叠核比时间，笔记不展开这个通信库的实现。</p>
+    <p>和仓库里两篇相邻笔记的分工如下。数字只引用本篇；那两篇自己的加速比不搬过来。</p>
+    <table>
+      <thead><tr><th>工作</th><th>调度决定什么</th><th>和 OverlapAdvisor 的关系</th></tr></thead>
+      <tbody>
+        <tr><td>OverlapAdvisor</td><td>启动时在多条 EP 日程里选一条；也可指出该把粒度调粗还是调细</td><td>本篇。候选包含 Comet、FlashMoE、MegaMoE、UniEP、DeepEP、Torch</td></tr>
+        <tr><td><a href="DynaFlow_论文分析.html">DynaFlow</a></td><td>主机侧 Python 按迭代决定子图怎么拆批、重叠、是否换成融合核</td><td>本篇表 10 把它列为策略集成，并写明没有预测型选择器。它可以装下 Comet 这种核，但不预测该装哪一个</td></tr>
+        <tr><td><a href="../llm inference/TokenWeave_论文分析.html">TokenWeave</a></td><td>张量并行 AllReduce 与 RMSNorm 的融合，以及按 wave 的两路切分；token 太少就只融合</td><td>对象是 TP 的 AllReduce，不是 EP 的 All-to-All。它在一条策略内部按 token 数改切分；本篇在多条 EP 策略之间做一次选择</td></tr>
+        <tr><td>Comet、NanoFlow</td><td>Comet 是一条细粒度 EP 重叠实现。NanoFlow 是服务栈里的微批拆分重叠</td><td>本篇把 Comet 放进候选并实测。NanoFlow 只在 §3 作为资源争用的引用出现，没有进入候选，也没有对打。把本篇理解成“这些日程之上的选择层”时，NanoFlow 仍是一种日程，不是本篇测过的后端</td></tr>
+      </tbody>
+    </table>
+    <h3>值得借走的三件事</h3>
+    <div class="grid-3">
+      <div class="tile"><h4>用依赖粒度，而不是用 kernel 个数</h4><p>式 (2) 把串行、部分重叠和接近完全重叠收成同一个式子。阶段可以跨 kernel，也可以挤在一个 megakernel 里。换芯片时，先问数据要到多细才能让下游开工，再问这个粒度每轮还剩多少字节。</p></div>
+      <div class="tile"><h4>效率按轮次体积拟合，而且必须分策略</h4><p>峰值带宽和峰值算力不够用。MegaMoE 与 UniEP 的粒度接近，仍要靠拟合分开。参数只有二十个上下，用差分进化而不是再训一个黑盒。外推实验说明：结构不对时，拟合能在见过的长度上把误差补平，一离开就露馅。</p></div>
+      <div class="tile"><h4>启动时选择，加上一个粒度诊断</h4><p>部署不变量（形状、EP 度、chunk 预算、解码并发）足够决定一次排序，6 μs、26 KB。同一模型还能指出 DeepEP 该切细、FlashMoE 该切粗。细不总是赢，这是可以直接写进调度策略的结论。</p></div>
+    </div>
+    <h3>接到现有栈时的顺序</h3>
+    <p>比较现实的接法是：在单机 NVLink 的 MoE 服务里，把 Comet、DeepEP、MegaMoE、UniEP 这类已经能编过的后端留在一个开关后面，用本平台重新拟合的 UPP 在启动时填这个开关。PD 分离时允许预填充和解码不同；混部时用式 (11) 的调用次数做权重，权重里的 ISL、OSL 要用这条服务真实的长度分布，而不是论文里的 ShareGPT。H800 表内 NVLink 只有 400 GB/s，换互联或换 SM 数就要重拟合，不能沿用论文参数。</p>
+    <p>先不要做的也明确。不要在多机上套这套公式，论文把多机列为未来工作。不要在服务中途按请求改后端，当前设计没有切换成本的测量。不要用标题里的 1.16× 或 31.7% 做容量规划：前者相对最强固定策略、且 Group II 只有约 2%–3%，后者是相对 DeepEP 的最大格子。FlashMoE 那次切粗，预测中位 1.047×、实测中位 1.217×，说明诊断适合当搜索方向，不适合当承诺的收益。</p>
+    <p>正文没有给出官方代码仓库。复现要自己接 SGLang 0.5.15-post1 / vLLM 0.28.0 上的后端开关，并准备四款 GPU 上的核级样本。Hopper 上的 MegaMoE 和 Blackwell 上的 UniEP 还依赖论文脚注里的移植，不是开箱即用的上游包。</p>
+    <div class="callout teal">软件栈上可以单独立项的是“EP 重叠策略的启动时选择”，而不是再融合一个 MoE megakernel。选择器的输入应是形状、EP 度、阶段 token 数和本机实测效率；输出是一个后端名字，外加可选的粒度乘数。Comet、TokenWeave、NanoFlow 继续提供日程。OverlapAdvisor 提供的是：这些日程不会有一条覆盖 103 种形状和四款 GPU，所以默认值本身要被模型替换。</div>
+  </section>
+
+  <section class="card" id="s10">
+    <h2>10. 数字速查</h2>
+    <table>
+      <thead><tr><th>项目</th><th>数字</th><th>对照与出处</th></tr></thead>
+      <tbody>
+        <tr><td>单策略最高胜出占比</td><td>80.6%</td><td>MegaMoE，GB200-II，图 5。摘要据此写没有任何策略超过 80.6%</td></tr>
+        <tr><td>其他标出的胜出占比</td><td>见第 7.1 节表</td><td>图 5。未标的薄层不补</td></tr>
+        <tr><td>核级，相对最强固定策略</td><td>平均 1.16×，最高 1.59×</td><td>1.59× 是 Group I-A100 相对 Comet；Group II 相对 MegaMoE 为 1.02×–1.03×。§6.2.1</td></tr>
+        <tr><td>图 6 柱顶</td><td>例如 I-H800：Torch 6.32×、Comet 2.03×、FlashMoE 7.15×、DeepEP-v1 1.14×</td><td>全表见第 7.2 节。正文“H800 上 FlashMoE 5.62×”与柱标不一致；5.62× 标在 I-H20 的 FlashMoE</td></tr>
+        <tr><td>比 MegaMoE 快超过 5%</td><td>13.84% / 23.83% / 10.91%</td><td>107/773、184/772、55/504，Group II 的 H20、H800、GB200。§6.2.1</td></tr>
+        <tr><td>端到端吞吐</td><td>平均 +1.78% / +4.57% / +9.97%；最大 +9.28% / +9.95% / +31.72%</td><td>相对 MegaMoE、UniEP、DeepEP，五个部署 × SGLang 与 vLLM。§6.2.2。摘要 31.7% 即 31.72%</td></tr>
+        <tr><td>预测 MAPE</td><td>3.3%–15.9%，中位 9.9%；随机划分平均 9.76%</td><td>图 9、表 9。外推划分 30.97%，对照 XGBoost 53.85%、MLP 49.90%</td></tr>
+        <tr><td>结构消融</td><td>固定效率 0.80 时 55.68% / 62.95% / 59.08%</td><td>粒度模型 / 串行 / 完美重叠。拟合后随机划分只差最多 0.23 个百分点；外推差最多 8.34 个百分点。表 9</td></tr>
+        <tr><td>top-1</td><td>平均 88.43%，平台均值 85.3%–91.6%</td><td>图 11。种子极值更宽，H800-II 低到 82.5%，H20-II 高到 93.5%</td></tr>
+        <tr><td>训练比例</td><td>5% → 20%：MAPE 13.36% → 9.76%，准确率 83.52% → 88.43%</td><td>图 10。20% 约 2.75K 样本、13 分钟</td></tr>
+        <tr><td>DeepEP-v1 切细</td><td>中位 1.099×；16K 为 1.158×；511/594 变快</td><td>g = 2（512 token）到 8（16K）。预测空间中位 1.149×。§6.5。摘要写 1.10×</td></tr>
+        <tr><td>FlashMoE 切粗</td><td>中位 1.217×；910/1030 变快</td><td>8×H800。预测变粗的中位只有 1.047×，λ 中位 0.57。§6.5。摘要写 1.22×</td></tr>
+        <tr><td>粒度已不是瓶颈的例子</td><td>MegaMoE 2.328 ms，DeepEP-v2 1.862 ms</td><td>GB200-II，(8K, 2048, 512, 512, 10, 4)。效率 (0.576, 0.701, 0.598) 对 (0.763, 0.790, 0.804)。§6.5</td></tr>
+        <tr><td>选择开销</td><td>约 6 μs；模型与参数约 26 KB</td><td>无在线剖析。拟合每种子约 13 分钟。§4.3、§6.3</td></tr>
+        <tr><td>接入规模</td><td>SGLang ≈0.7k 行 / 11 文件；vLLM ≈0.4k 行 / 3 文件</td><td>约各占 Python 代码的 0.1%。§4.4</td></tr>
+        <tr><td>可测比例</td><td>13,734 / 20,600 = 66.7%</td><td>103 形状 × 10 个 token 数 × 20 个策略–硬件对。§6.1.2</td></tr>
+        <tr><td>先前工作的配置规模</td><td>Comet 22，FlashMoE 14，UniEP 24；本文 1030</td><td>表 3。平台分别是 H800+L20、H100、两套 Hopper；本文是 A100、H20、H800、GB200</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>
+    阅读笔记依据 arXiv:2611.11857v1（2026-11-09 提交；PDF 元数据标识同一版本）。未检索到会议版本。数字来自摘要、第 2–6 节、第 8 节，以及表 1–9、图 5、图 6、图 9、图 11 上印出的标注；图 7、图 8、图 12 里没有标数的柱高和箱线不补。图 6 与正文关于 5.62× 的不一致在第 7.2 节写明。
+    相关笔记：<a href="DynaFlow_论文分析.html">DynaFlow</a>
+    · <a href="../llm inference/TokenWeave_论文分析.html">TokenWeave</a>
+  </footer>
+</div>
+</body>
+</html>
