@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SystolicAttention 论文分析 | 把整个 FlashAttention 融进一块脉动阵列</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="hero">
+      <div class="badge-row">
+        <span class="badge hot">MICRO 2026（Session 8C）</span>
+        <span class="badge">脉动阵列 · FlashAttention 融合 · 软硬件协同</span>
+        <span class="badge ok">Chisel RTL + Verilator 周期仿真 + 16nm 综合</span>
+        <span class="badge ok">RTL 与 Python 软件栈已开源</span>
+      </div>
+      <h1>SystolicAttention / FSA：把整个 FlashAttention 塞进一块脉动阵列，不再需要向量单元</h1>
+      <p class="subtitle">问题是 TPU / Trainium 类加速器跑 FlashAttention 时，softmax 交给向量/标量单元，脉动阵列只有约四分之一时间在干活。做法是给权重固定脉动阵列加上行方向的上行数据通路、一排比较器和逐 PE 的分段线性 exp2，让 rowmax、exp、rowsum 都在阵列里就地完成，并和两次矩阵乘按元素级重叠。数字来自 RTL 仿真与 16nm 综合，商用芯片侧是实测 kernel，不是流片。</p>
+      <p class="meta">
+        <strong>论文：</strong>SystolicAttention: Fusing FlashAttention within a Single Systolic Array<br />
+        <strong>作者：</strong>Jiawei Lin、Yuanlong Li、Guokai Chen、Thomas Bourgeat（EPFL，瑞士洛桑）<br />
+        <strong>来源：</strong><a href="https://arxiv.org/abs/2507.11331">arXiv:2507.11331</a> v4（v1 2025-07-15，v4 2025-12-08，均为 UTC）；录用证据：MICRO 2026 官方程序 <a href="https://microarch.org/micro59/program/">microarch.org/micro59/program</a> Session 8C「Systolic &amp; Dataflow Innovations for LLM/GNN Inference」列出同名论文，作者与单位一致。arXiv 页面和 PDF 首页本身未写会议，本文依据 v4 预印本，可能与 camera-ready 有出入<br />
+        <strong>开源：</strong><a href="https://github.com/VCA-EPFL/FSA">github.com/VCA-EPFL/FSA</a>（论文给出，2026-12-07 检索 HTTP 200，Scala 为主，未声明 license）；配套 <a href="https://github.com/VCA-EPFL/chipyard-fsa">VCA-EPFL/chipyard-fsa</a> 与浮点库 <a href="https://github.com/VCA-EPFL/easyfloat">VCA-EPFL/easyfloat</a> 均可访问。README 给出 Verilator 仿真流程和 AMD Alveo U55C FPGA 流程（小尺寸配置）<br />
+        <strong>笔记：</strong>2026-12-07 读，Asia/Shanghai。只分析文档，不上传 PDF。
+      </p>
+    </header>
+
+    <nav class="toc">
+      <h2>目录</h2>
+      <ol>
+        <li><a href="#s1">一句话结论</a></li>
+        <li><a href="#s2">问题：阵列在等 softmax</a></li>
+        <li><a href="#s3">FSA 的三处硬件改动</a></li>
+        <li><a href="#s4">rowmax / exp2 / rowsum 怎么上阵列</a></li>
+        <li><a href="#s5">SystolicAttention 调度：5N+10 周期</a></li>
+        <li><a href="#s6">微架构、指令集与 Python 编程接口</a></li>
+        <li><a href="#s7">评测设置与口径</a></li>
+        <li><a href="#s8">性能、精度、面积结果</a></li>
+        <li><a href="#s9">落地可行性与对国产 AI 芯片的启示</a></li>
+        <li><a href="#s10">局限与需要核实的地方</a></li>
+        <li><a href="#s11">与相关工作和仓库已有笔记的关系</a></li>
+        <li><a href="#s12">数字速查</a></li>
+      </ol>
+    </nav>
+
+    <section class="card" id="s1">
+      <h2>1. 一句话结论</h2>
+      <p class="lead">FSA 的思路是「不再给 softmax 配专门的算力，直接借用阵列的 MAC」。rowmax 由阵列顶上的一排比较器在数据上行时边流边算，exp2 由每个 PE 的 MAC 做 8 段分段线性插值，rowsum 用「左侧灌常数 1」的矩阵乘来算。再配上 SystolicAttention 调度，一次 FlashAttention 内循环中的 QK<sup>T</sup>、softmax、PV 在同一块 N×N 阵列里按元素级流水重叠，中间结果不出阵列、不回 SRAM，且保持原始浮点运算顺序。</p>
+      <div class="kpi">
+        <div>
+          <div class="n">1.77× / 4.83×</div>
+          <div class="k">FlashAttention FLOPs/s 利用率，相对 AWS NeuronCore-v2 / Google TPUv5e（摘要口径；128×128 阵列，fp16 乘 fp32 累加，d=128，序列 2048–16384，无 causal mask，单头前向）</div>
+        </div>
+        <div>
+          <div class="n">≈0.39</div>
+          <div class="k">图 12 中 FSA 的 FLOPs/s 利用率（读图估计），Neuron-v2 约 0.19–0.23，TPUv5e 约 0.05–0.09；RTL 仿真与理论值几乎重合</div>
+        </div>
+        <div>
+          <div class="n">12.07%</div>
+          <div class="k">阵列面积开销（16nm 商用工艺，1.5 GHz 综合，不含 SRAM 与 DMA）：上行通路 6.24%、Split 单元 5.30%、比较器 0.53%</div>
+        </div>
+        <div>
+          <div class="n">|ΔPPL| ≤ 0.0019</div>
+          <div class="k">10 个 Llama / Gemma / Qwen 模型 WikiText2 困惑度变化（GPU 上软件模拟 PWL exp2，不是在 FSA 硬件上跑）</div>
+        </div>
+      </div>
+      <div class="callout warn">摘要写的是「相对 Neuron-v2 1.77×、TPUv5e 4.83×」，而 6.1 节正文把顺序写反了（「1.77 and 4.83 times higher than those of TPUv5e and AWS NeuronCore-v2」）。按图 12 的曲线（FSA ≈0.39、Neuron-v2 ≈0.22、TPUv5e ≈0.08），摘要的对应关系是对的，本笔记按摘要口径引用。</div>
+    </section>
+
+    <section class="card" id="s2">
+      <h2>2. 问题：阵列在等 softmax</h2>
+      <p>以 TPU、AWS NeuronCore 为代表的商用加速器主要用 2D 权重固定（WS）MAC 脉动阵列。跑 FlashAttention 时的惯常分工是：两次矩阵乘（S=QK<sup>T</sup>，O=PV）放阵列，rowmax、减法、exp、rowsum、重缩放这些非矩阵运算交给外部向量/标量单元。作者认为这种「简单分工」造成两类低效：</p>
+      <div class="grid-2">
+        <div class="tile">
+          <h4>算力配比失衡</h4>
+          <p>向量/标量单元受面积限制，供不上和阵列匹配的 FLOPs/s。图 1 在 NeuronCore-v2 上实测：tensor engine 只有约 45% 时间活跃，scalar 单元约 80% 时间活跃，成为流水线瓶颈。</p>
+        </div>
+        <div class="tile">
+          <h4>数据来回搬 + SRAM 端口争用</h4>
+          <p>softmax 夹在两次矩阵乘之间，中间结果必须经本地 SRAM 在阵列和向量单元间往返，两次矩阵乘之间失去数据复用，预加载开销变大，并发访问还会争用寄存器堆/SRAM 端口。结果是 NeuronCore-v2 阵列虽 45% 时间活跃，实际只达到理论 FLOPs/s 的 25%。</p>
+        </div>
+      </div>
+      <p>另一个底层原因是 WS 阵列的「装填税」：一次 M×N 输入乘 N×N 权重的矩阵乘需要 M+3N−1 周期（N 周期预加载、2N−1 周期输入/输出错拍），只有 M≫N 时才高效。FlashAttention 的分块恰恰让每次矩阵乘都不够「长」。软件只能用大 tile、多迭代流水来摊薄，效果有限。</p>
+      <p>作者的判断是：把整个 FlashAttention 放在阵列上，softmax 就能和矩阵乘分享阵列的 FLOPs/s，数据搬运和端口争用也一并消除。难点在于 exp、rowmax、rowsum 这类非线性/归约运算在阵列上没有现成实现，且要控制数值误差。</p>
+    </section>
+
+    <section class="card" id="s3">
+      <h2>3. FSA 的三处硬件改动</h2>
+      <p>设计目标有两个：尽量复用阵列已有的 MAC 和数据流，把硬件开销压到最小；利用阵列的计算节奏重叠多种运算。基于标准 WS 阵列（图 2），FSA 加了三样东西（图 3）：</p>
+      <table>
+        <thead><tr><th>改动</th><th>作用</th><th>面积占比（表 4）</th></tr></thead>
+        <tbody>
+          <tr><td>上行数据通路（upward data path）</td><td>列方向数据可以双向流动：第一次矩阵乘的结果沿上行通路流到顶部比较器，第二次矩阵乘走原有的下行通路，两者可同时进行</td><td>6.24%（每个 PE 都要复制）</td></tr>
+          <tr><td>顶部比较器阵列（CMP）</td><td>每列一个，含 old_m / new_m 两个寄存器和一个支持加、减、取最大的浮点加法器，在数据流过时完成 rowmax 归约，并把数值重新灌回阵列</td><td>0.53%（只有一排）</td></tr>
+          <tr><td>PE 的 Split 单元 + 分段线性（PWL）能力</td><td>把浮点数拆成整数部分和小数部分，复用 MAC 做 slope·x<sub>f</sub>+intercept，实现 exp2</td><td>5.30%（每个 PE 都要复制）</td></tr>
+        </tbody>
+      </table>
+      <p>标准阵列（PE 86.81% + 其他逻辑 1.11%）合计 87.92%，FSA 新增部分 12.07%。没有新增向量单元，也没有给每个 PE 加多套上下文寄存器。</p>
+    </section>
+
+    <section class="card" id="s4">
+      <h2>4. rowmax / exp2 / rowsum 怎么上阵列</h2>
+      <h3>4.1 rowmax：边流边比</h3>
+      <p>FSA 把 Q 的行映射到阵列的列，这样 S=QK<sup>T</sup> 的每一行沿阵列的一列产生。S 沿上行通路流到顶部比较器，比较器逐个更新 new_m，同时把 S 的值重新灌回阵列。算完 new_m=max(local_m, old_m) 时，S 的对应行正好驻留在阵列里；接着 new_m 沿下行通路广播，就地算出 N=S−new_m。rowmax 不需要写回 SRAM。</p>
+      <h3>4.2 exp2：8 段 PWL，复用 MAC</h3>
+      <p>exp(x/√d) 先改写为 exp2(x·log<sub>2</sub>e/√d)（与官方 FlashAttention 做法一致）。常数乘法从阵列左侧灌入 log<sub>2</sub>e/√d 作为乘数完成。exp2 用 x=x<sub>i</sub>+x<sub>f</sub> 分解：2<sup>x<sub>i</sub></sup> 只是改指数，2<sup>x<sub>f</sub></sup> 用分段线性插值近似。</p>
+      <ul>
+        <li>关键观察：N=S−rowmax(S) 的所有元素 ≤0，所以 x<sub>f</sub>∈(−1,0]，2<sup>x<sub>f</sub></sup>∈(0.5,1]，范围很窄，8 段均匀 PWL 就能让最终 FlashAttention 结果的相对误差保持在 10<sup>−2</sup> 量级。</li>
+        <li>slope<sub>k</sub> 和 intercept<sub>k</sub> 不存进 PE，而是分别从阵列左侧和顶部流入；因为截距都在 (0.5,1]，其指数只可能是 0 或 −1，作者用截距指数的高位编码段号 k，PE 无需额外控制信号就能选段。</li>
+        <li>PWL 需要 k=8 个周期。</li>
+      </ul>
+      <h3>4.3 rowsum：灌常数 1 的矩阵乘</h3>
+      <p>从左侧灌常数 1 作为乘数、从顶部灌 0 作为初始加数，就得到 P 的行和。第二次矩阵乘 O=PV 走下行通路，比 rowsum 晚一个周期就能开始。local_l 和 local_O 从阵列底部出来后，在累加器里与 old_l、old_O 合并，再写回累加 SRAM。</p>
+    </section>
+
+    <section class="card" id="s5">
+      <h2>5. SystolicAttention 调度：5N+10 周期</h2>
+      <p>tile 尺寸取 B<sub>r</sub>=N_COLS、B<sub>c</sub>=N_ROWS=d，让 S 不出阵列就能被重新流入，作为第二次矩阵乘的输入。图 7 给出了一次内循环的 9 步流水：</p>
+      <ol>
+        <li>预加载 Q；</li>
+        <li>S=QK<sup>T</sup>，并且先灌 K 的最后一列，让 S 的第一行最先出来；</li>
+        <li>S 的第一个值一进入比较器就开始 rowmax（N 周期）；</li>
+        <li>比较器向下流 new_m，S 驻留后一个周期就地算 N=S−new_m；</li>
+        <li>比较器流出 a=old_m−new_m 送往累加器；</li>
+        <li>同时从左侧流入常数 log<sub>2</sub>e/√d 做常数乘（此时下行通路空闲）；</li>
+        <li>左上角 PE 乘完就开始 exp2，8 个周期 PWL 后得到 P；</li>
+        <li>从左上角开始做 P 的 rowsum；</li>
+        <li>沿下行通路做 O=PV。</li>
+      </ol>
+      <div class="callout teal">结论：FSA 处理一个 N×N FlashAttention tile 需要 5N+10 周期；朴素 N×N 阵列上两次互不复用的矩阵乘，因预加载和错拍开销最多需要 8N−2 周期。外循环末尾的重缩放（algorithm 1 第 21 行）由累加器在第二次矩阵乘之后完成，需要 2N+20 周期，每个外循环只做一次。</div>
+      <p>与 FuseMax 的区别：FuseMax 用输出固定数据流，同时重叠 4 个 FlashAttention 迭代来提高利用率，需要在 PE 内保存多份上下文、在 SRAM 中存多份输入 tile，并假设所有运算都用 fp16。SystolicAttention 只在<strong>单个迭代内部</strong>做元素级重叠，保持 fp16 乘、fp32 累加，也保持原 FlashAttention 的浮点运算顺序。</p>
+    </section>
+
+    <section class="card" id="s6">
+      <h2>6. 微架构、指令集与 Python 编程接口</h2>
+      <ul>
+        <li><strong>实现：</strong>Chisel 编写、基于 Chipyard 集成。作者强调目标不是 Gemmini 式的设计空间探索，而是给出一个具体、完整的实现，用来验证调度的可行性和硬件代价。</li>
+        <li><strong>系统结构（图 8）：</strong>指令经 AXI4-Lite 下发，进入指令队列后解码成 load / store / compute 三类，分别派往 load 队列、store 队列和阵列控制器；不同类型异步执行，同类型按序发射。后端经可配置数量的 AXI4 通道访问内存。DMA 采用 iDMA 风格接口，支持 2D 传输，并会把传输自动拆到多个 AXI4 通道。</li>
+        <li><strong>确定性设计：</strong>SRAM 访问优先于计算，计算指令一旦发射延迟就是确定的，控制器可以静态生成控制信号。</li>
+        <li><strong>5 条计算指令（图 9）：</strong>内循环 LoadStationary（预加载 Q）、AttnScore（QK<sup>T</sup> 融合在线 softmax，就地得到 P，并算出指数和的 log）、AttnValue（PV）；外循环 Reciprocal（对 log 指数和求倒数作为缩放因子）、AttnLSENorm（对 O 缩放）。每条指令只读一个 SRAM tile、写一个累加 SRAM tile，这种「一进一出」让指令在对应 tile 就绪时即可执行。</li>
+        <li><strong>阵列控制器（图 10/11）：</strong>两个相同的 FSM，各带一个计数器，分别负责「当前」和「下一条」计算指令，Combiner 合并两路控制信号。这个双 FSM 结构是重叠的关键：最后一条 AttnScore 刚产出 P 的第一个元素，AttnValue 就能开始。控制信号有下行、上行、并行三种传播模式，前两种用移位寄存器生成，并行模式用广播；作者在 Chisel/Scala 上做了一个 DSL，按周期声明控制信号，再自动生成控制逻辑。</li>
+        <li><strong>软件栈（第 5 节）：</strong>仿照 AWS NKI 做了简化的 Python 库，包括类型安全张量 MTile（主存）/ STile（scratchpad）/ ATile（累加 SRAM）、指令级 API、JIT 编译器（<code>@F.kernel</code>，可选 Verilator 仿真设备或 Xilinx Alveo U55C FPGA）。完整的 FlashAttention kernel 约 36 行（Listing 3），用双缓冲装载 Q/K/V。</li>
+        <li><strong>当前缺口：</strong>FSA 不支持矩阵转置，V 和 O 的转置由主机完成。作者认为商用硬件可以在 DMA 搬运时完成转置，开销不大，但这一点没有实测。</li>
+      </ul>
+    </section>
+
+    <section class="card" id="s7">
+      <h2>7. 评测设置与口径</h2>
+      <table>
+        <thead><tr><th>项目</th><th>设置</th></tr></thead>
+        <tbody>
+          <tr><td>对比对象</td><td>Google TPUv5e、AWS NeuronCore-v2，使用各自官方 FlashAttention kernel：<code>jax.experimental.pallas.ops.tpu.flash_attention</code> 与 <code>neuronxcc.nki.kernels.attention.flash_fwd</code></td></tr>
+          <tr><td>FSA 侧</td><td>Chisel RTL，用 Verilator 做周期级仿真，主存用 DRAMSim2 模拟；同时给出理论曲线</td></tr>
+          <tr><td>精度格式</td><td>三者都是 16 位浮点激活、32 位累加，阵列 128×128</td></tr>
+          <tr><td>负载</td><td>单头 FlashAttention 前向，head dim d=128，序列长度 2048–16384，不加 causal mask</td></tr>
+          <tr><td>指标</td><td>FLOPs/s 利用率 = 实际 FLOPs/s ÷ 峰值 FLOPs/s；总 FLOPs = 4×SeqLen²×d。用利用率而不是绝对时间，以消除频率差异</td></tr>
+          <tr><td>面积</td><td>FSA 阵列（不含 SRAM 与 DMA），商用 16nm 工艺，1.5 GHz 综合</td></tr>
+          <tr><td>精度评测</td><td>exp2 PWL 穷举所有负 fp16 输入（不含次正规数）；kernel 级与 PyTorch SDPA 对比，输入按 FlashAttention-3 方法生成：N(0,1)+N(0,100)·Bernoulli(0.001)；模型级 WikiText2 困惑度，因为最大的 FPGA 也放不下 128×128 FSA，作者在 GPU 上把 FlashAttention CUDA kernel 的 exp2f 换成软件 PWL 来模拟</td></tr>
+        </tbody>
+      </table>
+      <p>表 1 的硬件配置如下：</p>
+      <table>
+        <thead><tr><th></th><th>TPUv5e</th><th>Neuron-v2</th><th>FSA</th></tr></thead>
+        <tbody>
+          <tr><td>阵列尺寸 / 个数</td><td>128 / 4</td><td>128 / 1</td><td>128 / 1</td></tr>
+          <tr><td>TFLOPs/s（MAC）</td><td>196.6</td><td>91.75</td><td>32.77</td></tr>
+          <tr><td>频率</td><td>1.5 GHz（由峰值算力反推）</td><td>2.8 GHz</td><td>1.5 GHz</td></tr>
+          <tr><td>内存带宽</td><td>819 GB/s</td><td>820 GB/s</td><td>820 GB/s</td></tr>
+          <tr><td>Scratchpad / 累加 SRAM</td><td>合计 48 MiB</td><td>24 MiB / 2 MiB</td><td>192 KiB / 64 KiB（只跑 128×128 tile 的 FlashAttention，够用）</td></tr>
+          <tr><td>需要向量单元？</td><td>是</td><td>是</td><td>否</td></tr>
+        </tbody>
+      </table>
+      <div class="callout warn">口径提醒：① 商用芯片是真机跑官方 kernel，FSA 是 RTL 仿真，比较的是「利用率」而非绝对吞吐；② 表 1 中 FSA 的 32.77 TFLOPs/s 按 128×128 阵列、1.5 GHz、每 MAC 2 FLOPs 推算应约为 49 TFLOPs/s，论文没有解释差异，但利用率指标不受影响；③ 只测了单头前向、非 causal，没有测反向、GQA/MQA、解码阶段（Q 很短）等场景。</div>
+    </section>
+
+    <section class="card" id="s8">
+      <h2>8. 性能、精度、面积结果</h2>
+      <h3>8.1 性能</h3>
+      <p>图 12：FSA 的利用率在各序列长度下稳定在约 0.38–0.39，RTL 仿真与第 3.5 节的理论推导基本重合，作者以此作为实现正确性的佐证。NeuronCore-v2 约 0.19–0.23，TPUv5e 约 0.05–0.09（读图估计）。摘要给出的平均倍数是：相对 Neuron-v2 1.77×，相对 TPUv5e 4.83×。</p>
+      <p>值得注意的是，即使是 FSA，利用率也只有约 0.39。论文没有单独分析这个上限；笔者推测与 5N+10 周期中真正做矩阵乘 MAC 的周期占比有关：阵列有相当一部分周期在做 rowmax、exp2、rowsum 这类「借用 MAC 的非矩阵运算」，而利用率只把 4×SeqLen²×d 的矩阵 FLOPs 计为有效。</p>
+      <h3>8.2 精度</h3>
+      <ul>
+        <li><strong>算子级：</strong>8 段 PWL 的 exp2 MAE 为 0.00014，MRE 为 0.02728。分段数增加时 MAE 显著下降，MRE 基本不变，原因是均匀分段与 fp16 的对数分布不匹配。相对误差主要来自输入 [−25,−14] 区间（结果接近 0，PWL 输出常被舍入为 0，相对误差记为 1.0）。非均匀分段留作未来工作。</li>
+        <li><strong>kernel 级（表 2）：</strong>与 PyTorch SDPA 相比，MAE 从 7.983e-3（2048）升到 3.403e-2（16384），RMSE 从 1.315e-2 升到 5.784e-2，MRE 从 1.558e-2 升到 7.181e-2，误差随序列长度单调上升。作者的结论是「影响可忽略」。</li>
+        <li><strong>模型级（表 3）：</strong>WikiText2 困惑度在 Llama-3.2-1B/3B、Llama-3.1-8B、Gemma-2-2B/9B、Qwen2.5-0.5B/1.5B/3B/7B/14B 上变化在 −0.0011 到 +0.0019 之间，例如 Llama-3.1-8B 8.1251→8.1254、Qwen2.5-14B 6.8394→6.8397。注意这是 GPU 上的软件 PWL 模拟。</li>
+      </ul>
+      <h3>8.3 面积</h3>
+      <p>16nm、1.5 GHz 综合（不含 SRAM/DMA）：标准阵列 87.92%，新增 12.07%，其中上行通路 6.24%、Split 单元 5.30%、比较器 0.53%。摘要称约 12% 面积开销。</p>
+      <div class="callout warn">表 4 的绝对面积列有不一致：标准部分 PE 24,445,044 µm² + 其他 313,457 µm² = 24,758,501 µm²，自洽；但新增部分三项之和（1,756,641+1,493,150+149,524=3,399,315 µm²）与表中「Total 2,029,891 µm²」对不上，而 3,399,315 与百分比 12.07% 是吻合的。推测 Total 一栏是笔误，引用时以百分比为准。</div>
+    </section>
+
+    <section class="card" id="s9">
+      <h2>9. 落地可行性与对国产 AI 芯片的启示</h2>
+      <h3>9.1 工程可行性</h3>
+      <ul>
+        <li><strong>改动面小：</strong>只在 WS 阵列上加上行通路、一排比较器和 PE 内的 Split/PWL 选段逻辑，MAC 本身不改，也不需要新的向量单元。对已有 TPU/NPU 式 Cube 阵列的团队来说，属于「在 PE 和阵列边缘打补丁」量级的改动。</li>
+        <li><strong>有完整开源实现：</strong>Chisel RTL、DSL 控制生成、Python kernel 库、JIT、Verilator 与 U55C FPGA 流程都已公开，可以直接复现 RTL 仿真结果，比纯模型论文的可信度高。不过仓库未声明 license，商用前需要与作者确认授权。</li>
+        <li><strong>确定性控制：</strong>「SRAM 优先、计算延迟确定、双 FSM 静态排程」的思路简化了验证，适合工业级 Cube 控制器借鉴。</li>
+      </ul>
+      <h3>9.2 成本</h3>
+      <ul>
+        <li>约 12% 的阵列面积换取约 1.77× 的 FlashAttention 利用率（相对 NeuronCore-v2）。如果 SoC 原本就需要向量单元处理其他算子（LayerNorm、激活、量化、MoE 路由等），向量单元省不掉，这 12% 就是净增量，收益只体现在 attention 上。</li>
+        <li>上行通路和 Split 单元都按 PE 复制，阵列越大开销越线性增长；比较器只占一排，几乎可以忽略。</li>
+      </ul>
+      <h3>9.3 对国产 AI 芯片 / GPU 的启示</h3>
+      <ul>
+        <li><strong>Cube + Vector 架构（如昇腾式 AI Core）：</strong>FlashAttention 中 Cube 等 Vector、Vector 与 Cube 抢 UB/L0 端口是实际调优中常见的瓶颈。FSA 提供另一条路：与其继续加大 Vector 算力或做更复杂的 Cube/Vector 双缓冲流水，不如让 Cube 自己吃下 rowmax/exp/rowsum。哪怕不全盘照搬，「顶部比较器做在线 rowmax」和「输入 ≤0 时 exp2 用窄域 PWL」这两点都可以单独采用。</li>
+        <li><strong>数值策略：</strong>利用 FlashAttention 中 exp 输入恒 ≤0 这一结构性先验，把超越函数降为 8 段 PWL，对 fp16/bf16 推理足够。国产芯片的 SFU 设计也可以针对 attention 这种「已知值域」做专用近似，而不是通用 exp。</li>
+        <li><strong>编程模型：</strong>仿 NKI 的 MTile/STile/ATile 类型系统 + 指令级 Python API，是一种低成本的 kernel 接口原型，适合新架构早期的软硬件协同验证。</li>
+        <li><strong>GPU 侧：</strong>GPU 的 Tensor Core 与 SFU/CUDA core 分离，FlashAttention-3 已经在用 warp specialization 做 softmax 和 GEMM 的重叠；FSA 的思路对 GPU 更多是「在 MMA 单元附近加归约/近似 exp 能力」的参考，而不是直接移植。</li>
+      </ul>
+    </section>
+
+    <section class="card" id="s10">
+      <h2>10. 局限与需要核实的地方</h2>
+      <ul>
+        <li><strong>没有流片、没有功耗：</strong>只有 16nm 综合面积，没有功耗/能效数据，也没有含 SRAM、DMA 的整芯片 PPA。</li>
+        <li><strong>场景覆盖窄：</strong>只测单头、前向、非 causal、d=128、长序列（≥2048）。没有反向传播、causal mask、GQA/MQA、短 Q 的解码阶段、变长 batch，也没有端到端模型吞吐。tile 尺寸被绑定为 B<sub>c</sub>=d=N_ROWS，d≠阵列行数时（如 d=64 或 256）怎么映射，论文没有讨论。</li>
+        <li><strong>比较口径：</strong>FSA 是 RTL 仿真加 DRAMSim2，商用芯片是真机加官方 kernel；TPUv5e 的频率是反推的。利用率口径能对齐，但内存层次和软件成熟度的差别并未完全隔离。表 1 中 FSA 的峰值 TFLOPs/s 与 128×128×1.5 GHz 不自洽。</li>
+        <li><strong>精度证据较间接：</strong>模型级 PPL 是在 GPU 上软件模拟 PWL，不是在 FSA 硬件上测；kernel 级 MRE 随序列长度增加到约 7%，在更长上下文（如 128K）下的表现未知；也没有低精度（FP8/FP4）attention 的评估。</li>
+        <li><strong>功能缺口：</strong>不支持转置，需要主机或 DMA 配合；与其他非 attention 非线性算子的协同（是否还需要向量单元）没有讨论。</li>
+        <li><strong>文本瑕疵：</strong>6.1 节正文的 1.77×/4.83× 对应顺序与摘要相反；表 4 新增部分的绝对面积合计与分项不符。本笔记依据 arXiv v4，MICRO camera-ready 可能已修正。</li>
+      </ul>
+    </section>
+
+    <section class="card" id="s11">
+      <h2>11. 与相关工作和仓库已有笔记的关系</h2>
+      <ul>
+        <li><strong>论文对比的相关工作：</strong>COSA / COSA Plus 用两块协同阵列加 SFU，需要 SFU 吞吐与大阵列匹配；FuseMax 用输出固定数据流加跨迭代重叠，存储与控制开销更大；PICACHU（ASPLOS 2025）另起一块 CGRA 处理非线性；ExpMul 融合 exp 与第二次矩阵乘，作者认为与 FSA 正交、可叠加；Gemmini / Stellar 暴露 ISA，但不支持 FlashAttention。</li>
+        <li><strong>与仓库已有笔记互补、不重复：</strong><code>arch/BitAccurateMMA</code> 关注 GPU MMA 单元的数值行为，FSA 也涉及「改变 exp 实现带来的数值偏差」，可以对照阅读；<code>arch/MiX</code> 是 OS 脉动阵列上的低比特格式协同设计，FSA 是 WS 阵列上的 attention 融合；<code>arch/dataflow/</code> 下的 Kitsune / T10 / Tangram 讨论数据流与算子融合的编译/映射，FSA 把融合下沉到了阵列微架构层；<code>simulator/accelforge</code> 可作为评估此类阵列变体的建模工具参考。</li>
+        <li><strong>同场 MICRO 2026 Session 8C</strong> 还有 SCOPE（阵列原生非线性加速）、Despoina、NeuroFlex、VQVLA、One Chiplet to Build Them All 等，SCOPE 与 FSA 同样是「让阵列自己算非线性」，后续如有公开全文可以对照。</li>
+      </ul>
+    </section>
+
+    <section class="card" id="s12">
+      <h2>12. 数字速查</h2>
+      <table>
+        <thead><tr><th>数字</th><th>含义</th><th>条件 / 别误读成</th></tr></thead>
+        <tbody>
+          <tr><td>1.77× / 4.83×</td><td>FlashAttention FLOPs/s 利用率，相对 NeuronCore-v2 / TPUv5e</td><td>摘要口径；单头前向、d=128、2K–16K、非 causal；FSA 为 RTL 仿真；不是绝对吞吐</td></tr>
+          <tr><td>45% / 80% / 25%</td><td>NeuronCore-v2 跑 FlashAttention 时 tensor engine 活跃时间 / scalar 活跃时间 / 阵列实际 FLOPs/s 利用率</td><td>作者在真机上的动机测量</td></tr>
+          <tr><td>5N+10 vs 8N−2</td><td>FSA 处理一个 N×N tile 的周期数 vs 朴素阵列两次矩阵乘的上限</td><td>内循环；外循环重缩放另需 2N+20 周期</td></tr>
+          <tr><td>12.07%</td><td>FSA 新增面积占比（上行通路 6.24% + Split 5.30% + 比较器 0.53%）</td><td>16nm、1.5 GHz 综合，不含 SRAM/DMA</td></tr>
+          <tr><td>8 段</td><td>exp2 的均匀 PWL 段数，耗时 8 周期</td><td>MAE 0.00014，MRE 0.02728（穷举负 fp16，不含次正规数）</td></tr>
+          <tr><td>7.983e-3 → 3.403e-2</td><td>kernel 级 MAE，序列 2048 → 16384</td><td>MRE 1.558e-2 → 7.181e-2，相对 PyTorch SDPA</td></tr>
+          <tr><td>−0.0011 ~ +0.0019</td><td>10 个模型的 WikiText2 ΔPPL</td><td>GPU 上软件模拟 PWL，不是 FSA 硬件</td></tr>
+          <tr><td>192 KiB / 64 KiB</td><td>FSA 评测用的 scratchpad / 累加 SRAM</td><td>对比 Neuron-v2 24 MiB / 2 MiB、TPUv5e 合计 48 MiB</td></tr>
+          <tr><td>128×128，1.5 GHz，820 GB/s</td><td>FSA 评测配置</td><td>表 1 中峰值 32.77 TFLOPs/s 与该配置不自洽</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <footer>
+      笔记对应 arXiv:2507.11331v4，MICRO 2026（Session 8C，依据官方程序）。分析仓库路径：<code>arch/SystolicAttention_论文分析.html</code>。与已有 MiX、Bit-Accurate MMA、dataflow 目录笔记互补，不重复。只上传分析文档，不上传论文 PDF。
+    </footer>
+  </div>
+</body>
+</html>
