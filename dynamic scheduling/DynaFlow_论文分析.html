@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DynaFlow 论文分析 | 可编程算子调度：megakernel 的外围对照，不是 megakernel</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    .callout.warn { border-left-color: #ca8a04; background: #fffbeb; }
+    table {
+      width: 100%; border-collapse: collapse; font-size: 13.5px; margin: 12px 0 18px;
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    th, td { border: 1px solid var(--line); padding: 8px 10px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 26px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.15;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 20px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+    @media print {
+      body { background: #fff; }
+      header.hero, section.card, nav.toc { box-shadow: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="hero">
+      <div class="badge-row">
+        <span class="badge hot">arXiv cs.DC · 2026-05-20</span>
+        <span class="badge">arXiv:2605.21603v1</span>
+        <span class="badge ok">MLSys 2026 · UW SyFI / 上海交大</span>
+        <span class="badge warn">范围判定：megakernel 外围对照，不是 megakernel</span>
+        <span class="badge ok">官方代码已公开 · uw-syfi/DynaFlow</span>
+      </div>
+      <h1>不造大核，而是让调度器在 Python 里决定算子怎么重叠、拆批、换融合核</h1>
+      <p class="subtitle">DynaFlow: Transparent and Flexible Intra-Device Parallelism via Programmable Operator Scheduling</p>
+      <p class="meta">
+        <strong>作者：</strong>Yi Pan（通讯，UW / 上海交大）、Yile Gu、Jinbin Luo、Yibo Wu、Ziren Wang、Hongtao Zhang、Ziyi Xu、Shengkai Lin、Baris Kasikci、Stephanie Wang。单位为华盛顿大学（UW）与上海交通大学；项目页在 UW SyFI Lab。<br />
+        <strong>原文：</strong><a href="https://arxiv.org/abs/2605.21603" target="_blank" rel="noopener">arXiv:2605.21603</a>
+        · <a href="https://arxiv.org/pdf/2605.21603" target="_blank" rel="noopener">PDF</a>
+        · arXiv 许可 CC BY 4.0 · 提交 2026-05-20 · 已收录 MLSys 2026（<a href="https://mlsys.org/virtual/2026/poster/3548" target="_blank" rel="noopener">poster</a>）<br />
+        <strong>官方实现：</strong><a href="https://github.com/uw-syfi/DynaFlow" target="_blank" rel="noopener">github.com/uw-syfi/DynaFlow</a>。仓库根目录没有 LICENSE 文件，GitHub 不识别许可；<code>pyproject.toml</code> 写的是 Apache-2.0。本笔记核对到的最新提交为 <code>02a8d156</code>（2026-05-21 17:42 UTC，即 Asia/Shanghai 2026-05-22 01:42，仅更新 paper）。<br />
+        本文是阅读笔记，不是译文。数字均来自 arXiv:2605.21603v1 正文、表格或摘要，图里没有给出具体数字的地方不补数。
+      </p>
+    </header>
+
+    <nav class="toc">
+      <h2>目录</h2>
+      <ol>
+        <li><a href="#s1">一句话结论与范围判定</a></li>
+        <li><a href="#s2">问题：静态顺序编程模型 vs. 算子重叠</a></li>
+        <li><a href="#s3">做法一：前端 —— 分图标注 + 可编程调度</a></li>
+        <li><a href="#s4">做法二：后端 —— 异步依赖、零拷贝、CUDA Graph</a></li>
+        <li><a href="#s5">实验结果</a></li>
+        <li><a href="#s6">和已有 megakernel 工作的对比</a></li>
+        <li><a href="#s7">落地可行性与局限</a></li>
+        <li><a href="#s8">数字速查</a></li>
+      </ol>
+    </nav>
+
+    <section class="card" id="s1">
+      <h2>1. 一句话结论与范围判定</h2>
+      <p class="lead">DynaFlow 是一个 <code>torch.compile</code> 后端，把模型图切成若干「可调度子图」，再让用户用一小段 Python 调度函数决定这些子图怎么拆微批、怎么重叠、什么时候换成自定义融合核。它不生成 persistent kernel，不做设备端调度，整个调度发生在主机侧、算子（子图）粒度。论文只在相关工作里用一句话提到 megakernel：能降 launch 开销、做细粒度重叠，但在 MoE 条件计算这类动态场景下的动态性仍是开放问题。</p>
+      <div class="kpi">
+        <div><div class="n">1.29×</div><div class="k">端到端吞吐最高提升（摘要：6 个系统，NanoFlow 策略下 vLLM 的 Llama-3-70B 与 Qwen-2.5-72B）</div></div>
+        <div><div class="n">≈ 11 + 31 行</div><div class="k">每个策略平均：分图规则 11 行，调度逻辑 31 行（表 2）</div></div>
+        <div><div class="n">75 行</div><div class="k">接入 vLLM 只改 GPUModelRunner 75 行；对照：SGLang 里手写 DBO 花了 2 个多月、1.3K 行</div></div>
+        <div><div class="n">1.1×</div><div class="k">相对手写专用实现最多再快 1.1×（如 TokenWeave 按 batch 选 CTA 数）</div></div>
+      </div>
+      <div class="callout warn">
+        <strong>范围判定：</strong>按本 agent 的口径，<strong>不属于 megakernel 主线</strong>。它是「LLM 推理 / 训练系统里的算子级调度框架」，和我们关心的「把多个核融成常驻大核、设备端调度、编译器 / 运行时」不在一个层级。收入的理由只有两条：① 它是 megakernel 的外围对照——代表「不融核、在主机侧调度子图」的另一条路线；② 它的 <code>replace_func</code> 可以把一段子图换成任意融合核（包括将来的 megakernel 片段）。如果主人只想保留 megakernel 主线，这篇可以不进 PR，或者放在「相关但不在范围」一类。仓库已有 8 篇 megakernel 笔记，没有 DynaFlow。
+      </div>
+    </section>
+
+    <section class="card" id="s2">
+      <h2>2. 问题：静态顺序编程模型 vs. 算子重叠</h2>
+      <p>设备内并行（intra-device parallelism）想解决的是：一块 GPU 上算力、显存带宽、网络带宽很少同时被用满。论文把已有策略分成三类（图 1）：</p>
+      <ul>
+        <li><strong>重叠（Overlap）：</strong>计算和通信放到不同 stream 上并行，如 DeepSeek 的 dual-batch overlap（DBO）一类。</li>
+        <li><strong>融合（Fusion）：</strong>把有依赖的异构算子在一个自定义核里细粒度重叠，如 TokenWeave、Comet、Flux。</li>
+        <li><strong>拆批（Split）：</strong>把输入 batch 拆成微批并发执行，如 NanoFlow、DBO。</li>
+      </ul>
+      <p>作者指出两个阻碍落地的矛盾：</p>
+      <ul>
+        <li><strong>编程模型冲突：</strong>vLLM、SGLang 是顺序、命令式执行；设备内并行要改全局执行顺序，必须侵入式改造。论文举例：在 SGLang 里实现 DBO 花了 2 个多月，针对一个模型就要 1.3K 行专用代码。</li>
+        <li><strong>没有哪个策略永远最优：</strong>最优选择随模型、负载、硬件变化。文中例子：拆批对大 batch 有利，小 batch 因为多读一遍权重反而变差；A100 上「部分重叠（AllReduce+RMSNorm）」比「全重叠」好，H100 上因为 multimem 指令可以卸载规约，全重叠更好。</li>
+      </ul>
+      <p>静态编译器（如 XLA）假设图稳定，处理不了这种运行时才能决定的策略切换。所以作者的目标是：<strong>透明</strong>（少改现有系统）、<strong>灵活</strong>（策略可以在运行时变）、<strong>高效</strong>（不能让调度开销吃掉收益）。</p>
+    </section>
+
+    <section class="card" id="s3">
+      <h2>3. 做法一：前端 —— 分图标注 + 可编程调度</h2>
+      <h3>3.1 分图（把模型切成可调度子图）</h3>
+      <p>前端用 PyTorch 2 的 TorchDynamo 从 Python 字节码抓算子级图。因为过细的粒度开销大于收益，作者只提供粗粒度标注，对应两种常见模式：</p>
+      <ul>
+        <li><code>SplitModule</code>：按 <code>nn.Module</code> 类型切，例如 <code>torch.nn.RMSNorm</code>。</li>
+        <li><code>SplitFunc</code>：按函数调用模式切，例如 <code>F.scaled_dot_product_attention</code>，也就是调用自定义核的地方。</li>
+        <li><code>dynaflow.mark(tag)</code>：上下文管理器，以上两种都不合适时手动包一段代码。</li>
+      </ul>
+      <h3>3.2 调度（继承 OpSchedulerBase，重写 schedule）</h3>
+      <p>调度函数是纯 Python。核心原语只有三个：</p>
+      <table>
+        <thead><tr><th>原语</th><th>作用</th></tr></thead>
+        <tbody>
+          <tr><td><code>split([bs1, …, bsn])</code></td><td>初始化 n 个逻辑微批，可非对称</td></tr>
+          <tr><td><code>get_ready_ops(i)</code></td><td>询问后端：第 i 个微批里依赖已满足的子图有哪些</td></tr>
+          <tr><td><code>execute(ops, stream=None, replace_func=None)</code></td><td>派发一个或多个就绪子图</td></tr>
+        </tbody>
+      </table>
+      <p><code>execute</code> 的参数不同，语义就不同：单微批执行是拆批；把两个微批的同一算子一起 execute 等于合批；传入 <code>replace_func</code> 则把几个算子换成用户给的融合核（融合）。不传自定义核而连续 execute 不同算子，就退化成顺序执行。因为是命令式 Python，调度里可以直接写 <code>if</code> 判断 batch 大小、上下文长度，决定拆不拆、怎么拆。论文的例子是：约 20 行就能写出会动态判断是否值得拆批的 DBO。</p>
+      <div class="callout navy">
+        对 megakernel 追踪者来说，这套接口的意义在 <code>replace_func</code>：它是一个「把任意子图换成自定义核」的钩子。论文用它接入了 TokenWeave、Comet、Flux 的融合核，但没有接入任何 persistent megakernel。
+      </div>
+    </section>
+
+    <section class="card" id="s4">
+      <h2>4. 做法二：后端 —— 异步依赖、零拷贝、CUDA Graph</h2>
+      <p>后端要解决的是：调度一灵活，就会出现控制流 / 数据流复杂、拷贝多、与静态优化冲突三个问题。</p>
+      <div class="grid-3">
+        <div class="tile"><h4>异步回调式引擎</h4><p>引擎维护依赖图状态。前端调 <code>execute</code> 只是入队；引擎消费请求、更新依赖，把「逻辑前置已满足」的子图再回传给前端，用户在 <code>get_ready_ops</code> 里取到。控制流复杂度被藏在引擎里。</p></div>
+        <div class="tile"><h4>零拷贝重分片</h4><p>微批数在生产者和消费者之间不同，就需要 split / cat。初始化时静态分析给每个张量算引用计数和 <code>prealloc</code> 标记；运行时对被标记的输出预分配一整块连续缓冲，hook 把算子输出直接写进对应切片，后续合并不再 <code>torch.cat</code>。</p></div>
+        <div class="tile"><h4>兼容 Inductor 与 CUDA Graph</h4><p>在子图级别做静态优化：每个子图只用 TorchInductor 编译一次，可跨微批复用；CUDA Graph 则按「微批 × 子图」分别捕获以避免并发数据冲突，并在同一微批的所有子图 / batch size 间共享 graph pool 来压显存。</p></div>
+      </div>
+      <p>实现规模：4.1K 行 Python，作为 <code>torch.compile</code> 后端接入，要求 PyTorch 2.6+（部分特性如 <code>dynaflow.mark</code> 需要更新的版本）。调度本身是 Python 在主机侧运行，所以论文专门测了 CPU 开销（见下节）。</p>
+    </section>
+
+    <section class="card" id="s5">
+      <h2>5. 实验结果</h2>
+      <p><strong>平台：</strong>8×B200（DGX B200，NVLink）；4×H100（NVLink）用于 xDiT、FastVideo、HF Transformers、Flux、Comet（Blackwell 兼容性问题）。Comet 相关用 PyTorch 2.6.0 / CUDA 12.4，其余 PyTorch 2.8.0 / CUDA 12.8。<strong>系统：</strong>vLLM、SGLang、Megatron-LM、HF Transformers、xDiT、FastVideo。<strong>模型：</strong>Llama-3、Qwen-2、DeepSeek 系列、Mixtral。<strong>数据：</strong>合成负载、ShareGPT、LMSYS-Chat-1M、Splitwise。</p>
+      <h3>5.1 接入成本</h3>
+      <table>
+        <thead><tr><th>系统</th><th>Core</th><th>Model（每模型平均）</th><th>Attn（每后端平均）</th></tr></thead>
+        <tbody>
+          <tr><td>vLLM</td><td>75</td><td>4</td><td>0</td></tr>
+          <tr><td>SGLang</td><td>144</td><td>0</td><td>45</td></tr>
+          <tr><td>Megatron-LM</td><td>75</td><td>4</td><td>0</td></tr>
+          <tr><td>Transformers</td><td>0</td><td>0</td><td>0</td></tr>
+          <tr><td>xDiT</td><td>51</td><td>10</td><td>0</td></tr>
+          <tr><td>FastVideo</td><td>30</td><td>0</td><td>0</td></tr>
+        </tbody>
+      </table>
+      <p>单位是改动行数。MoE 模型平均再加约 8 行注解来暴露可调度算子。SGLang 因后端设计和 <code>torch.compile</code> 支持不全（v0.5.3.post3）略复杂。</p>
+      <table>
+        <thead><tr><th>策略</th><th>分图规则（行）</th><th>调度器（行）</th></tr></thead>
+        <tbody>
+          <tr><td>NanoFlow（拆批）</td><td>8</td><td>22</td></tr>
+          <tr><td>DBO（拆批）</td><td>16</td><td>67</td></tr>
+          <tr><td>SBO（重叠）</td><td>12</td><td>24</td></tr>
+          <tr><td>TokenWeave（融合）</td><td>15</td><td>28</td></tr>
+          <tr><td>Flux（融合）</td><td>5</td><td>25</td></tr>
+          <tr><td>Comet（融合）</td><td>9</td><td>47</td></tr>
+        </tbody>
+      </table>
+      <h3>5.2 调度器自身的 CPU 开销（vLLM，Llama-3-8B，batch=1 隔离 CPU 时间）</h3>
+      <ul>
+        <li>开启底层优化（CUDA Graph 等）比未优化变体 CPU 时间降 6.4×。</li>
+        <li>默认动态调度模式 10.8 ms，vLLM 静态执行 4.4 ms；顺序回退模式 4.7 ms，几乎等同 vLLM。</li>
+        <li>作者的判断：顺序回退模式的 CPU 时间足以被 GPU 执行掩盖，即使小 batch；动态模式在较大 batch（设备内并行真正有用的场景）下也短于 GPU 时间。</li>
+      </ul>
+      <h3>5.3 端到端吞吐</h3>
+      <table>
+        <thead><tr><th>策略 / 系统</th><th>结果</th><th>备注</th></tr></thead>
+        <tbody>
+          <tr><td>NanoFlow @ vLLM</td><td>Llama-3-8B / 70B、Qwen-2.5-72B：最高 1.17× / 1.29× / 1.29×</td><td>合成负载 512 入 128 出，每迭代平均 8,985 token，91.71% 迭代能拆批；ShareGPT（246 入 322 出）平均 2,991 token，仅 46.21% 迭代拆批，增益更低。GPU 数越多越明显</td></tr>
+          <tr><td>NanoFlow @ SGLang</td><td>最高 1.17× / 1.17× / 1.19×</td><td>对照「每个输入都拆批」的朴素实现：2048 入 128 出、8 GPU 下 1.04×，轻负载最低掉到 0.56× 和 0.35×（合成和真实负载）。说明必须按上下文动态开关</td></tr>
+          <tr><td>DBO @ vLLM（DeepSeek-V2-Lite，2 GPU，EP）</td><td>最高 1.14×；与 vLLM 手写 DBO 相当，个别负载最高比其好 1.1×</td><td>Splitwise 上 1.16×。ShareGPT 每迭代中位数仅 638 token，vLLM 原生 DBO 因固定低阈值有时退化，DynaFlow 动态调度避免了退化。另有 PCIe 互联附录实验</td></tr>
+          <tr><td>通信重叠（HF / Megatron / xDiT / FastVideo）</td><td>最高 1.15×</td><td>Megatron-LM 反向重叠效果差：自定义融合 TP 反向算子 TorchDynamo 抓不到（autograd 支持有限）。Wan-14B 在 FastVideo 上长视频增益受限：注意力平方增长盖过通信</td></tr>
+          <tr><td>TokenWeave</td><td>vLLM 最高 1.21×，HF Transformers 最高 1.22×（Llama-3-8B，2 GPU，TP）</td><td>按 batch 大小在运行时选融合核的 CTA 数，比原 TokenWeave 框架最多再快 12%</td></tr>
+          <tr><td>Flux（Triton-distributed）@ vLLM</td><td>最高掉 20%</td><td>负结果：融合核本身延迟比拆开的 GEMM+AllReduce 高 1.6×。论文拿它说明框架适合快速验证某个融合核到底值不值</td></tr>
+          <tr><td>Comet @ Megatron-LM</td><td>Qwen2-MoE 最高 1.25×，Mixtral 最高 1.27×</td><td>关闭其他正交优化后，与 Comet 团队自己的 Megatron 分支性能完全一致</td></tr>
+        </tbody>
+      </table>
+      <h3>5.4 开销与消融（Llama-3-8B，最大 CUDA Graph 捕获 batch 512）</h3>
+      <ul>
+        <li>初始化：静态分析 0.2 s；CUDA Graph 捕获 4.3 s（vLLM 为 2.4 s）；CUDA Graph 显存 1.80 GiB（vLLM 为 0.98 GiB）。vLLM 原初始化 24 s；论文称显存增量小于总显存的 0.5%。</li>
+        <li>消融（2×B200，ShareGPT，vLLM+CUDA Graph = 1.00×）：全开 1.14×；关闭 CUDA Graph 捕获与回放 0.96×；关闭零拷贝预分配 1.10×；改成固定阈值的静态拆批 1.00×。基线自己关掉 CUDA Graph 是 0.83×。注意消融同时切了多个后端特性，不能把收益都记在动态调度上。</li>
+      </ul>
+      <div class="callout">
+        1.29× 是 6 个系统、多组配置里的<strong>最大值</strong>，且来自拆批类策略与大 batch 合成负载；ShareGPT 这类真实轻负载下增益明显更小。不要把它读成「通用 1.29×」。
+      </div>
+    </section>
+
+    <section class="card" id="s6">
+      <h2>6. 和已有 megakernel 工作的对比</h2>
+      <p>下表只做定位对比，其他工作的数字不在此引用，细节见同目录对应笔记。</p>
+      <table>
+        <thead><tr><th>工作</th><th>粒度 / 层级</th><th>调度发生在哪</th><th>与 DynaFlow 的关系</th></tr></thead>
+        <tbody>
+          <tr><td><strong>DynaFlow</strong></td><td>子图（nn.Module / 函数调用）</td><td>主机侧 Python，多 stream + CUDA Graph</td><td>—</td></tr>
+          <tr><td>MPK / Mirage</td><td>张量程序编译成一颗 persistent megakernel，任务级</td><td>设备端 worker + 调度器</td><td>DynaFlow 不融核，保留 launch 边界；MPK 去掉了边界，但编译一次、策略固定。互补：DynaFlow 的 <code>replace_func</code> 理论上可以挂 MPK 生成的片段，论文没做</td></tr>
+          <tr><td>Event Tensor</td><td>动态形状 megakernel 的统一抽象</td><td>设备端事件</td><td>都要处理「动态性」，但 Event Tensor 在核内表达数据相关依赖；DynaFlow 在核外按 batch 大小选策略</td></tr>
+          <tr><td>Fleet</td><td>分层任务抽象的 megakernel</td><td>设备端</td><td>层级不同，无直接可比的实验</td></tr>
+          <tr><td>PDL 重构 Megakernel</td><td>不做大核，用 Programmatic Dependent Launch 逼近</td><td>硬件 launch 依赖</td><td>同样是「不上 persistent」的路线；PDL 在核间隙里省开销，DynaFlow 在算子间重叠硬件资源，两者目标不同</td></tr>
+          <tr><td>Weave</td><td>MoE megakernel 内按路由改 warp 比例</td><td>设备端 warp 级</td><td>Weave 的动态性在核内、毫秒以下；DynaFlow 的动态性在核外、每迭代一次。论文自己把「MoE 条件计算下 megakernel 的动态性」列为开放问题，Weave 正在这一格</td></tr>
+          <tr><td>One Megakernel is Not Enough</td><td>融合边界规划</td><td>编译期</td><td>可借来问：什么时候该融、什么时候该留边界让外层调度器去重叠。DynaFlow 提供的是「留边界」那一侧的运行时</td></tr>
+          <tr><td>RESOLVE</td><td>megakernel 正确性验证</td><td>—</td><td>DynaFlow 的 <code>replace_func</code> 若接入 megakernel，正确性仍要靠 RESOLVE 一类的验证，框架本身不保证</td></tr>
+        </tbody>
+      </table>
+      <div class="callout teal">
+        一个有用的视角：megakernel 把「重叠」搬进核里换取最低的 launch 与同步开销，代价是固定的编译期日程；DynaFlow 把「重叠」留在核外，换取运行时可变，代价是 launch 边界和 CPU 开销（动态模式 10.8 ms vs 4.4 ms，论文需要 CUDA Graph 才压得住）。论文的 related work 对 megakernel 的评价只有一句，没有实验对比。
+      </div>
+    </section>
+
+    <section class="card" id="s7">
+      <h2>7. 落地可行性与局限</h2>
+      <h3>硬件与软件</h3>
+      <ul>
+        <li>主要在 8×B200 与 4×H100 上验证，需要 Linux、Python 3.10+、PyTorch 2.6+（artifact 写 PyTorch 2.8+ / CUDA 12.8+）。纯 NVIDIA 路线，没有 AMD 评测。</li>
+        <li>不依赖特定 GPU 指令，调度是主机侧逻辑，所以对新硬件的迁移成本低，但收益依赖 NVLink 带宽 / 通信占比。论文附录有 PCIe 互联实验，具体数字未在正文给出。</li>
+      </ul>
+      <h3>代码与可复现性</h3>
+      <ul>
+        <li>官方仓库 <code>uw-syfi/DynaFlow</code>（Python，<code>dynaflow/</code> 下含 <code>executor</code>、<code>runtime</code>、<code>interface.py</code>、<code>manager.py</code>、<code>matching.py</code> 等；<code>examples/ae</code>；<code>docs/dynaflow.pdf</code>）。<code>pyproject.toml</code> 声明 Apache-2.0、Development Status 为 Alpha；仓库没有单独的 LICENSE 文件，引入前最好向作者确认。</li>
+        <li>artifact 说明里，vLLM、SGLang 的修改版补丁在仓库 <code>ae</code> 分支，评测需要约 400 GB 磁盘。仓库 README 只有 9 行，主要文档在论文里。</li>
+        <li>截至核对时仓库只有少量提交（2026-03 的 release 整理，2026-05-21 更新论文），活跃度低，Star 14。</li>
+      </ul>
+      <h3>集成成本</h3>
+      <ul>
+        <li>vLLM 接入 75 行 core 改动，每个新策略平均 11 + 31 行；比手写的几百到上千行低一个数量级。前提是模型能被 TorchDynamo 干净地抓图。</li>
+        <li>SGLang 要 144 行 core + 每个注意力后端 45 行，因为其 <code>torch.compile</code> 支持还不完整。</li>
+      </ul>
+      <h3>局限（论文自述与阅读推断）</h3>
+      <ul>
+        <li><strong>粒度被固定在子图级：</strong>论文明确说太细的算子重叠开销大于收益，不覆盖细粒度算术级调度。</li>
+        <li><strong>CPU 开销：</strong>默认动态模式 10.8 ms，是 vLLM 静态执行（4.4 ms）的两倍多；靠 CUDA Graph 与较大 batch 才不暴露。小 batch 要用顺序回退。</li>
+        <li><strong>CUDA Graph 显存：</strong>按「微批 × 子图」捕获，显存从 0.98 GiB 增到 1.80 GiB（该配置下）。批大小档位越多会越大。</li>
+        <li><strong>依赖 TorchDynamo：</strong>Megatron-LM 反向里的自定义融合算子抓不到，导致重叠效果差。</li>
+        <li><strong>收益依赖负载：</strong>真实轻负载（ShareGPT、LMSYS）增益明显低于合成大 batch；Flux 融合核反而掉 20%。</li>
+        <li><strong>评测范围：</strong>以吞吐为主，没有延迟（TTFT/TPOT）分布；没有与 megakernel 系统的直接对比；多机场景只用 PCIe 单机近似。</li>
+      </ul>
+      <div class="callout navy">
+        <strong>给 megakernel 追踪的结论：</strong>这篇不需要再追更新，也不会改变现有 8 篇的判断。唯一值得保留的是「<code>replace_func</code> 式的外层调度 + 核内融合」这一接口思路：如果将来有 megakernel 项目想作为 vLLM / SGLang 里的一个可替换子图，这是现成的接入面。
+      </div>
+    </section>
+
+    <section class="card" id="s8">
+      <h2>8. 数字速查</h2>
+      <table>
+        <thead><tr><th>项目</th><th>数字</th><th>备注</th></tr></thead>
+        <tbody>
+          <tr><td>最大端到端提升</td><td>1.29×</td><td>NanoFlow @ vLLM，Llama-3-70B 与 Qwen-2.5-72B；摘要给出的上限</td></tr>
+          <tr><td>相对手写专用实现</td><td>最多 1.1×</td><td>DBO（部分负载）、TokenWeave 选 CTA 数（最多 12%）</td></tr>
+          <tr><td>实现规模</td><td>4.1K 行 Python</td><td>torch.compile 后端</td></tr>
+          <tr><td>接入 vLLM</td><td>75 行</td><td>GPUModelRunner；MoE 平均再加约 8 行</td></tr>
+          <tr><td>策略平均</td><td>11 行分图 + 31 行调度</td><td>表 2 六个策略</td></tr>
+          <tr><td>CPU 时间</td><td>10.8 ms / 4.7 ms / 4.4 ms</td><td>动态模式 / 顺序回退 / vLLM 静态；优化后比未优化降 6.4×</td></tr>
+          <tr><td>初始化</td><td>静态分析 0.2 s；Graph 捕获 4.3 s（vLLM 2.4 s）；Graph 显存 1.80 GiB（vLLM 0.98 GiB）</td><td>vLLM 原初始化 24 s</td></tr>
+          <tr><td>消融</td><td>1.14× → 0.96× / 1.10× / 1.00×</td><td>去 CUDA Graph / 去零拷贝 / 静态拆批；基线 1.00×</td></tr>
+          <tr><td>Flux 负结果</td><td>最多 −20%</td><td>融合核延迟为分开算子的 1.6×</td></tr>
+          <tr><td>Comet</td><td>1.25×（Qwen2-MoE）/ 1.27×（Mixtral）</td><td>与 Comet 原分支持平</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <footer>
+      阅读笔记依据 arXiv:2605.21603v1（arXiv 提交日期 2026-05-20）。数字以论文摘要、表 1、表 2、第 5 节为准；图中无具体数值的地方未补数。官方仓库 <a href="https://github.com/uw-syfi/DynaFlow" target="_blank" rel="noopener">uw-syfi/DynaFlow</a> 核对到最新提交 <code>02a8d156</code>。同目录：
+      <a href="../ai compiler/megakernel/EventTensor_论文分析.html">Event Tensor</a> ·
+      <a href="../ai compiler/megakernel/Fleet_论文分析.html">Fleet</a> ·
+      <a href="../ai compiler/megakernel/MPK_论文分析.html">MPK</a> ·
+      <a href="../ai compiler/megakernel/Mirage_论文分析.html">Mirage</a> ·
+      <a href="../ai compiler/megakernel/PDL重构Megakernel_论文分析.html">PDL 重构 Megakernel</a> ·
+      <a href="../ai compiler/megakernel/OneMegakernelIsNotEnough_论文分析.html">One Megakernel is Not Enough</a> ·
+      <a href="../ai compiler/megakernel/Weave_论文分析.html">Weave</a>
+    </footer>
+  </div>
+</body>
+</html>
