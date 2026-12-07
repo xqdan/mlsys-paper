@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RESOLVE 论文分析 | 测试、归约、证明：验证 megakernel 的正确性</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">MSR RiSE 博客 · 2026-12-03</span>
+      <span class="badge">配套论文 arXiv:2610.05683v1（cs.PL）</span>
+      <span class="badge">Megakernel · 正确性验证</span>
+      <span class="badge ok">Microsoft Research（RiSE）</span>
+      <span class="badge ok">归约内核与证明已开源</span>
+      <span class="badge warn">只证明固定 shape；不给浮点误差界</span>
+    </div>
+    <h1>RESOLVE：先测确定性，再把 megakernel 归约成小 kernel 序列，最后用 F* 证明它和参考实现算的是同一个函数</h1>
+    <p class="subtitle">Test, Reduce, Prove: Validating the Most Complex AI GPU Kernels with RESOLVE</p>
+    <p class="meta">
+      <strong>博客作者：</strong>Tyler Sorensen、Ashkan Vedadi Gargary、Guido Martínez、Sebastian Burckhardt、Gabriel Ebner、Abhinav Jangda、Madan Musuvathi、Nik Swamy、Alastair Donaldson<br />
+      <strong>原文：</strong><a href="https://risemsr.github.io/blog/2026-12-03-resolve-megakernels/" target="_blank" rel="noopener">RiSE MSR Blog, 2026-12-03</a>
+      · 开源归约内核与证明 <a href="https://github.com/FStarLang/kuiper-megakernels" target="_blank" rel="noopener">FStarLang/kuiper-megakernels</a><br />
+      <strong>配套论文（博客正文里称 “RESOLVE paper”）：</strong><a href="https://arxiv.org/abs/2610.05683" target="_blank" rel="noopener">arXiv:2610.05683</a>，<em>RESOLVE: Language-Agnostic Validation of GPU Kernels Through Testing, Reduction, and Proof</em>，2026-10-05 提交 v1（UTC 01:51，即 Asia/Shanghai 09:51），14 页。论文作者是 Vedadi Gargary、Martínez、Burckhardt、Ebner、Jangda、Musuvathi、Sorensen 共 7 人；Swamy、Donaldson 只出现在博客署名里。<br />
+      本文是阅读笔记，不是译文。数字来自博客、arXiv:2610.05683v1 正文和 kuiper-megakernels 的 README，出处分开标注。论文写于 10 月，博客写于 12 月，两者结果不同的地方会单独说明（见第 8 节）。上游 PR 状态核对于 2026-12-04 14:50（Asia/Shanghai）。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：为什么只测试不够，直接证明也做不到</a></li>
+      <li><a href="#s3">做法：Test → Reduce → Prove</a></li>
+      <li><a href="#s4">核心取舍：要求确定性</a></li>
+      <li><a href="#s5">三个 megakernel 案例</a></li>
+      <li><a href="#s6">找到的 bug 和上游 PR</a></li>
+      <li><a href="#s7">argmax 与规格检查</a></li>
+      <li><a href="#s8">论文（10 月）与博客（12 月）的差别</a></li>
+      <li><a href="#s9">和 Mirage / MPK 等已有笔记的关系</a></li>
+      <li><a href="#s10">落地可行性</a></li>
+      <li><a href="#s11">局限</a></li>
+      <li><a href="#s12">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">megakernel 用了 TMA、异步拷贝、warp 级操作、persistent block 之间靠内存标志位互相通知等特性，目前没有一套足够成熟的形式化模型能覆盖它们，所以没法直接证明这类内核正确。RESOLVE 的办法是把这些没有模型的并发部分交给真实 GPU 测试，只证明语义比较有把握的部分（算术、循环、下标）。具体做法是：先确认内核输出逐位确定；再让 agent 把它改写成低并发的 CUDA，并要求改写后的程序与原内核逐位一致；最后在 Kuiper（F*/Pulse）里证明改写后的程序和同样归约过的参考实现在实数上算的是同一个函数。博客用这套方法验证了 Mirage（Qwen3-0.6B）、LUCE（Qwen3.5-0.8B）和 FlashMoE router，在所检查的负载上证明它们与参考实现等价。作者还向这几个 megakernel 提了 6 个修 bug 的 PR，截至博客发布已合并 4 个。</p>
+    <div class="kpi">
+      <div><div class="n">3 个</div><div class="k">megakernel 案例：Mirage、LUCE、FlashMoE router</div></div>
+      <div><div class="n">6 个 PR / 4 个已合并</div><div class="k">提给这几个 megakernel 的 bug 修复（博客 TL;DR）</div></div>
+      <div><div class="n">0.6 / 3.2 / 6.8 h</div><div class="k">每个 megakernel 测试 / 归约 / 证明的中位耗时</div></div>
+      <div><div class="n">300+</div><div class="k">megakernel 证明里由 agent 写出的循环不变式</div></div>
+    </div>
+    <div class="callout warn">这里的“证明等价”有三个前提：内核要逐位确定；只覆盖所检查的那几组 shape、batch 和 prompt 长度；在实数上证明两边算的是同一套数学，不保证浮点误差有多大。并发相关的结论仍然来自测试，不是证明。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：为什么只测试不够，直接证明也做不到</h2>
+    <h3>2.1 只做测试的两个漏洞</h3>
+    <ul>
+      <li><strong>并发 bug 不一定每次都出现。</strong>数据竞争会让输出不确定，某一次测试跑过了，不代表内核没有竞争，这就是漏报。</li>
+      <li><strong>数值容差难定。</strong>调换求和顺序、降低精度这类优化不改变数学，但会改变浮点结果，所以测试只能允许一定误差。问题是，宽到能放过正确内核的容差，往往也会放过错误内核。博客引用的例子：KernelBench 的 Softmax 测试放过了一个全输出 0 的内核，因为期望输出远小于容差；而用 TF32 tensor core、本身正确的 Triton 矩阵乘却通不过同一个容差。论文里，两个完全不访问内存的 agent 生成内核（KernelBench 第 31、32 题，ELU 和 hardtanh）也通过了 KernelBench 自带的容差测试。</li>
+    </ul>
+    <h3>2.2 直接证明的障碍</h3>
+    <ul>
+      <li><strong>形式化模型总是晚于硬件出现。</strong>CUDA 2007 年发布，NVIDIA 的 PTX 内存形式化模型 2019 年才发布；warp shuffle 2012 年就有了，至今只有候选模型；异步拷贝（2020）和 TMA（2022）刚有形式化模型，还没经过广泛检验。这些特性都和并发有关。</li>
+      <li><strong>已有模型也会出错。</strong>Dartagnan 在把 PTX 和 Vulkan 内存模型接入时发现了原模型里的两个 bug；Beyond the Fence 发现了 PTX 模型里的一个 bug，并得到 NVIDIA 确认。</li>
+      <li><strong>规格本身可能写错或写弱。</strong>证明只说明内核满足规格。如果规格没有约束某些输出，或者描述的计算本身就错了，证明照样能通过。现在规格也由 agent 来写，这个风险更大。</li>
+    </ul>
+    <div class="callout navy">RESOLVE 的立场：不等 GPU 语义模型成熟，先明确列出自己对硬件做了哪些假设，没有模型的部分改为在真机上测试。等模型成熟了，再把这些部分逐步从测试换成证明。</div>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 做法：Test → Reduce → Prove</h2>
+    <div class="fig">
+      <svg viewBox="0 0 960 250" xmlns="http://www.w3.org/2000/svg" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="13">
+        <defs><marker id="ar" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#57534e"/></marker></defs>
+        <rect x="10" y="30" width="180" height="70" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="100" y="58" text-anchor="middle" font-weight="700">优化后的 megakernel</text>
+        <text x="100" y="80" text-anchor="middle" fill="#57534e">CUDA / CUTLASS / Triton / Gluon</text>
+        <rect x="10" y="150" width="180" height="70" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="100" y="178" text-anchor="middle" font-weight="700">参考实现</text>
+        <text x="100" y="200" text-anchor="middle" fill="#57534e">Hugging Face / PyTorch</text>
+        <rect x="240" y="30" width="200" height="190" fill="#fff7ed" stroke="#9a3412"/>
+        <text x="340" y="60" text-anchor="middle" font-weight="700" fill="#9a3412">① Test（不用 agent）</text>
+        <text x="340" y="90" text-anchor="middle">NVBit 在 SASS 上插随机延迟</text>
+        <text x="340" y="112" text-anchor="middle">多次运行，输出逐位相同？</text>
+        <text x="340" y="146" text-anchor="middle" fill="#57534e">只看硬件实际输出，</text>
+        <text x="340" y="166" text-anchor="middle" fill="#57534e">不需要内存模型、TMA、</text>
+        <text x="340" y="186" text-anchor="middle" fill="#57534e">warp 的形式化模型</text>
+        <rect x="490" y="30" width="210" height="190" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="595" y="60" text-anchor="middle" font-weight="700" fill="#0f766e">② Reduce（agent）</text>
+        <text x="595" y="90" text-anchor="middle">改写成低并发 CUDA：单线程</text>
+        <text x="595" y="110" text-anchor="middle">（tensor core 处用单 warp）</text>
+        <text x="595" y="132" text-anchor="middle">无 barrier、无异步拷贝</text>
+        <text x="595" y="154" text-anchor="middle">megakernel 拆成按序执行的小 kernel</text>
+        <text x="595" y="184" text-anchor="middle" fill="#0f766e" font-weight="700">在 GPU 上与原内核逐位一致</text>
+        <text x="595" y="204" text-anchor="middle" fill="#57534e">参考实现做同样的归约</text>
+        <rect x="750" y="30" width="200" height="190" fill="#faf7f2" stroke="#1c1917"/>
+        <text x="850" y="60" text-anchor="middle" font-weight="700">③ Prove（agent + F*）</text>
+        <text x="850" y="90" text-anchor="middle">在 Kuiper（F*/Pulse）里证明</text>
+        <text x="850" y="110" text-anchor="middle">两个归约程序满足同一规格</text>
+        <text x="850" y="140" text-anchor="middle">算术按实数推理：求和顺序</text>
+        <text x="850" y="160" text-anchor="middle">不同也能证明相等，不用容差</text>
+        <text x="850" y="190" text-anchor="middle" fill="#57534e">比较和分支按真实浮点</text>
+        <text x="850" y="208" text-anchor="middle" fill="#57534e">判定（含 inf / NaN）</text>
+        <line x1="190" y1="65" x2="238" y2="90" stroke="#57534e" marker-end="url(#ar)"/>
+        <line x1="190" y1="185" x2="238" y2="160" stroke="#57534e" marker-end="url(#ar)"/>
+        <line x1="440" y1="125" x2="488" y2="125" stroke="#57534e" marker-end="url(#ar)"/>
+        <line x1="700" y1="125" x2="748" y2="125" stroke="#57534e" marker-end="url(#ar)"/>
+        <text x="480" y="244" text-anchor="middle" fill="#57534e">前两步都靠测试，所以需要一组测试输入；第三步只对去掉了并发特性的程序做证明</text>
+      </svg>
+    </div>
+    <p class="figcap">图 1 · 按博客 Figure 2 / 3 的描述重画的流程示意，不是原图。</p>
+
+    <h3>Step 1 · Test：先确认输出逐位确定</h3>
+    <p>RESOLVE 反复运行内核，同时用 NVBit 直接在编译后的二进制（SASS）上插入随机延迟，检查输出的每一位是否始终不变。这个思路来自 DataCollider（用插延迟的办法查 Windows 内核里的竞争）。因为插桩针对的是最终二进制，所以它不关心内核最初用什么语言写，也不需要内存序、TMA 或 warp 的形式化模型。</p>
+    <ul>
+      <li><strong>标定（论文 §6.2）：</strong>agent 向 KernelBench Level 1 的候选内核注入同步错误：删掉、挪动或缩小 barrier / 异步等待的作用范围，或者把不同线程的写地址改成同一个。400 次尝试中，有 202 次找不到可注入的位置，55 次注入后跑不起来，最后剩 143 个变异内核。测试器抓到其中 92 个。没抓到的 51 个里，3 个注入在不会执行的代码中，28 个虽然引入了竞争但没有改变最终输出（内核仍然确定），20 个冲突发生在同一个 warp 内部，插延迟分不开。</li>
+      <li><strong>大多数情况不需要延迟：</strong>抓到的 92 个里有 90 个不加扰动、重复运行就能看出输出不一致，只有 2 个必须插延迟。但在 megakernel 上并非如此：论文里 4 个根因中有 3 个要插延迟才能稳定复现。</li>
+      <li><strong>耗时：</strong>论文报告每个变异内核平均测试 405 秒（88–4,587 秒）；抓到的那些平均 256 秒，因为遇到第一次不一致就停。博客的写法是 KernelBench 上每个内核测试中位 88 秒。两处统计口径不同，引用时要注明出处。</li>
+    </ul>
+
+    <h3>Step 2 · Reduce：改写成低并发程序，要求逐位一致</h3>
+    <p>agent 把优化过的内核改写成低并发的 CUDA。通常是单线程（需要 tensor core 的地方用单个 warp），只用普通循环，没有 barrier，也没有异步拷贝。融合程度很高的内核（例如 megakernel）还可以拆成一串按顺序执行的小 kernel，合起来与原内核逐位一致。这样 block 之间不再靠标志位互相等待，由 kernel 边界负责同步。只有在全部测试上与原内核逐位一致，改写才会被接受。参考实现也做同样的归约，因为 PyTorch / Hugging Face 的实现同样需要归约。</p>
+
+    <h3>Step 3 · Prove：在 Kuiper 里证明两边算的是同一个函数</h3>
+    <p>Kuiper（PLDI 2026）用 F*/Pulse 写 GPU 内核，并能提取成 CUDA。在 RESOLVE 里，Kuiper 把算术当作实数来证明，所以优化内核和参考实现即使按不同顺序累加，也能证明相等，不需要容差。但比较和分支是按真实浮点值判定的，包括 inf 和 NaN。正因为这样，证明才能发现纯实数模型看不到的 bug，比如 argmax 跳过 NaN、求和溢出成 inf。证明（包括循环不变式这类难点）由 agent 编写，最后由 F* 检查。</p>
+    <p>论文 §5 还有一层：agent 先把两个归约后的程序翻译成 Kuiper 程序，并用逐位测试检查翻译与归约程序一致；规格只根据可信的参考实现推导，不参考被验证的内核，这样被验证的内核无法影响评判它的标准。</p>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 核心取舍：要求确定性</h2>
+    <p>作者认为“要求确定性”是 RESOLVE 最核心的设计决定。如果内核无论线程怎样调度都输出相同的位，那么它的输出就是输入的函数，GPU 可以直接告诉我们这个函数是什么。归约后的程序只需要与这些位对上，证明也只需要处理低并发程序，不用考虑线程的各种交错。确定性只要求在固定配置下成立：不同 batch size 换用不同 tiling、得到不同的位，是允许的。</p>
+    <div class="grid-2">
+      <div class="tile"><h4>代价</h4><p>故意设计成不确定的内核处理不了，例如用浮点 <code>atomicAdd</code> 求和。论文中，100 个 RKB（RESOLVE Kernel Bench）候选里只有 1 个属于这种情况。</p></div>
+      <div class="tile"><h4>不确定往往说明语义没定清楚</h4><p>FlashMoE 中，专家满载时丢弃哪些 token 取决于哪个 thread block 先到。agent 借助 RESOLVE 的工具把它改成确定性实现，开销 0.8%（博客数字；论文的说法是低于 1%）。</p></div>
+    </div>
+    <p><strong>测试输入怎么选：</strong>Step 1 和 Step 2 的结论只对实际运行过的输入成立。有两点让所需输入数量保持很少。第一，RESOLVE 针对的是某个具体部署（megakernel 本来就按模型定制），只需要检查少数几组 shape 和 batch。第二，shape 固定后，大多数内核的访存和分支与输入值无关：一项研究中 76 个 CUDA SDK 内核有 52 个如此，另一项研究中 2,770 个内核约 60% 如此。</p>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 三个 megakernel 案例</h2>
+    <p>Mirage 和 LUCE 以 Hugging Face 模型为参考，FlashMoE 以作者自己写的一个简单 router 为参考。RESOLVE 把参考实现和 megakernel 都归约成与原程序逐位一致的低并发 CUDA，再拆成规范化、注意力等若干组计算（称为 family），逐组证明两边满足同一份共享规格，最后把这些证明组合起来，得出两个程序计算同一个函数。</p>
+    <table>
+      <tr><th>Megakernel</th><th>所检查的负载（博客原表）</th><th>规格关系</th></tr>
+      <tr><td>Mirage</td><td>Qwen3-0.6B，28 层，单个请求，7-token prompt，生成第一个 token</td><td>共享规格</td></tr>
+      <tr><td>LUCE</td><td>Qwen3.5-0.8B，24 层，prompt 长度 1 到 8，最多 5 个 decode step</td><td>共享规格</td></tr>
+      <tr><td>FlashMoE</td><td>只有 router（投影、softmax、top-1 选择、容量限制），不含专家 MLP</td><td>共享规格</td></tr>
+    </table>
+    <ul>
+      <li><strong>Mirage 拆成 4 个 family：</strong>带位置编码表的 embedding、decoder layer（28 层每层一次）、最终 norm 加词表投影、选下一个 token 的 argmax。这个负载下，归约后的 megakernel 共有 256 次 kernel launch，证明要覆盖每一次。</li>
+      <li><strong>补充 Kuiper：</strong>为这三个案例给 Kuiper 新增了 15 种浮点操作（快速指数、flush-to-zero、用位运算技巧实现的数学函数等），向 F*/Pulse 上游提交了 3 条数组引理（已合并），并提交了一个 F* 编译器 bug 的修复。</li>
+      <li><strong>耗时：</strong>每个 megakernel 的中位耗时是测试约 0.6 小时、归约约 3.2 小时（含拆分 family）、证明约 6.8 小时。博客说，用能力较强的模型（文中举例 Claude Opus 5.5）配合能编译、运行代码的 agent 框架（如 GitHub Copilot CLI），他们没有遇到过 agent 归约失败的情况，包括写论文时因为 tensor core shape 不受支持而没能归约的 LUCE。</li>
+      <li><strong>开源仓库：</strong>kuiper-megakernels 的 README 说明，仓库里证明的是<em>修复后</em>的内核：Mirage 包含 #793 和 #840 的修复，LUCE 使用包含 #761 / #804 / #1026 的 <code>0f212ac</code>，FlashMoE 打了 #32 补丁。重放这些证明不需要安装 RESOLVE、agent、DTester 或模型权重。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 找到的 bug 和上游 PR</h2>
+    <table>
+      <tr><th>内核</th><th>问题</th><th>发现方式</th><th>上游 PR（博客状态 → 本笔记核对）</th></tr>
+      <tr><td>LUCE</td><td>多个注意力 block 互相覆盖对方的 scratch 结果</td><td>并发测试</td><td><a href="https://github.com/Luce-Org/lucebox/pull/761">#761</a> 已合并（2026-09-24 17:27 Asia/Shanghai）</td></tr>
+      <tr><td>LUCE</td><td>原地 RoPE 在覆盖一个值之后又读取了它</td><td>人工检查发现，后来证明流水线也查了出来</td><td><a href="https://github.com/Luce-Org/lucebox/pull/804">#804</a> 已合并（2026-10-04 08:38 Asia/Shanghai）</td></tr>
+      <tr><td>Mirage</td><td><code>argmax</code> 的初始值是 −50000，而不是 −∞</td><td>证明</td><td><a href="https://github.com/mirage-project/mirage/pull/793">#793</a> 已合并（2026-11-17 09:24 Asia/Shanghai）</td></tr>
+      <tr><td>Mirage</td><td>真实值恰好为 −50000 的注意力分数被当成已屏蔽</td><td>证明</td><td><a href="https://github.com/mirage-project/mirage/pull/840">#840</a> open</td></tr>
+      <tr><td>Mirage</td><td>先求和再归一化时溢出成 ∞，而正确结果是有限值</td><td>证明</td><td><a href="https://github.com/mirage-project/mirage/pull/840">#840</a> open</td></tr>
+      <tr><td>FlashMoE</td><td>丢弃哪些 token 取决于 thread block 到达的先后</td><td>并发测试</td><td><a href="https://github.com/osayamenja/FlashMoE/pull/32">#32</a> open</td></tr>
+      <tr><td>LUCE</td><td><code>argmax</code> 跳过 NaN logit，可能返回无效 token（−1）</td><td>证明</td><td><a href="https://github.com/Luce-Org/lucebox/pull/1026">#1026</a> 已合并（2026-11-18 23:07 Asia/Shanghai）</td></tr>
+    </table>
+    <p>另外，RESOLVE 独立复现了两个开发者已在上游修掉的问题：Mirage 注意力里未初始化的 tile padding 和两处缺失的 barrier（并发测试，上游修复 <a href="https://github.com/mirage-project/mirage/pull/768">#768</a>；作者在 #768 开出 3 天后、合并前提交了复现 #777，之后关掉自己的 PR，以 #768 为准），以及 LUCE 的 grid barrier 计数器重置与正在到达的 block 之间的竞争（上游修复 <a href="https://github.com/Luce-Org/lucebox/pull/40">#40</a>）。</p>
+    <div class="callout teal">两步查出的是两类不同的 bug。并发测试查出的是竞争，也就是 block 或线程踩了别人的数据；证明查出的是数学本身的问题，比如真实数据也可能取到的哨兵值、会溢出成 ∞ 的求和。后一类 bug 无论怎样扰动调度都暴露不出来。每发现一个问题，作者就让带着 RESOLVE 工具的 agent 写一个高效的修复，到目前为止 agent 都能顺利给出。</div>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. argmax 与规格检查</h2>
+    <h3>argmax：并列、类型和异常值</h3>
+    <ul>
+      <li><strong>并列：</strong>PyTorch 的 argmax 返回最大 logit 的第一个下标。Mirage 是先让每个线程求局部最大，再按树形比较。出现并列时，留下哪个取决于树怎样配对：token ID 1 和 2 的值都是最大值时，Mirage 返回 2，PyTorch 返回 1。这种差异任何容差都抹不平。所以规格写成“返回任意一个最大值的下标”。</li>
+      <li><strong>类型：</strong>其他 family 都证明在实数上与参考实现的数学一致，实际浮点值与这些实数只是近似对应。到了 argmax 这一步，两个程序算出的浮点值不同，相近的 logit 可能排序不同，从而选出不同的 token。因此 argmax 直接在上一阶段实际产生的浮点值上精确规定，各 family 的证明在这里拼接起来。最终定理说的是：每个程序都从近似参考 logits 的分数里选出一个最大的 token，但<em>不保证</em>两个程序选出同一个 token。</li>
+      <li><strong>异常值：</strong>PyTorch 遇到 NaN 时返回第一个 NaN 的下标。LUCE 会跳过 NaN；当所有 logit 都是 NaN 或 −∞ 时，它返回 −1，这不是合法 token。纯实数模型里没有 NaN 和 −∞，所以查不出这个问题（#1026 已合并）。</li>
+    </ul>
+    <h3>规格检查：会不会写错，会不会太弱</h3>
+    <ul>
+      <li><strong>会不会写错：</strong>参考实现和 megakernel 证明的是同一份规格。如果规格描述的不是参考实现的计算，参考实现那一侧的证明就会失败。</li>
+      <li><strong>会不会太弱：</strong>作者还证明每份规格都是一个函数：在精确实数上，每个输入只允许一个答案；在浮点上，只允许所有规格共有的差异，比如 argmax 并列。这条定理由脚本（<code>tightness.py</code>）从规格自动生成。</li>
+      <li><strong>依赖文档没有明确保证的硬件事实：</strong>Mirage 把 BF16 转成 FP32 再比较，证明需要这个转换保持大小顺序。PTX 文档暗示了这一点但没有保证，所以作者把它作为假设，并在 GPU 上检查了全部 65,536 个 BF16 值。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 论文（10 月）与博客（12 月）的差别</h2>
+    <table>
+      <tr><th>项目</th><th>arXiv:2610.05683v1（2026-10-05）</th><th>博客（2026-12-03）</th></tr>
+      <tr><td>评测对象</td><td>KernelBench Level 1（RKB）；一个融合 MLP（up/gate 投影 + SwiGLU）的 CUTLASS / Triton / Gluon 三个版本；LUCE、FlashMoE、FastMoE 三个 megakernel / 路由内核</td><td>只讲 megakernel：Mirage、LUCE、FlashMoE router</td></tr>
+      <tr><td>Mirage</td><td>在确定性测试器下卡住，原因没查清，论文没有报告 Mirage 结果</td><td>Qwen3-0.6B 全程证明完成，发现 3 个问题（#793 / #840）</td></tr>
+      <tr><td>LUCE</td><td>查到两个根因（grid barrier、scratch 地址）；但 Hopper warpgroup 指令最少需要 128 线程，归约器最多只支持单个 warp，所以没能归约</td><td>归约和证明都已完成，并额外发现 argmax/NaN 问题（#1026）</td></tr>
+      <tr><td>FlashMoE</td><td>25 分钟完成归约，但当时 Kuiper 不支持 argmax，没法写规格</td><td>router 已证明</td></tr>
+      <tr><td>修复成本</td><td>四个修复中三个的性能变化小于 2%；FlashMoE 低于 1%；FastMoE 约 10%</td><td>FlashMoE 确定性修复 0.8%</td></tr>
+    </table>
+    <p>论文里 RKB 的数字：100 个候选中，17 个只靠确定性测试就能判定（15 个通过，2 个是空内核、判为失败）。从剩下需要完整流程的内核里取 14 个，11 个完成归约并通过形式化验证，2 个因 Kuiper 缺少相应特性而无结论（内联 PTX 快速近似或特殊舍入），1 个因为用 Taylor 展开近似 sigmoid、与参考在代数上不等价而无结论。完整流程每个内核的中位耗时：确定性测试 1.47 分钟，归约 29.31 分钟，规格加证明 112.18 分钟，合计 142.96 分钟（中位数不能相加，合计是逐内核总时长的中位数）。输入 token 中位 5.72M，输出 73.4K，规格加证明阶段占了绝大部分。</p>
+    <p class="callout navy">这几个月里，归约能力（支持超过单 warp 的 tensor core shape）、Kuiper 的浮点操作（15 种）和 argmax 支持都明显补齐了。把这个方法用到 Mirage 这类编译器生成的 megakernel 上，正是 12 月博客新增的部分。</p>
+  </section>
+
+  <section class="card" id="s9">
+    <h2>9. 和 Mirage / MPK 等已有笔记的关系</h2>
+    <p>博客里的 “Mirage” 指 Mirage 项目的 persistent megakernel，原文链接的是 <a href="https://arxiv.org/abs/2512.22219">arXiv:2512.22219</a>，也就是本目录 <a href="MPK_论文分析.html">MPK 笔记</a> 分析的那篇；代码同在 <code>mirage-project/mirage</code>。所以 RESOLVE 可以看作 <strong>Mirage / MPK 这条 megakernel 线在正确性方面的后续工作</strong>：</p>
+    <ul>
+      <li><a href="Mirage_论文分析.html">Mirage（OSDI 2025）</a>：超优化器自己带验证，在有限域上做概率等价检查，验证对象是 μGraph 这一级的代数等价。它不检查最终 CUDA 里的同步、padding 和哨兵值。RESOLVE 在 Mirage megakernel 上发现的 #768（未初始化 padding、缺 barrier）和 #793 / #840（−50000 哨兵值、溢出）恰好都在这块空白里。</li>
+      <li><a href="MPK_论文分析.html">MPK</a>：把 task 图编译成一颗 persistent kernel，task 之间靠核内事件和计数器同步。这正是 RESOLVE 第一步要测的对象，也是第二步要拆掉的结构：把 persistent kernel 拆成按序执行的小 kernel，用 kernel 边界代替事件同步。</li>
+      <li><a href="PDL重构Megakernel_论文分析.html">PDL 重构 Megakernel</a>：同样把 megakernel 拆回一串普通 kernel，不过目的是性能。RESOLVE 的拆分只为验证，要求逐位一致，不关心速度。两篇说明了同一件事：megakernel 的融合在语义上可以展开成一串顺序执行的 kernel。</li>
+      <li><a href="EventTensor_论文分析.html">Event Tensor</a>、<a href="Fleet_论文分析.html">Fleet</a>、<a href="Weave_论文分析.html">Weave</a>、<a href="OneMegakernelIsNotEnough_论文分析.html">One Megakernel is Not Enough</a>：这些工作都在继续加大调度的动态性（动态 shape、MoE 路由、多 die、运行时调整 warp 比例）。动态性越强，Step 1 的确定性要求和 Step 2 的归约就越难做，尤其是由运行时路由决定的执行路径（参见 FlashMoE 的 token 丢弃问题）。</li>
+      <li>和 agent 生成算子方向的关系：<a href="../agent-operator/KernelTolerance_论文分析.html">KernelTolerance</a> 指出“通过容差 ≠ 正确”，RESOLVE 用“确定性 + 实数等价证明”绕开容差；<a href="../agent-operator/KernelArmor_论文分析.html">KernelArmor</a> 关注内存和线程安全，RESOLVE 关注功能等价，博客在讨论整数溢出时引用了 KernelArmor 的统计（582 个潜在 bug 中一半以上是整数溢出）；<a href="../agent-operator/LASSI-Verify_论文分析.html">LASSI-Verify</a> 同样把源程序当作规格。</li>
+    </ul>
+    <div class="callout">可以记成一条链：Mirage 生成正确的单个 task 内核 → MPK 把 task 调度进一颗 persistent kernel → RESOLVE 检查这颗 persistent kernel 编译出来的二进制在给定负载下是否仍然等价于 Hugging Face 参考实现。</div>
+  </section>
+
+  <section class="card" id="s10">
+    <h2>10. 落地可行性</h2>
+    <h3>10.1 对 megakernel 开发者</h3>
+    <ul>
+      <li><strong>最容易先用上的是 Step 1。</strong>它不需要 agent。论文指出，megakernel 不带独立的 kernel executor，只能通过所在框架自己的测试来运行；RESOLVE 的做法是直接在这些测试上运行确定性测试器，由 agent 找出哪些输出应当确定并记录下来，不需要理解外围框架。适合作为 megakernel 改动的回归门禁。注意：kuiper-megakernels 的 README 说明重放证明不需要 DTester；截至本笔记核对时，我没有找到 RESOLVE 工具链本身（DTester 和 agent 流水线）的公开仓库，开源的只有归约内核和证明。</li>
+      <li><strong>Step 2 和 Step 3 适合发版或换模型时做。</strong>每个 megakernel 中位要 3.2 小时归约、6.8 小时证明，还依赖强模型、agent 框架、F*/Pulse/Kuiper 工具链。成本可以接受，但不适合每次提交都跑。</li>
+      <li><strong>修复成本很低：</strong>按论文和博客的数据，确定性修复大多几乎免费（LUCE 两处修复的差异在噪声范围内，FlashMoE 0.8%）。例外是 FastMoE，约 10%，而且它算不算 bug 本身还在讨论。</li>
+    </ul>
+    <h3>10.2 对 MPK 这类 megakernel 编译器</h3>
+    <ul>
+      <li><strong>和“固定 shape”的前提契合：</strong>MPK 按 2 的幂特化多张 tGraph（见 MPK 笔记），每张图对应固定的 shape 集合，正好是 RESOLVE 能处理的范围。代价是每张图都要单独验证，验证成本会随 shape 桶的数量增长（这是本笔记的推断）。</li>
+      <li><strong>可以做成翻译验证：</strong>博客把自己的方法类比为翻译验证（检查每一次优化的结果，而不是验证优化器本身）。对编译器来说，就是每生成一颗 megakernel，就检查一次它和 PyTorch 参考是否等价，不需要证明编译器本身正确。</li>
+      <li><strong>编译器生成的结构可能对归约有利：</strong>MPK 的 task 图本身就是“按依赖顺序执行一串 task”，与 Step 2 要求的“按序执行的小 kernel 序列”天然对应。如果编译器能直接输出这份执行计划（kuiper-megakernels 里 Mirage 的 <code>plan.json</code> 就是记录下来的 host 调用计划），归约可能更省事。这是本笔记的推断，博客没有这么说。</li>
+      <li><strong>先摸清确定性：</strong>论文写作时 Mirage 在测试器下会卡住，博客发布时已能跑通，说明 persistent kernel 在插桩和延迟扰动下的行为本身就要排查。编译器如果引入原子累加、按到达顺序抢槽这类动态机制，就会直接违反 RESOLVE 的前提。</li>
+    </ul>
+    <h3>10.3 成本与适用范围速记</h3>
+    <table>
+      <tr><th>维度</th><th>情况</th></tr>
+      <tr><td>硬件 / 工具</td><td>基于 NVBit，只适用于 NVIDIA 二进制（SASS）；同一 warp 内的线程之间插不了延迟。AMD 上的 megakernel（如 Fleet）不在当前范围内（这是本笔记的推断）。</td></tr>
+      <tr><td>前端语言</td><td>与语言无关：论文覆盖 CUDA、CUTLASS、Triton、Gluon，因为只看二进制和输出。</td></tr>
+      <tr><td>人力 / 算力</td><td>每个 megakernel 测试 0.6h、归约 3.2h、证明 6.8h（中位数）；RKB 内核每个约 5.72M 输入 token（中位数）。</td></tr>
+      <tr><td>依赖</td><td>能力较强的模型加上能编译、运行代码的 agent 框架；Kuiper 要覆盖用到的单线程浮点操作（这次新增了 15 种）。</td></tr>
+      <tr><td>可信基</td><td>参考实现（HF 模型或自写 router）、测试所用的 GPU / 编译器 / 输入、少量没有文档保证的硬件假设（如 BF16→FP32 保序）。</td></tr>
+    </table>
+  </section>
+
+  <section class="card" id="s11">
+    <h2>11. 局限</h2>
+    <ul>
+      <li><strong>要求确定性：</strong>故意不确定的内核（例如浮点 <code>atomicAdd</code> 归约）处理不了，只能先改成确定性实现。</li>
+      <li><strong>只对固定 shape 成立：</strong>测试和归约只对使用过的二进制、编译器、GPU 和输入成立，证明也只覆盖列出的模型大小、batch 和 prompt 长度。Mirage 选的场景是单个请求、KV cache 只占一页，所以需要多请求或多页才会触发的 bug（如 Mirage #812 处理的页表偏移）不在检查范围内，作者表示正在扩展。所有尺寸都成立的证明是将来的工作。</li>
+      <li><strong>没有建模浮点误差界：</strong><code>%~</code> 只表示“机器值代表某个实数”，不是误差界，证明不说明两者差多远。近似实现（例如 Taylor 近似的 sigmoid）证明不了。作者把位精确的 tensor core 算术模型列为下一步。</li>
+      <li><strong>并发结论来自测试：</strong>如果某个竞争在测试用的 GPU 上从不改变输出，就看不到它；warp 内部的冲突目前抓不到（论文的变异实验里有 20 个这样的漏检）。</li>
+      <li><strong>结论的意义取决于参考实现：</strong>Mirage 和 LUCE 用 HF 模型做参考，FlashMoE 用作者自写的 router。</li>
+      <li><strong>argmax 的结论是“各自选出一个最大值”：</strong>不保证优化内核和参考实现选出同一个 token。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s12">
+    <h2>12. 数字速查</h2>
+    <table>
+      <tr><th>项目</th><th>数字</th><th>出处</th></tr>
+      <tr><td>上游 bug 修复 PR</td><td>6 个，已合并 4 个</td><td>博客</td></tr>
+      <tr><td>每个 megakernel 的中位耗时</td><td>测试 ~0.6h、归约 ~3.2h、证明 ~6.8h</td><td>博客</td></tr>
+      <tr><td>megakernel 证明中的循环不变式</td><td>300 个以上</td><td>博客</td></tr>
+      <tr><td>Kuiper 新增浮点操作 / 上游引理</td><td>15 种 / 3 条（已合并）</td><td>博客</td></tr>
+      <tr><td>Mirage 归约后的 kernel launch 数</td><td>256 次（Qwen3-0.6B，7-token prompt）</td><td>博客</td></tr>
+      <tr><td>BF16→FP32 保序检查</td><td>全部 65,536 个值</td><td>博客</td></tr>
+      <tr><td>FlashMoE 确定性修复开销</td><td>0.8%</td><td>博客（论文：低于 1%）</td></tr>
+      <tr><td>同步错误变异</td><td>143 个变异内核，抓到 92 个；漏检 51 个 = 3 个在不执行的代码中 + 28 个不改变输出 + 20 个在 warp 内</td><td>论文 §6.2</td></tr>
+      <tr><td>测试耗时（变异内核）</td><td>平均 405 秒（88–4,587）；抓到的平均 256 秒</td><td>论文 §6.2</td></tr>
+      <tr><td>RKB 完整流程每个内核的中位耗时</td><td>1.47 / 29.31 / 112.18 分钟；合计 142.96 分钟</td><td>论文表 2</td></tr>
+      <tr><td>RKB 结果</td><td>15 通过 + 2 空内核失败；完整流程 11/14 通过</td><td>论文表 1</td></tr>
+      <tr><td>megakernel 修复对性能的影响</td><td>四个修复中三个 &lt;2%，FastMoE ~10%</td><td>论文 §6.4</td></tr>
+    </table>
+  </section>
+
+  <footer>
+    分析基于 RiSE MSR 博客（2026-12-03）、arXiv:2610.05683v1（2026-10-05）与 FStarLang/kuiper-megakernels README · 同目录：<a href="Mirage_论文分析.html">Mirage</a> · <a href="MPK_论文分析.html">MPK</a> · <a href="EventTensor_论文分析.html">Event Tensor</a> · <a href="Fleet_论文分析.html">Fleet</a> · <a href="PDL重构Megakernel_论文分析.html">PDL 重构</a> · <a href="OneMegakernelIsNotEnough_论文分析.html">One Megakernel</a> · <a href="Weave_论文分析.html">Weave</a>
+  </footer>
+</div>
+</body>
+</html>
