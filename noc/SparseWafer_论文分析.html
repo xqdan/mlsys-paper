@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SparseWafer 论文分析 | 组播背压让稀疏注意力走不快，行放置能解</title>
+  <style>
+
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+
+    </style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv:2611.39931</span>
+      <span class="badge">2026-11</span>
+      <span class="badge">晶圆级引擎 · 组播背压 · 稀疏注意力</span>
+      <span class="badge ok">UConn（康涅狄格大学）</span>
+      <span class="badge warn">Cerebras WSE-3 模拟器与校准模型</span>
+    </div>
+    <h1>SparseWafer：组播背压让稀疏 prefill 加速跑不满，行放置能解</h1>
+    <p class="subtitle">SparseWafer: Fast Dynamic Sparse Prefill on a Wafer-Scale Accelerator</p>
+    <p class="meta">
+      <strong>作者：</strong>Jianchang Su、Yifan Zhang、Wei Zhang；康涅狄格大学（UConn）<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2611.39931" target="_blank" rel="noopener">arXiv:2611.39931</a>
+      · <a href="https://arxiv.org/pdf/2611.39931" target="_blank" rel="noopener">PDF</a>（笔记依据 v1，提交于 2026-11）<br />
+      本文是阅读笔记，不是译文。数字均来自摘要、引言与第 VI 节评估，未在原文出现的数不写。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：组播背压吃掉了稀疏注意力的理论收益</a></li>
+      <li><a href="#s3">根本原因：PE 进度不齐时路由无法前进</a></li>
+      <li><a href="#s4">解法一：query 行放置</a></li>
+      <li><a href="#s5">解法二：head 起始偏移</a></li>
+      <li><a href="#s6">实验设置与数字</a></li>
+      <li><a href="#s7">对片上组播 NoC 设计的启示</a></li>
+      <li><a href="#s8">局限</a></li>
+      <li><a href="#s9">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">在静态路由、带流控组播的晶圆级引擎（本文以 Cerebras WSE-3 为目标平台）上，动态块稀疏注意力的实际加速远小于跳过的计算量——理论上跳掉一半计算、应该快一倍，实际却只快约 1.1–1.3 倍。UConn 的 Su、Zhang 与 Zhang 揪出根本原因是<strong>组播背压</strong>：路由只有在所有目的地都有空闲缓冲时才前进，接收同一 KV 流的 PE 因工作进度不同相互阻塞，慢 PE 拖住快 PE，从而拖慢整体 prefill。他们提出两个关键机制：(a) query 行放置——把共享同一选择决策的 query 行循环分布到同一 KV 流的 PE 上，并证明此时任意缓冲深度下这些 PE 与单 PE 一样快；(b) 每个 head 的起始偏移，平衡共享同一 KV 流的多条组播路由，偏移只依赖张量形状、运行前固定。在 Cerebras SDK 的 WSE-3 模拟器及校准模型上，使用 XAttention 掩码，SparseWafer 比常规放置的稀疏 prefill 快 1.31–1.49×（各模型最长上下文），稀疏相对稠密 prefill 加速从 1.13–1.35× 提升到 1.47–1.90×；RULER 上精度至多降 1.8 点。</p>
+    <div class="kpi">
+      <div><div class="n">1.31–1.49×</div><div class="k">SparseWafer 相对常规放置的稀疏 prefill 加速（Llama 3.1–8K / Gemma 2–16K / Mistral 0.3–32K 在最长上下文）</div></div>
+      <div><div class="n">1.47–1.90×</div><div class="k">SparseWafer 稀疏 prefill 相对稠密 prefill 的加速（同上）</div></div>
+      <div><div class="n">≤1.8 点</div><div class="k">RULER 上下文基准最大精度下降（4K–32K 上下文）</div></div>
+      <div><div class="n">≈1.1×</div><div class="k">常规放置稀疏 prefill 相对稠密的实际加速（基线问题）</div></div>
+    </div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：组播背压吃掉了稀疏注意力的理论收益</h2>
+    <p>大模型推理中，prefill 阶段（首次处理用户输入并填充 KV cache）时序列长度大、难以批处理，很容易成为瓶颈。稀疏注意力能跳过大量不重要的 token 对，计算量理论上可以降到一半甚至更少；但在实践里，时间收益往往远达不到「跳掉一半、就快一倍」的理论预期。</p>
+    <div class="callout warn">
+      论文指出，这类「稀疏收益打折」现象在 GPU 上已被观察到，但<strong>Cerebras 这类晶圆级加速器的组播背压问题更严重</strong>，因为它们依赖静态路由与流控组播把 KV 数据分发到大量 PE，整个分发是一次性的、不可重复的操作，慢 PE 对全局的拖累无法通过软件层重试或乱序处理掩盖。
+    </div>
+    <p>论文用 WSE-3 模拟器跑了多个模型，发现在常规放置下，稀疏 prefill 相对稠密 prefill 实际加速只有约 1.1–1.3 倍（摘要与第 I 节给出的数字；评估表格里 baseline sparse 相对 dense 的倍数在 1.13–1.35×），远小于理论计算量降低应带来的加速。这个折扣来自哪里？他们深入剖析组播路由的流控机制，发现根本原因在于<strong>背压</strong>。</p>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 根本原因：PE 进度不齐时路由无法前进</h2>
+    <p>Cerebras WSE-3 的组播路由是静态配置的矩形广播（rectangular multicast），路由器只有在所有目的地都有空闲缓冲（通过 credit 流控检查）时才会前进。这是一个<strong>全目的地同步</strong>的设计，意味着：</p>
+    <ul>
+      <li>当多个 PE 同时接收一条 KV 流，所有 PE 都必须准备好，路由才会发送下一个数据块。</li>
+      <li>若某个 PE 因负载较重、缓冲已满，它会通过 credit 机制反压上游路由，整条组播路径都被迫等待。</li>
+      <li>在稀疏注意力中，不同 PE 的工作量差异很大——有的 PE 负责的 query 要跳过很多 token，有的却要处理接近全量。工作量大的 PE 消费 KV 慢，就会拖住同一组播树上的快 PE。</li>
+    </ul>
+    <div class="callout navy">
+      论文第 IV-A 节用一个定理（Theorem 1）把这个问题形式化了：在全目的地流控组播模型下，整个组播树的完成时间被最慢的目的地决定——即便缓冲深度趋于无穷大，所有 PE 的平均完成时间仍会被拖到最慢 PE 的速度。这说明问题的根不在缓冲大小，而在<strong>目的地进度不齐</strong>本身。
+    </div>
+    <p>常规放置（row-major 顺序放置）不考虑每个 PE 的稀疏模式，导致同一组播树服务的 PE 集合中，工作量分布不均。这就是为什么稀疏理论上快、实际上并没那么快的核心。</p>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 解法一：query 行放置</h2>
+    <p>SparseWafer 的第一个关键机制是 <strong>query 行放置</strong>（query row placement），思路是：既然背压来自目的地进度不齐，那就让共享同一组播流的 PE 进度尽量一致。怎么做到？把共享同一<strong>稀疏选择决策</strong>的 query 行循环分布到同一组播流的 PE 上。</p>
+    <p>论文针对 XAttention 一类的滑窗 + 稀疏全局 token 的掩码做了分析，这类掩码里每个 head 的 query 位置决定了它能看到哪些 KV；作者提出了 <strong>query-query 相似度</strong>（Query-Query Similarity, QQS）的概念——两个 query 的 QQS 定义为它们稀疏掩码交集与并集的比（Jaccard 相似度）；QQS 越高，两个 query 在同一 KV 流下的工作量就越接近。</p>
+    <div class="grid-2">
+      <div class="tile">
+        <h4>常规放置</h4>
+        <p>Query 按存储顺序（row-major）分配到 PE，同一组播流服务的 PE 对应的 query 在序列位置上连续，但 QQS 可能很低——有的 query 是序列开头（看到很多全局 token），有的在中间（只看滑窗），工作量相差很大。</p>
+      </div>
+      <div class="tile">
+        <h4>Query 行放置</h4>
+        <p>Query 按 QQS 分组，同一组的 query（高 QQS、工作量接近）循环分配给同一 KV 流的 PE。这让一个组播树服务的所有 PE 在每次接收时工作量相当，消除快慢 PE 的互相拖累。</p>
+      </div>
+    </div>
+    <p>论文第 IV-B 节用另一个定理（Theorem 2）证明了：<strong>当同一组播流的所有目的地 PE 对该流的消费速度相同时，整体完成时间等于单个 PE 在同等工作量下的时间</strong>。这意味着只要 PE 进度齐、背压消失，稀疏的理论收益就能拿回来。</p>
+    <p>实现上，作者设计了一个基于 KV block 位置的分组算法，把 query 映射到 PE，使得同一 head、同一 KV 流的 PE 负责的 query 有高 QQS。论文第 IV-B 给出了算法伪码（Algorithm 1）。</p>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 解法二：head 起始偏移</h2>
+    <p>上面的行放置解决了同一 KV 流内的背压，但如果所有 head 的组播流都在同一时刻启动，它们会在 NoC 上形成热点，造成拥塞。第二个机制是给每个 head 的 KV 流分发加一个<strong>起始偏移</strong>（head-wise starting offset），让各 head 的组播错开，避免多条流同时争抢相同链路。</p>
+    <p>论文第 IV-C 节指出，这个偏移只依赖于张量形状和 head 编号，可以在运行前静态计算，不需要在线调度。偏移的量通过均匀分散各 head 的开始时刻来确定，让 NoC 链路的时分复用更均匀。</p>
+    <div class="callout teal">
+      两个机制合起来，SparseWafer 在数据放置和时序上都做了调整，把组播背压最小化，同时不引入动态调度或在线重排序的开销。整个方案对编译器和硬件是友好的，编译期就能生成所有映射。
+    </div>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 实验设置与数字</h2>
+    <p>评估在 Cerebras SDK 的 WSE-3 模拟器与校准模型上进行，使用 XAttention 稀疏掩码（滑窗 + 稀疏全局 token）。测试模型包括 Llama 3.1 8B（上下文 8K）、Gemma 2 9B（16K）、Mistral 0.3 7B（32K）。对比基线为：</p>
+    <ul>
+      <li><strong>Dense prefill</strong>：稠密注意力，全量计算</li>
+      <li><strong>Baseline sparse</strong>：稀疏注意力，常规放置（row-major）</li>
+      <li><strong>SparseWafer</strong>：稀疏注意力，query 行放置 + head 起始偏移</li>
+    </ul>
+    <h3>Prefill 时间加速（表 II，第 VI-A 节）</h3>
+    <p>在最长上下文下，SparseWafer 相对 baseline sparse 的加速为：</p>
+    <ul>
+      <li>Llama 3.1 8K：1.31×</li>
+      <li>Gemma 2 16K：1.49×</li>
+      <li>Mistral 0.3 32K：1.44×</li>
+    </ul>
+    <p>SparseWafer 稀疏 prefill 相对 dense prefill 的加速为：</p>
+    <ul>
+      <li>Llama 3.1 8K：1.47×</li>
+      <li>Gemma 2 16K：1.90×</li>
+      <li>Mistral 0.3 32K：1.76×</li>
+    </ul>
+    <p>而 baseline sparse 相对 dense 的加速仅为 1.13–1.35×，说明常规放置下稀疏的收益被组播背压严重削弱。</p>
+    <h3>精度损失（表 III，第 VI-B 节）</h3>
+    <p>在 RULER 上下文基准（4K、8K、16K、32K）上，SparseWafer 稀疏 prefill 相对稠密 prefill 的精度下降为：</p>
+    <ul>
+      <li>Llama 3.1 8K（RULER 4K / 8K）：0.3 / 0.4 点</li>
+      <li>Gemma 2 16K（RULER 4K / 8K / 16K）：0.5 / 0.3 / 0.9 点</li>
+      <li>Mistral 0.3 32K（RULER 4K / 8K / 16K / 32K）：1.8 / 1.0 / 0.3 / 0.6 点</li>
+    </ul>
+    <p>论文表 III 表明在大多数配置下精度下降都在 1 点以内，最大为 Mistral 0.3 在 RULER 4K 上的 1.8 点。</p>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 对片上组播 NoC 设计的启示</h2>
+    <p>这篇论文从应用角度揭示了现有组播 NoC 的一个根本问题：<strong>全目的地同步的流控机制在目的地负载不均时会导致整体性能被最慢目的地拖累</strong>。这对片上网络设计有几点重要启示：</p>
+    <div class="grid-3">
+      <div class="tile">
+        <h4>流控策略需考虑异步目的地</h4>
+        <p>当前 Cerebras 的设计是所有目的地都准备好才前进（conservative）。如果改成允许就绪的目的地先收、慢目的地后收（split-phase multicast、per-destination credit），可以缓解背压，但需要路由器缓冲和复杂度权衡。</p>
+      </div>
+      <div class="tile">
+        <h4>组播树构建应考虑目的地负载</h4>
+        <p>当前组播树是静态的、按空间位置构建。如果在编译时已知各目的地的相对负载（如稀疏模式），可以调整树拓扑或虚拟通道分配，让负载相近的目的地共享一棵树。</p>
+      </div>
+      <div class="tile">
+        <h4>硬件支持更灵活的组播模式</h4>
+        <p>当前 WSE 只支持矩形广播。如果硬件支持任意目的地集合的组播（如基于位向量的目的地编码），软件就能更细粒度地为每个工作阶段配置组播树，减少异构负载的影响。</p>
+      </div>
+    </div>
+    <div class="callout navy">
+      论文第 VII 节 Related Work 提到，GPU 等平台上也观察到稀疏注意力的加速打折，但 GPU 能通过软件层（kernel 重排、流水线）部分缓解。<strong>晶圆级引擎的静态路由+组播硬件更暴露问题</strong>，所以这篇工作的数据放置优化在 WSE 上收益尤其明显。这说明对于空间数据流架构（spatial dataflow），数据放置和通信编排的重要性比传统 GPU 架构更高。
+    </div>
+    <p>从更广的视角看，SparseWafer 的解法本质是在<strong>编译期</strong>通过数据重映射来适应硬件的流控约束。这和近年来集合通信 NoC、DCA（Direct Compute Access）等工作的思路有相通之处：都在探索「如何在编译时为硬件准备好最佳的通信模式」。区别在于 SparseWafer 瞄准的是稀疏、动态的负载，而不是稠密 GEMM。</p>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 局限</h2>
+    <p>论文第 V 节 Limitations 明确列出了几个约束：</p>
+    <ul>
+      <li><strong>掩码类型</strong>：当前实现针对 XAttention 类的结构化稀疏掩码（滑窗 + 稀疏全局 token）。对于完全非结构化的掩码，QQS 分组的效果可能下降，需要更复杂的分组算法。</li>
+      <li><strong>硬件平台</strong>：评估只在 Cerebras WSE-3 模拟器上进行，其他晶圆级引擎（如 Graphcore IPU、Tenstorrent 的 2D torus）的组播机制可能不同，SparseWafer 的收益需要重新评估。</li>
+      <li><strong>精度损失</strong>：虽然大多数情况下精度下降在 1 点以内，但在某些配置（Mistral 0.3 在 RULER 4K）下会达到 1.8 点。对精度敏感的应用需要仔细权衡。</li>
+      <li><strong>编译开销</strong>：query 行放置算法需要在编译期运行，对于超大模型可能增加编译时间。论文未给出编译时间数据。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s9">
+    <h2>9. 数字速查</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>指标</th>
+          <th>数值</th>
+          <th>出处</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>SparseWafer vs baseline sparse（Llama 3.1 8K）</td>
+          <td>1.31×</td>
+          <td>表 II，第 VI-A 节</td>
+        </tr>
+        <tr>
+          <td>SparseWafer vs baseline sparse（Gemma 2 16K）</td>
+          <td>1.49×</td>
+          <td>表 II，第 VI-A 节</td>
+        </tr>
+        <tr>
+          <td>SparseWafer vs baseline sparse（Mistral 0.3 32K）</td>
+          <td>1.44×</td>
+          <td>表 II，第 VI-A 节</td>
+        </tr>
+        <tr>
+          <td>SparseWafer vs dense（Llama 3.1 8K）</td>
+          <td>1.47×</td>
+          <td>表 II，第 VI-A 节</td>
+        </tr>
+        <tr>
+          <td>SparseWafer vs dense（Gemma 2 16K）</td>
+          <td>1.90×</td>
+          <td>表 II，第 VI-A 节</td>
+        </tr>
+        <tr>
+          <td>SparseWafer vs dense（Mistral 0.3 32K）</td>
+          <td>1.76×</td>
+          <td>表 II，第 VI-A 节</td>
+        </tr>
+        <tr>
+          <td>Baseline sparse vs dense（典型）</td>
+          <td>1.13–1.35×</td>
+          <td>表 II，第 VI-A 节</td>
+        </tr>
+        <tr>
+          <td>RULER 精度下降（最大）</td>
+          <td>1.8 点</td>
+          <td>表 III，Mistral 0.3 在 RULER 4K</td>
+        </tr>
+        <tr>
+          <td>RULER 精度下降（典型）</td>
+          <td><1 点</td>
+          <td>表 III，第 VI-B 节</td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>
+    <p>本笔记依据 arXiv:2611.39931v1（2026-11）整理。数字均来自论文摘要、引言与第 VI 节评估。</p>
+  </footer>
+
+</div>
+</body>
+</html>
