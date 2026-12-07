@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Comet 论文分析 | 按共享张量把 MoE 的通信和 GroupGEMM 排成细粒度流水</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">MLSys 2025</span>
+      <span class="badge">arXiv:2502.19811v3</span>
+      <span class="badge">动态调度 · MoE 层内重叠</span>
+      <span class="badge ok">字节 Seed × 上海交大</span>
+      <span class="badge warn">实测是单机 8 卡；万卡是部署声明</span>
+    </div>
+    <h1>Comet：本地 tile 先算，通信和计算各用一批 thread block</h1>
+    <p class="subtitle">Comet: Fine-grained Computation-communication Overlapping for Mixture-of-Experts</p>
+    <p class="meta">
+      <strong>作者：</strong>Shulai Zhang（共同一作；Seed 与上海交大，工作完成于字节 Seed）、Ningxin Zheng（共同一作、通讯）等。单位为 ByteDance Seed 与上海交通大学。通讯作者还有 Haibin Lin、Quan Chen、Xin Liu。交大上标落在 Zhang、Weihao Cui、Quan Chen；Zhang 同时标了 Seed。<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2502.19811" target="_blank" rel="noopener">arXiv:2502.19811</a>
+      · <a href="https://arxiv.org/pdf/2502.19811" target="_blank" rel="noopener">PDF</a>（笔记依据 v3，2025-03-04）
+      · 会议：<a href="https://proceedings.mlsys.org/paper_files/paper/2025/hash/e27ea0cd50b798ff8942caf9203f0992-Abstract-Conference.html" target="_blank" rel="noopener">MLSys 2025</a>
+      · 代码：<a href="https://github.com/bytedance/flux" target="_blank" rel="noopener">bytedance/flux</a><br />
+      本文是阅读笔记，不是译文。图是根据论文结构重画的示意，不是原文插图。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：粗流水盖不住，也保不住 GEMM</a></li>
+      <li><a href="#s3">背景：两条流水，两种粒度</a></li>
+      <li><a href="#s4">现有方案的缺口</a></li>
+      <li><a href="#s5">机制：共享张量、tile 顺序、block 划分</a></li>
+      <li><a href="#s6">实验怎么做的</a></li>
+      <li><a href="#s7">结果怎么读</a></li>
+      <li><a href="#s8">开销与局限</a></li>
+      <li><a href="#s9">落地可行性</a></li>
+      <li><a href="#s10">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">Comet 把一层 MoE 看成两条生产者–消费者流水，调度对象是它们之间的共享张量。张量只沿消费者访问互不依赖的那一维切开；GroupGEMM 先算本地 token 组成的 tile，远端 token 同时在传；通信和计算分属不同 thread block，block 数按输入长度从预先 profile 好的划分里挑选。论文给出的汇总是：单层 1.96×，端到端平均 1.71×。</p>
+    <div class="kpi">
+      <div><div class="n">47%</div><div class="k">前向里设备间通信的平均时间占比。8×H800，Megatron-LM，图 1(a)</div></div>
+      <div><div class="n">1.96×</div><div class="k">单层 MoE。摘要、§1、§7 的汇总；§5.3 实测区间是 1.28×–2.37×</div></div>
+      <div><div class="n">1.71×</div><div class="k">端到端平均。摘要与 §7；§5.2 另按四个基线给出延迟降幅</div></div>
+      <div><div class="n">86.5%</div><div class="k">图 11 这一配置里被藏住的通信。FasterMoE 29.2%，Tutel 68.6%</div></div>
+    </div>
+    <div class="callout warn">1.96× 和 1.71× 是全文的汇总句，对照写成 “SOTA / existing literature”，没有落到某一组（模型，序列长度，TP/EP，基线）。§5.2 的四个端到端降幅是另一组数字。小 token 数上的优势，论文自己归到少做主机侧调度，和重叠要分开读。图 13 的加速区间在 arXiv v3 与 MLSys 2025 会议版里不一致，见第 7 节。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：粗流水盖不住，也保不住 GEMM</h2>
+    <p>专家放不下单卡，就得把专家摊到多卡上。一层 MoE 的前向因此变成：收 token、算专家、把结果送回去。论文在 8 张 H800、Megatron-LM 上测了若干常用 MoE 的前向，设备间通信平均占整次执行的 47%（图 1(a)）。图上标出的模型是 Qwen2-MoE、Phi-3.5-MoE、Mixtral-8x7B，序列长度 4096 和 8192。各柱的百分比正文没有单列，47% 是这张图的平均。</p>
+    <p>Mixtral-8x7B 被用来说明稀疏的量级：总参数 450 亿，运行时激活 140 亿（§1）。算力没有随总参数线性涨，通信随专家跨卡涨了。</p>
+    <p>已有做法是把输入切成大块，通信和专家计算做成流水。图 1(b) 的例子把收到的数据切成两块。论文认为这种粗粒度有两笔账同时亏：</p>
+    <ul>
+      <li>专家被切小以后，GPU 算不满。文中的写法是切分后的计算时间 <em>t</em><sub>1</sub> + <em>t</em><sub>2</sub> 长于原来的 <em>t</em>。第一块的接收、最后一块的发送又落在计算外面，这两段空泡消不掉。</li>
+      <li>专家的输入形状随路由变。通信和计算若是两条 stream 上的两个 kernel，SM 分给谁并不受控，kernel 耗时也不稳定。图 1(b) 里的错位是：第一块还在算，第二块的接收已经对不齐。</li>
+    </ul>
+    <p>所以调度要回答的是两件事：依赖能不能拆到 tile 这么细，同时 GEMM 的 tile 粒度还在；运行时能不能按当前负载，把 SM 明确分给通信和计算。论文把这两件事都放进融合 kernel 里面做，主机上少排一轮 kernel。</p>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 背景：两条流水，两种粒度</h2>
+    <p>一层 MoE 是两个前馈 GEMM 夹一个激活。图 2 的例子是两张卡、每卡两个专家，每个 token 路由到 3 个专家（<em>topk</em> = 3）。这个 3 只属于示意图。实验模型的 <em>topk</em> 在表 2 里，是 2 或 4。</p>
+    <div class="grid-2">
+      <div class="tile"><h4>Layer 0：通信 → 计算</h4><p>先 dispatch，再做第一层 GEMM。专家权重形状 <em>N</em>×<em>K</em>。生产者是跨卡搬运，消费者是 GEMM。</p></div>
+      <div class="tile"><h4>Layer 1：计算 → 通信</h4><p>第二层 GEMM 之后做 undispatch 和 top-k 规约（combine）。专家权重形状 <em>K</em>×<em>N</em>。生产者是 GEMM，消费者是规约加发送。</p></div>
+    </div>
+    <p>两条流水靠同一块缓冲接上，论文叫共享张量：生产者的输出，也是消费者的输入。图 4 给出它的全局形状，layer 0 和 layer 1 都是 (<em>M</em>×<em>topk</em>, <em>N</em>)。图 4 把 layer 0 的生产者标成 All-to-All 或 AllGather，layer 1 的消费者标成 top-k 规约再加上 All-to-All 或 ReduceScatter。走哪一种，取决于专家并行还是张量并行。集合通信算法本身不是这篇笔记的对象，后面只把它当成 tile 可以细粒度读写的地址空间。</p>
+    <table>
+      <thead><tr><th>符号</th><th>含义（表 1）</th></tr></thead>
+      <tbody>
+        <tr><td><em>M</em></td><td>输入 token 长度 × batch</td></tr>
+        <tr><td><em>N</em></td><td>token 的 embedding 维</td></tr>
+        <tr><td><em>K</em></td><td>专家前馈的隐藏维</td></tr>
+        <tr><td><em>E</em>，<em>topk</em></td><td>专家总数；每个 token 选中的专家数</td></tr>
+        <tr><td>TP，EP，<em>W</em></td><td>张量并行、专家并行；世界大小 <em>W</em> = TP × EP</td></tr>
+      </tbody>
+    </table>
+    <p>并行有两种摆法，实际常常混用（§2.1）。专家并行：每个专家的权重是完整的，token 送到专家所在的卡。张量并行：每个专家都沿隐藏维切开，每张卡拿所有专家的一块。图 2 画的是专家并行。</p>
+    <h3>粒度和不上</h3>
+    <p>搬数据的自然单位是 token。GEMM 为了吃满 Tensor Core，按 tile 算。论文用图 2 里的紫色块举例：一块 128×128 的 tile。于是一个专家的一块计算，可能要凑齐来自多张卡的 128 个 token。tile 要等它需要的 token 都到齐才能开工。图 2 的例子是 Expert 0 的 tile 要同时等到 Token A 和 Token B。</p>
+    <p>远程读写比本地显存慢。若计算 thread block 自己去拉这些 token，后续 MMA 会被堵住。Hopper 上更明显：计算 kernel 用 TMA 把异步流水铺好，把长延迟的远程 I/O 塞进这条流水，整段 kernel 会被拉长（§2.2.1）。所以细粒度通信可以做，但要和计算 thread block 隔开。</p>
+    <p>第二件背景事实是负载不稳。路由让每个专家、每张卡收到的 token 数不同，计算量和通信量一起变；机器的算力和链路带宽也不同。论文的判断是：这种资源划分要在 kernel 内部、随运行时配置变，两条 stream 上各包一个 kernel 做不到（§2.2.2）。</p>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 现有方案的缺口</h2>
+    <p>相关工作把 MoE 的重叠分成「核与核之间怎么排」这一类。Comet 的实验基线是其中两个，再加上两个不做重叠的 Megatron 实现。PipeMoE 和 ScheMoE 只出现在相关工作里。</p>
+    <table>
+      <thead><tr><th>方案</th><th>调度落在哪</th><th>论文写明的缺口</th></tr></thead>
+      <tbody>
+        <tr><td>FasterMoE</td><td>流水度 2，专家计算和 all-to-all 在 kernel 之间重叠</td><td>切块伤害计算效率，头尾通信盖不住。实现只支持专家并行（EP = <em>W</em>）</td></tr>
+        <tr><td>Tutel</td><td>手设流水度，或在有限空间里做启发式搜索；另有自适应并行和二维分层 all-to-all</td><td>搜索空间有限，划分可能次优（§6）。专家数大时，调度开销把优势吃掉（§5.2，点名 Qwen2）</td></tr>
+        <tr><td>PipeMoE、ScheMoE</td><td>在算子级安排 MoE，去用节点内和节点间带宽。ScheMoE 还做压缩</td><td>仍是 kernel 级调度，MoE 里细粒度的数据依赖没有解开（§6）。实验图里没有它们</td></tr>
+        <tr><td>垂直融合</td><td>同一类 thread block 把通信 I/O 放进 GEMM 的 prologue 或 epilogue</td><td>重叠不规则，两边的耗时对不齐；token 级远程 I/O 拖垮计算，Hopper 的 TMA 流水尤其如此（§3.2.1）</td></tr>
+        <tr><td>Megatron-Cutlass / Megatron-TE</td><td>专家用 CUTLASS GroupGEMM 或 Transformer Engine，通信另算</td><td>没有重叠（§5.2）。用来当「不重叠」的底</td></tr>
+      </tbody>
+    </table>
+    <div class="callout navy">通信库在实现里是 NVSHMEM：核内、GPU 发起的细粒度读写，地址空间跨多卡。NCCL 面向的是一次集合操作，粒度对 tile 依赖太粗（§4）。笔记到此为止。all-to-all 的算法、分层、压缩都不是 Comet 的调度贡献。</div>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 机制：共享张量、tile 顺序、block 划分</h2>
+    <p>设计分两步，都在 §3。先改共享张量的切法和计算发射顺序，让「可以重叠」变成规则的生产者–消费者关系。再在融合 kernel 里把 thread block 分成两类，并用一张预先 profile 的表决定各类占多少 SM。论文把第二步产生的 kernel 叫水平融合，用来和上一节的垂直融合分开。</p>
+
+    <h3>5.1 共享张量只沿消费者独立的那一维切</h3>
+    <p>重叠的前提是：生产者和消费者碰的是共享张量里互不依赖的区域（图 4）。切哪一维，由消费者的访问是否互相独立来决定。</p>
+    <ul>
+      <li>Layer 0 的消费者是 GEMM，token 之间沿 <em>M</em> 独立，共享张量沿 <em>M</em> 切。沿 embedding 维切不行：一个 tile 要在这一维上乘完再规约，切开会拆掉同一次计算。</li>
+      <li>Layer 1 的消费者含 top-k 规约，规约沿 <em>M</em> 把 token 收在一起，这一维上 token 互相依赖。能切的是 <em>N</em>，元素沿 <em>N</em> 独立。</li>
+    </ul>
+    <p>切到单行或单列，消费者可以最早开工，但计算密集的 GEMM 会掉利用率。所以切完还要重新编成原来的 tile。两条规则（§3.1.2）：子张量对齐原来的计算 tile；优先发射消费者马上用得上的那一部分。</p>
+
+    <h3>5.2 GroupGEMM 的 tile 重排</h3>
+    <p>当前 rank 上的所有专家用一次 GroupGEMM 算。两层的发射顺序不同。</p>
+    <div class="fig">
+      <svg viewBox="0 0 760 250" role="img" aria-label="Layer0 先算本地 tile，Layer1 按列跨专家发射">
+        <text x="180" y="22" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">Layer 0 · 沿 M 切开后按来源排序</text>
+        <rect x="24" y="40" width="150" height="56" rx="4" fill="#ffedd5" stroke="#c2410c"/>
+        <text x="99" y="64" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" font-weight="700">本地 token</text>
+        <text x="99" y="82" text-anchor="middle" font-size="11" fill="#57534e">tile 从这里开始算</text>
+        <rect x="182" y="40" width="170" height="56" rx="4" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="267" y="64" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" font-weight="700">远端 token</text>
+        <text x="267" y="82" text-anchor="middle" font-size="11" fill="#57534e">与左侧计算同时传输</text>
+        <text x="188" y="122" text-anchor="middle" font-size="11" fill="#57534e">图 5：Rank 0 上三个专家，每个都要本地和远端数据</text>
+        <text x="560" y="22" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">Layer 1 · 沿 N 按列跨专家</text>
+        <rect x="430" y="40" width="70" height="150" rx="4" fill="#fff7ed" stroke="#c2410c"/>
+        <rect x="508" y="40" width="70" height="150" rx="4" fill="#f0fdfa" stroke="#0f766e"/>
+        <rect x="586" y="40" width="70" height="150" rx="4" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="465" y="28" text-anchor="middle" font-size="11" fill="#57534e">E0</text>
+        <text x="543" y="28" text-anchor="middle" font-size="11" fill="#57534e">E1</text>
+        <text x="621" y="28" text-anchor="middle" font-size="11" fill="#57534e">E2</text>
+        <text x="465" y="78" text-anchor="middle" font-size="12" font-weight="700">1</text>
+        <text x="543" y="78" text-anchor="middle" font-size="12" font-weight="700">1</text>
+        <text x="621" y="78" text-anchor="middle" font-size="12" font-weight="700">1</text>
+        <text x="465" y="118" text-anchor="middle" font-size="12">2</text>
+        <text x="543" y="118" text-anchor="middle" font-size="12">2</text>
+        <text x="621" y="118" text-anchor="middle" font-size="12">2</text>
+        <text x="465" y="158" text-anchor="middle" font-size="12" fill="#57534e">3</text>
+        <text x="543" y="158" text-anchor="middle" font-size="12" fill="#57534e">3</text>
+        <text x="621" y="158" text-anchor="middle" font-size="12" fill="#57534e">3</text>
+        <text x="548" y="214" text-anchor="middle" font-size="11" fill="#57534e">第一组宽度为 T<tspan baseline-shift="sub" font-size="9">N</tspan> 的列算完即可规约、发送</text>
+      </svg>
+      <p class="figcap">左：token 按来源 rank 排好，GroupGEMM 先算本地 tile，远端 token 并行传输（图 5）。右：三个专家按列推进，同一序号先在各专家上算完，再进入下一列；1、2、3 对应图 6 的发射阶段（原文用黄→绿→蓝→灰）。T<sub>N</sub> 是沿 N 的 tile 宽度，正文没有给实验里的具体值。</p>
+    </div>
+    <p>Layer 0：沿 <em>M</em> 切开之后，token 按来源 rank 排序（图 5，Rank 0 上三个专家）。tile 的计算顺序尽量少依赖远端数据：先算只含本地 token 的 tile，其余远端 token 同时传输。</p>
+    <p>Layer 1：沿 <em>N</em> 切开。若按专家一个一个算完，规约要等全部专家结束。Comet 改成按列做 GroupGEMM（图 6，例子 <em>E</em> = 3、<em>topk</em> = 3，颜色顺序黄 → 绿 → 蓝 → 灰）。共享张量第一组宽度为 <em>T</em><sub>N</sub> 的列一算完，规约和发送就可以开始。<em>T</em><sub>N</sub> 是 GroupGEMM 沿 <em>N</em> 的 tile 大小，正文没有给数值。</p>
+    <div class="callout teal">这一步规定的是 GroupGEMM 的发射顺序：消费者能用的切片先生产。本地优先解决 layer 0 里「一块 tile 要等齐多卡 token」；按列跨专家解决 layer 1 里「规约要等齐所有专家」。</div>
+
+    <h3>5.3 通信和计算用不同的 thread block</h3>
+    <p>垂直融合让每个 thread block 又算又通信，重叠发生的时刻不稳定，远程 I/O 还伤计算。Comet 把两类工作隔到不同 thread block 上，这样每一类占多少 SM 可以点数（§3.2.1）。</p>
+    <div class="fig">
+      <svg viewBox="0 0 760 168" role="img" aria-label="计算 thread block 与通信 thread block 经全局内存交接">
+        <rect x="16" y="28" width="230" height="110" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="131" y="52" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">计算 thread block</text>
+        <text x="131" y="76" text-anchor="middle" font-size="12">producer warp：TMA，全局 → 共享</text>
+        <text x="131" y="96" text-anchor="middle" font-size="12">consumer warp：Tensor Core MMA</text>
+        <text x="131" y="118" text-anchor="middle" font-size="11" fill="#57534e">实现沿用融合前的 CUTLASS GEMM</text>
+        <rect x="274" y="52" width="150" height="64" rx="6" fill="#faf7f2" stroke="#a8a29e"/>
+        <text x="349" y="80" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">全局内存</text>
+        <text x="349" y="100" text-anchor="middle" font-size="11" fill="#57534e">结果写回再读出</text>
+        <rect x="452" y="28" width="290" height="110" rx="6" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="597" y="52" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">通信 thread block</text>
+        <text x="597" y="76" text-anchor="middle" font-size="12">从全局内存读 GEMM 结果</text>
+        <text x="597" y="96" text-anchor="middle" font-size="12">top-k 规约</text>
+        <text x="597" y="116" text-anchor="middle" font-size="12">写本地，或发到远端</text>
+        <path d="M246 84 H274" stroke="#1c1917" stroke-width="1.5" marker-end="url(#c)"/>
+        <path d="M424 84 H452" stroke="#1c1917" stroke-width="1.5" marker-end="url(#c)"/>
+        <defs><marker id="c" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0 0 L6 3 L0 6 Z" fill="#1c1917"/></marker></defs>
+      </svg>
+      <p class="figcap">图 7 的 Hopper kernel：每个 SM 只放一个 thread block。红线数据路径在这里收成「计算 block → 全局内存 → 通信 block」。同一 block 里混入通信 warp 可以少一次全局内存往返，论文因为 warp 数量和互相干扰没有这么做。</p>
+    </div>
+    <p>图 7 画的是 Hopper 上的 layer 1。计算 block 与融合前的 GEMM 相同：CUTLASS 把 warp 分成 producer（TMA 从全局内存装进共享内存）和 consumer（Tensor Core MMA）。通信 block 再从全局内存读这份结果，做完 top-k 规约，写回本地或发到远端。</p>
+    <p>少一次全局内存访问在纸面上成立：把通信 warp 放进计算 block 即可。论文给出的硬件限制是，一个 block 里的 warp 数不够把链路打满，通信 warp 还会干扰计算 warp（§3.2.1）。隔离换来的是可点数的 SM 分配，代价是 GEMM 结果经全局内存再读一遍。这篇论文没有测这次额外流量有多大。</p>
+    <p>论文说这套 block 分工换到 Ampere、Volta，只要替换计算 block 的实现。实验机是 H800（Hopper，NVLink）和 L20（PCIe），正文没有 Ampere 或 Volta 的数据。</p>
+
+    <h3>5.4 按输入长度选一套预先 profile 好的划分</h3>
+    <p>细粒度流水要对齐两边的时长，气泡才小。融合 kernel 有 <em>n</em> 个 thread block，<em>n</em><sub>p</sub> 个当生产者，<em>n</em><sub>c</sub> 个当消费者。要找的是划分点 <em>n</em><sub>p</sub>/<em>n</em><sub>c</sub>（§3.2.2）。</p>
+    <p>图 8 测的是 layer 1 kernel 的耗时，横轴是分给通信的 block 数 <em>n</em><sub>c</sub>。thread block 总数等于 Hopper 的 SM 数，132；图上四个面板是 (TP, EP) = (8, 1)、(4, 2)、(2, 4)、(1, 8)。图例是 <em>M</em> = 4096 和 <em>M</em> = 16384。正文写出的最优点只有两处迁移：</p>
+    <ul>
+      <li>TP = 8 时，<em>M</em> 从 4096 增到 16384，最优 <em>n</em><sub>c</sub> 从 18 变为 26。</li>
+      <li>同样 <em>M</em> = 16384，TP 从 8 改为 4，最优 <em>n</em><sub>c</sub> 从 26 变为 46。</li>
+    </ul>
+    <p>数据量随 <em>M</em> 一起涨，通信和计算要的资源涨得不一样，所以最优点会挪。并行策略一变，最优点挪得更大。TP = 2 和 TP = 1 两个面板上有曲线和圆点，图中没有标出 <em>n</em><sub>c</sub>，正文也没有写。这两个最优点不估。</p>
+    <p>库里为不同划分点各预编译一个 kernel。部署前把每个 setup 的最优配置 profile 出来，存成 metadata；运行时按 metadata 选 kernel（§3.2.2）。选择发生在启动哪一个 kernel，选中之后这次 kernel 里的 <em>n</em><sub>p</sub>/<em>n</em><sub>c</sub> 是固定的。图 8 用来说明 setup 里至少包括输入长度和 TP/EP。专家之间 token 分布不均的实验在 §5.4 另做，测的是延迟，没有报告 <em>n</em><sub>c</sub> 随标准差改写。</p>
+    <div class="callout">这里的「动态」是启动前按 metadata 选 kernel。选中之后，这次执行里的划分保持不变。图 8 展示的自变量是 <em>M</em> 和并行度。18、26、46 是 Hopper、layer 1、总数 132 时的测量点，换 SM 数或换到 layer 0 都要重新 profile。layer 0 的生产者和消费者对调，论文没有给 layer 0 的 <em>n</em><sub>c</sub> 曲线。</div>
+    <p>§4 还有一个和排序后的行号布局配套的实现细节：layer 0 的 GEMM 每个 <em>K</em> 迭代都要从全局内存读输入行号。Comet 把行号留在寄存器里，减少这次访存。调度策略仍是上面的发射顺序和 block 划分。</p>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 实验怎么做的</h2>
+    <p>主测试机是一台 8×H800（每卡 80 GB），卡间 NVLink。软件是 CUDA 12.3、NVSHMEM 2.11、PyTorch 2.4.0、Megatron-LM（git hash <code>6dbe4c</code>）。另一台是 8×L20（每卡 46 GB），经 PCIe bridge 互联，测得的卡间带宽约 25 GB/s，用来代表带宽紧的环境（§5.1、§5.4）。</p>
+    <p>四个基线都接在 Megatron-LM 上：Megatron-Cutlass（CUTLASS grouped GEMM）、Megatron-TE（Transformer Engine）、FasterMoE、Tutel。FasterMoE 只支持 MoE 层的专家并行。代码规模约 1.2 万行 C++/CUDA、2 千行 Python，带 Python API；生产环境接到 Megatron-LM 做大规模 MoE 训练（§4）。论文写会开源，项目页指向 Flux。</p>
+    <table>
+      <thead><tr><th>模型（表 2）</th><th><em>L</em></th><th><em>E</em></th><th><em>topk</em></th><th><em>N</em></th><th><em>K</em></th></tr></thead>
+      <tbody>
+        <tr><td>Mixtral 8x7B</td><td>32</td><td>8</td><td>2</td><td>4096</td><td>14336</td></tr>
+        <tr><td>Qwen2-MoE-2.7B</td><td>24</td><td>64</td><td>4</td><td>2048</td><td>1408</td></tr>
+        <tr><td>Phi-3.5-MoE</td><td>32</td><td>16</td><td>2</td><td>4096</td><td>6400</td></tr>
+      </tbody>
+    </table>
+    <p>端到端是图 9 的八个面板：<em>M</em> 取 4096 和 8192，(TP, EP) 取 (1, 8)、(2, 4)、(4, 2)、(8, 1)，每个面板里 Mixtral、Qwen、Phi 并排。TP &lt; <em>W</em> 时，Megatron 给非 MoE 层开数据并行，规模是 <em>W</em>/TP。注意力层在各方案里相同，图上用斜线标出；差别只在 MoE 层。图 9 的说明把 MoE 计算前、每张卡的 token 数写成 <em>M</em>×<em>W</em>/TP。FasterMoE 的柱只出现在 (TP, EP) = (1, 8)，其余面板空着，和正文「只支持 EP = <em>W</em>」一致。柱顶没有印数字，下面不估毫秒。</p>
+    <p>单层实验的 <em>M</em> 用法要以各图说明为准，不要和上式合成一个公式。图 10：<em>M</em> 是总输入 token 长度，dispatch 前每卡 <em>M</em>/<em>W</em>，EP = 8，专家形状与 Mixtral 8x7B 相同；横轴标了 2048、4096、8192、16384、32768，两个面板是 <em>E</em> = 8、<em>topk</em> = 2 和 <em>E</em> = 32、<em>topk</em> = 4。图 11 的分解配置是 EP = 8、TP = 1、<em>E</em> = 8、<em>topk</em> = 2、<em>M</em> = 16384。图 12 是 <em>E</em> = 8、<em>topk</em> = 2、<em>M</em> = 8192、EP×TP = 8。没有精度或收敛实验。</p>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 结果怎么读</h2>
+    <h3>端到端是四组降幅，外加一句 1.71×</h3>
+    <p>§5.2 写：相对 Megatron-Cutlass、Megatron-TE、FasterMoE、Tutel，端到端延迟分别降低 34.1%、42.6%、44.4%、31.8%。这是图 9 各配置上的汇总，含相同的注意力时间。论文接着说，把这份相同的注意力除开之后收益更明显，但没有再给一个数。摘要、§1 和 §7 的端到端平均加速是 1.71×，对照是现有 MoE 系统。正文没有把 1.71× 写成这四个百分比的换算结果，读的时候保持两套数字并列。</p>
+    <p>Cutlass 和 TE 接近，因为差别主要在 GEMM 实现，两者都不重叠；TE 有时更慢，论文归到 Transformer Engine 的 API 开销。Tutel 在基线里最好，它把通信排进专家计算，并做了自适应并行；Qwen2 专家多，调度开销上来，这项优势变小。FasterMoE 在 Qwen2 上也不好：专家小，kernel 启动时间占掉 MoE 层。表 2 里 Qwen2-MoE 的 <em>K</em> = 1408、<em>E</em> = 64，Mixtral 的 <em>K</em> = 14336、<em>E</em> = 8，和这句判断对得上。44.4% 对应 FasterMoE 能跑的那些面板，也就是图 9 里 (TP, EP) = (1, 8)。另外三个降幅覆盖全部八个面板。论文把四个百分比并列写出，没有按配置集合分开。</p>
+
+    <h3>单层：1.28×–2.37×，小 M 里有一笔主机调度账</h3>
+    <p>图 10 上，token 数变化时 Comet 都更短，论文给出的加速是相对基线平均 1.28× 到 2.37×（§5.3）。优势在 <em>M</em> 小的时候更明显：主机侧调度时间占主导，融合 kernel 把这部分收进一次启动。对 FasterMoE 和 Tutel 这种按 kernel 调度的系统，<em>topk</em> 和 <em>E</em> 变大，要管的专家更碎，调度开销跟着涨。摘要里的单层 1.96×（§1 写作 typical MoE layers）落在这个区间里，论文没有指出它对应哪一个 <em>M</em>、相对哪一个基线。</p>
+    <div class="callout warn">小 <em>M</em> 的倍数里混着「少启动 kernel」。把它全部记成计算–通信重叠，会高估 tile 重排和 block 划分的贡献。论文没有做拆开这三件事的消融。</div>
+
+    <h3>通信藏掉多少，只标清了一个配置</h3>
+    <p>图 11 把通信定义成卡与卡之间的时间；本卡上的 token 索引、dispatch、combine 算进计算。Cutlass 和 TE 两边不重叠。FasterMoE 用定制 Scatter/Gather 缩短通信，本地索引把计算拉长。Tutel 的 all-to-all 缩短了通信，也加重了本地计算。Comet 平均藏住 86.5% 的通信延迟，论文同时说专家计算效率没有受到影响；FasterMoE 和 Tutel 分别藏住 29.2% 和 68.6%。配置写在图 11 的说明里：EP = 8，TP = 1，<em>E</em> = 8，<em>topk</em> = 2，<em>M</em> = 16384。横轴画到 4 ms，柱上没有印出读数。</p>
+
+    <h3>并行度、专家形状、不均衡、换机器</h3>
+    <p>图 12：FasterMoE 没有 TP。其余基线的单层延迟随 TP 增大而变长，论文的解释是每个专家被切到多卡，GEMM 变碎。Comet 在这些并行度下保持低延迟，理由是共享张量重排保住了计算效率，权重切换开销被去掉。这里没有逐点的毫秒数。</p>
+    <p>图 13 增大 <em>E</em> 和 <em>topk</em>（<em>M</em> = 16384，EP = 8，TP = 1）。图上是 <em>E</em> = 8 和 <em>E</em> = 16 两组，<em>topk</em> 标了 2、3、4、5。<em>topk</em> 变大，运行时计算量变大，层变长。arXiv v3 写加速区间是 1.16× 到 1.83×。MLSys 2025 会议版同一句写成 1.52× 到 2.23×，我抽到的其余实验结果数字与 v3 一致。笔记的正文数字用 v3。两份 PDF 在这一句上互相矛盾，不能合成一个数。柱顶没有印毫秒。</p>
+    <p>图 14 左：8192 个 token 按不同分布送到专家（<em>E</em> = 8，<em>topk</em> = 2，<em>M</em> = 8192，TP = 1，EP = 8）。<em>std</em> = 0 时每个专家 <em>M</em>×<em>topk</em>/<em>E</em> = 2048 个 token。<em>std</em> = 0.05 时最闲的专家只有几百个 token——论文的原话是 a few hundred，没有更细的数。生产训练里平均 <em>std</em> 是 0.032。不均衡加重后所有系统都变慢，Comet 仍然更短。图上没有标出各 <em>std</em> 的毫秒数，也没有写这次实验改过 <em>n</em><sub>c</sub>。</p>
+    <p>图 14 右：L20 上相对其他基线的平均加速是 1.19× 到 1.46×。配置 <em>E</em> = 8，<em>topk</em> = 4，<em>M</em> = 8192，EP×TP = 8。带宽约 25 GB/s，低于 H800 的 NVLink。论文用它说明换集群之后仍然更快，没有把 H800 上的 1.96× 套到这台机器上。</p>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 开销与局限</h2>
+    <p>通信缓冲用 NVSHMEM 分在每张卡上，大小为 <em>MN</em> 个元素；BF16 或 FP16 是 2<em>MN</em> 字节。整模型共用这一块，层与专家之间不各分一份。表 3：</p>
+    <table>
+      <thead><tr><th>显存</th><th>Mixtral 8x7B</th><th>Qwen2-MoE</th><th>Phi-3.5-MoE</th></tr></thead>
+      <tbody>
+        <tr><td><em>M</em> = 4096</td><td>32 MB</td><td>16 MB</td><td>32 MB</td></tr>
+        <tr><td><em>M</em> = 8192</td><td>64 MB</td><td>32 MB</td><td>64 MB</td></tr>
+      </tbody>
+    </table>
+    <p>论文说这相对当前 GPU 的显存可以忽略。表内最大一项是 64 MB。H800 80 GB、L20 46 GB 是测试平台的容量，论文没有写成占比。</p>
+    <p>另一笔开销没有量化：通信 block 从全局内存重读 GEMM 结果。隔离是故意的，额外流量没进表 3。</p>
+    <ul>
+      <li><strong>汇总倍数对不上逐项配置。</strong> 1.96×、1.71× 与 §5.2 的四个百分比、§5.3 的 1.28×–2.37× 同时存在，论文没有给对照表。万卡集群、节省数百万 GPU 时，出现在摘要和 §1，训练和推理都提到了，没有前后对比、模型或时间窗口。</li>
+      <li><strong>消融缺失。</strong> 共享张量切分、tile 重排、block 隔离、主机启动次数减少，成绩是绑在一起报的。图 11 的「计算效率不受影响」只对应一个配置。</li>
+      <li><strong>查表键没有完整定义。</strong> 正文写按 profile 好的 metadata 选 kernel。图 8 证明 <em>M</em> 和并行策略会移动最优点。库里有多少个划分点、搜索怎么做、一步之内专家直方图变了要不要重选，都没有写。图 14 只说明不均衡下仍然更快。</li>
+      <li><strong>实验是单机 8 卡。</strong> 受控数字来自一台 H800 或一台 L20。跨机、跨 NVSwitch 域的行为没有单独的图。</li>
+      <li><strong>可移植性只写了替换计算 block。</strong> Ampere、Volta 没有数据。L20 给出的是 PCIe 带宽下 1.19×–1.46× 的平均加速。图 7 那套 TMA producer/consumer warp 是否原样出现在 L20 的 kernel 里，正文没有写。</li>
+      <li><strong>tile 尺寸。</strong> 128×128 是 §2.2.1 对图 2 的例子。<em>T</em><sub>N</sub> 没有数值。不要把 128 当成实验配置。</li>
+      <li><strong>数值等价没有测。</strong> 调度若只改发射顺序和重叠，数学上应与原来的专家计算相同；规约顺序变化会不会影响浮点结果，论文没有报告。</li>
+      <li><strong>相关工作里的 PipeMoE、ScheMoE 没有进对比图。</strong> 对它们的判断停留在「kernel 级调度解不开细粒度依赖」。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s9">
+    <h2>9. 落地可行性：软件栈能拿走什么</h2>
+    <p>值得写进 GPU 或 AI 芯片软件栈的是三道调度决定。它们不依赖某一次 NVSHMEM 调用。</p>
+    <div class="grid-3">
+      <div class="tile"><h4>1. 流水轴</h4><p>先标出生产者和消费者的共享张量，再只沿消费者独立的维切开。Layer 0 是 <em>M</em>，layer 1 是 <em>N</em>。这条规则可以放在编译器或手写 kernel 的切分注释里。</p></div>
+      <div class="tile"><h4>2. 发射顺序</h4><p>tile 仍按原 GEMM 的块大小，但先发消费者立刻用得上的块。本地 token 先算；layer 1 按列跨专家，第一组 <em>T</em><sub>N</sub> 列交给规约。改的是 GroupGEMM 的发射顺序，MMA 指令本身保持原样。</p></div>
+      <div class="tile"><h4>3. 引擎配额查表</h4><p>通信引擎和计算引擎分开计数。配额随输入长度和并行配置变，部署前 profile，运行时选一套预编译划分。选中后这一步不再改。</p></div>
+    </div>
+
+    <h3>换一块芯片时，哪些数留下</h3>
+    <ul>
+      <li>Hopper 上「一 SM 一个 thread block、总数 132」是图 7、图 8 的机器事实。另一块 GPU 或 NPU 的计算核数量不同，18 / 26 / 46 这些 <em>n</em><sub>c</sub> 不能当默认参数。</li>
+      <li>计算侧的 TMA warp 与 MMA warp 是 CUTLASS 在 Hopper 上的 GEMM 实现。调度要保住的是「计算 block 不被远程读写拖住」。芯片若已有独立的 DMA 或 SDMA，硬件已经把引擎分开了，软件要补的是每个 tile 的完成标志，以及上面的发射顺序。</li>
+      <li>若链路上只能发一次大块 all-to-all，tile 级依赖会退回第 2 节那种粗流水：头尾盖不住，专家一切就出现 <em>t</em><sub>1</sub> + <em>t</em><sub>2</sub> &gt; <em>t</em>。细粒度重叠要求运行时能按 tile 发起远端搬运，并和本地 tile 的计算并行。论文用 NVSHMEM 的跨卡地址做到这一点；集合通信库换哪一种，不改变这个接口要求。</li>
+      <li>同一 block 里混进通信 warp 可以去掉全局内存重读。论文在 GPU 上否掉它，因为 warp 配额打不满链路，还会干扰计算。片上有计算核和 DMA 都能看见的 scratch 时，这一跳有机会消掉。Comet 没有量过这一跳的成本，移植时要单独算。</li>
+      <li>查表的键要稳定在一步之内。图 14 说明生产训练的平均 <em>std</em> 约 0.032，系统在更斜的分布上仍然更快；它没有证明 <em>n</em><sub>c</sub> 应该跟着每个专家的瞬时 token 数重算。在线重解会把第 5.4 节的「选 kernel」变成另一次主机调度，小 <em>M</em> 上论文刚省掉的就是这笔。</li>
+    </ul>
+
+    <h3>和仓库里两篇笔记的分工</h3>
+    <p><a href="../llm%20inference/TokenWeave_论文分析.html">TokenWeave</a> 也是核内的计算–通信重叠，对象是张量并行的 AllReduce 加 RMSNorm。它的笔记里：8×H100 上 AllReduce 仍占端到端约 9%–23%；融合核只用 2–8 个 SM；H100 有 132 个 SM，把 300 个 CTA 切成两半会从 3 个 wave 变成 4 个 wave，所以切分本身会拖慢计算。脚注写专家并行的 all-to-all 可以到 50% 以上，更容易被重叠盖住。Comet 面对的就是这一档：图 1(a) 的前向通信平均 47%。它的调度用满 132 个 SM，再在通信 block 和计算 block 之间切，并用「本地 tile 先算、按列跨专家」处理路由带来的不规则依赖。TokenWeave 要防的是 wave 被切碎；Comet 要防的是 tile 等不齐、以及远程 I/O 进入 TMA 流水。两边都拒绝「把 GEMM 切成大块再重叠」这种粗流水，理由分别写在各自论文里。</p>
+    <p><a href="DynaFlow_论文分析.html">DynaFlow</a> 的调度在主机侧 Python，粒度是子图：拆微批、换 stream、或用 <code>replace_func</code> 换成融合核。那篇笔记记录的接入成本是，Comet 这一策略约 9 行分图规则加 47 行调度器。DynaFlow 自己在 Megatron-LM 上测到 Qwen2-MoE 最高 1.25×、Mixtral 最高 1.27×，并写与 Comet 分支持平。这两个倍数来自 DynaFlow 论文（arXiv:2605.21603v1）的 Megatron 实验。Comet 原文的图 9–14 没有 1.25× 和 1.27×。关系是上下层：DynaFlow 决定这一轮要不要调用融合 kernel；Comet 决定 kernel 里 tile 谁先算、<em>n</em><sub>c</sub> 是多少。DynaFlow 对 TokenWeave 还会按 batch 改 CTA 数，和 Comet 的 profile 查表是同一类「外层选一个预编译形态」，选择发生的语言和频率不同。</p>
+
+    <h3>代码与集成</h3>
+    <ul>
+      <li>论文：约 1.2 万行 C++/CUDA、2 千行 Python；生产训练走 Megatron-LM。评测栈是 CUDA 12.3、NVSHMEM 2.11、PyTorch 2.4.0、Megatron <code>6dbe4c</code>。</li>
+      <li>公开仓库是 <a href="https://github.com/bytedance/flux" target="_blank" rel="noopener">bytedance/flux</a>，Apache-2.0。README 写 2025-03-10 放出 COMET，MoE kernel 需要带 NVSHMEM 编译，并给了 layer 0（all-gather 与 grouped GEMM）和 layer 1（grouped GEMM 与 reduce-scatter）的测试入口。本笔记没有编译，也没有重跑论文里的 8 卡实验，因此不把仓库当复现证明。</li>
+      <li>当前 README 里的轮子和 NVSHMEM 版本新于论文评测栈。拿仓库的性能数字直接对照 1.96× 之前，先对齐 CUDA、NVSHMEM 和 Megatron 提交。</li>
+    </ul>
+    <div class="callout navy">对芯片软件栈，Comet 是一张可调的层内日程：共享张量的切分维、GroupGEMM 的 tile 顺序、按输入长度查到的计算/通信引擎配额。132、18、26、46 和某次 NVSHMEM 缓冲是 Hopper 测量和实现细节。外层若已有 DynaFlow 这种主机调度器，它负责「调用哪一个融合核」；核内的 <em>n</em><sub>c</sub> 仍要按本机 profile，不能从论文抄一个常数。</div>
+  </section>
+
+  <section class="card" id="s10">
+    <h2>10. 数字速查</h2>
+    <table>
+      <thead><tr><th>项目</th><th>数字</th><th>对照与出处</th></tr></thead>
+      <tbody>
+        <tr><td>前向通信占比</td><td>平均 47%</td><td>8×H800，Megatron-LM。图 1(a)，若干 MoE 的平均，单柱未标</td></tr>
+        <tr><td>单层汇总</td><td>1.96×</td><td>摘要、§1、§7，对照现有 MoE 系统。未绑定到单一配置</td></tr>
+        <tr><td>端到端汇总</td><td>1.71×</td><td>同上。与下一行的四个百分比没有换算关系</td></tr>
+        <tr><td>端到端延迟</td><td>降 34.1% / 42.6% / 44.4% / 31.8%</td><td>相对 Megatron-Cutlass、Megatron-TE、FasterMoE、Tutel。§5.2，图 9 八个面板（<em>M</em> = 4096/8192，TP×EP = 8）。含相同注意力。FasterMoE 只出现在 (TP, EP) = (1, 8)</td></tr>
+        <tr><td>单层随 <em>M</em></td><td>1.28×–2.37×</td><td>相对基线的平均。§5.3，图 10，EP = 8，专家形状同 Mixtral。<em>M</em> 从 2048 到 32768</td></tr>
+        <tr><td>通信隐藏</td><td>86.5%；FasterMoE 29.2%；Tutel 68.6%</td><td>图 11。EP = 8，TP = 1，<em>E</em> = 8，<em>topk</em> = 2，<em>M</em> = 16384。通信只计卡间</td></tr>
+        <tr><td>通信 block 数</td><td><em>n</em><sub>c</sub>：18 → 26；26 → 46</td><td>图 8，layer 1，总数 132。TP = 8 且 <em>M</em> 从 4096 到 16384；<em>M</em> = 16384 且 TP 从 8 到 4。另两个面板无数字</td></tr>
+        <tr><td>专家数与 <em>topk</em></td><td>1.16×–1.83×（v3）</td><td>图 13，<em>M</em> = 16384，EP = 8，TP = 1；图上 <em>E</em> = 8 与 16，<em>topk</em> = 2、3、4、5。会议版同一句是 1.52×–2.23×</td></tr>
+        <tr><td>L20</td><td>1.19×–1.46×；带宽约 25 GB/s</td><td>图 14 右，相对其他基线的平均。<em>E</em> = 8，<em>topk</em> = 4，<em>M</em> = 8192，EP×TP = 8。8×L20 46 GB，PCIe</td></tr>
+        <tr><td>负载倾斜</td><td><em>std</em> = 0 时每专家 2048 token；生产平均 <em>std</em> = 0.032</td><td>图 14 左。<em>std</em> = 0.05 时最闲专家「只有几百 token」。无毫秒数</td></tr>
+        <tr><td>NVSHMEM 缓冲</td><td>16–64 MB</td><td>表 3。BF16/FP16 为 2<em>MN</em> 字节，全模型共享。论文称相对显存可忽略</td></tr>
+        <tr><td>实现规模</td><td>约 12k 行 C++/CUDA，2k 行 Python</td><td>§4</td></tr>
+        <tr><td>部署声明</td><td>万卡级集群，数百万 GPU 时</td><td>摘要、§1。无对照表</td></tr>
+      </tbody>
+    </table>
+    <p>图 9、图 10、图 12、图 14 的柱高，正文没有逐点读数的，表中不补。128×128 只作为 §2.2.1 的 tile 例子，不作为实验配置。</p>
+  </section>
+
+  <footer>
+    阅读笔记依据 arXiv:2502.19811v3（PDF 生成时间 2025-03-05，arXiv 标注 4 Mar 2025）。MLSys 2025 会议版（PDF 生成时间 2025-04-09）与 v3 抽到的实验结果里，只有图 13 的加速区间不同：会议版为 1.52×–2.23×，v3 为 1.16×–1.83×。同目录 <a href="DynaFlow_论文分析.html">DynaFlow</a>
+    · <a href="../llm%20inference/TokenWeave_论文分析.html">TokenWeave</a>
+    · 代码 <a href="https://github.com/bytedance/flux" target="_blank" rel="noopener">bytedance/flux</a>
+  </footer>
+</div>
+</body>
+</html>
