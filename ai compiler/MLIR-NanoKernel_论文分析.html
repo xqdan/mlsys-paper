@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MLIR Nano-Kernels 论文分析 | 把 Triton / cuTile / Helion 的分块知识搬到 CPU AMX</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.PL · 2026-12-04 公告</span>
+      <span class="badge">arXiv:2612.04467v1</span>
+      <span class="badge">AI 编译器 · MLIR · CPU 代码生成</span>
+      <span class="badge ok">上游 MLIR x86 dialect；复现脚本公开</span>
+      <span class="badge warn">只测了一款 Intel Xeon（AMX，bf16）和 24 个 KernelBench L2 kernel</span>
+      <span class="badge warn">纯编译器路径（Lighthouse）仍比 PyTorch Eager 慢</span>
+    </div>
+    <h1>MLIR Nano-Kernels：把 Triton / cuTile / Helion 这类 tiled DSL 的分块知识搬到 CPU 矩阵加速器（Intel AMX）上</h1>
+    <p class="subtitle">Intel 团队搭了一个共用的 MLIR 框架：Triton、cuTile、Helion 三种 DSL 和一个 PyTorch→Linalg 编译器（Lighthouse）都汇聚到同一种“寄存器分块的 nano-kernel 形式”，再由上游 MLIR x86 dialect 的向量化 pass 生成 AMX 指令。在 24 个 KernelBench Level 2 kernel 上，三条 DSL 路径的几何平均加速比相对 PyTorch Eager 为 1.35–1.57×，相对 Inductor 为 1.33–1.54×；从未分块的 PyTorch 起步的 Lighthouse 只有 0.56×。</p>
+    <p class="meta">
+      <strong>论文</strong>：Renato Golin、Julian Oppermann、Frank Schlimbach、Adam Siemieniuk、Arun Thangamani、Alexander Heinecke. <em>Bridging Tiled Domain-Specific Languages to CPU Matrix Accelerator via MLIR Nano-Kernels</em>.
+      <a href="https://arxiv.org/abs/2612.04467">arXiv:2612.04467v1</a> · <a href="https://arxiv.org/pdf/2612.04467">PDF</a>（12 页）。<br />
+      <strong>单位</strong>：Intel Corporation（六位作者，LIBXSMM / TPP-MLIR 一系）。<br />
+      v1 提交于 2026-12-03 02:03（Asia/Shanghai），即 12 月 2 日 18:03 UTC；出现在 arXiv 12 月 4 日（周五）公告批次。相关仓库：<a href="https://github.com/llvm/lighthouse">llvm/lighthouse</a>、libxsmm/AI-bench（复现脚本在 <code>dsl-paper-eval</code> 分支）、libxsmm/helion-mlir-backend、libxsmm/cutile-python（fork）、triton-cpu。本文是阅读笔记，不是译文；数字均取自论文原文，未另行复现。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#takeaway">一句话结论</a></li>
+      <li><a href="#problem">问题：CPU 上的 PyTorch 图为什么跑不快</a></li>
+      <li><a href="#forms">三种形式：ingress、micro-kernel、nano-kernel</a></li>
+      <li><a href="#paths">四条前端路径</a></li>
+      <li><a href="#unroll">新增的 multi-level vector unroll</a></li>
+      <li><a href="#setup">kernel 来源与实验设置</a></li>
+      <li><a href="#results">结果</a></li>
+      <li><a href="#gap">Lighthouse 为什么慢：作者的三个假设</a></li>
+      <li><a href="#deploy">落地可行性</a></li>
+      <li><a href="#numbers">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="takeaway">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">论文的主张是：<strong>tiled DSL 是通往性能的捷径，但替代不了编译器</strong>。分块、融合、访存局部性这些高层决定由 kernel 作者在 DSL 源码里定好，编译器只负责“最后一公里”——寄存器分块和向量化。把这最后一公里统一成上游 MLIR 的 nano-kernel pipeline，就能让为 GPU 设计的 DSL 在 CPU（Intel AMX）上跑得比 PyTorch 自带的 CPU 后端快。</p>
+    <div class="kpi">
+      <div><div class="n">1.57×</div><div class="k">Helion MLIR 相对 PyTorch Eager 的几何平均加速（对 Inductor 1.54×）</div></div>
+      <div><div class="n">1.35× / 1.36×</div><div class="k">Triton CPU / cuTile CPU 相对 Eager</div></div>
+      <div><div class="n">0.56×</div><div class="k">Lighthouse（纯编译器路径）相对 Eager</div></div>
+      <div><div class="n">2.8×</div><div class="k">Helion 与 Lighthouse 的差距，二者从寄存器分块往下共用同一套 lowering</div></div>
+    </div>
+    <p>对仓库读者最值得注意的两点：一是 Helion kernel 由 LLM 从 PyTorch 参考实现生成，cuTile kernel 由 LLM 从 Triton 转写，而 LLM 互转的 Triton 与 cuTile 性能几乎一样——作者把这解释为两者最后都落到同一个 nano-kernel 形式；二是论文坦率承认纯编译器路径还落后，并把差距大致定位到 ingress、内存分块、buffer 管理三处。</p>
+  </section>
+
+  <section class="card" id="problem">
+    <h2>2. 问题：CPU 上的 PyTorch 图为什么跑不快</h2>
+    <p>GPU 上，Triton 这类 Python 嵌入式 DSL 已经很常见；它们在 CPU 上要么没有后端，要么只有只管正确性的后端。CPU 上的 PyTorch 执行主要靠库函数模式匹配（oneDNN、OpenBLAS），融合行为不透明，性能可预测性差；矩阵形状一变就可能掉进“性能悬崖”。通用编译器（TVM、IREE、Halide、TPP-MLIR、Polly 等）又很难在没有大量 autotune 和代价模型的情况下，自动做好 AMX 这类复杂单元的寄存器分块和向量化。</p>
+    <p>论文的判断是：到编译器拿到常规计算图时，最关键的分块结构、融合机会和局部性决定往往已经丢了，而 tiled DSL 在源码层保留着这些信息。所以问题变成：能不能让这些信息沿着一条共用的 MLIR 降级路径保留下来，而不是让编译器重新发现。</p>
+    <p>背景上，AMX 让机器平衡（峰值 FLOP / 内存带宽）大幅上升，kernel 需要更高的运算强度才能保持计算受限，因此对 cache 局部性和寄存器复用非常敏感。</p>
+  </section>
+
+  <section class="card" id="forms">
+    <h2>3. 三种形式：ingress、micro-kernel、nano-kernel</h2>
+    <div class="grid-3">
+      <div class="tile"><h4>Ingress</h4><p>从 kernel 或模型直接转出来的输入 dialect，可能已分块，也可能没有。</p></div>
+      <div class="tile"><h4>Micro-kernel（内存分块）</h4><p>在 cache 驻留的数据块上循环，目标是让数据在 L1/L2/L3 中保留和分布。</p></div>
+      <div class="tile"><h4>Nano-kernel（寄存器分块）</h4><p>更小的向量化循环嵌套，循环体直接对应目标的矩阵指令（这里是 AMX）。</p></div>
+    </div>
+    <p>思路沿用 Tensor Processing Primitives（TPP）：用 <code>zero</code>、<code>add_reduce</code>、<code>brgemm</code> 这类二维 tensor 原语把编译器的循环编排和硬件指令解耦。迭代顺序用广义 Hilbert 曲线（space-filling curve，SFC），支持任意矩形尺寸，按一维序列走二维网格以提高 A、B 子面板的 cache 复用。Triton 和 cuTile 在 kernel 程序层面编码 SFC；Lighthouse 和 Helion 作为编译器 pass 实现。</p>
+    <p>AMX 在 Emerald Rapids 上对 BF16、INT8 打包数据做二维 tile 寄存器运算（每个 tile 最多 1 KB），例如 <code>tdpbf16ps</code>；数据用 <code>tileloadd</code> / <code>tilestored</code> 搬运，逐元素运算和归约仍走 AVX2/AVX512。nano-kernel 下降 pipeline 来自作者此前的工作 <em>Library Liberation: Competitive Performance Matmul Through Compiler-composed Nanokernels</em>（arXiv:2511.13764），本文所有路径都复用它。</p>
+  </section>
+
+  <section class="card" id="paths">
+    <h2>4. 四条前端路径</h2>
+    <table>
+      <thead><tr><th>路径</th><th>ingress</th><th>谁做高层决定</th><th>到 nano-kernel 之前</th><th>并行</th></tr></thead>
+      <tbody>
+        <tr><td>Lighthouse</td><td>PyTorch Dynamo → Torch-MLIR → linalg on tensors，未分块、未融合</td><td>编译器</td><td>layout 变换、<code>linalg.pack/unpack</code>、循环分块、算子融合、SFC 迭代顺序，再做寄存器分块和向量化</td><td>MLIR pass 把并行循环降到 OpenMP</td></tr>
+        <tr><td>Helion MLIR</td><td>kernel 的 FX 图 → Torch-MLIR + 自定义降级（grid 变成输出 tile 上的并行循环）</td><td>kernel 作者</td><td>跳过打包和 cache 分块，直接从 SFC 这一步进入，之后复用 Lighthouse 的降级；另有步骤把堆分配移出并行循环</td><td>同 Lighthouse</td></tr>
+        <tr><td>Triton CPU</td><td>Triton IR（已分块、已融合）→ arith / math / vector / memref</td><td>kernel 作者</td><td>tensor descriptor 的 load/store 直接映射成 <code>vector.transfer_read/write</code>；<code>tt.dot</code> → <code>vector.contract</code>，形状仍是内存分块级，需要再做寄存器分块</td><td>OpenMP 运行时，每个 program 是 parallel-for 的循环体</td></tr>
+        <tr><td>cuTile CPU</td><td>截获 cuTile 生成的 Tile IR → 上游 dialect</td><td>kernel 作者</td><td>结构化 view 映射成 vector transfer，指针运算尽量恢复成 view，剩下的用 gather/scatter；之后与 Triton CPU 相同</td><td>OpenMP 运行时</td></tr>
+      </tbody>
+    </table>
+    <p>Triton 的“tensor-of-pointers”抽象缺少结构信息，CPU 后端要靠模式匹配去恢复一部分；新的 tensor descriptor API 则能直接映射。<strong>越界检查的高效降级仍是未解决的问题</strong>（论文原话是 open issue）。</p>
+    <p>源码层的额外优化：Triton / cuTile 采用 persistent kernel 做法，把 SFC 子序列的迭代挪进 kernel，减少每个 grid 点建立坐标、内存子视图和配置 AMX 单元的固定开销；autotune 只调 K 维分块和每核 program 数，block 大小不调，因为它与权重预打包和 SFC 计算冲突。DSL 辅助代码还用一个持久化 buffer 池复用大 tensor，相当于缓存分配器。</p>
+  </section>
+
+  <section class="card" id="unroll">
+    <h2>5. 新增的 multi-level vector unroll</h2>
+    <p>Triton / cuTile 不暴露 linalg，上游基于 linalg 的寄存器分块变换用不上；而 MLIR 的分块基础设施不支持 vector 操作，因为在循环相关下标上做任意子向量抽取 / 插入代价很高。作者利用了一个 tiled DSL 特有的事实：矩阵乘和外层累加循环一般由内存支撑，操作数和累加器 tile 的访问表现为 <code>vector.transfer_read/write</code>，很容易改写成访问更小的块。</p>
+    <p>于是他们在上游 x86 dialect 中加了一个“多级向量展开”改写模式：一个目标相关的 hook（目前实现了 AMX）根据内存分块级 contraction 的形状和数据类型，算出合适的寄存器分块和 nano-kernel 形状；contraction 被分解成在 M、N 维上迭代、包住寄存器分块累加循环的循环嵌套，K 维通过更小步长或再嵌一层累加循环来分块；最后借助 vector dialect 的模式展开，得到与其他路径相同的 nano-kernel 形式。</p>
+    <div class="callout navy"><strong>论文的 GEMM 例子</strong>：Triton 源码里 16×32 的 A tile、32×32 的 B tile 和 16×32 的 fp32 累加器，经 Triton IR 映射到 MLIR vector IR 后，被展开成对两个 16×16 累加器做独立累加链的循环（一条 AMX <code>tdpbf16ps</code> 对应一个 16×16 累加器 tile 上的 contraction）。这个 1×2 的布局能在 8 个 tile 寄存器内完全展开，不需要额外的循环嵌套；随后 AMX 向量化 pass 把 <code>vector.contract</code> 变成 <code>x86.amx.tile_mulf</code>，在 LLVM 层变成 <code>tdpbf16ps</code>。</div>
+  </section>
+
+  <section class="card" id="setup">
+    <h2>6. kernel 来源与实验设置</h2>
+    <ul>
+      <li><strong>kernel 来源</strong>：Helion kernel 由 LLM 从 PyTorch 参考实现生成（GitHub Copilot，使用 Claude Opus 5.5 和 GPT-6.2 Astra）；大部分 Triton kernel 手写并针对这款 CPU 特化；cuTile kernel 用同一套 LLM 设置从 Triton 转写。例外是 kernel 37，它的 Triton 和 cuTile 版本都由 LLM 从 Helion 版本转写。输出按相对误差 10<sup>−2</sup> 的 allclose 对照 PyTorch Eager。</li>
+      <li><strong>选题</strong>：24 个 KernelBench Level 2 kernel，推理模式，每个都是“一个矩阵乘 + 逐元素操作”：8 个只有逐元素，9 个另有超越函数（Swish、Mish、GELU、Tanh），3 个另有归约（Sum、GroupNorm），4 个两者都有。DSL 支持更多 L2 kernel，但只选 Lighthouse 能成功跑的，以便同口径比较。尺寸多在 1k–8k，也有 128、32k 这类离群值。</li>
+      <li><strong>推理设定</strong>：打开 eval 模式和 PyTorch freezing，BatchNorm1d 退化成逐通道仿射，Dropout 为空操作，Linear 权重变常量因而可以预打包。</li>
+      <li><strong>硬件与软件</strong>：Xeon Platinum 8592+（Emerald Rapids），AMX bf16，单 socket 64 核，关闭 turbo 固定在 1.9 GHz 基频；clang 21.1.8，Rocky Linux 10.2；各项目用各自较新的 LLVM。</li>
+      <li><strong>测量</strong>：用 AI-Bench 统一测；每个 kernel 预热 100 次、计时 1,000 次，每次前做 cache 失效（冷 cache）；每个配置跑 10 次取平均，均值和中位数差异在 3% 以内。TFLOPS 只按矩阵乘的运算量计，忽略之后的逐元素操作。Eager 的关键算子走 oneDNN 的 AMX kernel；Inductor 开 freezing 和 max-autotune，按 PyTorch 官方 Intel CPU 指南使用 TCMalloc；所有运行 <code>OMP_NUM_THREADS=64</code>，线程绑定相同。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="results">
+    <h2>7. 结果</h2>
+    <table>
+      <thead><tr><th>路径</th><th>相对 PyTorch Eager</th><th>相对 PyTorch Inductor</th></tr></thead>
+      <tbody>
+        <tr><td>Triton CPU</td><td>1.35×</td><td>1.33×</td></tr>
+        <tr><td>cuTile CPU</td><td>1.36×</td><td>1.33×</td></tr>
+        <tr><td>Helion MLIR</td><td>1.57×</td><td>1.54×</td></tr>
+        <tr><td>Lighthouse</td><td>0.56×</td><td>0.55×</td></tr>
+      </tbody>
+    </table>
+    <p>几何平均（论文 Table 3）。论文称三条 DSL 路径在<strong>每个</strong>被测 kernel 上都快于两个 PyTorch 基线，覆盖逐元素、超越函数、归约及其组合各类 epilogue。</p>
+    <ul>
+      <li><strong>Triton ≈ cuTile</strong>：两者抽象层级相同、kernel 由 LLM 互相转写、降级策略和底层 pipeline 相同，性能几乎一致。</li>
+      <li><strong>Helion 平均比 Triton / cuTile 快约 1.15×</strong>：nano-kernel 相同，差别在于线程和 cache 的工作划分。多数 kernel 上，Helion 实现让每个线程的工作量正好使复用的权重和输入放进核心 L2；Triton / cuTile 实现放不下，要从 L3 重新加载。kernel 56、59 上这一点更明显；kernel 62、88 上 Helion 在 GroupNorm 中每个 tile 处理多组而不是一组；kernel 39、40 三种 DSL 分块相同、性能相近。</li>
+      <li><strong>寄存器分块在 linalg 层还是 vector 层做，在他们的运行中看不出性能差别</strong>，但作者也说明前端在其他方面的差异没有控制。</li>
+    </ul>
+    <div class="callout warn"><strong>kernel 37 是最大离群点，要读对</strong>：它计算 <code>GroupNorm(Swish(xW + b1) + b2)</code>，16 组、每组 256 通道。只有这个 kernel 里 DSL 把 GroupNorm 融进了 GEMM：每个 tile 覆盖一块行和恰好一组 256 个通道，在整个 K 维上累加，两个 bias、Swish、组统计量和归一化都在 fp32 累加器的 epilogue 上完成，输出只写一次内存。三种 DSL 都比 Eager 和 Inductor 快 2.6–3.4×，但 DSL kernel 本身离峰值还远（最高 35 TFLOP/s）；大加速主要来自基线把 GEMM 和其余部分分开执行。这个融合设计是作者在 Helion 中借助 LLM 找到的，之后被 Triton 和 cuTile 采用——是 DSL 层的人工 + LLM 工作，不是编译器自动发现的。</div>
+  </section>
+
+  <section class="card" id="gap">
+    <h2>8. Lighthouse 为什么慢：作者的三个假设</h2>
+    <p>Helion 与 Lighthouse 从寄存器分块往下几乎共用整条 pipeline，却差 2.8×，所以差距应在更前面。作者列了三个<strong>尚未逐一隔离</strong>的因素：</p>
+    <ol>
+      <li><strong>Torch-MLIR 降级</strong>：他们发现了一些 Torch-MLIR 的降级问题。Helion 只在 Torch-MLIR 能产出合理 IR 的地方用它，其余走自己的后端；Lighthouse 仍在用那些差的形式。把 Helion 的补充移到 Lighthouse 或 Torch-MLIR 可以验证这一点，但留作未来工作。</li>
+      <li><strong>高层分块没有目标信息</strong>：Lighthouse 的 cache 感知分块 pass 不带目标信息，面对 KernelBench 这类复杂图还不够稳健；作者说在没有代价模型的情况下，为任意 kernel 找参数一直没有收敛到合理结果。</li>
+      <li><strong>buffer 管理与运行时集成</strong>：DSL 有 buffer 复用（Triton 还有与 PyTorch 的专门运行时集成）；Lighthouse 分配更多临时值、重复计算、在 buffer 间拷贝结果，MLIR bufferization 因而引入不必要的分配和拷贝。</li>
+    </ol>
+    <p>未来工作：覆盖 attention、归一化、FFN、混合精度等更大的模式；给 MLIR 补通用代价模型和目标信息，并把高层（内存）与低层（寄存器）变换连起来，支持整体 autotune；加强 dialect 语义和变换验证，以支持 FP8（新一代 AMX）和 OCP MXFP 等新数据类型。</p>
+  </section>
+
+  <section class="card" id="deploy">
+    <h2>9. 落地可行性</h2>
+    <h3>做得扎实的地方</h3>
+    <ul>
+      <li>工作都在上游（LLVM/MLIR x86 dialect、Lighthouse），复现脚本和硬件型号写得很清楚，EMR 在多家云上能租到。</li>
+      <li>测量规范：固定频率、冷 cache、10 次重复、均值和中位数差 &lt;3%，Inductor 开 max-autotune，基线没有放水。</li>
+      <li>对负面结果很坦率：Lighthouse 慢于 Eager 直接写进摘要，并给出可检验的原因假设。</li>
+    </ul>
+    <h3>需要打折扣的地方</h3>
+    <ul>
+      <li><strong>范围窄</strong>：一款 CPU、一种数据类型（bf16）、24 个“GEMM + epilogue”kernel，而且选题受限于 Lighthouse 能跑的子集。没有 attention、卷积、训练，也没有 Arm——论文说明上游还没有 Arm 的 nano-kernel pass，可移植性尚未验证。</li>
+      <li><strong>加速主要来自融合和分块，不是 nano-kernel 本身</strong>：kernel 37 的 2.6–3.4× 来自基线不融合；Helion 比 Triton 快的 1.15× 来自 L2 驻留的工作划分。论文没有单独报告 nano-kernel 对比 oneDNN 的纯 GEMM 效率，也没有单独量化 SFC 的作用（论文自己说 SFC 的效果未被隔离）。</li>
+      <li><strong>DSL kernel 是为这款 CPU 专门写 / 调的</strong>：作者明确说没有消除 autotune 成本，只是改变了调优决定的表达位置和降级方式。换一代 CPU 很可能要重新调。</li>
+      <li>正确性只用相对误差 10<sup>−2</sup> 的 allclose 检查，对 bf16 GEMM 来说比较宽松。</li>
+    </ul>
+    <h3>对本方向的意义（我的判断）</h3>
+    <ul>
+      <li><strong>“DSL 定高层、编译器做最后一公里”这种分工</strong>，和 agent 生成算子的流水线天然契合：LLM 写 Helion / Triton 这类 tile 级代码（本文 Helion kernel 就是 LLM 生成的），共用的编译器后端负责把它可靠地降到具体矩阵单元。对国产 NPU 来说，如果能把 Triton-on-Ascend、TileLang 等前端也汇到一个共用的“寄存器 / cube 级 nano-kernel”层，同样的思路可借鉴——这是推断，论文没讨论 NPU。</li>
+      <li>“LLM 互转的 Triton 和 cuTile 性能几乎一样”这个观察本身很有价值：说明在同一底层 pipeline 下，DSL 之间的机械翻译不怎么损失性能，跨 DSL 迁移的瓶颈更可能在分块设计上。</li>
+      <li>作为论文，它更像一份工程报告：贡献偏基础设施，评测规模小。值得跟进的是上游 MLIR 是否真的补上代价模型，以及 Lighthouse 的差距能否按作者的三个假设逐步缩小。</li>
+    </ul>
+    <div class="callout">与仓库已有笔记的关系：<a href="openxla/OpenXLA_发展历程与能力.html">OpenXLA</a> 讲的是另一条“图编译器自动做高层决定”的路线；agent-operator 目录里的各篇讲的是“由 LLM 写 kernel”。本文正好站在两者之间，并给出一个具体的对照数据点：同一套底层 pipeline 下，“作者定分块”的 DSL 路径比“编译器自动定”的路径快 2.8×。</div>
+  </section>
+
+  <section class="card" id="numbers">
+    <h2>10. 数字速查</h2>
+    <table>
+      <thead><tr><th>条目</th><th>数字</th><th>口径</th></tr></thead>
+      <tbody>
+        <tr><td>评测集</td><td>24 个 KernelBench Level 2 kernel</td><td>8 逐元素 / 9 + 超越函数 / 3 + 归约 / 4 两者都有；推理模式</td></tr>
+        <tr><td>Helion MLIR</td><td>1.57×（vs Eager）/ 1.54×（vs Inductor）</td><td>几何平均</td></tr>
+        <tr><td>Triton CPU / cuTile CPU</td><td>1.35× / 1.36×（vs Eager）；均 1.33×（vs Inductor）</td><td>几何平均</td></tr>
+        <tr><td>Lighthouse</td><td>0.56×（vs Eager）/ 0.55×（vs Inductor）</td><td>与 Helion 相差 2.8×</td></tr>
+        <tr><td>Helion vs Triton/cuTile</td><td>约 1.15×</td><td>来自 L2 驻留的工作划分</td></tr>
+        <tr><td>kernel 37</td><td>2.6–3.4×（vs Eager 和 Inductor）</td><td>GroupNorm 融进 GEMM；DSL kernel 最高 35 TFLOP/s</td></tr>
+        <tr><td>硬件</td><td>Xeon Platinum 8592+（EMR），64 核，1.9 GHz 固定</td><td>AMX bf16；clang 21.1.8</td></tr>
+        <tr><td>测量</td><td>100 次预热 + 1,000 次计时，冷 cache，10 次重复</td><td>均值与中位数差 &lt;3%</td></tr>
+        <tr><td>正确性检查</td><td>allclose，相对误差 10<sup>−2</sup></td><td>对照 PyTorch Eager</td></tr>
+      </tbody>
+    </table>
+    <p>本笔记根据 <a href="https://arxiv.org/abs/2612.04467">arXiv:2612.04467v1</a> 原文整理，数字均来自论文，未另行复现实验。</p>
+  </section>
+
+  <footer>AI 编译器跟踪笔记 · MLIR Nano-Kernels（Tiled DSL → CPU AMX） · 2026-12-07 · 原文：arXiv:2612.04467v1</footer>
+</div>
+</body>
+</html>
