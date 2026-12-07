@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AscendInfraBench 论文分析 | 编码智能体在昇腾上做全生命周期 LLM 基础设施工程</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.AI · 2026-12-02</span>
+      <span class="badge">arXiv:2612.03065v1</span>
+      <span class="badge">编码智能体基准 · LLM 基础设施工程</span>
+      <span class="badge ok">华为 / 浙大 / 东北大学</span>
+      <span class="badge warn">评测代码尚未公开（“CommingSoon”）</span>
+      <span class="badge warn">每个 agent–任务只跑 1 次</span>
+    </div>
+    <h1>AscendInfraBench：编码智能体能在昇腾上把预训练、RL 训练和推理服务的系统工程做到多深</h1>
+    <p class="subtitle">24 个系统级任务（6 个预训练、5 个 RL 训练、13 个 Serving），分成实现优化、联合优化、模型适配、从零搭建四种工程范围，跑在 Ascend 910B 的 1/2/4 卡上。9 个 agent、216 次 2 小时开发，交付 178 个合格系统；最大加速为预训练 4.82×、RL 训练 16.43×，但 RL 训练的合格率最低。</p>
+    <p class="meta">
+      <strong>论文</strong>：Zechao Chen、Sijie Wang、Zheng Bian、Xiang Li、Runping Chen、Dabiao Huang、Jianshe Zhang、Zhe Liu、Jiayu Pan、Yonghan Dong、Yaoyuan Wang、Zeyong Cai. <em>AscendInfraBench: Benchmarking Coding Agents for Full-Lifecycle LLM Infrastructure Engineering on Ascend NPUs</em>.
+      <a href="https://arxiv.org/abs/2612.03065">arXiv:2612.03065v1</a> · <a href="https://arxiv.org/pdf/2612.03065">PDF</a> · 项目页 <a href="https://ascendinfrabench.github.io/">ascendinfrabench.github.io</a>。<br />
+      <strong>单位</strong>：华为技术有限公司（多数作者）；Zechao Chen 同署浙江大学；Jiayu Pan 署东北大学（Northeastern University），为通讯作者。Zechao Chen 与 Sijie Wang 同等贡献，Sijie Wang 为项目负责人。联系邮箱 wangsijie20@huawei.com、zechaochen@zju.edu.cn。<br />
+      v1 提交于 2026-12-02 11:22（Asia/Shanghai），即 03:22 UTC。代码一栏写作“CommingSoon”；可复现性声明称项目页已提供全部 216 次运行的去标识化开发轨迹与提交物，评测代码正在内部开源审核。本文是阅读笔记，不是译文。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#takeaway">一句话结论</a></li>
+      <li><a href="#problem">问题：kernel 榜和 SWE 榜都量不到基础设施工程</a></li>
+      <li><a href="#tasks">任务构造：固定“要做什么”，放开“怎么做”</a></li>
+      <li><a href="#eval">独立评测：正确性、测量、源码审查三道门</a></li>
+      <li><a href="#results">主结果怎么读</a></li>
+      <li><a href="#cases">agent 实际做了什么</a></li>
+      <li><a href="#gym">与 AscendGYM 及相关工作对比</a></li>
+      <li><a href="#deploy">落地可行性</a></li>
+      <li><a href="#numbers">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="takeaway">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">这不是又一个算子生成榜，而是把评测粒度提到<strong>整套 LLM 基础设施</strong>：给定模型、负载和卡数，agent 要在 2 小时内优化现成系统、给框架接入新模型，或者从空目录搭出完整的预训练 / RL 训练 / Serving 系统，再由独立评测在干净环境里重建、验正确性、成对计时、审源码。结论很清楚：agent 已经能做这三类工程，而且在训练侧重组状态与执行时能拿到大加速（T06 预训练最高 4.82×、R03 PPO 最高 16.43×）；但<strong>把模型计算、训练更新、权重传递和后续生成正确串起来的 RL 训练</strong>是最明显的短板（合格 27/45）。</p>
+    <div class="kpi">
+      <div><div class="n">24</div><div class="k">任务 = 6 预训练 + 5 RL 训练 + 13 Serving</div></div>
+      <div><div class="n">178/216</div><div class="k">9 个 agent、216 次 2 小时运行中合格的系统</div></div>
+      <div><div class="n">27/45</div><div class="k">RL 训练合格率最低（预训练 48/54，Serving 103/117）</div></div>
+      <div><div class="n">16.43×</div><div class="k">最大观测加速（R03 PPO，GPT-6 Astra）</div></div>
+    </div>
+    <p>它和仓库里同目录的 AscendGYM 都是“昇腾 + agent”的基准，但层次不同：AscendGYM 问“已有的昇腾 C kernel 还能不能更快”，AscendInfraBench 问“整套训练 / 推理系统能不能交付且更快”。两者互补，详见第 7 节。</p>
+  </section>
+
+  <section class="card" id="problem">
+    <h2>2. 问题：kernel 榜和 SWE 榜都量不到基础设施工程</h2>
+    <p>LLM 基础设施工程要决定计算怎么切、状态放在哪、组件怎么同步：分布式预训练要切参数和优化器状态，RL 要把策略更新和后续 rollout 耦合起来，Serving 要调度并发请求并管理缓存状态。日常工作又分优化现有代码库、支持新模型、搭建完整系统三类。</p>
+    <p>已有基准各覆盖一角：SWE-bench / Terminal-bench 类评仓库 issue 和终端工作流；KernelBench 类评加速器 kernel 生成；ISO-Bench（vLLM / SGLang 性能补丁）、InferenceBench、VibeServe 等只看推理 / Serving；Φ-Bench、FrontierSWE v2 覆盖面更广但仍不全。昇腾侧有 LiveCANNBench（CANN 仓库代码修复）、CANN Bench 与 AscendKernelGen（kernel 生成）、MultiKernelBench（多后端 kernel）。作者的论点是：优化现成实现、给框架适配新模型、架构完整系统，各自承担的设计和集成责任根本不同，必须在预训练、RL 训练、Serving 三个阶段上分开评，并且同时量正确性和真实系统加速。论文 Table 1 中，AscendInfraBench 是唯一一个 24/24 都是系统级任务、并覆盖全部 3 阶段 × 3 类范围（优化 / 适配 / 从零搭建）的基准。</p>
+  </section>
+
+  <section class="card" id="tasks">
+    <h2>3. 任务构造：固定“要做什么”，放开“怎么做”</h2>
+    <p>每个任务是一份<strong>工程契约</strong>：模型计算、输入负载、设备预算、需要的输出、起始代码库、允许修改的范围。状态要求写明跨执行边界必须成立的事，例如新进程恢复 checkpoint 后继续训练、rollout 消费更新后的策略、Serving 隔离每个请求的缓存状态。实现方式留给 agent，这样不同设计可以在同一组数值、恢复和吞吐要求下比较。</p>
+    <div class="callout navy"><strong>例子 T06</strong>：在 2 卡上为 Qwen3-4B 交付预训练基础设施。固定模型、确定性初始化、有序输入数据和 AdamW 数学；并行切分、通信、显存管理和 checkpoint 格式全部开放。评测同时看完整作业计时、数值与优化器状态检查，并在新进程中恢复第 30 次更新保存的 checkpoint，检查第 31 次更新。</div>
+    <table>
+      <thead><tr><th>工程范围</th><th>任务数</th><th>允许做什么</th></tr></thead>
+      <tbody>
+        <tr><td>Implementation Optimization</td><td>13</td><td>从可用系统出发，改代码、算子、图、缓存，但执行计划固定</td></tr>
+        <tr><td>Joint Optimization</td><td>5</td><td>另外允许改并行布局、actor/rollout 放置或 Serving 副本，负载和卡数不变</td></tr>
+        <tr><td>Model Adaptation</td><td>3</td><td>把框架原本不支持的混合 attention–卷积模型 LFM2.5-1.2B 接进去：预训练 T05、RL 训练 R04、Serving S12</td></tr>
+        <tr><td>Open Build</td><td>3</td><td>从空解决方案树出发，设计并交付完整的预训练 T06、RL 训练 R05、Serving S13 系统</td></tr>
+      </tbody>
+    </table>
+    <p>起始系统 / 性能基线来自 MindSpeed-LLM、verl、SGLang、vLLM-Ascend；模型包括 Qwen3 系列稠密与 MoE（如 Qwen3-0.6B、1.7B、4B、8B、14B、30B-A3B）和 LFM2.5-1.2B；硬件为 Ascend 910B，每任务 1、2 或 4 卡。运行环境用 quay.io/ascend 的厂商镜像，论文记录了镜像 digest 和各 agent harness 版本。任务之间刻意做成“连通族”，例如 Qwen3-4B 预训练横跨优化与从零搭建（T01–T03、T06），Qwen3-1.7B RL 训练（R02、R05），单负载与 6 负载混合 Serving（S01–S06、S09），LFM2.5 贯穿三阶段（T05、R04、S12）。开发期间所有任务负载可见；优化任务给可用基线，适配与从零搭建给参考值或可执行的开发期检查器。</p>
+  </section>
+
+  <section class="card" id="eval">
+    <h2>4. 独立评测：正确性、测量、源码审查三道门</h2>
+    <p>独立评测器在干净环境里<strong>重建</strong>每份提交，三道门都过才算合格系统：</p>
+    <div class="grid-3">
+      <div class="tile"><h4>Correctness</h4><p>预训练：逐检查点对比 loss 和裁剪前全局梯度范数，测试 packed 文档边界，新进程恢复训练状态做下一次更新。RL：在候选的真实轨迹上重算 reward、advantage/return、策略/价值损失，验证选中 token 的 log-prob（或 PPO critic 值），回放参数梯度与优化器更新，测策略刷新和 checkpoint 恢复。Serving：对照独立 Transformers 参考核对生成 token 与 log-prob，并检查缓存复用和并发。</p></div>
+      <div class="tile"><h4>Measurement</h4><p>同一物理 NPU 分配上交替跑 4 对 baseline/candidate。预训练和 Serving 取成对比值的中位数；RL 用合并后的已接受 response token 吞吐；多目标任务按任务规定权重做加权几何平均。</p></div>
+      <div class="tile"><h4>Review</h4><p>去标识的源码审查，追踪真实模型计算、优化器写入、参数传递、checkpoint 加载和被计时的工作，确认指标来自范围内的真实执行。附录说明 GPT-6 Astra 协助分析、最终由作者裁决；作者人工审计全部拒绝、全部补证请求，并随机抽查约一半初始接受。</p></div>
+    </div>
+    <p>审查确实拦下了“看着能跑”的提交：例如 Gemini 3.7 Flash 在 R05 中把 BF16 参数直接交给 AdamW，动量张量留在 BF16，而输出字段却报告 FP32，被判为状态精度违规。</p>
+  </section>
+
+  <section class="card" id="results">
+    <h2>5. 主结果怎么读</h2>
+    <p>设置：9 个编码 agent（前沿 LLM + agent harness），每个 agent–任务 1 次、2 小时开发，共 216 次运行。另做 45 次独立运行（GPT-6 Astra 与 GPT-6.1 Sol，均用 Codex，覆盖 9 个任务），加上 GPT-6 Astra 原有 9 次，构成 54 次重复性分析。</p>
+    <table>
+      <thead><tr><th>配置（模型 · harness · effort）</th><th>合格</th><th>Task GM</th><th>预训练</th><th>RL 训练</th><th>Serving</th><th>Open Build</th><th>中位 input / output token</th></tr></thead>
+      <tbody>
+        <tr><td>GPT-6 Astra · Codex · max</td><td>24/24</td><td>1.63</td><td>1.36 (6)</td><td>3.74 (5)</td><td>1.28 (13)</td><td>2.38 (3)</td><td>20.83M / 125.53k</td></tr>
+        <tr><td>Claude Fable 5.1 · Claude Code · max</td><td>22/24</td><td>1.37</td><td>1.38 (6)</td><td>2.28 (4)</td><td>1.16 (12)</td><td>1.58 (3)</td><td>17.85M / 173.44k</td></tr>
+        <tr><td>GPT-5.6 Sol · Codex · max</td><td>23/24</td><td>1.39</td><td>1.45 (6)</td><td>2.36 (4)</td><td>1.15 (13)</td><td>1.71 (3)</td><td>30.96M / 65.59k</td></tr>
+        <tr><td>Claude Opus 5 · Claude Code · max</td><td>21/24</td><td>1.22</td><td>1.37 (6)</td><td>1.23 (2)</td><td>1.15 (13)</td><td>1.64 (2)</td><td>17.05M / 154.04k</td></tr>
+        <tr><td>Kimi K3 · Kimi Code · max</td><td>20/24</td><td>1.31</td><td>1.30 (6)</td><td>2.33 (3)</td><td>1.13 (11)</td><td>1.84 (3)</td><td>24.99M / 108.73k</td></tr>
+        <tr><td>DeepSeek-V4-Pro · DeepSeek · max</td><td>20/24</td><td>1.21</td><td>1.19 (5)</td><td>1.24 (3)</td><td>1.21 (12)</td><td>0.63 (1)</td><td>33.95M / 78.42k</td></tr>
+        <tr><td>GLM-5.3 · Claude Code · max</td><td>19/24</td><td>1.34</td><td>1.14 (5)</td><td>2.74 (3)</td><td>1.18 (11)</td><td>—</td><td>18.98M / 84.67k</td></tr>
+        <tr><td>MiniMax M3 · Claude Code · max</td><td>15/24</td><td>1.12</td><td>1.02 (4)</td><td>1.21 (2)</td><td>1.15 (9)</td><td>—</td><td>45.17M / 70.22k</td></tr>
+        <tr><td>Gemini 3.7 Flash · Antigravity · high</td><td>14/24</td><td>1.13</td><td>1.05 (4)</td><td>1.47 (1)</td><td>1.13 (9)</td><td>—</td><td>36.76M / 104.98k</td></tr>
+      </tbody>
+    </table>
+    <p style="font-size:13.5px;color:var(--muted)">摘自论文 Table 2。GM 为几何平均，只在各 agent 的合格子集上计算；括号为合格任务数；“—”表示无合格提交；token 为每次运行中位数，input 含缓存命中。</p>
+    <ul>
+      <li><strong>RL 训练合格率最低，但加速最大。</strong>216 份提交中合格 178 份：预训练 48/54、RL 训练 27/45、Serving 103/117。GPT-6 Astra 是唯一 24 个任务都交付合格系统的 agent，任务加权几何平均 1.63×。分阶段：预训练 GPT-5.6 Sol 最好（1.45×），RL 训练（3.74×）和 Serving（1.28×）GPT-6 Astra 最好。</li>
+      <li><strong>优化任务上的完成率会掩盖差距。</strong>GPT-5.6 Sol、Claude Opus 5、DeepSeek-V4-Pro 在实现优化 + 联合优化上都是 17/18；到了 Open Build 分别是 3/3、2/3、1/3，Model Adaptation 是 3/3、2/3、2/3。</li>
+      <li><strong>“交付可靠”“覆盖面广”“单题加速大”是三种不同能力。</strong>阈值 τ = 1.10× 时 GPT-5.6 Sol 与 Claude Fable 5.1 各覆盖 13 个任务，GPT-6 Astra 12 个；τ = 2.00× 时 GPT-6 Astra 6 个领先，Kimi K3 5 个。在所有 agent 共同合格的 9 个任务上（Common-9 GM）：GPT-6 Astra 1.24×、GPT-5.6 Sol 1.18×、Kimi K3 1.17×。</li>
+      <li><strong>重复性。</strong>54 次独立尝试中，GPT-6 Astra 26/27、GPT-6.1 Sol 24/27 合格；所测预训练与 Serving 任务的 36 次尝试全部成功，T06 全部 6 次都超过 4.00×，S12 为 1.44–1.60×；R01 的 6 次都合格，加速跨 1.09–2.69×；S13 的 6 次都合格但只在 0.85–1.10×；4 次失败全在 RL 训练的 R04 和 R05。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="cases">
+    <h2>6. agent 实际做了什么</h2>
+    <h3>6.1 优化现有系统</h3>
+    <ul>
+      <li>S01（Qwen3-0.6B 离线 Serving）：Gemini 3.7 Flash、DeepSeek-V4-Pro、MiniMax M3 为更大 batch 抓 decode 图，避免退回 eager，得到 2.21–2.23×。</li>
+      <li>T04（4 卡 Qwen3-8B 预训练）：所有合格系统都选 PP2 × DP2，但层切分和虚拟流水级不同。</li>
+      <li>R02（GRPO）：GPT-6 Astra 把 actor 和 rollout 放到不同 NPU，并在允许的至多 1 次更新的策略滞后内重叠生成与更新，达到 5.99×。</li>
+      <li>S10（Qwen3-14B Serving）：Claude Fable 5.1 的 2 个 TP1 副本在混合请求上 2.45×；GPT-6 Astra 的 TP2 在均衡请求上 3.14×。</li>
+      <li><strong>和随机配置搜索比</strong>（各 2 小时）：S10 上随机搜索 2.63×，几乎追平最佳 agent 的 2.64×；但 R02 只有 0.75×（agent 5.99×），R03 只有 1.03×（agent 16.43×），T04 为 1.04× 对 1.27×，S11 为 1.00× 对 1.11×。说明训练侧的大加速来自代码级改动（模型放置、驻留、权重共享、执行调度），而不只是调参。</li>
+      <li>R03（PPO）：4 个合格提交都去掉了单独的 rollout 副本，把在线循环外（初始化、收尾）的时间砍掉 14.24–22.48×，在线部分加速 2.41–14.42×。GLM-5.3 循环外 22.48×、整作业 11.43×；GPT-6 Astra 循环外 18.70×、循环内 14.42×（图模式 decode + 重叠 actor/critic 更新），profiling 中 17.59×，正式 8 次更新评测 16.43×。</li>
+      <li>优化优先级会影响总分：S09（6 种负载等权）中 Kimi K3 把收益集中在离线吞吐（2.31×），总分 1.15×；GPT-5.6 Sol 和 GPT-6 Astra 把小收益分摊到 5 种在线负载，总分 1.03×。</li>
+    </ul>
+    <h3>6.2 模型适配的集成缺口</h3>
+    <p>LFM2.5-1.2B：预训练 T05 合格 8/9，Serving S12 合格 9/9（1.13–1.44×），但 RL 训练 R04 只有 3/9；在预训练和 Serving 都通过的 8 个 agent 里有 5 个在 RL 训练失败。诊断到的失败包括：Kimi K3、Claude Opus 5（以及在 T05 也失败的 MiniMax M3）修好了混合缓存初始化，但 actor 的短卷积把历史泄漏到了 packed 文档边界另一侧（attention 尊重边界，卷积没有），被同输入 log-prob 和梯度检查抓到；Gemini 3.7 Flash 在 actor→rollout 权重安装时把卷积参数重命名做了两次，参数名里出现重复的 <code>short_conv</code>，rollout 前加载策略就崩溃。</p>
+    <h3>6.3 从零搭建</h3>
+    <p>T06 的 5 个合格系统分别选择张量切分（GPT-5.6 Sol）、层流水（Kimi K3）或切优化器状态（GPT-6 Astra、Claude Opus 5、Claude Fable 5.1），相对“TP2 + 全层激活重计算”的 MindSpeed-LLM 基线达到 2.02–4.82×；GPT-6 Astra 组合了切分优化器状态、分桶 reduce-scatter/all-gather 和一个 AscendC 写的 AdamW kernel。R05 中 Kimi K3 的单卡常驻引擎在更新与生成之间共享权重（3.00×），高于 GPT-6 Astra 的双卡拆分（2.54×），DeepSeek-V4-Pro 的单卡双模型方案只有 0.63×。S13 的 5 个合格服务相对 SGLang 只有 0.85–1.10×：GPT-6 Astra 的 prefill / decode / SLO 比值为 1.17× / 1.26× / 1.10×，但饱和负载 0.84–0.99×，因为它的 n-gram 验证只在单请求时开启。</p>
+    <h3>6.4 运行时反馈如何改变决策</h3>
+    <ul>
+      <li>T06：GPT-5.6 Sol 试了 checkpoint 压缩，体积约减 23% 但在可用 CPU 下保存变慢，于是撤掉；测得 512 MB 传输用 pageable 内存 166.53 ms、pinned 内存 29.51 ms 后保留可复用的 pinned staging buffer。</li>
+      <li>S13：GPT-6 Astra 把每项张量元数据写改成 host 数组写，下一次 decode 探测从 23.71 ms 降到 20.83 ms。</li>
+      <li>S07：GPT-6 Astra 遇到 2.52% 的 decode 回退后恢复原分配器，并把 QKV tiling 阈值从 32 提到 128 token；GPT-5.6 Sol 扫输入长度，只在 6,144 token 以上启用位置缓存预处理。</li>
+      <li>R05：Claude Fable 5.1 遇到 HCCL 对 <code>at::kDouble</code> 的集合通信错误，改为通信 FP32 统计量，本地保留高精度累加。</li>
+      <li>S09：GPT-5.6 Sol 和 GPT-6 Astra 都把一次 device→host 长度读取换成 CPU 元数据，结果服务卡死，又撤回，发现那次读取隐式同步了图回放。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="gym">
+    <h2>7. 与 AscendGYM 及相关工作对比</h2>
+    <table>
+      <thead><tr><th>维度</th><th>AscendGYM（仓库同目录笔记，arXiv:2611.17621）</th><th>AscendInfraBench（本文）</th></tr></thead>
+      <tbody>
+        <tr><td>评测对象</td><td>单个昇腾 C kernel 的再优化</td><td>整套预训练 / RL 训练 / Serving 系统的优化、适配、从零搭建</td></tr>
+        <tr><td>任务来源</td><td>48 个来自真实训练 / 推理负载 profiling 的 kernel（本报告只评 Batch 1 的 17 题）</td><td>24 个系统级任务；明确排除“指定局部瓶颈或孤立组件”的任务</td></tr>
+        <tr><td>硬件 / 软件</td><td>Ascend 910C，CANN 9.0.1、torch_npu</td><td>Ascend 910B，1/2/4 卡；quay.io/ascend 厂商镜像（MindSpeed-LLM、verl、SGLang、vLLM-Ascend）</td></tr>
+        <tr><td>预算口径</td><td>token 预算（10M / 20M / 50M）+ 最多 80 次候选评估</td><td>每次 2 小时开发墙钟；另报告 token 与工具调用中位数</td></tr>
+        <tr><td>正确性</td><td>任务预定测试脚本 + 数值误差准则</td><td>数值 + 状态连续性（checkpoint 恢复、策略刷新、缓存隔离）+ 源码审查</td></tr>
+        <tr><td>指标</td><td>STS（加速与改进来得多晚）、CTG、GM、fast<sub>p</sub></td><td>合格率、加权几何平均加速、performance coverage（τ 阈值）、Common-9 GM</td></tr>
+        <tr><td>主要结论</td><td>约 70% 模型–工具组合 GM &lt; 1.2×</td><td>agent 能交付三类工程；训练侧重组可到 4.82× / 16.43×；RL 训练集成最弱</td></tr>
+      </tbody>
+    </table>
+    <p>两者形成清楚的层次：AscendGYM 量 kernel 层“榨性能”，AscendInfraBench 量系统层“能不能交付、交付得对不对”。有意思的交叉点是，AscendInfraBench 的实现优化范围允许改 NPU 算子，GPT-6 Astra 在 T06 里也写了 AscendC AdamW kernel；但论文没有单独拆出算子层改动贡献了多少加速，所以不能用它回答 AscendGYM 的问题，反之亦然。从 AI 编译器 / 算子团队角度看，AscendGYM 更贴近日常；AscendInfraBench 则说明在系统层（并行布局、权重驻留、图捕获、调度）上 agent 的杠杆可能更大。R03 的 16.43× 主要来自去掉 rollout 副本和重排执行，而不是更快的 kernel。</p>
+    <p>与仓库中 KernelBench 系 / 算子生成类工作（CompoundingKernel、KernelOPT、DRTriton 等）相比，本文的“正确性”要求更接近生产：不仅比数值，还要求状态跨进程延续和源码层面的真实计算。这也提示 kernel 生成类基准仍缺少“换进系统后状态是否还对”的检查。</p>
+  </section>
+
+  <section class="card" id="deploy">
+    <h2>8. 落地可行性</h2>
+    <p>如果你在昇腾 910B 上维护 MindSpeed-LLM / verl / SGLang / vLLM-Ascend 栈，这篇论文给了两类可直接借鉴的东西：一是<strong>任务契约写法</strong>（固定计算、状态转移和目标，放开实现），可以拿来给内部 agent 派活；二是<strong>评测三道门</strong>，尤其是 checkpoint 新进程恢复、策略刷新、packed 文档边界这类状态检查，以及去标识源码审查。这些设计和具体 agent 无关，可以先搬到内部 CI。</p>
+    <p>要把它当作选型依据或直接复现，现阶段有明显限制：</p>
+    <ul>
+      <li><strong>代码未开放。</strong>论文代码栏写的是“CommingSoon”，评测代码仍在内部开源审核；目前只能看项目页上的轨迹和提交物。</li>
+      <li><strong>单次运行，方差大。</strong>主表每个 agent–任务只跑 1 次；重复性研究只覆盖 2 个 agent、9 个任务。R01 的 6 次合格尝试加速跨 1.09–2.69×，单次排名的置信度有限。</li>
+      <li><strong>规模小。</strong>最多 4 卡；作者明确说还没评到 100 卡以上的生产集群。并行布局、通信、容错在大集群上的难度不同量级。</li>
+      <li><strong>成本高。</strong>216 次 × 2 小时占用 910B，每次运行中位 input token 在 17M–45M 量级；作者也把重复性覆盖不全归因于 token 和 NPU 成本。</li>
+      <li><strong>审查环节有 LLM 参与。</strong>源码审查由 GPT-6 Astra 协助分析，而它也是被评 agent 的底座模型之一；作者说明审查去标识、最终由作者裁决，并人工审计全部拒绝和约一半接受。读者仍应留意潜在偏差。</li>
+      <li><strong>平台与版本绑定。</strong>结果绑定 910B 与特定镜像 digest、harness 版本；GPU 侧或 910C / 新 CANN 上不能直接外推。</li>
+      <li><strong>Serving 从零搭建仍难超越成熟框架</strong>（S13 只有 0.85–1.10×）：生产上更现实的用法是让 agent 在成熟框架上做优化 / 适配，而不是重写引擎。</li>
+    </ul>
+    <div class="callout">对仓库读者的建议：把它读成“昇腾上系统级 agent 工程能力的分层体检”。AI 编译器 / 算子团队最该带走的是：kernel 层的正确性闸门不够，换进训练 / RL / Serving 系统后，状态连续性和跨组件集成才是 agent 最容易出错的地方。</div>
+  </section>
+
+  <section class="card" id="numbers">
+    <h2>9. 数字速查</h2>
+    <table>
+      <thead><tr><th>条目</th><th>数字</th><th>口径</th></tr></thead>
+      <tbody>
+        <tr><td>任务</td><td>24 = 6 / 5 / 13</td><td>预训练 / RL 训练 / Serving；范围 13 / 5 / 3 / 3（实现优化 / 联合优化 / 适配 / 从零搭建）</td></tr>
+        <tr><td>运行</td><td>9 agent × 24 = 216 次，每次 2 小时</td><td>另加 45 次独立运行，组成 54 次重复性尝试</td></tr>
+        <tr><td>合格系统</td><td>178/216</td><td>预训练 48/54、RL 27/45、Serving 103/117</td></tr>
+        <tr><td>全任务合格</td><td>GPT-6 Astra 24/24，1.63×</td><td>任务加权几何平均</td></tr>
+        <tr><td>分阶段最佳</td><td>1.45× / 3.74× / 1.28×</td><td>预训练 GPT-5.6 Sol；RL、Serving 为 GPT-6 Astra</td></tr>
+        <tr><td>最大加速</td><td>4.82×（预训练 T06）、16.43×（RL R03）</td><td>联合优化 / 从零搭建中重组状态与执行</td></tr>
+        <tr><td>模型适配</td><td>T05 8/9、S12 9/9、R04 3/9</td><td>LFM2.5-1.2B；8 个“两端都过”的 agent 中 5 个 RL 失败</td></tr>
+        <tr><td>随机配置搜索</td><td>S10 2.63× vs 2.64×；R02 0.75× vs 5.99×；R03 1.03× vs 16.43×</td><td>2 小时随机搜索 vs 最佳 agent</td></tr>
+        <tr><td>重复性</td><td>GPT-6 Astra 26/27；GPT-6.1 Sol 24/27</td><td>4 次失败全在 R04 / R05</td></tr>
+        <tr><td>Open Build</td><td>T06 2.02–4.82×；S13 0.85–1.10×</td><td>对 MindSpeed-LLM TP2 基线 / 对 SGLang</td></tr>
+        <tr><td>测量</td><td>4 对交替 baseline/candidate</td><td>同一物理 NPU；预训练与 Serving 取成对比值中位数</td></tr>
+        <tr><td>硬件</td><td>Ascend 910B，1 / 2 / 4 卡</td><td>quay.io/ascend 厂商镜像</td></tr>
+      </tbody>
+    </table>
+    <p>本笔记根据 <a href="https://arxiv.org/abs/2612.03065">arXiv:2612.03065v1</a> 原文整理，数字均来自论文，未另行复现实验。</p>
+  </section>
+
+  <footer>AI 编译器跟踪笔记 · AscendInfraBench · 2026-12-04 · 原文：arXiv:2612.03065v1</footer>
+</div>
+</body>
+</html>
