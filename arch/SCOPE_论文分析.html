@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SCOPE 论文分析 | 用形状约束的 ReLU 网络让脉动阵列原生计算 LLM 非线性算子</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="hero">
+      <div class="badge-row">
+        <span class="badge hot">MICRO 2026（Session 8C）</span>
+        <span class="badge">脉动阵列 · 非线性算子 · 量化推理 · 软硬件协同</span>
+        <span class="badge ok">Chisel RTL + TSMC 28nm 综合 + LLMCompass/SCALE-Sim 建模</span>
+        <span class="badge ok">AE 制品已开源（CC BY 4.0）</span>
+        <span class="badge warn">性能均为模型仿真，非流片</span>
+      </div>
+      <h1>SCOPE：把 Exp / Sigmoid / Rsqrt 都改写成「一层非负 ReLU 网络」，让脉动阵列自己算非线性</h1>
+      <p class="subtitle">问题是低比特 GEMM 越来越快，而 softmax、激活、归一化里的非线性函数仍然挂在窄的 SFU / 向量通路上，INT8 下尤其拖后腿。做法是用带形状约束的单隐层 ReLU 网络（SCNA）统一逼近这些函数，在阵列里只改少量 PE（左 PE 加一个寄存器，右 PE 加一个 ReLU），再利用 ReLU 的正齐次性把静态量化 scale 离线折进偏置，省掉非线性边界上的反量化 / 再量化。数字来自 LLMCompass + SCALE-Sim 的建模和 28nm 综合，不是流片或真机。</p>
+      <p class="meta">
+        <strong>论文：</strong>SCOPE: Array-Native Nonlinear Acceleration for LLM Inference via Shape-Constrained Neural Approximation<br />
+        <strong>作者：</strong>Chenyu Zhang*、Chenxi Xu*、Jiaxiang Zou、Yonghao Chen、Xinyu Chen†（香港科技大学（广州），*共同一作，†通讯作者）<br />
+        <strong>来源：</strong>全文 PDF 在通讯作者主页 <a href="https://soldierchen.github.io/assets/pdf/SCOPE-MICRO26.pdf">soldierchen.github.io/assets/pdf/SCOPE-MICRO26.pdf</a>（17 页，PDF 生成时间 2026-09-26 13:03，元数据标 CST）。录用证据：MICRO 2026 官方程序 <a href="https://microarch.org/micro59/program/">microarch.org/micro59/program</a> Session 8C「Systolic &amp; Dataflow Innovations for LLM/GNN Inference」列出同名论文，作者与单位一致；作者主页 publications 也标 MICRO'26。截至 2026-12-08 在 arXiv 上未检索到该论文。本文依据作者主页 PDF，可能与正式 proceedings 版本有出入<br />
+        <strong>开源：</strong><a href="https://github.com/CLab-HKUST-GZ/SCOPE-MICRO26-AE">github.com/CLab-HKUST-GZ/SCOPE-MICRO26-AE</a>（论文脚注给出；2026-12-08 检索 HTTP 200；仓库 LICENSE 为 CC BY 4.0，GitHub API 识别为 “Other / NOASSERTION”；描述为 “Artifact evaluation bundle for SCOPE (MICRO 2026)”）。Zenodo 归档 <a href="https://doi.org/10.5281/zenodo.22121638">10.5281/zenodo.22121638</a>（HTTP 200，记录名 “xsun2001/SCOPE-MICRO26-AE: v4”，发布日 2026-08-27，CC BY 4.0，zip 约 23.9 MB）。仓库内捆绑了 LLMCompass、SCALE-Sim、OSTQuant 等第三方目录，它们各自的许可证需单独看；CC BY 4.0 只覆盖作者自己的代码和文档<br />
+        <strong>笔记：</strong>2026-12-08 读，Asia/Shanghai。只分析文档，不上传 PDF。
+      </p>
+    </header>
+
+    <nav class="toc">
+      <h2>目录</h2>
+      <ol>
+        <li><a href="#s1">一句话结论</a></li>
+        <li><a href="#s2">问题：GEMM 变快了，非线性没跟上</a></li>
+        <li><a href="#s3">SCNA：带形状约束的单隐层 ReLU 网络</a></li>
+        <li><a href="#s4">训练配方：规约、正参数化、边界损失</a></li>
+        <li><a href="#s5">阵列原生执行：PE 对与 FlashAttention 调度</a></li>
+        <li><a href="#s6">Scale 融合的量化数据流</a></li>
+        <li><a href="#s7">评测设置与口径</a></li>
+        <li><a href="#s8">性能、精度、面积 / 功耗结果</a></li>
+        <li><a href="#s9">落地可行性与对国产 AI 芯片的启示</a></li>
+        <li><a href="#s10">局限与需要核实的地方</a></li>
+        <li><a href="#s11">与相关工作和仓库已有笔记的关系</a></li>
+        <li><a href="#s12">数字速查</a></li>
+      </ol>
+    </nav>
+
+    <section class="card" id="s1">
+      <h2>1. 一句话结论</h2>
+      <p class="lead">SCOPE 的核心想法是：LLM 里常见的非线性函数（Exp、Exp2、Sigmoid、Tanh、Erf、Rsqrt 等）经过对称、反射、平移后，大多能规约成「单调递增且凸」的一支，而这一支可以用权重和偏置都非负的单隐层 ReLU 网络 <code>Σ ReLU(w<sub>i</sub>x + b<sub>i</sub>)</code> 紧凑表示。这个形式只需要乘加和 ReLU，正好落在脉动阵列的 MAC 数据通路上。于是非线性不再需要单独的 SFU 吞吐，而是随阵列规模一起扩展。ReLU 又满足正齐次性，静态量化的 scale 可以离线折进偏置，非线性边界就从「浮点反量化 → 计算 → 再量化」变成 INT8 进、INT32 累加。</p>
+      <div class="kpi">
+        <div>
+          <div class="n">2.81×</div>
+          <div class="k">INT8 长上下文 attention kernel 相对 FlashAttention 的加速（TPUv6e，摘要口径；LLMCompass 建模，关闭 HBM 带宽限制，B=1、H=32、d=128，2K–32K）。同口径下 B200 最高 3.05×，AWSv4 最高 2.51×</div>
+        </div>
+        <div>
+          <div class="n">2.69×</div>
+          <div class="k">INT8 全模型 prefill 加速（B200，512K 上下文外推点；32K 以上为固定 tile 映射外推，作者明确说不代表模型或显存真能支持）</div>
+        </div>
+        <div>
+          <div class="n">356× / 14.9×</div>
+          <div class="k">SCNA-16 的几何平均 MSE 降幅，相对 NN-LUT（11 个函数）/ T-LUT（9 个函数）。基线是文献报告值，没在同一网格、同参数预算下重跑</div>
+        </div>
+        <div>
+          <div class="n">12.8× / 9.5×</div>
+          <div class="k">SCNA-8 相对已有非线性加速器的吞吐归一化增量面积 / 功耗几何平均降幅（相对 32×32 基线阵列，用逐 PE 综合结果拟合估算，TSMC 28nm、1 GHz）</div>
+        </div>
+      </div>
+      <div class="callout warn">摘要突出的是 TPUv6e 的 2.81×，但正文给出的 INT8 attention 最高加速其实是 B200 的 3.05×。B200 在模型里被抽象成 592 块 16×16 阵列，并且关闭了片上 I/O 限制（AWSv4、TPUv6e 打开），GPU 的 tensor core 实际上并不是这样组织的。读数字时最好把 TPUv6e 和 AWSv4 当作更接近真实的参考点。</div>
+    </section>
+
+    <section class="card" id="s2">
+      <h2>2. 问题：GEMM 变快了，非线性没跟上</h2>
+      <p>作者用 AWS NeuronCore-v2 上 NKI 的 <code>attention_cte</code> kernel 做动机分析：QK<sup>T</sup> 和 PV 映射到 tensor engine，而 softmax 里的 <code>exp</code> 走 SFU 支撑的标量通路。图 4 显示 FP16 下 tensor engine 利用率不到 50%，INT8 下降到约 20%，而标量 / 向量通路的利用率始终很高。INT8 还多出频繁的格式转换和量化工作，因此量化对线性部分的加速远大于对非线性部分的加速，执行失衡进一步拉大。</p>
+      <p>表 II 把这种失衡量化成「FP16 GEMM 吞吐 / Exp 吞吐」：B200 为 512，TPUv6e 为 256，AWSv4 为 17。作者也引用行业动向作为旁证：FlashAttention-4 把部分指数计算挪到 FMA 上以减轻 MUFU/SFU 压力，Blackwell Ultra / B300 则把 SFU 吞吐加倍来缩短 softmax 停顿。</p>
+      <div class="grid-3">
+        <div class="tile"><h4>LUT / 分段线性</h4><p>T-LUT、NN-LUT、LinearLUT 等。精度越高，表越大、分段越细、比较与选段逻辑越复杂。</p></div>
+        <div class="tile"><h4>可编程非线性引擎</h4><p>PICACHU（插入式 CGRA）、Tandem（片上协处理器）。覆盖面广，但仍是独立执行域，有自己的映射与软件栈，吞吐不随 GEMM 扩展。</p></div>
+        <div class="tile"><h4>阵列内融合</h4><p>SystolicAttention（FSA）、FuseMax、OneSA。方向对，但要么只管 Exp / Softmax，要么还要 LUT、缓冲、路由等辅助结构；多数回落到 FP16/FP32。</p></div>
+      </div>
+      <div class="callout navy">作者的判断是：关键不在于能否流水，而在于<strong>吞吐匹配</strong>。专用非线性流水线在消费速率等于 tensor engine 产出速率时可以藏住延迟，一旦低比特 GEMM 吞吐涨得比 SFU / 向量快，停顿就会重新出现。</div>
+    </section>
+
+    <section class="card" id="s3">
+      <h2>3. SCNA：带形状约束的单隐层 ReLU 网络</h2>
+      <h3>3.1 无约束逼近的坑</h3>
+      <p>已有工作（如 NN-LUT）也用单隐层 ReLU 网络逼近非线性函数，但只优化输出误差。作者指出，这样学出的基函数里会混入方向「对齐」和「不对齐」的分量，彼此抵消（图 5 以 Exp 为例）。这种隐藏的抵消浪费容量，削弱训练区间外的外推能力，也让低比特量化下的鲁棒性变差。</p>
+      <h3>3.2 共享形状先验</h3>
+      <ul>
+        <li><strong>单调凸：</strong>Exp、Exp2 在负半轴上直接满足；Rsqrt（x<sup>−1/2</sup>）在 x&gt;0 单调递减且凸，经输入反射 f(−x) 后变成同一形式。</li>
+        <li><strong>中心对称：</strong>Sigmoid、Tanh 满足 f(x)+f(−x)=a（Sigmoid 取 a=1，Tanh 取 a=0），只需逼近 x≤0 一支，另一支用对称恢复。</li>
+        <li><strong>周期 + 反射：</strong>Sin 规约到 (−π/2, 0) 区间。有负值的分支先加常数平移，使拟合目标非负。</li>
+      </ul>
+      <h3>3.3 形式化</h3>
+      <p>对 <code>g(x) = Σ k<sub>i</sub>·ReLU(w<sub>i</sub>x + b<sub>i</sub>)</code>：w<sub>i</sub> ≥ 0 保证每个分量不减，k<sub>i</sub> ≥ 0 保持单调凸；要在负半轴目标区间内起作用，铰点 −b<sub>i</sub>/w<sub>i</sub> ≤ 0，因此 b<sub>i</sub> ≥ 0。把 k<sub>i</sub> 融进 w、b 之后，SCNA 定义为</p>
+      <p style="text-align:center"><code>SCNA<sub>θ</sub>(x) = Σ<sub>i=1..S</sub> ReLU(w<sub>i</sub>·x + b<sub>i</sub>)，w<sub>i</sub> ≥ 0，b<sub>i</sub> ≥ 0</code></p>
+      <div class="callout teal">作者强调形状先验是<strong>训练策略</strong>而不是硬件限制：阵列数据通路可以执行任意「仿射 + ReLU」项之和，约束只是让表示更紧凑、更鲁棒。</div>
+    </section>
+
+    <section class="card" id="s4">
+      <h2>4. 训练配方：规约、正参数化、边界损失</h2>
+      <ol>
+        <li><strong>规约到标准分支：</strong>Sigmoid / Erf / Tanh / Softsign 学负半支 h(x)，x=0 取 a/2，x&gt;0 取 a−h(−x)。Tanh、Erf、Softsign 与 Sin 的标准分支平移 c=1，Arctan 平移 c=π/2。1/x、1/√x 先反射。Softplus 在 [−16, 0] 直接拟合，正半轴用 Softplus(x)=x+Softplus(−x)。GeLU 拟合 1+Erf(x/√2)（区间 [−8, 0]），完整算子还要再乘 x/2。Rsqrt 的误差统计区间为 [0.1, 1024]。</li>
+        <li><strong>正参数化：</strong>不用每步裁剪（会截断优化器更新），而是令 w<sub>i</sub>=e<sup>w<sub>i,raw</sub></sup>、b<sub>i</sub>=e<sup>b<sub>i,raw</sub></sup>，训练无约束的原始参数，部署时导出正参数。</li>
+        <li><strong>边界感知损失：</strong>L<sub>total</sub> = (1−2λ<sub>bound</sub>)·L<sub>MSE</sub> + λ<sub>bound</sub>·L<sub>bound</sub>，0 ≤ λ &lt; 1/2，对超出合法输出区间 [y<sub>min</sub>, y<sub>max</sub>] 的部分做平方惩罚（软约束）。表 I 给出各函数的 λ：Exp / Exp2 / Erf / Softsign / Arctan 为 0.15，Sigmoid / Rsqrt 为 0.10，Tanh 为 0.20，Sin 为 0.30。</li>
+      </ol>
+      <p>表 I 的输入区间示例：Exp / Exp2 为 (−256, 0)，Sigmoid 为 (−6.234, 6.234)，Erf 为 (−2.469, 2.469)，Rsqrt 为 (0.1, 1024)，Tanh 为 (−3.465, 3.465)，Softsign / Arctan 为 (−128, 128)。图 8b 显示 RMSE 在神经元数从 4 增加到 16 时明显下降，超过 16 以后收益很小。</p>
+    </section>
+
+    <section class="card" id="s5">
+      <h2>5. 阵列原生执行：PE 对与 FlashAttention 调度</h2>
+      <h3>5.1 只改少量 PE</h3>
+      <p>整体组织与常规脉动阵列相同：二维 PE 阵列、存权重和激活的 scratchpad，以及做近存累加和后处理的 ACC。改动是引入三种 PE：</p>
+      <table>
+        <thead><tr><th>PE 类型</th><th>相对标准 PE 的改动</th><th>SCNA 模式下的职责</th></tr></thead>
+        <tbody>
+          <tr><td>标准 PE</td><td>无</td><td>只做 GEMM</td></tr>
+          <tr><td>左 PE</td><td>多一个输入元素宽度的寄存器 <code>reg4</code></td><td>算仿射项 p = x·w<sub>i</sub> + b<sub>i</sub>；x 纵向流入并暂存在 reg4，w<sub>i</sub> 存在本 PE</td></tr>
+          <tr><td>右 PE</td><td>多一个小 ReLU 单元</td><td>存 b<sub>i</sub>，算 y′ = y + ReLU(p)；y 为纵向流动的累加输出。加法复用 MAC，把一个乘数输入固定为 1</td></tr>
+        </tbody>
+      </table>
+      <p>三种 PE 的预加载和 GEMM 语义与延迟完全相同，新增连线只在相邻 PE 之间。一对 PE 以每周期一个元素的吞吐计算一个 SCNA 神经元。</p>
+      <h3>5.2 吞吐与改造比例</h3>
+      <p>S 个神经元的 SCNA 由 S 个 PE 对纵向堆叠实现。在 N×N 阵列中，一条 N×S 的竖条包含 N/2 个 SCNA 堆栈，吞吐为每周期 N/2 个元素，延迟为 S+1。常规阵列每周期接收 N 个元素，所以最多只需改造两条竖条（共 N×2S 个 PE），改造比例为 2S/N，其余 PE 不动。前提是 N 为偶数且 2S ≤ N，更大的逼近器需要多趟执行或重映射。<em>（按此公式自行推算：N=128、S=8 时改造比例为 12.5%；论文没有给出这个具体数字。）</em></p>
+      <h3>5.3 与权重预加载重叠</h3>
+      <p>SCNA 只用纵向数据流和 PE 对内的少量寄存器，横向数据流和 <code>reg1</code> 空闲，因此可以与下一块 GEMM tile 的预加载重叠（预加载只搬数据，不占 MAC）。对 FlashAttention 这类线性 / 非线性快速交替的 kernel，尤其是 N 较大、预加载延迟显著的阵列，这一点很关键。注意在 attention 中「驻留操作数」是 K 或 V 的激活 tile，不是模型权重。</p>
+      <h3>5.4 FlashAttention 数据流</h3>
+      <p>图 11：QK<sup>T</sup> 的部分得分从第 2N 周期开始流出，ACC 开始做逐行 max 归约；3N～5N 周期在阵列排空 S tile 的同时，ACC 把每一行回灌进阵列做基于 SCNA 的 exp(S−m̂)；从 4N 开始，指数化的 P tile 流出，行和归约与 PV 的启动并行。Exp 正好藏在两次 GEMM 之间本来就需要的排空 / 回灌窗口里，并被下一块 V tile 的预加载进一步掩盖，建模得到的稳态启动间隔为 <strong>5N + O(1)</strong> 周期。该数字假设 tile 尺寸都是 N、本地流带宽足够，不含流水线填充和最终排空。online softmax 的运行最大值、归一化因子更新和重缩放仍然存在。</p>
+    </section>
+
+    <section class="card" id="s6">
+      <h2>6. Scale 融合的量化数据流</h2>
+      <p>常规量化推理（图 12a）中 GEMM 是低比特，后面的非线性先反量化回全精度再计算。即使是「非线性也吃低比特输入」的更强基线（图 12b），也绕不开 scale 如何穿过非线性函数的问题：GEMM 可以用 W·A ≈ (s<sub>W</sub>s<sub>A</sub>)(Ŵ·Â) 直接传递 scale，非线性函数一般不行，所以仍需反量化。</p>
+      <p>SCOPE 的关键观察是 ReLU 具有<strong>正齐次性</strong>：ReLU(sx) = s·ReLU(x)（s&gt;0）。因此</p>
+      <p style="text-align:center"><code>SCNA<sub>θ</sub>(s·x) = s · SCNA<sub>θ<sub>s</sub></sub>(x)，θ<sub>s</sub> = {w<sub>i</sub>, b<sub>i</sub>/s}</code></p>
+      <p>静态量化下输入 scale 在校准后固定，可以离线把 s = s<sub>W</sub>s<sub>A</sub>s<sub>P</sub> 折进偏置（b<sub>i</sub> 除以 s），再把系数用公共 scale s<sub>c</sub> 量化。流程是：上游 GEMM 输出 INT32 Ĝ → 一次再量化得到 INT8 的 P̂ → 直接在 P̂ 上算 Σ ReLU(ŵ<sub>i</sub>P̂ + b̂<sub>i</sub>)，得到 INT32 输出 → 如果下一级是量化 GEMM，再静态量化一次。非线性边界于是变成一次低精度再量化，不再是浮点的反量化 / 再量化；真实 scale 只作为元数据携带。</p>
+      <div class="callout warn">前提与代价：(1) 只适用于<strong>静态</strong>输入 scale，动态量化需要更新系数或做显式 scale 转换；(2) 输出平移和对称重建必须使用累积后的 scale；(3) 参数和输入范围的校准要避免 INT32 溢出，系数舍入和截断会带来额外误差。</div>
+    </section>
+
+    <section class="card" id="s7">
+      <h2>7. 评测设置与口径</h2>
+      <table>
+        <thead><tr><th>维度</th><th>设置</th><th>口径说明</th></tr></thead>
+        <tbody>
+          <tr><td>函数级精度</td><td>11 个函数：Exp、Exp2、Sigmoid、Tanh、Softplus、Erf、GeLU 非线性支、Rsqrt、Softsign、Arctan、Sin；默认 16 个神经元</td><td>SCNA 在各自标准分支的 1000 个均匀点上对浮点参考函数计算误差；其他方法使用<strong>文献报告值</strong>，未在同网格或同参数预算下重跑</td></tr>
+          <tr><td>模型级精度</td><td>OPT-6.7B、Llama-2-7B、Llama-3-8B、Qwen2.5-7B、Qwen3-8B；BF16 与 INT8（SmoothQuant 静态量化 W/A/KV，用 The Pile 128 条 2048-token 序列校准）；WikiText-2 PPL + ARC-Easy / HellaSwag / PIQA / WinoGrande 零样本（lm-eval）</td><td>在 GPU 上用软件替换非线性算子，不是在 SCOPE 硬件上跑；另用 OSTQuant 测 W6A6 / W4A4 的动态量化兼容性</td></tr>
+          <tr><td>性能</td><td>扩展的 LLMCompass，用 SCALE-Sim 做周期精确阵列仿真；FlashAttention 按 FA-2 建模；SCNA 阵列的时序与 RTL 仿真对齐；性能默认 8 个神经元</td><td>LLMCompass 原论文报告的 0.69% 平均 prefill 误差<strong>不</strong>覆盖 SCNA 扩展和新器件配置；attention 扫描关闭 HBM 带宽限制；AWSv4、TPUv6e 打开片上 I/O 限制，B200 关闭</td></tr>
+          <tr><td>器件（表 II）</td><td>B200：592×(16×16)，FP16 / INT8 GEMM 2242.970 / 4485.939 TOPS，Exp 4.381 TOPS，180 GB、8.0 TB/s；AWSv4：8×(128×128)，671.089 / 2684.355 TOPS，Exp 39.322 TOPS，144 GiB、4.9 TB/s；TPUv6e：2×(256×256)，917.504 / 1835.008 TOPS，Exp 3.584 TOPS，32 GB、1.6 TB/s</td><td>导入器件规格，只把基线阵列换成 SCNA 版；作者明说 GPU 的阵列组织只是吞吐模型抽象</td></tr>
+          <tr><td>Attention 指标</td><td>B=1、H=32、d=128，序列 2K–32K，有效吞吐 = 4BHN²d/T</td><td>只计 QK<sup>T</sup> 和 PV，不计投影和非线性，按稠密（非 causal）计数；INT8 用同一操作数计数</td></tr>
+          <tr><td>全模型 prefill</td><td>32 层、hidden 4096、32 头、FFN 14336、全宽 Q/K/V 投影、batch 1</td><td>非 attention 算子关闭 HBM 与片上 I/O 限制；64K–512K 为外推，不代表 checkpoint 支持或显存可行</td></tr>
+          <tr><td>硬件实现</td><td>Chisel 实现 SCNA 阵列，Synopsys Design Compiler，TSMC 28nm，1 GHz；浮点单元用 DesignWare IP</td><td>只有逐 PE 综合；32×32 阵列级开销由逐 PE 成本拟合估算，不是每个设计都做了完整的 32×32 综合</td></tr>
+          <tr><td>基线</td><td>LinearLUT、NN-LUT、T-LUT；FSA（SystolicAttention）、FuseMax、OneSA；PICACHU；B300 式 SFU 翻倍敏感性点；整数非线性 I-LLM、IntAttention</td><td>I-LLM / IntAttention：在 H100 上用 Triton 实现其 softmax，测得与参考 softmax 的耗时比，再用这个比值缩放 attention 模型中的 softmax 阶段</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section class="card" id="s8">
+      <h2>8. 性能、精度、面积 / 功耗结果</h2>
+      <h3>8.1 性能（全部为建模仿真）</h3>
+      <ul>
+        <li><strong>Attention kernel（图 13）：</strong>FP16 下相对 FlashAttention 几何平均 1.35×，32K 时为 1.34×–1.70×。从 FP16 换到 INT8 后，最大加速在 B200 上由 1.34× 升到 3.05×，AWSv4 由 1.34× 升到 2.51×，TPUv6e 由 1.70× 升到 2.81×，而且加速比随上下文长度增大。</li>
+        <li><strong>全模型 prefill（图 14）：</strong>32K 时 FP16 加速为 AWSv4 1.207×、B200 1.183×、TPUv6e 1.473×；512K（外推）FP16 为 1.329× / 1.341× / 1.681×；INT8 最长上下文端点为 1.28× / 2.69× / 1.91×。作者解释为 Amdahl 式趋势，即上下文越长 attention 占比越大。</li>
+        <li><strong>对 SFU 翻倍的 B300 式基线（图 15）：</strong>最长上下文下仍有 FP16 attention 1.09×、全 prefill 1.08×，INT8 为 1.94× / 1.90×。结论是加大 SFU 有帮助，但低比特下阵列原生执行仍有互补价值。</li>
+        <li><strong>对整数非线性方案（表 III，建模的 H100 INT8 prefill attention）：</strong>SCOPE 由 2K 时 1130.86 TFLOP/s 升到 16K 时 1713.89 TFLOP/s；I-LLM 落后 43.3%（2K）到 54.4%（16K），IntAttention 落后 21.4%–35.5%。</li>
+        <li><strong>Scale 融合消融（图 21）：</strong>相对基础数据流，B200 由 2K 的 1.06× 升到 32K 的 1.11×；TPUv6e 由 1.10× 升到 1.46×；AWSv4 在 2K 为 0.98×（略慢），4K / 8K / 16K / 32K 依次为 1.12× / 1.73× / 1.91× / 1.97×。</li>
+      </ul>
+      <h3>8.2 精度</h3>
+      <ul>
+        <li><strong>函数级（表 IV）：</strong>SCNA-16 的 Exp MSE 为 5.02×10<sup>−9</sup>，Rsqrt 为 1.42×10<sup>−6</sup>；几何平均 MSE 相对 NN-LUT 低 356×（11 个函数），相对 T-LUT 低 14.9×（9 个函数，T-LUT 公布的绝对误差是 MaxAE）。只针对 Exp / Exp2 的 Frac-I 在这两个函数上 MSE 更低，SCNA 的优势是一套方法覆盖全部 11 个函数。</li>
+        <li><strong>模型级（图 16，SCNA-8，INT8 PPL 基线 → SCNA）：</strong>OPT-6.7B 10.921 → 10.875（略好）；Llama-2-7B 5.563 → 5.681；Llama-3-8B 6.440 → 6.750；Qwen2.5-7B 8.391 → 8.706；Qwen3-8B 10.054 → 9.924（略好）。零样本平均准确率最大降幅为 Qwen2.5-7B 的 0.5 个百分点；Qwen3-8B 由 74.4% 变为 74.0%。</li>
+        <li><strong>动态量化（表 VI，OSTQuant，Llama-2-7B，SCNA-8，PPL / 平均准确率）：</strong>W6A6 由 5.50 / 74.84 变为 5.54 / 74.80；W4A4 由 5.95 / 71.81 变为 6.00 / 72.20。</li>
+        <li><strong>神经元数（图 17）：</strong>32 个神经元相对 4 个神经元，最终 MSE 低 97.2×–2837.8×；16 个神经元已能追上 32 个的大部分收益，Exp 这类平滑函数用 16 个甚至优于 32 个。</li>
+        <li><strong>形状约束消融（图 20，16 个神经元，同训练预算）：</strong>相对无约束网络，最终 MSE 低 47.1×–705.5×，其中 Exp 705.5×、Softsign 603.8×、Rsqrt 482.2×、Tanh 94.9×、Sigmoid 54.8×、Erf 47.1×。</li>
+      </ul>
+      <h3>8.3 面积与功耗（TSMC 28nm、1 GHz 综合）</h3>
+      <ul>
+        <li><strong>逐 PE（图 18，四种「输入–累加」类型组合：FP16-FP16、FP8-FP16、INT16-INT32、INT8-INT32）：</strong>SCOPE 的 PE 面积为基线的 1.09×–1.44×，功耗为 1.18×–1.34×；OneSA 为 1.59×–1.98× 面积、2.06×–2.63× 功耗；FuseMax 最高达 8.05× 面积、7.30× 功耗。</li>
+        <li><strong>吞吐归一化增量开销（图 19，相对 32×32 基线阵列，再除以非线性吞吐）：</strong>SCNA-8 在 FP16 下面积少 5.1×–52.9×、功耗少 5.2×–15.8×；INT32 下面积少 2.5×–35.7×、功耗少 3.1×–35.2×；所有基线 × 精度组合的几何平均为面积 12.8×、功耗 9.5×。神经元数翻倍的 SCNA-16 仍低于所有对比设计。</li>
+      </ul>
+    </section>
+
+    <section class="card" id="s9">
+      <h2>9. 落地可行性与对国产 AI 芯片的启示</h2>
+      <h3>9.1 工程可行性</h3>
+      <ul>
+        <li><strong>硬件改动小：</strong>每对 PE 只多一个寄存器和一个 ReLU，连线局部，GEMM 时序不变，最多改造 2S/N 比例的 PE。对已有 WS 脉动阵列 IP，这是可以增量加入的改动，验证面集中在 PE 对和 ACC 回灌路径。</li>
+        <li><strong>软件侧需要新增「非线性编译」：</strong>每个函数离线训练 SCNA 参数，静态量化部署时还要按层把校准得到的 scale 折进偏置，再做系数量化。这意味着编译器 / 量化工具链要为每层生成一份非线性参数表，并做 INT32 溢出检查。</li>
+        <li><strong>复现门槛低：</strong>AE 制品提供不需要 GPU 和商业工具的快速路径（<code>make setup / evidence / validate</code>），README 称 CPU 侧 68/68 项检查通过；完整 GPU 精度实验需 H100 80GB（约 5 小时，最多 16 卡），重跑综合需要 Design Compiler 和 TSMC 28nm 库。</li>
+      </ul>
+      <h3>9.2 成本与收益的真实来源</h3>
+      <ul>
+        <li>收益高度依赖「GEMM/Exp 吞吐比」：比值越大（B200 为 512、TPUv6e 为 256），SCOPE 越有用；AWSv4 的比值只有 17，FP16 收益相应较小。自家芯片评估时，先算这个比值和 INT8 / FP8 下非线性所占的时间比例。</li>
+        <li>全模型收益远小于 kernel 收益（32K FP16 全 prefill 只有 1.18×–1.47×），而且主要出现在长上下文 prefill；论文没有评估 decode。</li>
+      </ul>
+      <h3>9.3 对国产 AI 芯片 / GPU 的启示</h3>
+      <ul>
+        <li>对以 Cube / 脉动阵列为主、向量单元相对窄的 NPU 架构（典型如「Cube + Vector」分离设计），softmax 中的 exp 与量化格式转换往往占用 Vector 单元时间。SCOPE 给出的思路是把一部分非线性搬回 Cube，并把 scale 处理从 Vector 上拿掉，值得在 INT8 / FP8 长上下文 prefill 场景下做一次建模评估。</li>
+        <li>「用正齐次性把量化 scale 穿过非线性」这一点与硬件无关，也可以在只改软件的情况下用于设计 INT 域的非线性 kernel。</li>
+        <li>如果产品定位以 decode 或动态量化为主，收益需要重新评估：动态 scale 会破坏离线折叠的前提。</li>
+      </ul>
+    </section>
+
+    <section class="card" id="s10">
+      <h2>10. 局限与需要核实的地方</h2>
+      <ul>
+        <li><strong>没有流片和真机：</strong>性能全部来自 LLMCompass + SCALE-Sim 建模，并关闭 HBM 带宽限制（B200 还关闭片上 I/O 限制）；面积 / 功耗来自 28nm 逐 PE 综合，阵列级开销是拟合估算。</li>
+        <li><strong>GPU 建模失真：</strong>B200 被抽象成 592 块 16×16 阵列，正文最大加速 3.05× 正出现在这个抽象上，摘要改用 TPUv6e 的 2.81×。H100 对比（表 III）不在表 II 的器件列表中，整数基线是「H100 实测比值 × 模型」的混合口径。</li>
+        <li><strong>函数级对比口径不齐：</strong>NN-LUT、T-LUT 等基线用的是文献报告值，评估区间、网格和参数预算都不同，356× 和 14.9× 是在这种前提下的比值。</li>
+        <li><strong>模型精度不是零损失：</strong>Llama-3-8B 的 INT8 PPL 由 6.440 升到 6.750（按论文数字计算相对增加约 4.8%），Qwen2.5-7B 由 8.391 升到 8.706；作者表述为「额外退化有限」。所有精度评估都是在 GPU 上替换算子，不是在 SCOPE 硬件的定点数据通路上跑。</li>
+        <li><strong>场景覆盖：</strong>只评估 prefill，没有 decode、没有 causal 计数的折减；全模型配置是全宽 QKV（不是 GQA）；512K 为外推。对 FP8 / MX 等低比特浮点格式只有逐 PE 面积（FP8-FP16 组合），没有端到端精度和性能。</li>
+        <li><strong>版本差异：</strong>AE 仓库 README 称其对应 <code>paper/SCOPE-revision.pdf</code>，Table 4 重跑得到 SCNA-16 相对 NN-LUT 360.83×、相对 T-LUT 14.87×（论文写 356× 与 14.9×）；README 还说「当前论文中的 Table 5」按全部任务取平均，最终版会改为四任务平均。作者主页 PDF 中 OSTQuant 表编号为 Table VI，与 README 的 Table 5 编号不一致，说明主页 PDF 与 AE 引用的版本可能不同，正式版数字可能还会小幅变化。</li>
+        <li><strong>许可证细节：</strong>仓库根目录 LICENSE 为 CC BY 4.0（用于代码比较少见，GitHub 识别为 NOASSERTION）；捆绑的 LLMCompass、SCALE-Sim、OSTQuant 等第三方目录需按各自许可证使用。</li>
+      </ul>
+    </section>
+
+    <section class="card" id="s11">
+      <h2>11. 与相关工作和仓库已有笔记的关系</h2>
+      <ul>
+        <li><strong>与 <code>arch/SystolicAttention_论文分析.html</code>（FSA，同为 MICRO 2026 Session 8C）：</strong>两者都在「让阵列自己算非线性」。FSA 专注 FlashAttention，用 8 段 PWL 在每个 PE 的 MAC 上算 exp2，并加了上行通路、比较器做 rowmax / rowsum；SCOPE 用统一的 SCNA 覆盖 Exp、Sigmoid、Erf、Rsqrt 等 11 个函数，rowmax 等归约留在 ACC，并额外处理 INT8 scale 融合。SCOPE 把 FSA 列为基线，在逐 PE 和吞吐归一化的开销对比中都声称更低。两篇可以对照读。</li>
+        <li><strong>与 <code>arch/BitAccurateMMA</code>：</strong>那篇关注 GPU MMA 单元的位级数值行为；SCOPE 引入的是函数逼近误差加系数量化误差，属于另一类数值偏差来源。</li>
+        <li><strong>与 <code>arch/MiX</code>、<code>arch/dataflow/</code>（Kitsune / T10 / Tangram）：</strong>MiX 是脉动阵列上的低比特格式协同；dataflow 目录关注编译 / 映射层的算子融合。SCOPE 处在 PE 微架构加量化数据流这一层，与它们互补。</li>
+        <li><strong>论文对比的相关工作：</strong>T-LUT、NN-LUT、LinearLUT（查表 / PWL）；PICACHU（ASPLOS 2025，CGRA）、Tandem（协处理器）；FuseMax、OneSA（阵列融合）；I-LLM、IntAttention（纯整数非线性）。</li>
+        <li><strong>不重复说明：</strong>仓库 main 和进行中的 PR（#69 AI 编译器、#70 LLM 推理）里都没有 SCOPE 或 SCNA 相关笔记。本文是加速器微架构工作，不属于 PIM、NoC、AI-for-EDA、动态调度或 LLM 推理系统的范围。</li>
+      </ul>
+    </section>
+
+    <section class="card" id="s12">
+      <h2>12. 数字速查</h2>
+      <table>
+        <thead><tr><th>数字</th><th>含义</th><th>条件 / 别误读成</th></tr></thead>
+        <tbody>
+          <tr><td>2.81× / 3.05× / 2.51×</td><td>INT8 attention kernel 相对 FlashAttention 的最大加速：TPUv6e / B200 / AWSv4</td><td>LLMCompass 建模，关闭 HBM 限制；B200 为阵列抽象且关闭片上 I/O 限制；SCNA-8</td></tr>
+          <tr><td>1.35×</td><td>FP16 attention 相对 FlashAttention 的几何平均加速</td><td>三种器件、2K–32K；32K 时为 1.34×–1.70×</td></tr>
+          <tr><td>1.207× / 1.183× / 1.473×</td><td>32K FP16 全模型 prefill 加速：AWSv4 / B200 / TPUv6e</td><td>32 层、hidden 4096、batch 1；非 attention 部分关闭带宽限制</td></tr>
+          <tr><td>1.28× / 2.69× / 1.91×</td><td>INT8 最长上下文全 prefill 加速：AWSv4 / B200 / TPUv6e</td><td>512K 外推点，不代表真能跑 512K</td></tr>
+          <tr><td>1.94× / 1.90×</td><td>相对 SFU 翻倍的 B300 式基线，INT8 attention / 全 prefill 加速</td><td>最长上下文；FP16 只有 1.09× / 1.08×</td></tr>
+          <tr><td>1130.86 → 1713.89 TFLOP/s</td><td>建模 H100 INT8 prefill attention 吞吐，2K → 16K</td><td>I-LLM 落后 43.3%–54.4%，IntAttention 落后 21.4%–35.5%；整数基线用 H100 Triton 实测比值缩放</td></tr>
+          <tr><td>356× / 14.9×</td><td>SCNA-16 几何平均 MSE 降幅 vs NN-LUT（11 个函数）/ T-LUT（9 个函数）</td><td>基线为文献值；AE 重跑为 360.83× / 14.87×</td></tr>
+          <tr><td>5.02×10<sup>−9</sup> / 1.42×10<sup>−6</sup></td><td>SCNA-16 在 Exp / Rsqrt 上的 MSE</td><td>标准分支上的 1000 个均匀点，对浮点参考</td></tr>
+          <tr><td>6.440 → 6.750</td><td>Llama-3-8B INT8 WikiText-2 PPL，基线 → SCNA-8</td><td>五个模型里退化较明显的一个；OPT-6.7B 与 Qwen3-8B 反而略好</td></tr>
+          <tr><td>0.5 pp</td><td>SCNA-8 INT8 零样本平均准确率的最大降幅（Qwen2.5-7B）</td><td>四任务平均；GPU 上软件替换</td></tr>
+          <tr><td>1.09×–1.44× / 1.18×–1.34×</td><td>SCOPE 的 PE 面积 / 功耗相对基线 PE</td><td>TSMC 28nm、1 GHz；四种输入–累加类型组合</td></tr>
+          <tr><td>12.8× / 9.5×</td><td>SCNA-8 吞吐归一化增量面积 / 功耗的几何平均降幅</td><td>相对 32×32 基线阵列，由逐 PE 成本拟合，不是完整阵列综合</td></tr>
+          <tr><td>5N + O(1)</td><td>融合 FlashAttention 的稳态启动间隔</td><td>tile 尺寸都为 N、带宽足够，不含填充和排空</td></tr>
+          <tr><td>2S/N</td><td>需要改造的 PE 比例</td><td>N 为偶数且 2S ≤ N；吞吐为每条竖条每周期 N/2 个元素，延迟 S+1</td></tr>
+          <tr><td>0.98× → 1.97×</td><td>AWSv4 上 scale 融合相对基础数据流的加速，2K → 32K</td><td>B200 为 1.06× → 1.11×，TPUv6e 为 1.10× → 1.46×</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <footer>
+      笔记依据作者主页 PDF（SCOPE-MICRO26.pdf，17 页），MICRO 2026（Session 8C，依据官方程序）。分析仓库路径：<code>arch/SCOPE_论文分析.html</code>。与已有 SystolicAttention、MiX、Bit-Accurate MMA、dataflow 目录笔记互补，不重复。只上传分析文档，不上传论文 PDF。
+    </footer>
+  </div>
+</body>
+</html>
