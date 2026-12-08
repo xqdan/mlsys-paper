@@ -1,0 +1,418 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>StateTier 论文分析 | 混合模型服务里精确运行、压缩休眠</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.LG · 2026-12-04</span>
+      <span class="badge">arXiv:2612.07603v1</span>
+      <span class="badge">LLM 推理 · 混合模型状态缓存</span>
+      <span class="badge ok">UIUC × 蒂宾根大学 × 中南林业科技大学 Swan College</span>
+      <span class="badge ok">做在 SGLang 0.5.23 上，单卡实测</span>
+      <span class="badge warn">运行态保持 fp32；休眠副本才是 int8</span>
+    </div>
+    <h1>StateTier：混合模型服务里，精确运行、压缩休眠</h1>
+    <p class="subtitle">Run Exact, Rest Compressed: Slot-Efficient Recurrent State Caching for Hybrid LLM Serving</p>
+    <p class="meta">
+      <strong>作者：</strong>Runguo Li（伊利诺伊大学厄巴纳-香槟分校，通讯作者）、Dezhen Lu（蒂宾根大学）、Lingxiang Gao（中南林业科技大学 Swan College）<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2612.07603" target="_blank" rel="noopener">arXiv:2612.07603</a>
+      · <a href="https://arxiv.org/html/2612.07603" target="_blank" rel="noopener">HTML</a>
+      · <a href="https://arxiv.org/pdf/2612.07603" target="_blank" rel="noopener">PDF</a><br />
+      分类还有 cs.CL、cs.DC。arXiv 页写 15 页、7 图、5 表。本文是阅读笔记，不是译文。图是根据论文结构重画的示意，不是原文插图。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：槽位和精度各卡一头</a></li>
+      <li><a href="#s3">两种用法，两种误差</a></li>
+      <li><a href="#s4">精确运行，按值通道压缩休眠</a></li>
+      <li><a href="#s5">一个弹性字节池</a></li>
+      <li><a href="#s6">实验怎么做的</a></li>
+      <li><a href="#s7">结果怎么读</a></li>
+      <li><a href="#s8">落地可行性</a></li>
+      <li><a href="#s9">局限：这些倍数依赖什么假设</a></li>
+      <li><a href="#s10">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">混合模型把大部分层换成线性注意力或状态空间层，每个请求背一块固定大小的循环状态。前缀缓存要为这块状态留副本。精确引擎按请求预留好几份 fp32 槽，并发被槽位卡住，显存却空着；把正在解码的状态压低精度，推理准确率最多掉 11 个点。StateTier 把两种用法拆开：每个正在跑的请求只留一块 fp32 运行态，快照和前缀检查点写成按需分配的 int8；运行态、检查点和 KV 共用一个弹性池。两个架构族的生产混合模型上，MATH-500 的准确率留在 fp32 的噪声里，在线吞吐最高到最佳精确 SGLang 配置的 2.2 倍。不需要校准数据，也没有 state-to-KV 比例可调。</p>
+    <div class="kpi">
+      <div><div class="n">2.2×</div><div class="k">摘要：相对最佳精确 SGLang 配置的在线服务吞吐上限</div></div>
+      <div><div class="n">−11.1 点</div><div class="k">Qwen3.5-9B、MATH-500 零样本，bf16 运行态相对 fp32</div></div>
+      <div><div class="n">92 s → 0.5 s</div><div class="k">最低负载下 Nemotron 多轮的中位 TTFT，相对精确基线</div></div>
+      <div><div class="n">1.95×</div><div class="k">离线 agent 负载上相对 vLLM 0.33 的吞吐上限</div></div>
+    </div>
+    <div class="callout warn">「准确率不变」的主证据是 MATH-500 六组设置里变化不超过 0.7 个点，而且落在运行间噪声里，包括每个请求都从 int8 检查点恢复的设置。GPQA-Diamond 上 StateTier 比 fp32 低 2.2±1.0 个点，和两次 fp32 运行之间的 2.5±1.3 个点同一量级；bf16 运行态在那里掉 16.5 个点。2.2× 是摘要的上限。正文对 Nemotron 写的是大约两倍于 no-buffer，对 Qwen3.5-9B 和 tool-agent 是 1.2–1.3 倍。图 5 柱上的逐点标签，HTML 正文没有逐个列出。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：槽位预留和压缩运行态各付一笔账</h2>
+    <p>Qwen3.5、Nemotron Nano 这一类混合模型只留少数注意力层，其余换成带门控的线性注意力或 Mamba 式状态空间层。循环层把上下文收成固定大小的状态，不再按 token 涨 KV，所以长生成更便宜。真正吃紧的负载是 agent 和多轮对话：同一段长上下文会回来很多次，要靠前缀缓存免掉重算。</p>
+    <p>前缀缓存的匹配位置必须同时握着那一刻的循环状态，否则这段前缀不能接着算。引擎因此在请求还在跑的时候拍快照：prefill 分块边界、radix 树的分支点，以及解码途中每隔几百个 token。请求结束后，最新快照进树，成为检查点。后来的请求命中前缀时，把检查点拷进一块新的运行态再往下解码。检查点、运行态和 KV 抢同一块 GPU 显存。</p>
+    <p>状态本身很大。按模型卡的要求用 fp32 加总各层各头：Qwen3.5-9B 一个请求 49 MiB，Nemotron-Nano-9B-v2 一个请求 137 MiB。后者相当于它自己 KV cache 的 8,800 个 token。一个 KV token 分别是 32 KiB 和 16 KiB。KV 只追加；状态每步被整块覆盖，所以每次检查点都是一份完整拷贝。</p>
+    <h3>观察 1：卡住并发的是预留，不是显存</h3>
+    <p>精确引擎必须给一个正在跑的请求可能拍下的每一份快照留位置。SGLang 为此给每个请求预留五个 fp32 状态槽（更瘦的配置是四个或三个），再用这个预留推出最多能跑多少请求。图 2(a) 在 Qwen3.5-9B、偏解码的 MATH-500 rollout 上给出后果：五槽时引擎跑 43 个请求；每去掉一个槽，能多收请求，吞吐几乎线性上升，直到前缀缓存连同全部快照关掉，达到 1.67 倍。每一个上限上，状态池最多用到 62%，也就是三分之一以上空着。关掉缓存解决不了问题：同一引擎在他们的 agentic rollout 上会慢 5 倍，因为 agent 负载靠的就是复用。</p>
+    <h3>观察 2：压缩正在跑的状态，会掉推理准确率</h3>
+    <p>另一条路是把状态本身做小：bf16、fp16，或者校准过的低比特格式。图 2(b) 用模型卡的采样设置、每个题两个样本、生成最长 16K token，在 MATH-500 上量这些选择。bf16 运行态掉 11 个点（表 1 是 −11.1±1.2），两种按值缩放的低比特格式掉 6 到 7 个点，fp16 仍掉 2 个点（表 1 是 −2.1±0.8）。伴随的是更长的生成，以及更多答案顶到 token 上限被截断。这是误差在解码过程里累积的迹象。</p>
+    <p>两笔账来自同一个决定：每一份状态拷贝都用运行态的格式来存。精确引擎为只读一次的副本付 fp32；低比特引擎把只有副本扛得住的精度，加到了每步都在改写的运行态上。</p>
+    <div class="fig">
+      <svg viewBox="0 0 920 250" role="img" aria-label="三种状态存放方式">
+        <rect x="16" y="28" width="280" height="190" rx="6" fill="#fff7ed" stroke="#fdba74"/>
+        <text x="156" y="52" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">精确引擎</text>
+        <text x="156" y="74" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">每请求预留 5 个 fp32 槽</text>
+        <rect x="46" y="96" width="36" height="48" fill="#c2410c"/>
+        <rect x="90" y="96" width="36" height="48" fill="#fdba74"/>
+        <rect x="134" y="96" width="36" height="48" fill="#fdba74"/>
+        <rect x="178" y="96" width="36" height="48" fill="#fdba74"/>
+        <rect x="222" y="96" width="36" height="48" fill="#e7e0d4" stroke="#a8a29e"/>
+        <text x="156" y="168" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">Qwen3.5-9B：43 路并发</text>
+        <text x="156" y="188" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">状态池至多用到 62%</text>
+        <rect x="320" y="28" width="280" height="190" rx="6" fill="#fffbeb" stroke="#fcd34d"/>
+        <text x="460" y="52" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">压缩运行态</text>
+        <text x="460" y="74" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">bf16 / fp16 / 校准低比特</text>
+        <rect x="390" y="100" width="140" height="40" fill="#d97706"/>
+        <text x="460" y="125" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#fff">每步都在舍入</text>
+        <text x="460" y="168" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">MATH-500：bf16 −11.1 点</text>
+        <text x="460" y="188" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">fp16 仍 −2.1 点</text>
+        <rect x="624" y="28" width="280" height="190" rx="6" fill="#f0fdfa" stroke="#5eead4"/>
+        <text x="764" y="52" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">StateTier</text>
+        <text x="764" y="74" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">1 块 fp32 + 按需 int8</text>
+        <rect x="680" y="98" width="48" height="48" fill="#0f766e"/>
+        <text x="704" y="126" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11" fill="#fff">fp32</text>
+        <rect x="742" y="98" width="28" height="48" fill="#99f6e4" stroke="#0f766e"/>
+        <rect x="778" y="98" width="28" height="48" fill="#99f6e4" stroke="#0f766e"/>
+        <rect x="814" y="98" width="28" height="48" fill="#99f6e4" stroke="#0f766e"/>
+        <text x="764" y="168" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">解码算术与未改引擎相同</text>
+        <text x="764" y="188" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">副本约为 fp32 的四分之一</text>
+      </svg>
+    </div>
+    <p class="figcap">图是按第 2 节和第 3 节重画的。深色块是正在解码的状态，浅色块是为快照留的位置或按需写下的检查点。空心槽表示预留了却未必用上。</p>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 两种用法，两种误差</h2>
+    <p>运行态属于正在解码的请求，每个 token 读一次、写一次。休眠态没有核去更新它：它是运行请求的快照，或者前缀缓存里的检查点。它写一次，在某个请求从它恢复时读一次。</p>
+    <p>论文把两种递推写成同一形式。门控 delta 规则（Qwen3.5 这一族）的头保持矩阵状态 S<sub>t</sub>，维度是 d<sub>v</sub> × d<sub>k</sub>：</p>
+    <p><code>S_t = S_{t-1} · α_t · (I − β_t k_t k_t^T) + β_t v_t k_t^T</code>，读出 <code>o_t = S_t q_t</code>。键的二范数是 1，写入强度 β<sub>t</sub> 在 [0, 1]，衰减门 α<sub>t</sub> 在 (0, 1)。Mamba-2 是标量门、没有 delta 项的特例：<code>S_t = α_t S_{t-1} + v_t k_t^T</code>。两者都写成 <code>S_t = S_{t-1} A_t + B_t</code>，并且 <code>‖A_t‖₂ ≤ α_t</code>。Qwen3.5 是每层注意力配三层线性层；Nemotron Nano 2 把 Mamba-2 和注意力交错叠起来。</p>
+    <h3>休眠误差会被递推收缩</h3>
+    <p>引理 3.1：请求在位置 p 从带误差 E<sub>p</sub> 的休眠态恢复，之后走和精确运行相同的 token。则 t &gt; p 时状态误差是 E<sub>p</sub> 右乘从 p 到 t 的转移，每一行的二范数不超过衰减门乘积 P(t, p) 乘上该行初始误差。误差不会变大，并且按这个头遗忘的速度缩小。Mamba-2 上不等式取等号。行之间独立，因为更新是从右边乘状态。这个性质后面变成每个输出通道一条界。</p>
+    <h3>运行误差会把每一步的舍入加起来</h3>
+    <p>命题 3.2：运行态每步更新后再舍入一次，总误差的 Frobenius 范数不超过各步舍入按 P(t, s) 加权的和。若舍入零均值、步间不相关，方差也是同样的加权平方和。Mamba-2 上两条都取等号。休眠态只贡献和式里 s = p 那一项；运行态为解码过的每一步贡献一项。门控 delta 规则的 delta 项每步最多削掉误差的一个方向，所以界几乎被取到。常门 α = 0.999、大约记得一千个 token 的头，最多背上一千次舍入的误差；不相关时方差对应 500 次。记得越久的头，低精度运行态伤得越重，和图 2(b) 里长生成上的掉点一致。一轮对话若在轮次之间休眠，是每轮舍入一次；低精度运行态是每个 token 舍入一次。</p>
+    <p>这两条只要求转移从右边乘、并且是收缩。它们对第一层循环层严格成立。更上面的层还会看到被扰动的输入，附录 A 用离散 Gronwall 不等式说明：输入扰动和初始误差以同样的速率被忘掉。</p>
+    <div class="callout teal">附录 C 用 fp64 把 Qwen3.5-9B 全部线性注意力头（24 层、32 头）在十二段输入上重放：agent、代码、文档、书各三段。从第 4,096 个 token 的精确状态再解码 4,096 步。9,216 次头运行里，休眠误差从未增长。记忆短于大约 300 token 的头，运行误差和「不相关舍入」的估计相符，中位比 0.87–0.96。记忆更长时，相邻舍入正相关，bf16 误差超出估计的中位倍数从 1.5（300–1,000 token）到 3.6（超过 3,000 token），仍在确定性界内。记忆至少 1,000 token 的头，4,096 步后的相对状态误差中位数：bf16 运行态 9.2%，fp16 1.3%，一次 int8 舍入 0.4%。</div>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 精确运行，按值通道压缩休眠</h2>
+    <h3>每个请求一块 fp32</h3>
+    <p>误差堆在运行态上，所以精度花在这里。每个正在跑的请求恰好拥有一块 fp32 状态。解码核照未修改的引擎读写它。同一批上，只要没有从检查点恢复，输出与未修改引擎逐比特相同。分块边界、分支点和解码途中的快照都写进休眠存储，不再占用第二块 fp32 槽。一个请求只持有一条休眠项，新快照替换旧的；没有空位时就地覆盖上一条，或者跳过这次快照。后面的请求可能因此少一次缓存命中，正确性不受影响。每请求一块槽已经是任何引擎的下限，第 2.3 节的预留就此消失。快照间隔在算法 1 里写成每 T 个解码 token，T 的具体数值论文未给出；正文第 2.2 节只说「每隔几百个解码 token」。</p>
+    <h3>int8，一个值通道一个 scale</h3>
+    <p>休眠误差会被收缩，所以字节省在这里。对 S ∈ ℝ<sup>d<sub>v</sub> × d<sub>k</sub></sup>，第 v 行的 scale 是该行绝对值最大元素除以 127，码是就近舍入。休眠态大约是运行态字节数的四分之一，外加每行一个 scale。量化发生在快照本来就要做的那次拷贝里，反量化发生在恢复的那次拷贝里，都不额外扫一遍显存。</p>
+    <p>轴的选择决定每个输出通道能用到多少 int8 动态范围。读出是每一行和 query 做内积，所以行（值通道）对应不同的输出通道，行与行的幅度可以差几个数量级。每行一个 scale，是按输出通道自适应。每列（键通道）一个 scale，由这一头最大的那一行定标，小行剩下的有效比特很少。SGLang 可选的 int8 检查点就是按键轴存的。运行态量化器也沿值轴缩放；对休眠态，引理 3.1 把同一选择变成一条不需要校准的界。</p>
+    <p>命题 3.3：每行一个 int8 scale 时，恢复之后任意步、输出通道 v 的误差不超过 <code>(√d_k / 254) · P(t, p) · ‖该行‖_∞ · ‖q_t‖₂</code>。改成每列一个 scale，界里的行幅度要换成这一头最大行的幅度。值轴下，每个输出通道的误差相对它自己的幅度有界，恢复当时和之后每一步都成立。</p>
+    <p>图 3(a) 在 fp64 里把扰动状态送过 Qwen3.5-9B，输入来自 agent 轨迹、代码、文档和书。120 万个「头 × 窗口」上误差从不超过引理 3.1 的界；中位头在 256 个 token 之后剩下不到 4%。最慢的头留得更多，但值轴把舍入压在每行幅度的 0.4% 以下。同一批头上，bf16 运行态在 4,096 个解码 token 之后，带的误差超过一次 int8 舍入的二十倍（附录图 7）。</p>
+    <p>图 3(b) 看输出。多轮 agent 轨迹里每一轮都从缓存状态恢复。值轴 int8 检查点复现下一动作的频率和 fp32 检查点同一水平；fp32 那一档本身就是噪声底，因为即使精确检查点也不能复现每一次无缓存贪心动作。键轴检查点掉到噪声底以下：Qwen3.5-9B 上从 80% 降到 46%。附录表 5 是 153 个回合相对无缓存 fp32 参考的数字：</p>
+    <table>
+      <thead><tr><th>检查点格式</th><th>Qwen3.5-9B |ΔNLL|</th><th>动作一致</th><th>Qwen3.8-27B |ΔNLL|</th><th>动作一致</th></tr></thead>
+      <tbody>
+        <tr><td>fp32</td><td>0.0020</td><td>80.4%</td><td>0.0018</td><td>56.9%</td></tr>
+        <tr><td>int8，每个键通道一个 scale</td><td>0.0062</td><td>45.8%</td><td>0.0038</td><td>43.8%</td></tr>
+        <tr><td>int8，每个值通道一个 scale（本文）</td><td>0.0024</td><td>76.5%</td><td>0.0022</td><td>62.1%</td></tr>
+      </tbody>
+    </table>
+    <p>|ΔNLL| 是参考动作的每回合负对数似然的平均绝对变化。键轴大约把对数概率误差放大到两到三倍。Qwen3.8-27B 上值轴的动作一致率 62.1%，高于 fp32 的 56.9%；论文的说法是「每一项指标上都和 fp32 检查点同一水平」，没有把这一格单独解释成提升。</p>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 一个弹性字节池</h2>
+    <p>预留拿掉之后，下一道约束是 GPU 显存怎么分给运行态、休眠检查点和 KV。引擎通常在启动时定死。SGLang 用一个比例把显存切成状态池和 KV 池。最好的比例跟负载走：共享长上下文的 agent 需要检查点和 KV，没有复用的数学负载需要运行态。论文的测量里，库存 SGLang 没有一个比例同时对两种负载最好。StateTier 用随需求移动的区域换掉这个比例。</p>
+    <div class="fig">
+      <svg viewBox="0 0 860 168" role="img" aria-label="弹性状态池的三段">
+        <text x="20" y="28" font-family="Segoe UI, sans-serif" font-size="13" fill="#57534e">低地址</text>
+        <text x="840" y="28" text-anchor="end" font-family="Segoe UI, sans-serif" font-size="13" fill="#57534e">高地址</text>
+        <rect x="20" y="44" width="250" height="72" fill="#ccfbf1" stroke="#0f766e"/>
+        <text x="145" y="76" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">fp32 运行态</text>
+        <text x="145" y="98" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">每请求一块，从低端分配</text>
+        <rect x="270" y="44" width="300" height="72" fill="#fef3c7" stroke="#d97706"/>
+        <text x="420" y="76" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">int8 检查点区</text>
+        <text x="420" y="98" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">夹在中间，按整页移动</text>
+        <rect x="570" y="44" width="270" height="72" fill="#ffedd5" stroke="#c2410c"/>
+        <text x="705" y="76" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">KV</text>
+        <text x="705" y="98" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">从高端分配</text>
+        <text x="430" y="146" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">没有复用时，运行态和 KV 占满缓冲；agent 负载上，检查点填满运行集剩下的字节</text>
+      </svg>
+    </div>
+    <p class="figcap">按图 4 重画。区域要越过当前边界时，先让邻居压缩，再按整页拷贝把检查点区挪开。静态切分把并发上限卡在「状态那一份」上；这里的上限是整块缓冲。</p>
+    <h3>按字节可行性准入</h3>
+    <p>没有预留之后，准入必须保证请求以后拿得到它的显存。StateTier 在「运行态 + 这次 prefill 的 KV」能放进空闲字节、再加上驱逐和区域移动可以释放的字节时，才准入。区域移动按整页计，因为检查点区就是按整页搬的。不变量是：准入答应过的每一次分配，都能靠压缩、移动和驱逐完成。第 5 节每一次服务运行里这条不变量都成立（附录 B）。</p>
+    <p>按字节计的信用可能比一次整页移动实际交出来的多将近一页检查点。Nemotron 上这一页是 37 MiB，足够让一次已经答应的分配失败。所以信用按「这次分配必须跨过的那个区域」的整页来计。附录的单测把检查点区墙住，从页网格的五个偏移逐个释放远端的 KV token 或 fp32 状态，核对信用既够、又比真实可分配量少不到一页。第 5 节的最终运行里，没有一次准入答应过的分配失败。</p>
+    <h3>检查点和只被它养活的 KV 一起驱逐</h3>
+    <p>检查点只有和它前面那段前缀的 KV 在一起才有用；路径上最后一个检查点之后的 KV 根本无法从那里恢复。StateTier 因此驱逐「单元」：一个检查点，加上只被它保持存活的 KV。单元的定义和排序沿用 FlashStates。int8 检查点大约是 fp32 的四分之一，同一块显存能放下大约四倍的检查点。排序是 GreedyDual-Size：</p>
+    <p><code>H(u) = L_acc(u) + n(u) · Δ(u) / b(u)</code></p>
+    <p>Δ(u) 是从 u 恢复、相对最近祖先检查点省下的 prefill token 数；b(u) 是驱逐它释放的字节；n(u) 是 1 加上它已经服务过的恢复次数；L_acc(u) 是该单元上次访问时的膨胀值 L。每驱逐一个单元，L 升到那个单元的 H。闲置单元因此变老。这个排序把仅按新近度会混在一起的两类分开：共享系统提示的检查点服务很多次恢复、每次省下几千 token；agent 和聊天产生的大多数检查点最多用一次。</p>
+    <p>一个请求的生命周期（附录算法 1）是：找到结束于某个检查点单元的最长缓存前缀；若 fp32 状态和 prefill KV 放得进空闲内存加整页信用，就分配一块 fp32，若有检查点则在拷贝时反量化进去；在分块边界、分支点或每 T 个解码 token 尝试分配一条 int8 并在拷贝时量化，失败就跳过；结束时把 KV 和最新快照作为检查点单元插进 radix 树，释放运行态；内存不够时反复删掉 H 最小的单元，并把 L 设成它的 H。</p>
+    <p>解码期快照用一次 kernel launch 量化所有层，并且能进已经捕获的 CUDA Graph。prefill 期在引擎本来就会物化状态的分块边界上逐层量化。请求结束时，radix 树直接收走最新的 int8 快照，不再拷贝。恢复是把检查点直接反量化进接手请求的 fp32 槽。</p>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 实验怎么做的</h2>
+    <p>实现做在 SGLang 里。要核的三件事：精确运行、压缩休眠能保住准确率；拿掉预留和静态切分能提高服务吞吐；每一步设计都有贡献。</p>
+    <div class="grid-2">
+      <div class="tile">
+        <h4>模型和机器</h4>
+        <p>四个门控 delta 混合模型：Qwen3.5-0.8B、9B、27B，以及只测准确率的 Qwen3.8-27B。一个 Mamba-2 混合模型：Nemotron-Nano-9B-v2。循环状态都是模型卡要求的 fp32。吞吐：0.8B 用 RTX 4090；9B 和 Nemotron 用 48 GB 的 RTX 6000 Ada；27B 用 96 GB 的 RTX PRO 6000。27B 的准确率在 B200 上测。</p>
+      </div>
+      <div class="tile">
+        <h4>负载</h4>
+        <p>准确率：MATH-500，模型卡采样，每题两个样本，最长 16K token。零样本，以及恢复密集：约 6K token 的 16-shot 前缀被所有题共享，于是每个请求都从缓存状态恢复。离线吞吐：agent 用 OpenHands 轨迹做共享上下文、每段八个续写；数学负载没有复用。在线：16 组、每组 8 段对话共享 8K token 系统提示、每段四轮、泊松到达；另有 Mooncake 的 tool-agent 轨迹。</p>
+      </div>
+    </div>
+    <p>表 2 把离线 agent 写成 48 段共享长上下文、每段八个续写，共 384 个请求；数学是 512 道题。</p>
+    <p>基线是 SGLang 0.5.23 的精确配置：默认五槽、no-buffer 三槽、关掉前缀缓存（一槽）、以及 unified memory。另外有 SGLang 的 fp16 / bf16 运行态，vLLM 0.33 的 fp32 加前缀缓存开或关（每个负载取更快的那个），以及只用于准确率的两种低比特运行态：STEPQuant（发布的代码）和 DAMP（按论文重新实现）。每个 SGLang 配置用引擎默认的 state-to-KV 切分；StateTier 在所有面板上用同一套配置。附录 C 另外在 Qwen3.5-9B 上把每个 SGLang 配置的切分调了一遍。</p>
+    <div class="callout navy">在线服务的机器是 RTX 6000 Ada。图 5 是四次运行的均值，运行之间最多差 6%。虚线是 StateTier 放在静态切分上、并且按模型手工调过运行上限。论文没有给这张图每个负载点的请求率清单，正文点名的比较档是 0.5、1 和 2 conv/s（附录表 4）。</div>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 结果怎么读</h2>
+    <h3>准确率：运行计算不动</h3>
+    <p>表 1 是相对同一模型、同一批题的 fp32 服务，MATH-500 准确率变化（配对 500 题，±1 个标准误）。第一行是 fp32 准确率本身。短横线是没跑。</p>
+    <table>
+      <thead>
+        <tr><th>循环状态</th><th>Qwen3.5-9B 零样本</th><th>9B 恢复密集</th><th>Qwen3.8-27B 零样本</th><th>27B 恢复密集</th><th>Nemotron 零样本</th><th>Nemotron 恢复密集</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>fp32 准确率</td><td>67.5</td><td>83.0</td><td>86.9</td><td>88.3</td><td>89.8</td><td>88.0</td></tr>
+        <tr><td>fp16 运行态</td><td>−2.1±0.8</td><td>−1.9±1.2</td><td>−0.6±0.7</td><td>–</td><td>−0.9±0.5</td><td>−0.1±0.7</td></tr>
+        <tr><td>bf16 运行态</td><td>−11.1±1.2</td><td>–</td><td>–</td><td>–</td><td>−2.1±0.7</td><td>–</td></tr>
+        <tr><td>StateTier</td><td>−0.6±0.9</td><td>+0.2±0.8</td><td>+0.7±0.5</td><td>+0.2±0.5</td><td>+0.3±0.5</td><td>+0.6±0.5</td></tr>
+      </tbody>
+    </table>
+    <p>六组里 StateTier 的变化都不超过 0.7 个点。恢复密集那一列里，每个请求都从 int8 检查点恢复。压缩运行态在 Qwen3.5-9B 的长零样本生成上全部掉点，从 fp16 的 2 个点到 bf16 的 11 个点；Nemotron 的 bf16 掉 2 个点。低比特运行态的逐点数字在图 2(b)，没有进表 1。</p>
+    <p>GPQA-Diamond 用来看数学以外的基准：Qwen3.5-9B 答 198 题，模型卡采样，预算 32K token。fp32 和 StateTier 各两次运行、每题四个样本；bf16 运行态一次。样本必须在预算内作答才算对。八个样本上 StateTier 66.2%，fp32 68.3%，配对差 −2.2±1.0 个点；StateTier 有多 1.7 个百分点的样本用尽预算（26.1% 对 24.4%）。fp32 自己的两次运行相差 2.5±1.3 个点，第二次只比两次 StateTier 运行高 0.4 和 1.4 个点。这个设置里恢复很少：5% 的 prefill batch 复用了缓存状态，所以 int8 检查点碰到的生成不多。bf16 相对第一次 fp32 运行掉 16.5±1.8 个点，43% 的样本用尽预算。预算改成 16K、多数样本都会用尽时，StateTier 相对 fp32 是 +1.8±1.4，bf16 是 −11.5±1.7。</p>
+    <h3>在线服务：吞吐涨得少，排队掉得多</h3>
+    <p>图 5 上 StateTier 比每一个精确基线吞吐更高、延迟更低。增益最大的是状态最大的 Nemotron：每个负载上都大约是 no-buffer（最佳精确 SGLang 配置）的两倍。SGLang 的 unified memory 让状态和 KV 共享字节，但五槽预留还在，增益很小。Qwen3.5-9B 和 tool-agent 轨迹上，StateTier 比 no-buffer 快 1.2–1.3 倍。延迟的改善大于吞吐，因为对话从缓存状态恢复，而不是排队等槽：最低负载下 Nemotron 的中位 TTFT 从 92 秒降到 0.5 秒。摘要把中位 TTFT 的下降写成最高两个数量级。</p>
+    <p>相对按模型手工调过运行上限的静态切分（虚线），弹性池在 Nemotron 上大约快三分之一，在 Qwen3.5-9B 较高的两个负载上快 3–7%。vLLM 为每个缓存块留一份全精度状态，把缓存显存填满，并且重算大部分提示 token。StateTier 在两个多轮负载上至少是它吞吐的两倍，在 tool-agent 轨迹上是 1.14 倍。</p>
+    <p>附录表 4 把虚线背后的扫描写出来了。Nemotron、每请求一条快照：上限 36 在三档负载上都最好（0.5 / 1 / 2 conv/s 为 576 / 582 / 568 tok/s，各一次运行）。大约超过 50 之后，静态切分收进来的对话多过它的检查点份额能留住的，吞吐掉三分之一。弹性池不设上限，四次运行均值 778 / 758 / 774，比最好的上限快 30–36%。上限 36 的中位 TTFT 是 30–72 秒，StateTier 是 0.5–41 秒。</p>
+    <p>Qwen3.5-9B 的静态切分在这张表里保留每请求两条快照，因为那是它更快的布局。上限 64 在较高两档最好：八次运行均值 930 和 888 tok/s（1 和 2 conv/s），运行之间跨 901–947 和 842–939。弹性池四次运行是 955 和 953，比八次运行的均值快 3% 和 7%。把两种配置放在同一个作业里交替跑、去掉跨天漂移之后，快 2.5% 和 9.5%。上限 64 的中位 TTFT 在这两档是 13 秒和 33 秒，StateTier 是 2.2 秒和 8.5 秒。0.5 conv/s 上，从 48 往上的每个上限都落在 1.5% 以内。</p>
+    <h3>离线吞吐跟着状态体积走</h3>
+    <p>表 2 是输出 tok/s。agent 有复用，math 没有。</p>
+    <table>
+      <thead>
+        <tr><th></th><th>0.8B agent</th><th>0.8B math</th><th>9B agent</th><th>9B math</th><th>27B agent</th><th>27B math</th><th>Nemotron agent</th><th>Nemotron math</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>SGLang 默认</td><td>7.8k</td><td>8.4k</td><td>1,231</td><td>1,349</td><td>373</td><td>401</td><td>580</td><td>605</td></tr>
+        <tr><td>SGLang no-buffer</td><td>7.0k</td><td>7.1k</td><td>1,308</td><td>1,733</td><td>532</td><td>592</td><td>713</td><td>789</td></tr>
+        <tr><td>SGLang 关缓存</td><td>4.3k</td><td>9.1k</td><td>664</td><td>2,151</td><td>379</td><td>1,228</td><td>682</td><td>1,358</td></tr>
+        <tr><td>vLLM</td><td>7.9k</td><td>10.9k</td><td>869</td><td>2,193</td><td>796</td><td>1,230</td><td>906</td><td>1,453</td></tr>
+        <tr><td>StateTier</td><td>8.0k</td><td>8.8k</td><td>1,695</td><td>2,251</td><td>898</td><td>1,213</td><td>1,229</td><td>1,455</td></tr>
+      </tbody>
+    </table>
+    <p>离线 agent 上 StateTier 在每个模型上都是最快的。相对最佳精确 SGLang 的领先随状态变大，从 0.8B 的 1.03 倍到 27B 和 Nemotron 的 1.7 倍；相对 vLLM 最高到 1.95 倍。把 SGLang 的显存切分为这个负载调过之后，9B 的差距从 1.30 倍收到 1.16 倍（附录 C）。数学负载上最强的基线会关掉缓存；这个选择让 SGLang 在 agent 负载上比 StateTier 慢 1.8–2.6 倍。缓存开着时，StateTier 在 9B 和 Nemotron 上打平或超过其中最好的，在 27B 上落在 2% 以内。0.8B 的状态最小，引擎之间的差别大于状态设计的差别，数学负载上 vLLM 领先每一个基于 SGLang 的配置。</p>
+    <p>愿意接受 16 比特运行态的准确率代价时，可以在 StateTier 里每个请求跑一块 fp16、休眠仍用 int8。Nemotron 的 agent 负载上，这比 SGLang 的 fp16 状态快 1.34 倍（图 1(b)）。</p>
+    <h3>增益从哪来，以及调切分之后还剩多少</h3>
+    <p>图 6 在 Nemotron 多轮负载上把组件一个一个加上，1 conv/s 是柱，2 conv/s 是点。只共享字节（SGLang unified memory 已经在做的事）几乎不变，因为五槽预留仍卡住并发。精确运行加压缩休眠拿掉这个上限，但静态切分上引擎会收进比检查点份额能留住的更多对话，吞吐要靠手工运行上限才回来。弹性池让这个上限变得不必要：检查点拿走运行集剩下的字节，吞吐再涨 21–31%。相对 LRU，按价值驱逐再加 6–14%，并且把运行稳住：较高负载上它的运行跨度 2%，LRU 跨 13%。每请求只留一条快照，贡献最后的 3–4%。预留、静态切分、驱逐顺序因此依次成为瓶颈。图 6 里从弹性池起是三到四次运行的均值，更早的步骤是一到两次；最后一步之前，每个正在跑的请求持有两条快照。显存比例收到 0.70 时，按价值驱逐比 LRU 在两个负载上快 12% 和 2%（各一次运行）。</p>
+    <p>附录表 3 在 Qwen3.5-9B 的 agent 负载（48 段共享上下文、384 请求）上扫描 state-to-KV 比例，三次运行的均值，单位 tok/s。加粗的位置是论文标出的各配置最佳比例。</p>
+    <table>
+      <thead><tr><th>配置</th><th>0.9（默认）</th><th>1.3</th><th>2</th><th>3</th></tr></thead>
+      <tbody>
+        <tr><td>SGLang 默认</td><td>1,231</td><td>1,317</td><td>1,414</td><td>1,396</td></tr>
+        <tr><td>SGLang no-buffer</td><td>1,308</td><td>1,436</td><td>1,466</td><td>1,342</td></tr>
+        <tr><td>SGLang，fp16 状态</td><td>1,578</td><td>1,755</td><td>1,634</td><td>1,577</td></tr>
+        <tr><td>SGLang，bf16 状态</td><td>1,580</td><td>1,756</td><td>1,635</td><td>1,568</td></tr>
+        <tr><td>StateTier，静态切分</td><td>1,759</td><td>1,749</td><td>1,519</td><td>1,390</td></tr>
+        <tr><td>StateTier，静态切分，fp16</td><td>1,866</td><td>1,900</td><td>1,720</td><td>1,654</td></tr>
+      </tbody>
+    </table>
+    <p>最佳精确 SGLang 是 no-buffer、比例 2 的 1,466 tok/s。弹性池没有比例，表 2 的 1,695 tok/s（三次运行均值）是这个调过的精确基线的 1.16 倍。静态切分上 StateTier 在默认比例最快，1,759 tok/s，所以在这个负载上弹性池用 4% 的吞吐，换掉「还要设一个比例」。</p>
+    <h3>开销</h3>
+    <p>解码核没有改。同样的 batch 下，一步的代价和 fp32 服务相同。快照和恢复的量化夹在引擎本来就要做的拷贝里。区域移动在有复用的负载上最多占墙钟 1%，在数学负载上占 3%。精确运行态是这条保证的价钱：同等并发下，每个解码 token 搬动的字节是 16 比特状态的两倍；上面的 fp16 组合把这笔搬动拿掉。实现覆盖单 GPU 上的门控 delta 和 Mamba-2 混合模型，前缀缓存放在 GPU 显存里。把休眠检查点放到主机和 SSD（HiState 那条线），以及投机解码，论文写成自然的扩展，没有测。</p>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 落地可行性</h2>
+    <p>原型就做在 SGLang 0.5.23 里面，改的是状态池、快照和准入，不是在外面套一个精度开关。解码核保持原样，所以和现有线性注意力 / Mamba 核、CUDA Graph 捕获的解码步是对齐的。要接进去的四块是：unified memory pool 上的第三块区域和虚实页表；一次 launch、能进已捕获 graph 的跨层量化快照；按整页计算信用的字节准入；Python radix 树后端上的按价值驱逐。这个后端在他们的负载上，吞吐落在默认后端的 2% 以内。调度器每一轮都把等待请求对上缓存，从而刷新那些排队请求将要恢复的单元。</p>
+    <p>论文没有给出仓库地址，也没有说这套改动已经合进上游 SGLang。vLLM 0.33 在实验里是外部基线：它为每个缓存块留一份全精度状态。把 StateTier 搬到 vLLM，要重做的是池的布局、准入和检查点生命周期，不是一个 flag。</p>
+    <div class="grid-2">
+      <div class="tile">
+        <h4>什么负载吃得到并发</h4>
+        <p>状态大、而且前缀会被反复恢复的混合模型。Nemotron 137 MiB 的 fp32 状态上，在线吞吐大约是最佳精确 SGLang 的两倍，最低负载的中位 TTFT 从 92 秒掉到 0.5 秒。Qwen3.5-9B 的状态是 49 MiB，在线倍数收到 1.2–1.3。0.8B 上状态最小，离线数学负载里 vLLM 领先所有 SGLang 配置，状态设计不再是主项。</p>
+      </div>
+      <div class="tile">
+        <h4>一套配置覆盖两种负载</h4>
+        <p>agent 要检查点，数学负载没有东西可复用。库存 SGLang 的最佳比例两边不一样；关掉缓存能在数学上变快，却让 agent 慢 1.8–2.6 倍。StateTier 用同一套配置：缓存开着，数学上打平或超过「关掉缓存」的最强基线（27B 在 2% 以内），agent 上保持领先。</p>
+      </div>
+    </div>
+    <p>依赖和风险集中在这几处。</p>
+    <ul>
+      <li><strong>模型得是右侧收缩的循环层。</strong> 评测是门控 delta（Qwen3.5，以及只测准确率的 Qwen3.8-27B）和 Mamba-2（Nemotron-Nano-9B-v2），状态按模型卡用 fp32。界要求 <code>‖A_t‖₂ ≤ α_t</code>。纯注意力模型没有这份状态，论文未做对照。卷积窗口和 scale 留在原生精度，所以 int8 检查点是 fp32 运行态的 27–28%，不是正好四分之一。页大小：Qwen3.5-0.8B / 9B / 27B / Nemotron 为 5.3 / 13.5 / 39.9 / 36.7 MiB；对应 fp32 运行态 18.6 / 49.1 / 146.8 / 136.9 MiB。</li>
+      <li><strong>不要把 SGLang 现成的 int8 检查点当成这件事。</strong> 论文写 SGLang 可选 int8 检查点按键轴存放。表 5 里键轴把 Qwen3.5-9B 的动作一致率从 fp32 的 80.4% 打到 45.8%。值轴才落在命题 3.3 的每通道界里，而且不需要校准集。</li>
+      <li><strong>单卡、缓存只在 GPU 显存。</strong> 没有张量并行、流水并行、PD 分离的实验。主机和 SSD 上的历史检查点、投机解码都写成扩展。区域移动在有复用时最多 1% 墙钟，数学负载 3%。同等并发下 fp32 运行态每 token 搬动的字节是 16 比特的两倍。</li>
+      <li><strong>显存压力下会丢复用，不丢正确性。</strong> 快照没有空位就地覆盖；结束时没有空位就不留最终检查点；若在准入前拷贝缓存状态时腾不出槽，把命中当成未命中，稍后从头 prefill。第 5 节最终运行里，绑定没有再要求额外驱逐，也没有命中退回未命中。压力下五分之一到三分之二的快照是就地写的，每次运行最多 15 个请求没有最终检查点。多轮轨迹里，回复结束时拍下的检查点从没有被恢复过：下一轮只和上一次提示共享缓存路径，恢复来自提示末尾和提示内部的分块边界。</li>
+      <li><strong>弹性池不是每一个格子上的吞吐最优。</strong> 9B agent 上，默认比例的静态 StateTier 是 1,759 tok/s，弹性池 1,695，差 4%。换来的是不用为负载挑比例，以及在线 TTFT 不再被手工上限卡住。</li>
+    </ul>
+    <div class="callout navy">和同目录已有笔记的分工：<code>PrefixChain_论文分析.html</code> 也是混合模型的前缀检查点，做法是把相邻检查点收成低秩残差链再量化打包，目标是在同样的 GPU 预算里留下更密的恢复点。<code>TideCache_论文分析.html</code> 管的是 SGLang 里全局注意力 KV 和有界状态挤在同一块 HBM 里，用固定虚地址重分物理页，并把历史前缀按层流进共享槽；新生成的 KV 仍常驻。StateTier 不改 KV 的表示，也不在检查点之间做残差。它规定的是：正在解码的那一份循环状态保持 fp32，其余副本用值轴 int8，三份字节共用一个池。</div>
+    <div class="callout teal">论文第 6 节把近邻划开了。Marconi 最先说明混合模型的前缀缓存必须存状态检查点，并按省下的计算来准入和驱逐。FlashStates 在请求结束时做检查点，把状态和它的 KV 一起按 GreedyDual-Size 驱逐；StateTier 采用这个驱逐单元和排序。HiState 把历史检查点放在 SSD。HYPIC 组合重排过的片段的状态。这些系统决定留哪些检查点、放在哪；StateTier 决定检查点用什么格式，以及运行态和休眠态怎么分内存。LeapQuant、DAMP、STEPQuant、LinQuant、Quamba 压缩的是运行态，用校准去管命题 3.2 的累积误差。ReplaySSM 改为缓存最近的输入再重放。第 5.3 节说明两条路可以叠：运行态用 fp16，休眠仍是 int8。</div>
+  </section>
+
+  <section class="card" id="s9">
+    <h2>9. 局限：这些倍数依赖什么假设</h2>
+    <ul>
+      <li><strong>2.2 倍是摘要上限，不是每个模型的在线倍数。</strong> 正文能对上的是 Nemotron 大约两倍于 no-buffer，Qwen3.5-9B 和 tool-agent 1.2–1.3 倍。图 5 的逐点标签没有在正文里逐个写出。离线 agent 相对最佳精确 SGLang 是 1.03 到 1.7 倍；把基线的切分调过之后，9B 收到 1.16 倍。</li>
+      <li><strong>「准确率不变」在 MATH-500 上成立，GPQA 要单独读。</strong> MATH-500 的变化不超过 0.7 个点。GPQA-Diamond 低 2.2±1.0 个点，和 fp32 两次运行之差同一量级，而且这个设置里只有 5% 的 prefill batch 走到缓存恢复。bf16 的伤害在两个基准上都大得多。</li>
+      <li><strong>单卡、GPU 显存内的前缀缓存。</strong> 没有多卡切分，没有 PD 分离，没有主机或 SSD 层。状态最大的模型是 9B 的 Nemotron 和 27B 的 Qwen3.5。更大的混合模型、张量并行下状态槽怎么跟 KV 页一起搬，论文未给出。</li>
+      <li><strong>界依赖右侧收缩。</strong> 第一层循环层上引理严格成立；上层的输入扰动按同样速率遗忘，这是附录 A 的不等式，不是逐层的实测误差表。图 3 和图 7 的传播实验是 Qwen3.5-9B 的线性注意力头。</li>
+      <li><strong>很多格子是单次运行。</strong> 表 2 里 StateTier 的 9B agent 三次运行跨 1.1%，27B 两格各两次、最多差 0.1%；其余格子是单次。表 3 在较高两个比例上，三次运行最多跨 9%。图 5 上 StateTier 四次运行：Nemotron 每个负载跨 1.4–5.9%，Qwen3.5-9B 至多 2.7%，tool-agent 至多 3.7%。</li>
+      <li><strong>Qwen3.8-27B 只有准确率，没有吞吐。</strong> bf16 在 9B 以外的模型上多数格子没跑。DAMP 和 STEPQuant 的逐点准确率在图里，不在表 1。</li>
+      <li><strong>快照周期 T、以及「每隔几百 token」的具体步数，论文未给出。</strong> 多轮轨迹里回复末尾的检查点从未被恢复，说明快照打在哪，比「多留几份 fp32」更影响命中。</li>
+      <li><strong>代码仓库论文未给出。</strong> 能核对的实现细节在附录 B：页大小、整页信用、回退路径，以及 Python radix 后端相对默认后端 2% 以内的吞吐。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s10">
+    <h2>10. 数字速查</h2>
+    <table>
+      <thead><tr><th>项目</th><th>数字</th><th>口径</th></tr></thead>
+      <tbody>
+        <tr><td>状态体积</td><td>Qwen3.5-9B 49 MiB；Nemotron 137 MiB</td><td>fp32，按模型卡。KV token 32 KiB / 16 KiB。137 MiB 约等于 8,800 个 Nemotron KV token。附录更细：49.1 与 136.9 MiB</td></tr>
+        <tr><td>五槽预留</td><td>43 路并发；池至多用 62%；去掉缓存最高 1.67×</td><td>Qwen3.5-9B 解码 MATH-500。agentic rollout 上关缓存慢 5×。no-buffer 是三槽，关缓存是一槽</td></tr>
+        <tr><td>压缩运行态</td><td>bf16 −11.1±1.2；fp16 −2.1±0.8；低比特 6–7 点</td><td>Qwen3.5-9B、MATH-500 零样本。Nemotron bf16 −2.1±0.7。GPQA 上 bf16 −16.5±1.8</td></tr>
+        <tr><td>StateTier 准确率</td><td>MATH-500 变化 ≤0.7 点</td><td>六个模型×设置，含全部从 int8 恢复。GPQA：66.2% 对 fp32 68.3%，差 −2.2±1.0；fp32 两次运行差 2.5±1.3</td></tr>
+        <tr><td>在线吞吐</td><td>最高 2.2×；Nemotron 约 2× no-buffer；9B 与 tool-agent 1.2–1.3×</td><td>RTX 6000 Ada，四次运行，彼此最多差 6%。vLLM：两个多轮至少 2×，tool-agent 1.14×</td></tr>
+        <tr><td>TTFT</td><td>Nemotron 最低负载 92 s → 0.5 s</td><td>中位数。静态上限 36：30–72 s，对 StateTier 的 0.5–41 s</td></tr>
+        <tr><td>离线 agent</td><td>相对最佳精确 SGLang 1.03×→1.7×；相对 vLLM 最高 1.95×</td><td>表 2。9B 调切分后 1.30× 收到 1.16×（1,695 对 1,466）。fp16 组合在 Nemotron agent 上 1.34× SGLang fp16</td></tr>
+        <tr><td>消融</td><td>弹性池再 +21–31%；驱逐 +6–14%；单快照 +3–4%</td><td>Nemotron 多轮。较高负载上价值驱逐跨度 2%，LRU 13%</td></tr>
+        <tr><td>弹性池的代价</td><td>9B agent 上比最佳静态切分少 4%</td><td>静态默认比例 1,759，弹性池 1,695 tok/s。换来的是没有比例、也没有手工运行上限</td></tr>
+        <tr><td>开销</td><td>区域移动 ≤1%（有复用）/ 3%（数学）</td><td>解码核不变。同等并发下 fp32 每 token 字节数是 16 比特的两倍</td></tr>
+        <tr><td>恢复保真</td><td>值轴 76.5% / 62.1% 动作一致；键轴 45.8% / 43.8%</td><td>153 回合。fp32 参考是 80.4% / 56.9%。中位头 256 token 后休眠误差剩下 &lt;4%</td></tr>
+        <tr><td>代码</td><td>论文未给出仓库</td><td>实现描述为 SGLang 0.5.23 内的改动。单 GPU，前缀缓存在 GPU 显存</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>
+    阅读笔记依据 arXiv:2612.07603v1（2026-12-04 提交，cs.LG；同时列在 cs.CL、cs.DC）。准确率来自表 1 与附录 C 的 GPQA；在线倍数来自摘要和第 5.3 节；离线 tok/s 来自表 2；切分扫描和运行上限来自附录 C 的表 3、表 4。图 5 的逐点标签和图 2(b) 两种低比特格式的精确点数，正文没有逐个列出。未给出的代码仓库、快照周期 T，保持为「论文未给出」。
+  </footer>
+</div>
+</body>
+</html>
