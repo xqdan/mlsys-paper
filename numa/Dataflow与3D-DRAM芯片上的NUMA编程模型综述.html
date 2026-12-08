@@ -1,0 +1,483 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dataflow 与 3D DRAM 芯片上的 NUMA 编程模型综述 | 分布式 SRAM、bank 亲和与显式搬运</title>
+  <style>
+
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+
+    </style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">专题综述</span>
+      <span class="badge">NUMA 编程模型</span>
+      <span class="badge">Dataflow 芯片 · 3D DRAM 芯片</span>
+      <span class="badge ok">截止日期 2026-12-08 · Asia/Shanghai</span>
+      <span class="badge">mlsys-paper / numa</span>
+    </div>
+    <h1>Dataflow 芯片与 3D DRAM 芯片上的 NUMA 编程模型</h1>
+    <p class="subtitle">NUMA programming models on spatial dataflow accelerators and 3D-stacked-DRAM AI chips — a practice-oriented survey</p>
+    <p class="meta">
+      <strong>范围：</strong>两类芯片。一类是 dataflow / 空间架构：Cerebras WSE、Graphcore IPU、Tenstorrent（Tensix 与 NoC 上的 DRAM tile、TT-Metalium）、Groq LPU/TSP、SambaNova RDU、Tesla Dojo。另一类是 3D DRAM 芯片：DRAM 与逻辑 die 直接堆叠或混合键合的 AI 加速器，以及更早的近 vault / 近 bank 局部性工作。两类都看同一组问题：地址空间长什么样，数据放在哪、谁来搬，本地和远端差多少，编译器和运行时替程序员做了什么。<br />
+      <strong>不写：</strong>多 die / chiplet GPU、CPU–GPU 统一内存、Grace Hopper、CXL、NVSHMEM 之类，也不拿它们作对照。集合通信归 <code>collective communication/</code>，片上网络归 <code>noc/</code>，纯 PIM / CIM 归 <code>arch/pim/</code>，相邻时只从 NUMA 编程模型角度一句带过。<br />
+      <strong>写法：</strong>阅读笔记与对照。数字和结论都附上本次打开过的来源；查不到的不写，或明确标「未核实」。论文给的倍数多数来自仿真或作者自建基线，正文会标明证据类型。图为根据公开描述重画的示意，不是原文插图。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">这里的「NUMA」指什么</a></li>
+      <li><a href="#s3">Dataflow 芯片逐一看</a></li>
+      <li><a href="#s4">Dataflow 编程模型的共同抽象</a></li>
+      <li><a href="#s5">3D DRAM 芯片：形态与本地 / 远端代价</a></li>
+      <li><a href="#s6">3D DRAM 芯片：亲和、分区、调度与工具链</a></li>
+      <li><a href="#s7">软硬件协同与实际系统经验</a></li>
+      <li><a href="#s8">论文脉络</a></li>
+      <li><a href="#s9">开放问题</a></li>
+      <li><a href="#s10">参考文献</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">Dataflow 芯片和 3D DRAM 芯片都不再假装内存是均匀的。Dataflow 芯片把大部分容量做成每核私有的 SRAM：Cerebras 每个 PE 48 KB，Graphcore IPU 每个 tile 256 KiB（GC2）或 624 KB（Mk2），Tenstorrent 每个 Tensix 1.5 MB，Dojo 每核 1.25 MB。在这些设计里，核直接读写的基本只有本地那一块，别人的 SRAM 和片外 DRAM 要靠消息、DMA 或编译期排好的流去拿。3D DRAM 芯片则把 DRAM bank 直接压在逻辑核上方，每个核通过垂直连线吃到「自己头顶」那几个 bank 的带宽，访问别的核下方的 bank 要走 NoC；ATLAS 直接把这叫作 NUMA 抽象，SiloBreaker 叫它「资源孤岛」。两类芯片给出的编程模型很像：没有缓存一致性，也没有运行时页迁移，放置和搬运都写在程序或编译器的执行计划里。真正的差别在由谁来写：Groq 和 SambaNova 让编译器包办，Tenstorrent、Cerebras CSL 让 kernel 作者显式写 NoC 读写和路由，IPU 用 BSP 加编译期生成的 exchange，3D DRAM 加速器目前大多停在「仿真器 + 原语」阶段。论文反复得出的经验是：先定数据怎么切到核和 bank 上，再定计算范式（compute-shift、流水、SPMD），最后才是算子本身。</p>
+    <div class="kpi">
+      <div><div class="n">6 cycles / 37–98 ns</div><div class="k">Graphcore IPU（GC2）：本 tile SRAM 延迟 6 个周期；同芯片 tile 间最小传输延迟随位置 37–98 ns（Citadel 微基准）</div></div>
+      <div><div class="n">&lt;750 / 1363 cycles</div><div class="k">Tenstorrent Blackhole：4 KiB DRAM 读的典型值在 750 周期以下，周期性尖峰到 1363 周期（BU 实测）</div></div>
+      <div><div class="n">1 TB/s × 16</div><div class="k">ATLAS 对照的混合键合 3D-DRAM 测试芯片：每核直连 16 个通道、1 TB/s，全芯片 16 TB/s，核间走 mesh NoC</div></div>
+      <div><div class="n">1.6×</div><div class="k">Stratum：单片 3D DRAM 最快一层比最慢一层快 1.6 倍，热专家放快层（MICRO 2025，仿真）</div></div>
+    </div>
+    <div class="callout teal">本篇替换了 numa/ 目录早先的选题。配套的 <code>entries.md</code> 记录每条来源的一句话摘要和链接；仓库里已有的 Raptor、Voxel、ATLAS、T10、Tangram、Tenstorrent NoC、SparseWafer、Libtt 等单篇笔记在正文相应位置直接链接，这里不重复它们的细节。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 这里的「NUMA」指什么</h2>
+    <p>CPU 上的 NUMA 指「同一个共享地址空间里，近处内存快、远处内存慢」。这两类芯片多数连「同一个地址空间」都没有，所以本文用宽一点的定义：<strong>一次数据访问的代价取决于数据放在哪个物理存储单元、以及发起访问的计算单元在哪里</strong>。按距离可以分三档：</p>
+    <ul>
+      <li><strong>本核 / 本 bank</strong>：核内 SRAM，或 3D DRAM 里正上方的 bank 分区。直接 load/store 或直连通道，延迟以周期计。</li>
+      <li><strong>片内远端</strong>：另一个核的 SRAM、挂在 NoC 边上的 DRAM 控制器，或 3D DRAM 里别的核下方的 bank。要走 NoC、exchange 或流，代价随跳数、路由资源和拥塞变化。</li>
+      <li><strong>片外 / 跨芯片</strong>：Streaming Memory、MemoryX、HBM/DDR 外存层、Dojo 的接口处理器 HBM、另一颗芯片或另一块晶圆。本文只讲它对放置决策的影响，组网和集合通信本身归 ccl。</li>
+    </ul>
+    <div class="fig">
+      <svg viewBox="0 0 780 300" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Dataflow 芯片与 3D DRAM 芯片的本地与远端示意">
+        <text x="390" y="18" text-anchor="middle" font-size="13" fill="#57534e" font-family="Segoe UI, sans-serif">示意：两类芯片的「本地」与「远端」（不是原文插图）</text>
+        <rect x="12" y="32" width="370" height="255" rx="8" fill="#fff7ed" stroke="#9a3412"/>
+        <text x="197" y="52" text-anchor="middle" font-size="13" fill="#9a3412" font-family="Segoe UI, sans-serif">(a) Dataflow / 空间架构：SRAM 分布在核里</text>
+        <g font-family="Segoe UI, sans-serif" font-size="10" fill="#1c1917">
+          <rect x="30" y="70" width="32" height="190" rx="4" fill="#e0e7ff" stroke="#3730a3"/>
+          <text x="46" y="168" text-anchor="middle" transform="rotate(-90 46 168)">DRAM tile / 外存口</text>
+          <g>
+            <rect x="80" y="70" width="58" height="52" rx="4" fill="#ffffff" stroke="#78716c"/><text x="109" y="90" text-anchor="middle">核+SRAM</text><text x="109" y="106" text-anchor="middle" fill="#9a3412">本地</text>
+            <rect x="150" y="70" width="58" height="52" rx="4" fill="#ffffff" stroke="#78716c"/><text x="179" y="96" text-anchor="middle">核+SRAM</text>
+            <rect x="220" y="70" width="58" height="52" rx="4" fill="#ffffff" stroke="#78716c"/><text x="249" y="96" text-anchor="middle">核+SRAM</text>
+            <rect x="290" y="70" width="58" height="52" rx="4" fill="#ffffff" stroke="#78716c"/><text x="319" y="96" text-anchor="middle">核+SRAM</text>
+            <rect x="80" y="139" width="58" height="52" rx="4" fill="#ffffff" stroke="#78716c"/><text x="109" y="165" text-anchor="middle">核+SRAM</text>
+            <rect x="150" y="139" width="58" height="52" rx="4" fill="#ffffff" stroke="#78716c"/><text x="179" y="165" text-anchor="middle">核+SRAM</text>
+            <rect x="220" y="139" width="58" height="52" rx="4" fill="#ffffff" stroke="#78716c"/><text x="249" y="165" text-anchor="middle">核+SRAM</text>
+            <rect x="290" y="139" width="58" height="52" rx="4" fill="#fde68a" stroke="#78716c"/><text x="319" y="160" text-anchor="middle">远端核</text><text x="319" y="176" text-anchor="middle">SRAM</text>
+            <rect x="80" y="208" width="58" height="52" rx="4" fill="#ffffff" stroke="#78716c"/><text x="109" y="234" text-anchor="middle">核+SRAM</text>
+            <rect x="150" y="208" width="58" height="52" rx="4" fill="#ffffff" stroke="#78716c"/><text x="179" y="234" text-anchor="middle">核+SRAM</text>
+            <rect x="220" y="208" width="58" height="52" rx="4" fill="#ffffff" stroke="#78716c"/><text x="249" y="234" text-anchor="middle">核+SRAM</text>
+            <rect x="290" y="208" width="58" height="52" rx="4" fill="#ffffff" stroke="#78716c"/><text x="319" y="234" text-anchor="middle">核+SRAM</text>
+          </g>
+          <path d="M138 96 H150 M208 96 H220 M278 96 H290 M319 122 V139" stroke="#b45309" stroke-width="2.5" fill="none"/>
+          <path d="M80 96 H62" stroke="#3730a3" stroke-width="2" stroke-dasharray="4 3" fill="none"/>
+          <text x="197" y="280" text-anchor="middle" fill="#57534e">远端 = 按跳数、路由表、流调度付费；DRAM 在网格边上</text>
+        </g>
+        <rect x="398" y="32" width="370" height="255" rx="8" fill="#ecfeff" stroke="#155e75"/>
+        <text x="583" y="52" text-anchor="middle" font-size="13" fill="#155e75" font-family="Segoe UI, sans-serif">(b) 3D DRAM：bank 压在核的正上方</text>
+        <g font-family="Segoe UI, sans-serif" font-size="10" fill="#1c1917">
+          <rect x="420" y="70" width="320" height="26" rx="3" fill="#cffafe" stroke="#155e75"/><text x="580" y="87" text-anchor="middle">DRAM die 2（bank 分区）</text>
+          <rect x="420" y="102" width="320" height="26" rx="3" fill="#cffafe" stroke="#155e75"/><text x="580" y="119" text-anchor="middle">DRAM die 1（bank 分区）</text>
+          <rect x="420" y="190" width="70" height="40" rx="3" fill="#ffffff" stroke="#78716c"/><text x="455" y="214" text-anchor="middle">核 0</text>
+          <rect x="503" y="190" width="70" height="40" rx="3" fill="#ffffff" stroke="#78716c"/><text x="538" y="214" text-anchor="middle">核 1</text>
+          <rect x="586" y="190" width="70" height="40" rx="3" fill="#ffffff" stroke="#78716c"/><text x="621" y="214" text-anchor="middle">核 2</text>
+          <rect x="669" y="190" width="70" height="40" rx="3" fill="#fde68a" stroke="#78716c"/><text x="704" y="214" text-anchor="middle">核 3</text>
+          <path d="M455 128 V190 M538 128 V190 M621 128 V190 M704 128 V190" stroke="#0e7490" stroke-width="5" fill="none"/>
+          <text x="470" y="160" fill="#0e7490">垂直直连 = 本地</text>
+          <path d="M490 240 H669" stroke="#b45309" stroke-width="2.5" fill="none"/>
+          <text x="580" y="255" text-anchor="middle" fill="#b45309">核 0 读核 3 上方的 bank：走 NoC = 远端</text>
+          <text x="583" y="280" text-anchor="middle" fill="#57534e">逻辑 die（混合键合 / F2F）</text>
+        </g>
+      </svg>
+      <div class="figcap">左：核内 SRAM 是唯一直接可寻址的存储，DRAM 挂在网格边上，远端访问的代价由跳数、路由资源和调度决定。右：DRAM bank 被分区后分给正下方的核，跨分区访问退化为 NoC 通信。</div>
+    </div>
+    <table>
+      <tr><th>地址空间模型</th><th>代表</th><th>远端数据怎么拿</th><th>谁决定放置</th></tr>
+      <tr><td>每核私有地址空间 + 消息 / 流</td><td>Cerebras WSE、Graphcore IPU、Tesla Dojo</td><td>WSE：wavelet 按「颜色」路由；IPU：BSP 的 exchange 阶段；Dojo：DMA</td><td>程序员（CSL）或编译器（Poplar）</td></tr>
+      <tr><td>全局坐标地址 (x, y, local_addr) + 异步 NoC DMA</td><td>Tenstorrent Wormhole / Blackhole</td><td><code>noc_async_read/write</code> 加 barrier</td><td>Host 侧 buffer 配置（interleaved / sharded）+ kernel 作者</td></tr>
+      <tr><td>逻辑共享、物理分布、编译期静态调度</td><td>Groq TSP / LPU</td><td>编译器排好的东西向流；跨芯片也由编译器排</td><td>编译器</td></tr>
+      <tr><td>编译器管理的多层内存</td><td>SambaNova SN40L</td><td>PMU 间走 RDN；HBM / DDR 经 AGCU</td><td>编译器（含静态生命周期分析与溢出决策）+ CoE 运行时</td></tr>
+      <tr><td>核—本地 bank 分区 + NoC（3D DRAM）</td><td>ATLAS 测试芯片、Helios、H2-LLM、Stratum、Raptor</td><td>NoC 上的显式核间通信（论文多用集合原语表达）</td><td>编译器 / 映射器，目前多为研究原型</td></tr>
+    </table>
+  </section>
+  <section class="card" id="s3">
+    <h2>3. Dataflow 芯片逐一看</h2>
+
+    <h3>3.1 Cerebras WSE：48 KB 一格的晶圆，PLMR 模型</h3>
+    <p><strong>地址空间。</strong>WSE 上每个 PE 由计算引擎（CE）、内存和一个五端口路由器组成，五个端口是东南西北加上连本 CE 的一路。Cerebras 的架构说明写的是 48 KB 主存（放代码、数据和栈，由编译器布局）加一个 256 字的数据缓存。SDK 文档的描述是：每个 PE 有自己的内存、程序计数器和代码，与邻居之间靠收发 32 位的 wavelet 通信。路由器有 24 种「颜色」，相当于虚拟通道，每种颜色在每个路由器里有 4 个 wavelet 的缓冲，所以一种颜色堵住不会挡住别的颜色。<a href="https://sdk.cerebras.ai/computing-with-cerebras" target="_blank" rel="noopener">[Cerebras SDK]</a> <a href="https://labs.cerebras.ai/reference/architecture/" target="_blank" rel="noopener">[架构说明]</a></p>
+    <p><strong>编程模型。</strong>CSL 程序先用 <code>@set_rectangle</code> 声明占用的 PE 矩形，再用 <code>@set_tile_code</code> 给每个 PE 指定程序、用 <code>@set_color_config</code> 给每种颜色配路由，布局在编译期固定。<a href="https://sdk.cerebras.ai/csl/language/appendix" target="_blank" rel="noopener">[CSL 语言附录]</a> 因此「数据放哪个 PE」和「消息走哪条路」都由程序员写死，没有运行时迁移。大模型容量放不进片上时，训练用 weight streaming：权重放在外部 MemoryX，逐层流进晶圆，SwarmX 负责广播权重、归约梯度。<a href="https://training-docs.cerebras.ai/rel-2.5.0/concepts/cerebras-wafer-scale-cluster" target="_blank" rel="noopener">[训练文档]</a> WSE-3 官方口径是 90 万核、44 GB 片上 SRAM，MemoryX 可选 1.5 TB、12 TB 或 1.2 PB。<a href="https://www.cerebras.ai/press-release/cerebras-announces-third-generation-wafer-scale-engine" target="_blank" rel="noopener">[新闻稿 2024-03-13]</a></p>
+    <p><strong>本地 vs 远端。</strong>WaferLLM（OSDI 2025）把晶圆抽象成 PLMR 模型，四个字母分别对应大规模并行（P）、高度非均匀的内存访问延迟（L）、每核内存受限（M）和路由资源受限（R）。论文给出的 mesh 最坏延迟为 α(N<sub>w</sub>+N<sub>h</sub>)+βr，在百万核规模下本地与远端可差到约 1000 倍；每核内存只有几十 KB 到几 MB。路由方面，WSE-2 用 5 位地址编码，一个核最多只能配 2<sup>5</sup> 条路由路径。<a href="https://arxiv.org/abs/2502.04563" target="_blank" rel="noopener">[WaferLLM]</a> 在这个约束下，WaferLLM 把 GEMM 改写为只和 2 跳以内邻居做循环移位加交织（MeshGEMM），比 Cerebras 默认的 SUMMA 和 Cannon 快 2–3 倍；GEMV 用 K 叉树做 allreduce（MeshGEMV），比 Cerebras 自带 GEMV 快 4–8 倍。prefill 阶段去掉了转置。KV cache 不再拼接追加，而是按核逐个平移，使可生成的输出长度达到拼接方式的 360 倍和 385 倍。整套实现约 7000 行 CSL。论文还与 T10 的做法对比：WaferLLM 平均快 160 倍（短输出）和 36 倍（长输出）。</p>
+    <p><strong>跨晶圆。</strong>Cerebras 2026 年的推理博客描述了万亿参数模型的部署：按层把模型切成流水线，铺到多块 WSE-3T 晶圆上，每块 44 GB。稠密层每块晶圆放一层，KV 放在剩余 SRAM 里；线性注意力层每块晶圆放两层。博客以 Kimi K3 为例用了 59 块晶圆。晶圆之间只传激活，走以太网 RDMA，每跳约 2 µs。<a href="https://www.cerebras.ai/blog/how-we-deploy-trillion-parameter-frontier-models-on-cerebras" target="_blank" rel="noopener">[Cerebras 博客 2026-10-22]</a> 这是典型的「容量决定放置」：权重常驻在本地 SRAM，只让最小的数据跨越最贵的边界。</p>
+    <div class="callout navy">仓库内相关：<a href="../noc/SparseWafer_论文分析.html">SparseWafer</a>（晶圆级 NoC 上的稀疏计算）。WSE 的路由器与颜色机制属于 noc 范围，这里只关心它给编程模型带来的两条约束：每核只有一小块地址空间，每核能配的路由条数有限。</div>
+
+    <h3>3.2 Graphcore IPU：BSP + 编译期 exchange</h3>
+    <p><strong>地址空间。</strong>IPU 每个 tile 有自己的 SRAM 和不相交的地址空间，load/store 只能访问本 tile。Streaming Memory 是外部 DDR，只能通过显式 copy 访问。执行模型是 BSP：所有 tile 先计算，再同步，然后进入 exchange 阶段，由编译器生成的代码在 tile 之间交换数据。<a href="https://web.archive.org/web/2023/https://docs.graphcore.ai/projects/ipu-programmers-guide/en/latest/about_ipu.html" target="_blank" rel="noopener">[IPU Programmer's Guide，Wayback 存档]</a> Poplar 的变量必须映射到具体 tile，这就是 IPU 上的「放置」。</p>
+    <p><strong>本地 vs 远端（GC2 实测）。</strong>Citadel 的微基准测了 GC2：1216 个 tile，每个 256 KiB，合计 304 MiB；本地 SRAM 延迟 6 个周期，聚合带宽 45 TB/s。tile 间传输延迟不超过 165 ns，负载下每 tile 6.3 GB/s。同一列内 37–59 ns，每多隔一个 island 多约 1.25 ns，跨列最远约 98 ns；距离对带宽的影响可以忽略。跨 IPU 每跳约 0.16 µs。<a href="https://arxiv.org/abs/1912.03413" target="_blank" rel="noopener">[Dissecting the Graphcore IPU]</a></p>
+    <p><strong>编译器怎么对付它（Mk2）。</strong>T10（SOSP 2024）面对的 Mk2 有 1472 核，每核 624 KB，合计 896 MB；核间聚合带宽 8 TB/s，单核访问远端约 5.5 GB/s。在原有的 VGM 方式（把分布式 SRAM 当一块虚拟全局内存）下，核间访问占 50–74% 的时间。T10 引入 rTensor 描述切分与轮转，用 compute-shift 把核间搬运压到 8–43%，比 Roller 最多快 3.3 倍，平均 1.69 倍。<a href="https://arxiv.org/abs/2408.04808" target="_blank" rel="noopener">[T10]</a> 详见 <a href="../arch/dataflow/T10_论文分析.html">T10 笔记</a>。</p>
+
+    <h3>3.3 Tenstorrent：坐标寻址 + 显式 NoC DMA</h3>
+    <p><strong>地址空间。</strong>TT-Metalium 里一个 NoC 地址就是 (x, y, local_addr)：Tensix 核的 L1（每核 1.5 MB）和 DRAM tile 都用坐标寻址。kernel 读写 DRAM 或别的核的 L1，都要发 <code>noc_async_read</code> / <code>noc_async_write</code>，再用 barrier 等待完成；核的私有内存不能经 NoC 访问。<a href="https://docs.tenstorrent.com/tt-metal/latest/tt-metalium/tt_metal/advanced_topics/memory_for_kernel_developers.html" target="_blank" rel="noopener">[Memory from a kernel developer's perspective]</a></p>
+    <p><strong>放置抽象。</strong>Wormhole 有 6 个 DRAM 控制器，各接 2 GB GDDR6，共 12 GB。buffer 分两种。Interleaved 按页轮转到各个 bank，一个 bf16 tile 是 2 KiB。Sharded 按 height、width 或 block 把张量切到指定核上，通常放在 L1。kernel 侧用 <code>TensorAccessor</code> 把逻辑页号翻译成 (bank, 偏移)。也就是说，Tenstorrent 把放置交给 host 侧的 buffer 配置，搬运交给 kernel 作者。</p>
+    <p><strong>本地 vs 远端。</strong>Wormhole NoC 每跳 9 个周期，NIU 约 5 个周期，flit 宽 256 位。<a href="https://github.com/tenstorrent/tt-isa-documentation/blob/main/WormholeB0/NoC/README.md" target="_blank" rel="noopener">[tt-isa-documentation]</a> corsix 的拆解把 Wormhole 画成 10×12 网格，其中 D tile 6×3、T tile 80 个（n150s 可用 72，n300s 可用 64），NoC 是 torus，链路 32 B（Blackhole 为 64 B）。他的建议是：对延迟敏感的工作，优先用紧挨 D tile 的 T tile，而这样的 T tile 有几个，取决于具体芯片屏蔽掉了哪些 tile。<a href="https://www.corsix.org/content/tt-wh-part1" target="_blank" rel="noopener">[corsix part 1，2024-09-06]</a> 第三部分实测往返延迟为 90、108、198 个周期，随距离增长。<a href="https://www.corsix.org/content/tt-wh-part3" target="_blank" rel="noopener">[corsix part 3]</a></p>
+    <p>Blackhole p150a 上，波士顿大学的实时性测量给出：17×12 网格，140 个 Tensix（固件 19.5 后可用 110 个 worker），24 个 DRAM core。32 GiB GDDR6 分成 8 个约 4 GiB 的分区，每个分区可经 3 个 DRAM core 访问。NoC 是 2D torus，flit 64 B，包最大 16 KiB，16 个虚拟通道。芯片没有张量缓存，数据搬运 kernel 与计算 kernel 通过 circular buffer 衔接，所有搬运都是显式的。远端 L1 的延迟取决于往返距离（论文记为 NoC<sub>rt</sub>）；4 KiB DRAM 读的典型值在 750 周期以下，但约每 1 ms 出现一次尖峰，最高到 1363 周期。<a href="https://arxiv.org/abs/2611.31556" target="_blank" rel="noopener">[arXiv:2611.31556]</a> 对 NUMA 编程来说，这意味着 DRAM 的「远」不只看距离，还要考虑尾延迟。</p>
+    <div class="callout navy">仓库内相关：<a href="../noc/Tenstorrent_NoC_架构分析.html">Tenstorrent NoC 架构分析</a>，<a href="../ai%20compiler/libtt/Libtt_论文分析.html">Libtt</a>（Tenstorrent 上的编译 / 库）。</div>
+
+    <h3>3.4 Groq TSP / LPU：逻辑共享、编译期排程的全局内存</h3>
+    <p><strong>地址空间。</strong>TSP（ISCA 2020）按功能切片组织，没有仲裁器和缓存，各切片以生产者 / 消费者的方式通过流交互。<a href="https://doi.org/10.1109/ISCA45697.2020.00023" target="_blank" rel="noopener">[TSP ISCA'20]</a> 公开解读给出的编程可见状态是：320 条 SIMD lane，144 个指令队列，每条 lane 64 个逻辑流（32 个向东、32 个向西），以及 220 MiB 全局共享 SRAM。<a href="https://blog.codingconfessions.com/p/groq-lpu-design" target="_blank" rel="noopener">[codingconfessions]</a> <a href="https://mp.weixin.qq.com/s/9rcXl4qbLeyNT62rBP_JYg" target="_blank" rel="noopener">[新智元编译版]</a> 内存（MEM）切片分东西两半，这本身就是「位置」：流从哪个 MEM 切片发出、向哪个方向走，决定了它多少个周期后到达哪个功能单元。<a href="https://pinghaoyang.com.cn/articles/insights/posts/groq-lpu-tsp-part-1/" target="_blank" rel="noopener">[平昊阳博客，2026-09-04]</a></p>
+    <p><strong>跨芯片。</strong>ISCA 2022 的论文把多芯片系统描述为「逻辑共享、物理分布」的全局内存：每颗 TSP 220 MiB，最多 10,440 颗，合计超过 2 TB，任意访问不超过 3 µs；网络是软件调度的 Dragonfly。<a href="https://doi.org/10.1145/3470496.3527405" target="_blank" rel="noopener">[ISCA'22]</a> 这是本文里最接近 PGAS 的设计，但「全局地址」并非运行时按需访问，而是编译器在编译期把每次跨芯片搬运都排进时间表。Groq 博客称片上 SRAM 带宽超过 80 TB/s。<a href="https://groq.com/blog/the-groq-lpu-explained" target="_blank" rel="noopener">[Groq 博客 2025-03-07]</a></p>
+
+    <h3>3.5 SambaNova SN40L：编译器管理的三层内存</h3>
+    <p><strong>地址空间。</strong>SN40L（MICRO 2024）每个 socket 含 1040 个 PCU 和 1040 个 PMU，共 520 MiB SRAM；另有 64 GiB HBM（约 2 TB/s）和最多 1.5 TiB DDR（超过 200 GB/s）。PMU 是程序员管理的 scratchpad，自带地址计算 ALU。片上网络 RDN 分向量、标量、控制三套 fabric，路由表由编译器的布局布线层配置。AGCU 是通往 HBM、DDR、host 和远端 RDU 的桥，支持不经过 DDR/HBM 的点对点传输，并负责地址翻译。<a href="https://arxiv.org/abs/2405.07518" target="_blank" rel="noopener">[SN40L]</a></p>
+    <p><strong>编译器与运行时。</strong>张量默认放 HBM，编译器按时间局部性决定哪些溢出到 DDR。由于没有动态分配和别名，编译器可以静态分析生命周期并回收空间。Composition of Experts（CoE）运行时把众多模型先放在 DDR，要用时把相应段拷到 HBM「激活」，按 LRU 淘汰；论文给出单节点 DDR→HBM 超过 1 TB/s。设计谱系可追溯到 Plasticine（ISCA 2017）的 PCU/PMU。<a href="https://doi.org/10.1145/3079856.3080256" target="_blank" rel="noopener">[Plasticine]</a></p>
+
+    <h3>3.6 Tesla Dojo：每核 1.25 MB、无虚拟内存</h3>
+    <p>Chips and Cheese 根据 Hot Chips 34 的报告整理：每个 Dojo 核有 1.25 MB 软件管理的 SRAM（不是缓存），5 个 512 位端口，其中 2 个连 mesh stop。没有虚拟内存，SRAM 地址 21 位，从系统内存取数靠 DMA。D1 芯片不直接接 DRAM，由带 HBM 的接口处理器提供：一个 tile 25 颗芯片配 160 GB HBM，每个 die 边 900 GB/s，合计 4.5 TB/s。每 die 354 核，2 GHz 下 362 BF16 TFLOPS。<a href="https://chipsandcheese.com/p/hot-chips-34-teslas-dojo-microarchitecture" target="_blank" rel="noopener">[Chips and Cheese 2022-09-01]</a> <a href="https://doi.org/10.1109/HCS55958.2022.9895534" target="_blank" rel="noopener">[HC34]</a> 本次没有查到 Dojo 编译器放置策略的一手公开资料，项目近况也未核实。</p>
+
+    <h3>3.7 对照表</h3>
+    <table>
+      <tr><th>芯片</th><th>每核 / 每单元本地存储</th><th>远端 / 外存</th><th>放置抽象</th><th>搬运方式</th><th>本地 vs 远端（有来源的数字）</th></tr>
+      <tr><td>Cerebras WSE-2/3</td><td>48 KB / PE</td><td>其他 PE；MemoryX；其他晶圆</td><td>CSL 矩形 + 每 PE 程序</td><td>wavelet + 颜色路由；weight streaming</td><td>最坏延迟 α(N<sub>w</sub>+N<sub>h</sub>)+βr，可差约 1000×；跨晶圆约 2 µs/跳</td></tr>
+      <tr><td>Graphcore IPU</td><td>256 KiB（GC2）/ 624 KB（Mk2）</td><td>其他 tile；Streaming Memory</td><td>Poplar 变量到 tile 的映射</td><td>BSP exchange；显式 copy</td><td>6 cycles vs 37–98 ns；6.3 GB/s/tile（GC2）</td></tr>
+      <tr><td>Tenstorrent</td><td>1.5 MB L1 / Tensix</td><td>其他 L1；NoC 上的 DRAM tile</td><td>interleaved / sharded buffer</td><td>异步 NoC 读写 + barrier</td><td>9 cycles/跳；DRAM 读 &lt;750，尖峰 1363 cycles</td></tr>
+      <tr><td>Groq TSP</td><td>MEM 切片（东 / 西）</td><td>其他 TSP</td><td>编译器全权决定</td><td>编译期排程的流</td><td>跨芯片 &lt;3 µs（最多 10,440 颗）</td></tr>
+      <tr><td>SambaNova SN40L</td><td>PMU（合计 520 MiB）</td><td>HBM 64 GiB；DDR 至 1.5 TiB</td><td>编译器 + CoE 运行时</td><td>RDN；AGCU</td><td>HBM 约 2 TB/s；DDR &gt;200 GB/s</td></tr>
+      <tr><td>Tesla Dojo</td><td>1.25 MB / 核</td><td>接口处理器上的 HBM</td><td>未查到公开资料</td><td>DMA</td><td>每 die 边 900 GB/s</td></tr>
+    </table>
+  </section>
+  <section class="card" id="s4">
+    <h2>4. Dataflow 编程模型的共同抽象</h2>
+    <p>把第 3 节的六个设计放在一起看，「远端数据可见性」这件事上它们的取舍可以归成五种。</p>
+    <div class="grid-2">
+      <div class="tile"><h4>① 空间映射先于一切</h4><p>CSL 的 <code>@set_rectangle</code>、Poplar 的 tile 映射、Tenstorrent 的 core grid 与 sharding、SambaNova 的布局布线，都要求先把计算和数据钉到物理坐标上。NUMA 优化的大头因此落在映射阶段，而不是访存指令上。</p></div>
+      <div class="tile"><h4>② 远端不能直接 load</h4><p>IPU 的 load/store 只能访问本 tile；WSE 的 PE 各有自己的内存，靠 wavelet 与邻居通信；Tenstorrent 虽然有全局坐标地址，访问也要走异步 DMA。远端访问被写成消息、exchange 或 DMA，代价在源码层面就看得见。</p></div>
+      <div class="tile"><h4>③ 流与静态排程</h4><p>Groq 让编译器决定每个流在哪个周期出现在哪里；SambaNova 的 RDN 路由表、Cerebras 的颜色路由也都在编译期配好。好处是延迟确定，代价是动态形状、动态 KV 难以处理。</p></div>
+      <div class="tile"><h4>④ BSP 与 exchange</h4><p>IPU 把计算和通信分成交替的阶段，exchange 代码由编译器生成。程序员只看到「变量在哪个 tile」，看不到消息；这和 PGAS 的「全局视图、本地所有权」最接近。</p></div>
+      <div class="tile"><h4>⑤ 类 PGAS 的全局视图</h4><p>Groq ISCA'22 的「逻辑共享、物理分布」全局内存，Tenstorrent 的 (x, y, addr) 坐标，T10 之前 IPU 上的 VGM，都给出了全局命名，但都要求编译器或程序员清楚数据归谁所有。VGM 的教训是：全局视图如果不暴露所有权，核间搬运就会吃掉一半以上的时间（50–74%）。</p></div>
+      <div class="tile"><h4>⑥ compute-shift：搬数据还是搬计算</h4><p>T10 在 IPU 上、WaferLLM 在 WSE 上、Voxel 在 3D DRAM 上分别得出同一个结论：让每个核持有张量的一个分片，计算一步后把分片沿环或 mesh 平移给邻居，比从全局位置拉取更好，因为每一步只和近邻通信，而且搬运可以与计算重叠。</p></div>
+    </div>
+    <table>
+      <tr><th>范式</th><th>远端访问的表达</th><th>代表</th><th>主要难点</th></tr>
+      <tr><td>SPMD + 显式 DMA</td><td>kernel 内的 NoC 读写 + barrier</td><td>TT-Metalium；3D DRAM 上的 ATLAS（计算 SPMD、通信 MPMD）</td><td>手写搬运，容易与计算串行</td></tr>
+      <tr><td>BSP / exchange</td><td>编译器生成的交换阶段</td><td>Graphcore Poplar</td><td>全局同步；exchange 时间难以隐藏</td></tr>
+      <tr><td>静态流排程</td><td>编译期决定的流</td><td>Groq；SambaNova RDN</td><td>动态性（KV 增长、MoE 路由）</td></tr>
+      <tr><td>compute-shift / 环形平移</td><td>近邻平移 + 计算重叠</td><td>T10、WaferLLM、Voxel</td><td>切分要和核数、内存容量同时对齐</td></tr>
+      <tr><td>层流水 + 外存流式</td><td>按层把权重或激活流过芯片</td><td>Cerebras weight streaming、跨晶圆推理</td><td>层间负载均衡；跨片带宽</td></tr>
+    </table>
+    <div class="callout navy">仓库内相关：<a href="../arch/dataflow/Tangram_论文分析.html">Tangram</a>（ASPLOS 2019，tile 化加速器上的层间流水与数据流调度），<a href="../arch/dataflow/T10_论文分析.html">T10</a>。早期 chiplet 推理芯片 Simba（MICRO 2019，36 个 chiplet）也遇到同一问题：为了降低跨 chiplet 通信开销，论文提出三种改善数据局部性的 tiling 优化，相比基线映射最多快 16%。<a href="https://doi.org/10.1145/3352460.3358302" target="_blank" rel="noopener">[Simba]</a></div>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 3D DRAM 芯片：形态与本地 / 远端代价</h2>
+    <h3>5.1 四种形态</h3>
+    <table>
+      <tr><th>形态</th><th>代表</th><th>「本地」的粒度</th><th>说明</th></tr>
+      <tr><td>HMC / HBM 逻辑基底计算</td><td>Neurocube、Tesseract、TETRIS、TOM、Duplex</td><td>vault / 伪通道</td><td>沿用标准 3D 内存的 TSV，逻辑放在基底 die 上</td></tr>
+      <tr><td>DRAM-on-logic 混合键合</td><td>阿里达摩院 ISSCC 2022、H2-LLM、Helios、ATLAS 测试芯片、HiBand、SiloBreaker</td><td>核正上方的 bank 分区 / 通道</td><td>多基于紫光国芯 SeDRAM：3 µm 间距、110,000 个/mm² 连接</td></tr>
+      <tr><td>logic-on-DRAM 面对面堆叠</td><td>d-Matrix Raptor</td><td>可配置的 3D DRAM 通道</td><td>Counterpoint 描述为 TSMC N4、36 µm 微凸点 F2F，并非混合键合</td></tr>
+      <tr><td>单片 3D DRAM</td><td>Stratum</td><td>bank 内的字线层</td><td>同一 bank 内不同层的时序也不一样</td></tr>
+    </table>
+
+    <h3>5.2 本地与远端的代价</h3>
+    <p><strong>ATLAS（MICRO 2026）</strong>写得最直接：每个核直接访问与自己垂直对齐的 bank 分区，这些分区组织成若干内存通道；核间通信走专用互连，<em>处于 NUMA 抽象之下</em>。它对照的测试芯片是 7 nm 逻辑 die 加 4 层 DRAM，4×4 共 16 个核。每核配 4 MB SRAM 和 16 个 3D-DRAM 通道（5 GB、1 TB/s），全芯片 16 TB/s，NoC 为 mesh，链路宽 128 B。混合键合的连接密度为 110,000 个/mm²（3 µm 间距），访存能耗 0.66–0.88 pJ/bit，比 HBM 低 77–83%。仿真器与实测相比误差 8.57%，相关度 97.26–99.96%。<a href="https://arxiv.org/abs/2604.08044" target="_blank" rel="noopener">[ATLAS]</a> 详见 <a href="../arch/ATLAS_论文分析.html">ATLAS 笔记</a>。</p>
+    <p><strong>SiloBreaker（TCAD 2026）</strong>把同一现象称为「资源孤岛」：每个逻辑 bank 只能高效访问自己下方的 DRAM bank，访问远端 bank 要走带宽更低的 NoC。<a href="https://doi.org/10.1109/TCAD.2026.3737060" target="_blank" rel="noopener">[SiloBreaker]</a> <strong>HiBand（DAC 2026）</strong>指出，在混合键合把 DRAM 带宽抬上去之后，瓶颈转移到了 NoC。<a href="https://doi.org/10.1145/3770743.3803944" target="_blank" rel="noopener">[HiBand]</a></p>
+    <p><strong>Helios</strong>开宗明义要解决的就是「LLM 服务中 KV cache 的动态性」与「NMP 处理单元之间分布式、非均匀的内存抽象」之间的矛盾。它的设计空间探索显示 PE 阵列太大（16×16）或太小（1×1）都会明显变慢：前者 NoC 跳数多，后者每个 PE 分到的 bank 太多。最终选了 4×4。论文还提到，按合作方给出的数据，HB 控制器在 12 nm 下约占 10% 面积，而在 40 nm 边缘场景的研究中最高可达 40%；这限制了每个核能有多少个本地通道。<a href="https://arxiv.org/abs/2603.04797" target="_blank" rel="noopener">[Helios]</a></p>
+    <p><strong>Stratum（MICRO 2025）</strong>发现，单片 3D DRAM 里不同字线层的延迟不同。论文据此定义了 8 个时序层，最快一层比最慢一层快 1.6 倍。<a href="https://arxiv.org/abs/2510.05245" target="_blank" rel="noopener">[Stratum]</a> 这是「同一 bank 内部的 NUMA」，比核间 NUMA 又细了一层。</p>
+    <p><strong>Raptor（d-Matrix，ISCA 2026）</strong>摘要称每卡最高约 100 TB/s，逻辑与 DRAM 之间是单周期微凸点接口。<a href="https://doi.org/10.1109/ISCA66397.2026.00183" target="_blank" rel="noopener">[Raptor]</a> 仓库笔记记录的实测是 105 TB/s、flit 延迟 2.5 ns、容量 32 GB（<a href="../arch/Raptor_论文分析.html">Raptor 笔记</a>）。Counterpoint 给的是 32 GB、0.37 pJ/bit、超过 100 TB/s。<a href="https://counterpointresearch.com/en/insights/the-trillion-bottleneck-dmatrix-hbm-dram-ai-blog" target="_blank" rel="noopener">[Counterpoint]</a> d-Matrix 在 2025 年的博客中称 Pavehawk 是其 3DIMC 测试硅片，目标是比 HBM4 高 10 倍带宽。<a href="https://www.d-matrix.ai/scaling-ai-inference-with-3dimc/" target="_blank" rel="noopener">[d-Matrix 博客 2025-08-25]</a></p>
+    <p><strong>SeDRAM 工艺。</strong>紫光国芯在 VLSI 2023 报告：每 Gbit 带宽 135 GBps，能耗 0.66 pJ/bit，每 Gbit 2048 个接口，单接口 541 Mbps。<a href="https://www.unisemicon.com/index.php?a=show&amp;c=index&amp;catid=24&amp;id=139&amp;m=content" target="_blank" rel="noopener">[紫光国芯 2023-07-03]</a> WAIC 2025 上介绍第四代 SeDRAM 可达「数十 TB/s、数十 GB」，已支持约 40 款芯片。<a href="https://www.unisemicon.com/index.php?a=show&amp;c=index&amp;catid=24&amp;id=186&amp;m=content" target="_blank" rel="noopener">[紫光国芯 2025-07-26]</a> 这些是厂商口径，本文未能独立核实。</p>
+    <div class="callout warn">上面多数 3D DRAM 数字来自仿真或厂商口径。真正有硅片实测、又公开了核间 NUMA 代价的只有 ATLAS 对照的测试芯片和 Raptor，而 Raptor 的细节本次只读到摘要、仓库笔记和 Counterpoint 文章，未读全文 PDF。</div>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 3D DRAM 芯片：亲和、分区、调度与工具链</h2>
+    <h3>6.1 亲和与分区</h3>
+    <ul>
+      <li><strong>按 PE 阵列切隐藏维，KV 按块分布。</strong>Helios 沿 2D PE 阵列切分隐藏维，把 KV 块分散到各个 PE，并做「空间感知」的 KV 块分配：最新的块放在中心 PE 上，偶数尺寸的 mesh 利用两棵对称的最小深度树，把请求路由到离目标行更近的根节点。局部和送到中心 PE 做途中归约，再按目标 PE 的行号散发。</li>
+      <li><strong>分组张量并行。</strong>HiBand 用 grouped TP 把通信限制在短距离内，并配一个有 4 种模式的可重构 NoC。相比此前最好的 HB-DRAM NMP 设计快 1.67 倍。</li>
+      <li><strong>避免跨 bank 共享 KV。</strong>SiloBreaker 用三件事打破孤岛：方向自适应路由器，避免跨 bank 共享 KV 的 head 协调器，以及感知通信的映射器。相对三星 NMP、SK hynix NMP 和 H2-LLM 分别快 5.34、2.69、1.45 倍。</li>
+      <li><strong>按热度分层放置。</strong>Stratum 把热专家放进快层，不参与 NMP 的数据放进最慢层。用主题预测得到的热专家命中率在 Mixtral、OLMoE、Llama-4 上分别是 31.6%、48.5%、68.9%。专家只在同一 bank 内换层，开销低于 1%，整体提速 1.32–1.51 倍。论文中每个通道一个 PU，环形网络只在 NMP 模式下使用。</li>
+      <li><strong>张量到 bank 的放置。</strong>Voxel 发现带宽拉高后，行缓冲冲突成了新瓶颈，最多占到总时间的 43.35%。感知软件的张量到 bank 放置比均匀放置平均减少 80.68% 的冲突开销。把相邻的核编成 core group，用一个硬件请求跟踪器同步组内访存，在 1024 核的芯片上，8 核一组最多提升 58%，平均 42%。<a href="https://arxiv.org/abs/2604.26821" target="_blank" rel="noopener">[Voxel]</a> 详见 <a href="../arch/VOXEL_论文分析.html">Voxel 笔记</a>。</li>
+      <li><strong>流分块映射到通道。</strong>Raptor 的 stream-blocking 把 KV 流映射到可配置的 3D DRAM 通道上。</li>
+    </ul>
+    <h3>6.2 调度与执行范式</h3>
+    <ul>
+      <li><strong>ATLAS</strong>：计算用 SPMD；核间通信用 MPMD，允许每个核按任意模式与不同的对端交换数据，以适配各种互连拓扑和算子切分。</li>
+      <li><strong>Voxel</strong>：把核上执行抽象为 <code>compute(op_tile, core_id)</code>、<code>copy_data</code>、<code>sync</code> 三类原语，比较 SPMD、dataflow 和 compute-shift，差距最大到 1.84 倍，compute-shift 最好。仿真器以 IPU 的 SRAM 访问时间加上模拟 DRAM 延迟来校验，误差 0.24–6.8%。</li>
+      <li><strong>H2-LLM（ISCA 2025）</strong>：把计算放在集中式的逻辑单元上，混合键合的 NMP 通道作为近存部分。论文提出以数据为中心的数据流抽象，并做设计空间探索；相对 in-die NMP 快 2.72 倍、能效高 1.48 倍。<a href="https://doi.org/10.1145/3695053.3731008" target="_blank" rel="noopener">[H2-LLM]</a></li>
+      <li><strong>DAC 2025 的近存 LLM 处理器</strong>：用集中式控制器加双 I/O，代替每个通道一个控制器的分布式方案。<a href="https://doi.org/10.1109/DAC63849.2025.11132870" target="_blank" rel="noopener">[DAC'25]</a></li>
+      <li><strong>阿里达摩院 ISSCC 2022</strong>：基于 SeDRAM 的推荐系统芯片，用节点簇数据流，计算子轮和通信子轮交替进行，通信时节点间循环交换数据。<a href="https://doi.org/10.1109/ISSCC42614.2022.9731694" target="_blank" rel="noopener">[ISSCC'22]</a> 媒体报道称在特定 AI 场景中性能提升 10 倍以上、能效比最高提升 300 倍。<a href="https://www.ithome.com/0/590/275.htm" target="_blank" rel="noopener">[IT之家 2021-12-03]</a> 陈巍在电子产品世界的解读给出混合键合 3 µm 间距、110,000 个/mm²、37.5 GB/s/mm²。<a href="https://www.eepw.com.cn/zhuanlan/202112/208040.html" target="_blank" rel="noopener">[EEPW 2021-12-14]</a></li>
+    </ul>
+    <h3>6.3 前史：近 vault / 近 bank 的局部性</h3>
+    <ul>
+      <li><strong>Tesseract（ISCA 2015）</strong>：基于 3D 堆叠内存的可编程图处理 PIM 加速器，三个组成部分之一就是「不同内存分区之间的高效通信方法」，另配一套反映硬件结构的编程接口；相对传统系统平均快 10 倍，能耗降低 87%。<a href="https://doi.org/10.1145/2749469.2750386" target="_blank" rel="noopener">[Tesseract]</a></li>
+      <li><strong>Neurocube（ISCA 2016）</strong>：PE 簇放在 HMC 各 vault 的逻辑层上，用 2D mesh 互连。<a href="https://doi.org/10.1109/ISCA.2016.41" target="_blank" rel="noopener">[Neurocube]</a></li>
+      <li><strong>TOM（ISCA 2016）</strong>：编译器挑出要卸载到逻辑层的代码，软硬件协同预测这些代码会访问哪些页，并把页放到离代码最近的那个内存栈上。见 <a href="../arch/TOM_论文分析.html">TOM 笔记</a>。<a href="https://doi.org/10.1109/ISCA.2016.27" target="_blank" rel="noopener">[TOM]</a></li>
+      <li><strong>TETRIS（ASPLOS 2017）</strong>：基于 3D 内存的 NN 加速器。把部分计算移到 DRAM bank 附近，并用混合切分把计算并行到多个加速器上；摘要给出性能 4.1 倍、能效 1.5 倍。<a href="https://doi.org/10.1145/3037697.3037702" target="_blank" rel="noopener">[TETRIS]</a></li>
+      <li><strong>NDPBridge（ISCA 2024）</strong>：近 bank NDP 因为物理隔离无法直接跨 bank 通信。它沿 DRAM 层次加硬件桥来转发 bank 间消息，再在此之上做分层的、感知数据搬运的负载均衡，配合基于任务的编程模型，提速 2.23–2.98 倍。<a href="https://doi.org/10.1109/ISCA59077.2024.00052" target="_blank" rel="noopener">[NDPBridge]</a></li>
+      <li><strong>Duplex（MICRO 2024）</strong>：在同一设备内用 xPU 处理高算术强度的层，用 Logic-PIM 处理 MoE 和注意力这类低算术强度的层，按每层的算术强度选择执行单元。<a href="https://doi.org/10.1109/MICRO61859.2024.00105" target="_blank" rel="noopener">[Duplex]</a></li>
+      <li>纯 bank 内 PIM（如 UPMEM，PrIM 基准在 640 和 2,556 个 DPU 的真实系统上做了刻画）归近存计算目录，这里只记一句：从 NUMA 角度看，它是「每个 bank 一个计算单元」的极端形态。<a href="https://doi.org/10.1109/ACCESS.2022.3174101" target="_blank" rel="noopener">[PrIM]</a> 见 <a href="../arch/pim/">arch/pim/</a>。</li>
+    </ul>
+    <h3>6.4 工具链现状</h3>
+    <p>3D DRAM AI 芯片目前没有类似 TT-Metalium 或 CSL 那样公开的厂商编程手册。本次能查到的「编程模型」都来自研究工具：ATLAS（仿真器 + 原语）、Voxel（仿真器 + 三类原语）、H2-LLM（DSE 框架）、Helios（核间通信原语）。Raptor 的软件栈细节没有找到可读的公开资料。仓库里 <a href="../arch/8栈近存大模型部署.html">8 栈近存大模型部署</a> 可作为部署侧的补充阅读。</p>
+  </section>
+  <section class="card" id="s7">
+    <h2>7. 软硬件协同与实际系统经验</h2>
+    <h3>7.1 从论文和厂商资料里能提炼的协同设计</h3>
+    <table>
+      <tr><th>硬件约束</th><th>软件对策</th><th>出处</th></tr>
+      <tr><td>每核内存极小、路由条数有限（WSE）</td><td>只与 2 跳内邻居通信的 MeshGEMM；K 叉树 GEMV 归约；KV 按核平移而不是拼接</td><td>WaferLLM</td></tr>
+      <tr><td>分布式 SRAM 被当作全局内存时核间搬运过多（IPU）</td><td>rTensor 显式描述分片，compute-shift</td><td>T10</td></tr>
+      <tr><td>片上容量远小于模型</td><td>按层流水铺到多块晶圆，只让激活跨晶圆</td><td>Cerebras 2026 推理博客</td></tr>
+      <tr><td>HBM 装不下众多专家模型</td><td>DDR 常驻、HBM 按需激活，LRU 淘汰</td><td>SN40L CoE</td></tr>
+      <tr><td>NoC 动态仲裁带来抖动</td><td>去掉仲裁和缓存，由编译器排程所有流，含跨芯片</td><td>Groq ISCA'20 / ISCA'22</td></tr>
+      <tr><td>DRAM 在 NoC 边缘、远近不一（Wormhole）</td><td>延迟敏感的工作放在紧挨 D tile 的 T tile 上</td><td>corsix 博客</td></tr>
+      <tr><td>3D DRAM 带宽集中在核正上方</td><td>核—bank 对齐的分区、空间感知的 KV 分配、分组 TP</td><td>ATLAS、Helios、HiBand、SiloBreaker</td></tr>
+      <tr><td>DRAM 行缓冲冲突在超高带宽下成为瓶颈</td><td>感知软件的张量到 bank 放置；core group 同步访存</td><td>Voxel</td></tr>
+      <tr><td>单片 3D DRAM 层间时序不同</td><td>热专家放快层、换层只在 bank 内进行</td><td>Stratum</td></tr>
+    </table>
+    <h3>7.2 实践者的博客与社区</h3>
+    <ul>
+      <li><strong>Chivier（WaferLLM 作者之一）的个人博客</strong>（2025-07-09）：长文回顾 WaferLLM 的动机。他认为晶圆级芯片把过去在集群上研究的计算、通信、访存调度「压回」一块晶圆之内，并说明模拟器、WSE-2 代码和文档全部开源（<a href="https://github.com/MeshInfra/WaferLLM" target="_blank" rel="noopener">MeshInfra/WaferLLM</a>）。<a href="https://blog.chivier.site/2025-07-09/2025/WaferLLM%EF%BC%9A%E5%88%86%E5%B8%83%E5%BC%8F-AI-%E7%B3%BB%E7%BB%9F%E7%9A%84%E5%BE%AA%E7%8E%AF%E4%B8%8E%E7%AA%81%E7%A0%B4/" target="_blank" rel="noopener">链接</a></li>
+      <li><strong>谭邵杰的个人博客</strong>（2026-08-14）：从软硬协同角度拆解 WaferLLM。他把 PLMR 整理成「硬件事实 → 对软件的要求 → 常见失配」的检查表，例如 L（非均匀延迟）对应的常见失配是「把片上分布式内存当成延迟近似均匀的共享内存」。<a href="https://shaojiemike.top/0-hardwaresoftwarecodesign/2026/08/14/WaferLLM-CoDesign/" target="_blank" rel="noopener">链接</a></li>
+      <li><strong>1nfinite 社区，saturn</strong>（2024-07-24）：TT-Metal 跨核搬运实操。64 位 <code>noc_addr</code> 的低 32 位是 L1 或 DRAM 地址，高 32 位是 NoC 坐标。Grayskull 上 120 个 Tensix 和 8 个 DRAM bank 各有 NoC 坐标；host 侧用逻辑坐标，kernel 搬运用 NoC 坐标，两者需要转换（Grayskull 上逻辑 (0,0) 对应 NoC (1,1)）。文章还对比了 TT-BUDA 通过生成 NoC overlay 配置来控制搬运、TT-Metal 由 kernel 手写 NoC 调用这两种做法。<a href="https://1nfinite.ai/t/tt-metal-kernel/118" target="_blank" rel="noopener">链接</a></li>
+      <li><strong>corsix（Peter Cawley）的 Wormhole 系列</strong>：从寄存器层面测量 NoC 拓扑、屏蔽 tile 与往返延迟，并给出放置建议。<a href="https://www.corsix.org/content/tt-wh-part1" target="_blank" rel="noopener">part 1</a>，<a href="https://www.corsix.org/content/tt-wh-part3" target="_blank" rel="noopener">part 3</a></li>
+      <li><strong>平昊阳的个人博客</strong>（2026-09-04）：Groq LPU / TSP 拆解，整理了 MEM 东西分区、88 个 SRAM bank 约 55 TiB/s、SRF 约 20 TiB/s、725 mm² 等数字，以及 Groq 团队在 BERT 工作中实测延迟与编译器预测偏差在 1% 以内的说法。这些数字是博客转引的论文数据，本文没有读 PDF 核对。<a href="https://pinghaoyang.com.cn/articles/insights/posts/groq-lpu-tsp-part-1/" target="_blank" rel="noopener">链接</a></li>
+      <li><strong>codingconfessions（Abhinav Upadhyay）</strong>及<strong>新智元的微信编译版</strong>：Groq TSP 编程可见状态（320 lane、144 指令队列、每 lane 64 流、220 MiB），以及多 TSP 系统如何用硬件对齐计数器做全局时间同步，使编译器能跨芯片排程。<a href="https://blog.codingconfessions.com/p/groq-lpu-design" target="_blank" rel="noopener">英文原文</a>，<a href="https://mp.weixin.qq.com/s/9rcXl4qbLeyNT62rBP_JYg" target="_blank" rel="noopener">微信</a></li>
+      <li><strong>Chips and Cheese</strong>（2022-09-01）：Dojo 微架构，见 3.6 节。<a href="https://chipsandcheese.com/p/hot-chips-34-teslas-dojo-microarchitecture" target="_blank" rel="noopener">链接</a></li>
+      <li><strong>陈巍，电子产品世界</strong>（2021-12-14）：解读阿里达摩院基于 SeDRAM 的 3D 堆叠存算芯片。<a href="https://www.eepw.com.cn/zhuanlan/202112/208040.html" target="_blank" rel="noopener">链接</a></li>
+      <li><strong>王浩然等，《计算机研究与发展》</strong>：基于混合键合 3D DRAM 的局部性感知解码加速器，面向边缘场景，集成负载均衡和基于预测的预取，以适配混合键合 3D DRAM 的结构；相对 HBM 版本（LAD-HBM）吞吐高约 21.5–23.7 倍。中文期刊，作为国内工作的代表列在这里。<a href="https://crad.ict.ac.cn/article/doi/10.7544/issn1000-1239.202550301?viewType=HTML" target="_blank" rel="noopener">链接</a></li>
+    </ul>
+    <div class="callout warn">本次没有找到实际在 3D DRAM 量产芯片上写过程序的一线实践文章；东方算芯官网只有产品级描述（混合键合、DF1000 加速卡），没有编程模型细节，因此不引用其中的性能表述。微信公众号方面，只成功读取到新智元关于 Groq 的编译文章；其他公众号文章没有找到可直接对应本文主题的。</div>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 论文脉络</h2>
+    <table>
+      <tr><th>年份</th><th>会议 / 期刊</th><th>工作</th><th>NUMA 编程模型角度的贡献</th></tr>
+      <tr><td>2015</td><td>ISCA</td><td>Tesseract</td><td>3D 堆叠内存各分区之间的通信方法与编程接口</td></tr>
+      <tr><td>2016</td><td>ISCA</td><td>Neurocube；TOM</td><td>vault 上的 PE 簇；把页放到离卸载代码最近的栈</td></tr>
+      <tr><td>2017</td><td>ASPLOS；ISCA</td><td>TETRIS；Plasticine</td><td>近 bank 计算与混合切分；PCU/PMU 空间架构</td></tr>
+      <tr><td>2019</td><td>ASPLOS；MICRO</td><td>Tangram；Simba</td><td>tile 加速器上的数据流调度；考虑局部性的 tiling</td></tr>
+      <tr><td>2019</td><td>arXiv</td><td>Dissecting the Graphcore IPU</td><td>本地 6 周期 vs tile 间 37–98 ns 的实测</td></tr>
+      <tr><td>2020</td><td>ISCA；SC</td><td>Groq TSP；Cerebras 模板计算</td><td>无仲裁、编译期排程；在 WSE 上做模板计算的放置（0.86 PF）</td></tr>
+      <tr><td>2022</td><td>ISCA；ISSCC；Hot Chips</td><td>Groq 多芯片；阿里达摩院 SeDRAM 芯片；Dojo</td><td>逻辑共享、物理分布的全局内存；节点簇数据流；无虚拟内存的 SRAM 核</td></tr>
+      <tr><td>2023</td><td>IEEE Micro</td><td>Cerebras 架构深入</td><td>WSE 软硬件协同概述</td></tr>
+      <tr><td>2024</td><td>MICRO；SOSP；ISCA</td><td>SN40L；T10；NDPBridge；Duplex（MICRO）</td><td>编译器管理三层内存；compute-shift；跨 bank 桥</td></tr>
+      <tr><td>2025</td><td>OSDI；ISCA；MICRO；DAC</td><td>WaferLLM；H2-LLM；Stratum；近存 LLM 处理器</td><td>PLMR 模型；以数据为中心的数据流；层内时序分层；集中式控制器</td></tr>
+      <tr><td>2026</td><td>MICRO；ISCA；DAC；TCAD；arXiv</td><td>ATLAS；Voxel；Raptor；HiBand；SiloBreaker；Helios；Blackhole 实测</td><td>NUMA 抽象 + SPMD/MPMD；张量到 bank 放置；流分块；分组 TP；资源孤岛；空间感知 KV 分配；DRAM 尾延迟</td></tr>
+    </table>
+    <p>本次没有找到直接以「dataflow / 3D DRAM 芯片上的 NUMA 编程模型」为题的 PPoPP 论文，表中因此不含 PPoPP 条目。SC 方面只收了 Cerebras 的模板计算论文。<a href="https://doi.org/10.1109/SC41405.2020.00062" target="_blank" rel="noopener">[SC20]</a> <a href="https://doi.org/10.1109/MM.2023.3256384" target="_blank" rel="noopener">[IEEE Micro 2023]</a></p>
+  </section>
+
+  <section class="card" id="s9">
+    <h2>9. 开放问题</h2>
+    <ol>
+      <li><strong>动态性与静态放置的冲突。</strong>两类芯片都偏爱编译期放置，但 LLM 服务里 KV 长度、MoE 路由、批大小都在运行时变化。Helios 的空间感知 KV 分配、WaferLLM 的 KV 平移、Stratum 的热专家换层都是局部解法，还缺一个统一的「运行时放置」层。</li>
+      <li><strong>所有权要不要暴露给程序员。</strong>IPU 上 VGM 的教训说明全局视图不暴露所有权会很慢；TT-Metalium 和 CSL 暴露得很彻底，又太难写。3D DRAM 芯片还没有公开的厂商编程模型，正处在做选择的阶段。</li>
+      <li><strong>代价模型。</strong>WaferLLM 的 α(N<sub>w</sub>+N<sub>h</sub>)+βr、ATLAS 的仿真器、Voxel 的仿真器都在给编译器提供代价模型，但 Blackhole 实测显示 DRAM 有周期性尖峰，Stratum 显示 bank 内部还有层间差异。只看平均值的代价模型对尾延迟敏感的服务不够。</li>
+      <li><strong>bank 粒度的冲突。</strong>Voxel 表明，带宽拉高后行缓冲冲突会吃掉最多 43.35% 的时间，NUMA 优化必须细到「张量放在哪个 bank」，而不只是「放在哪个核」。</li>
+      <li><strong>跨芯片层。</strong>Cerebras 跨晶圆约 2 µs/跳、Groq 跨芯片 &lt;3 µs，这一层的放置目前主要靠层流水。3D DRAM 芯片多卡部署时如何划分，ATLAS 有讨论，但缺少实际系统数据。</li>
+      <li><strong>证据质量。</strong>3D DRAM 方向的大多数结论来自仿真，基线也常是作者自建的 NMP 设计。真正量产、公开编程接口的芯片出现之前，这些倍数应当谨慎看待。</li>
+    </ol>
+  </section>
+  <section class="card" id="s10">
+    <h2>10. 参考文献</h2>
+    <h3>论文</h3>
+    <ul>
+      <li>He et al. WaferLLM: Large Language Model Inference at Wafer Scale. OSDI 2025. <a href="https://arxiv.org/abs/2502.04563" target="_blank" rel="noopener">arXiv:2502.04563</a>；<a href="https://www.usenix.org/conference/osdi25/presentation/he" target="_blank" rel="noopener">USENIX</a></li>
+      <li>Liu et al. Scaling Deep Learning Computation over the Inter-Core Connected Intelligence Processor with T10. SOSP 2024. <a href="https://arxiv.org/abs/2408.04808" target="_blank" rel="noopener">arXiv:2408.04808</a></li>
+      <li>Jia et al. Dissecting the Graphcore IPU Architecture via Microbenchmarking. <a href="https://arxiv.org/abs/1912.03413" target="_blank" rel="noopener">arXiv:1912.03413</a></li>
+      <li>Prabhakar et al. SambaNova SN40L: Scaling the AI Memory Wall with Dataflow and Composition of Experts. MICRO 2024. <a href="https://arxiv.org/abs/2405.07518" target="_blank" rel="noopener">arXiv:2405.07518</a></li>
+      <li>Prabhakar et al. Plasticine: A Reconfigurable Architecture for Parallel Patterns. ISCA 2017. <a href="https://doi.org/10.1145/3079856.3080256" target="_blank" rel="noopener">doi:10.1145/3079856.3080256</a></li>
+      <li>Abts et al. Think Fast: A Tensor Streaming Processor (TSP) for Accelerating Deep Learning Workloads. ISCA 2020. <a href="https://doi.org/10.1109/ISCA45697.2020.00023" target="_blank" rel="noopener">doi:10.1109/ISCA45697.2020.00023</a></li>
+      <li>Abts et al. A Software-Defined Tensor Streaming Multiprocessor for Large-Scale Machine Learning. ISCA 2022. <a href="https://doi.org/10.1145/3470496.3527405" target="_blank" rel="noopener">doi:10.1145/3470496.3527405</a></li>
+      <li>Raja et al. Real-Time AI Acceleration on a 2D Spatial Dataflow Architecture（Tenstorrent Blackhole 实测）. <a href="https://arxiv.org/abs/2611.31556" target="_blank" rel="noopener">arXiv:2611.31556</a></li>
+      <li>Talpes et al. DOJO: The Microarchitecture of Tesla’s Exa-Scale Computer. Hot Chips 34, 2022. <a href="https://doi.org/10.1109/HCS55958.2022.9895534" target="_blank" rel="noopener">doi:10.1109/HCS55958.2022.9895534</a></li>
+      <li>Rocki et al. Fast Stencil-Code Computation on a Wafer-Scale Processor. SC 2020. <a href="https://doi.org/10.1109/SC41405.2020.00062" target="_blank" rel="noopener">doi:10.1109/SC41405.2020.00062</a></li>
+      <li>Lie. Cerebras Architecture Deep Dive: First Look Inside the Hardware/Software Co-Design for Deep Learning. IEEE Micro 2023. <a href="https://doi.org/10.1109/MM.2023.3256384" target="_blank" rel="noopener">doi:10.1109/MM.2023.3256384</a></li>
+      <li>Shao et al. Simba: Scaling Deep-Learning Inference with Multi-Chip-Module-Based Architecture. MICRO 2019. <a href="https://doi.org/10.1145/3352460.3358302" target="_blank" rel="noopener">doi:10.1145/3352460.3358302</a></li>
+      <li>Li et al. A Full-Stack Performance Evaluation Infrastructure for 3D-DRAM-based LLM Accelerators（ATLAS）. MICRO 2026. <a href="https://arxiv.org/abs/2604.08044" target="_blank" rel="noopener">arXiv:2604.08044</a></li>
+      <li>Li et al. Hardware-Software Co-design for 3D-DRAM-based LLM Serving Accelerator（Helios）. <a href="https://arxiv.org/abs/2603.04797" target="_blank" rel="noopener">arXiv:2603.04797</a></li>
+      <li>Liu et al. Exploring the Efficiency of 3D-Stacked AI Chip Architecture for LLM Inference with VOXEL. MICRO 2026. <a href="https://arxiv.org/abs/2604.26821" target="_blank" rel="noopener">arXiv:2604.26821</a></li>
+      <li>Pan et al. Stratum: System-Hardware Co-Design with Tiered Monolithic 3D-Stackable DRAM for Efficient MoE Serving. MICRO 2025. <a href="https://arxiv.org/abs/2510.05245" target="_blank" rel="noopener">arXiv:2510.05245</a></li>
+      <li>Li et al. H2-LLM: Hardware-Dataflow Co-Exploration for Heterogeneous Hybrid-Bonding-based Low-Batch LLM Inference. ISCA 2025. <a href="https://doi.org/10.1145/3695053.3731008" target="_blank" rel="noopener">doi:10.1145/3695053.3731008</a></li>
+      <li>Nair et al. Early Silicon of Raptor: The First 3D-DRAM Accelerator for Generative Inference（d-Matrix）. ISCA 2026. <a href="https://doi.org/10.1109/ISCA66397.2026.00183" target="_blank" rel="noopener">doi:10.1109/ISCA66397.2026.00183</a></li>
+      <li>Wu et al. SiloBreaker: Breaking the Resource Silo in Hybrid Bonding via Architecture-Scheduling Co-Design. IEEE TCAD 2026. <a href="https://doi.org/10.1109/TCAD.2026.3737060" target="_blank" rel="noopener">doi:10.1109/TCAD.2026.3737060</a></li>
+      <li>Wang et al. HiBand: A Hierarchical Bandwidth-Aware HB-DRAM Accelerator with Array-Level Co-Execution and Reconfigurable NoC for LLM Inference. DAC 2026. <a href="https://doi.org/10.1145/3770743.3803944" target="_blank" rel="noopener">doi:10.1145/3770743.3803944</a></li>
+      <li>Han et al. Near-Memory LLM Inference Processor based on 3D DRAM-to-logic Hybrid Bonding. DAC 2025. <a href="https://doi.org/10.1109/DAC63849.2025.11132870" target="_blank" rel="noopener">doi:10.1109/DAC63849.2025.11132870</a></li>
+      <li>Niu et al. 184QPS/W 64Mb/mm² 3D Logic-to-DRAM Hybrid Bonding with Process-Near-Memory Engine for Recommendation System. ISSCC 2022. <a href="https://doi.org/10.1109/ISSCC42614.2022.9731694" target="_blank" rel="noopener">doi:10.1109/ISSCC42614.2022.9731694</a></li>
+      <li>Ahn et al. A Scalable Processing-in-Memory Accelerator for Parallel Graph Processing（Tesseract）. ISCA 2015. <a href="https://doi.org/10.1145/2749469.2750386" target="_blank" rel="noopener">doi:10.1145/2749469.2750386</a></li>
+      <li>Kim et al. Neurocube: A Programmable Digital Neuromorphic Architecture with High-Density 3D Memory. ISCA 2016. <a href="https://doi.org/10.1109/ISCA.2016.41" target="_blank" rel="noopener">doi:10.1109/ISCA.2016.41</a></li>
+      <li>Hsieh et al. Transparent Offloading and Mapping (TOM). ISCA 2016. <a href="https://doi.org/10.1109/ISCA.2016.27" target="_blank" rel="noopener">doi:10.1109/ISCA.2016.27</a></li>
+      <li>Gao et al. TETRIS: Scalable and Efficient Neural Network Acceleration with 3D Memory. ASPLOS 2017. <a href="https://doi.org/10.1145/3037697.3037702" target="_blank" rel="noopener">doi:10.1145/3037697.3037702</a></li>
+      <li>Tian et al. NDPBridge: Enabling Cross-Bank Coordination in Near-DRAM-Bank Processing Architectures. ISCA 2024. <a href="https://doi.org/10.1109/ISCA59077.2024.00052" target="_blank" rel="noopener">doi:10.1109/ISCA59077.2024.00052</a></li>
+      <li>Yun et al. Duplex: A Device for Large Language Models with Mixture of Experts, Grouped Query Attention, and Continuous Batching. MICRO 2024. <a href="https://doi.org/10.1109/MICRO61859.2024.00105" target="_blank" rel="noopener">doi:10.1109/MICRO61859.2024.00105</a></li>
+      <li>Gómez-Luna et al. Benchmarking a New Paradigm: Experimental Analysis and Characterization of a Real Processing-in-Memory System (PrIM). IEEE Access 2022. <a href="https://doi.org/10.1109/ACCESS.2022.3174101" target="_blank" rel="noopener">doi:10.1109/ACCESS.2022.3174101</a></li>
+      <li>王浩然, 许浩博, 王颖, 韩银和. 基于混合键合架构的大模型局部性感知解码加速器. 计算机研究与发展. <a href="https://crad.ict.ac.cn/article/doi/10.7544/issn1000-1239.202550301?viewType=HTML" target="_blank" rel="noopener">链接</a></li>
+    </ul>
+    <h3>官方文档与厂商资料</h3>
+    <ul>
+      <li>Cerebras SDK. Computing with Cerebras. <a href="https://sdk.cerebras.ai/computing-with-cerebras" target="_blank" rel="noopener">链接</a>；CSL 语言附录. <a href="https://sdk.cerebras.ai/csl/language/appendix" target="_blank" rel="noopener">链接</a>；架构说明. <a href="https://labs.cerebras.ai/reference/architecture/" target="_blank" rel="noopener">链接</a></li>
+      <li>Cerebras 训练文档（Wafer-Scale Cluster、weight streaming）. <a href="https://training-docs.cerebras.ai/rel-2.5.0/concepts/cerebras-wafer-scale-cluster" target="_blank" rel="noopener">链接</a></li>
+      <li>Cerebras 新闻稿：WSE-3（2024-03-13）. <a href="https://www.cerebras.ai/press-release/cerebras-announces-third-generation-wafer-scale-engine" target="_blank" rel="noopener">链接</a></li>
+      <li>Cerebras 博客：How we deploy Trillion-parameter frontier models on Cerebras（2026-10-22）. <a href="https://www.cerebras.ai/blog/how-we-deploy-trillion-parameter-frontier-models-on-cerebras" target="_blank" rel="noopener">链接</a></li>
+      <li>Graphcore IPU Programmer's Guide（Wayback 存档，docs.graphcore.ai 本次 TLS 握手失败）. <a href="https://web.archive.org/web/2023/https://docs.graphcore.ai/projects/ipu-programmers-guide/en/latest/about_ipu.html" target="_blank" rel="noopener">链接</a></li>
+      <li>TT-Metalium. Memory from a kernel developer's perspective. <a href="https://docs.tenstorrent.com/tt-metal/latest/tt-metalium/tt_metal/advanced_topics/memory_for_kernel_developers.html" target="_blank" rel="noopener">链接</a>；METALIUM_GUIDE. <a href="https://github.com/tenstorrent/tt-metal/blob/main/METALIUM_GUIDE.md" target="_blank" rel="noopener">链接</a></li>
+      <li>tt-isa-documentation：Wormhole NoC. <a href="https://github.com/tenstorrent/tt-isa-documentation/blob/main/WormholeB0/NoC/README.md" target="_blank" rel="noopener">链接</a></li>
+      <li>Groq 博客：The Groq LPU explained（2025-03-07）. <a href="https://groq.com/blog/the-groq-lpu-explained" target="_blank" rel="noopener">链接</a></li>
+      <li>d-Matrix 博客. Blazing the Trail Toward More Scalable, Affordable AI with 3DIMC（Sudeep Bhoja，2025-08-25）. <a href="https://www.d-matrix.ai/scaling-ai-inference-with-3dimc/" target="_blank" rel="noopener">链接</a></li>
+      <li>紫光国芯新闻：SeDRAM 在 VLSI 2023. <a href="https://www.unisemicon.com/index.php?a=show&amp;c=index&amp;catid=24&amp;id=139&amp;m=content" target="_blank" rel="noopener">链接</a>；WAIC 2025. <a href="https://www.unisemicon.com/index.php?a=show&amp;c=index&amp;catid=24&amp;id=186&amp;m=content" target="_blank" rel="noopener">链接</a></li>
+    </ul>
+    <h3>个人博客、社区文章与第三方分析</h3>
+    <ul>
+      <li>Chivier. WaferLLM：分布式 AI 系统的循环与突破（2025-07-09）. <a href="https://blog.chivier.site/2025-07-09/2025/WaferLLM%EF%BC%9A%E5%88%86%E5%B8%83%E5%BC%8F-AI-%E7%B3%BB%E7%BB%9F%E7%9A%84%E5%BE%AA%E7%8E%AF%E4%B8%8E%E7%AA%81%E7%A0%B4/" target="_blank" rel="noopener">链接</a></li>
+      <li>谭邵杰. WaferLLM Co-Design（2026-08-14）. <a href="https://shaojiemike.top/0-hardwaresoftwarecodesign/2026/08/14/WaferLLM-CoDesign/" target="_blank" rel="noopener">链接</a></li>
+      <li>saturn（1nfinite 社区）. 深入 TT-Metal：自定义 Kernel 与跨核数据传输同步（2024-07-24）. <a href="https://1nfinite.ai/t/tt-metal-kernel/118" target="_blank" rel="noopener">链接</a></li>
+      <li>corsix. Tenstorrent Wormhole series part 1（2024-09-06）. <a href="https://www.corsix.org/content/tt-wh-part1" target="_blank" rel="noopener">链接</a>；part 3. <a href="https://www.corsix.org/content/tt-wh-part3" target="_blank" rel="noopener">链接</a></li>
+      <li>平昊阳. Groq LPU 完全拆解（一）：确定性执行与流式架构，为什么 TSP 不需要乱序执行（2026-09-04）. <a href="https://pinghaoyang.com.cn/articles/insights/posts/groq-lpu-tsp-part-1/" target="_blank" rel="noopener">链接</a></li>
+      <li>Abhinav Upadhyay. Groq LPU design（codingconfessions）. <a href="https://blog.codingconfessions.com/p/groq-lpu-design" target="_blank" rel="noopener">链接</a>；新智元微信编译. <a href="https://mp.weixin.qq.com/s/9rcXl4qbLeyNT62rBP_JYg" target="_blank" rel="noopener">链接</a></li>
+      <li>Chips and Cheese. Hot Chips 34: Tesla's Dojo Microarchitecture（2022-09-01）. <a href="https://chipsandcheese.com/p/hot-chips-34-teslas-dojo-microarchitecture" target="_blank" rel="noopener">链接</a></li>
+      <li>Counterpoint Research. The $Trillion Bottleneck: Memory Wall :: d-Matrix Raptor（2026-09 之后发布，具体日期未核实）. <a href="https://counterpointresearch.com/en/insights/the-trillion-bottleneck-dmatrix-hbm-dram-ai-blog" target="_blank" rel="noopener">链接</a></li>
+      <li>陈巍（电子产品世界，2021-12-14）. <a href="https://www.eepw.com.cn/zhuanlan/202112/208040.html" target="_blank" rel="noopener">链接</a>；IT之家（2021-12-03）. <a href="https://www.ithome.com/0/590/275.htm" target="_blank" rel="noopener">链接</a></li>
+    </ul>
+    <h3>仓库内相关笔记</h3>
+    <ul>
+      <li><a href="../arch/dataflow/T10_论文分析.html">T10</a>，<a href="../arch/dataflow/Tangram_论文分析.html">Tangram</a>，<a href="../arch/Raptor_论文分析.html">Raptor</a>，<a href="../arch/VOXEL_论文分析.html">Voxel</a>，<a href="../arch/ATLAS_论文分析.html">ATLAS</a>，<a href="../arch/TOM_论文分析.html">TOM</a>，<a href="../arch/8栈近存大模型部署.html">8 栈近存大模型部署</a></li>
+      <li><a href="../noc/Tenstorrent_NoC_架构分析.html">Tenstorrent NoC</a>，<a href="../noc/SparseWafer_论文分析.html">SparseWafer</a>，<a href="../noc/AI芯片与GPU片上网络设计综述.html">片上网络综述</a>，<a href="../ai%20compiler/libtt/Libtt_论文分析.html">Libtt</a></li>
+      <li>边界：集合通信见 <a href="../collective%20communication/">collective communication/</a>；纯 PIM / CIM 见 <a href="../arch/pim/">arch/pim/</a>。</li>
+    </ul>
+    <div class="callout navy">追踪清单：<a href="entries.md">entries.md</a>。目录说明：<a href="README.md">README.md</a>。</div>
+  </section>
+
+  <footer>
+    综述截止日期 2026-12-08（Asia/Shanghai）。只使用本次打开过的公开来源中的事实与数字，未下载论文 PDF；图为示意，不是原文插图。本页准备放到 github.com/xqdan/mlsys-paper 的 numa/ 目录，本身未执行任何 git 操作。
+  </footer>
+
+</div>
+</body>
+</html>
