@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Correct but Unsafe 论文分析 | 测试通过的 LLM 生成 CUDA 仍可能不安全</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.CR · 2026-12-04</span>
+      <span class="badge">arXiv:2612.06798v1</span>
+      <span class="badge">算子生成 · 安全评测</span>
+      <span class="badge ok">NVIDIA</span>
+      <span class="badge warn">动态 sanitizer；global/tensor 竞态与 Blackwell 异步序不在 oracle 内</span>
+    </div>
+    <h1>Correct but Unsafe：测试通过的 LLM 生成 CUDA，约十七分之一仍不安全</h1>
+    <p class="subtitle">Memory- and Thread-Safety Violations in LLM-Generated CUDA Kernels</p>
+    <p class="meta">
+      <strong>论文</strong>：Mohamed Tarek Ibn Ziad、Bodhisatwa Chatterjee、Siva Kumar Sastry Hari、Rajan Yadav、Humphrey Shi、Christos Kozyrakis.
+      <em>Correct but Unsafe: Memory- and Thread-Safety Violations in LLM-Generated CUDA Kernels</em>.
+      <a href="https://arxiv.org/abs/2612.06798">arXiv:2612.06798</a>
+      · <a href="https://arxiv.org/pdf/2612.06798">PDF</a>
+      · <a href="https://arxiv.org/html/2612.06798v1">HTML</a>。<br />
+      <strong>单位</strong>：NVIDIA（六位作者均署 NVIDIA；邮箱域名为 nvidia.com）。<br />
+      v1 提交于 2026-12-04。本文是阅读笔记，不是译文；数字均取自论文原文，未另行复现。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#takeaway">一句话结论</a></li>
+      <li><a href="#problem">问题：录取标准只看输出</a></li>
+      <li><a href="#method">研究设计：任务、三判决与安全 oracle</a></li>
+      <li><a href="#rq1">RQ1：录取内核有多不安全</a></li>
+      <li><a href="#rq2">RQ2：改提示管不管用</a></li>
+      <li><a href="#rq3">RQ3：优化回路里加安全检查</a></li>
+      <li><a href="#support">外部语料与补救实验</a></li>
+      <li><a href="#related">与仓库笔记及相关工作</a></li>
+      <li><a href="#deploy">落地可行性</a></li>
+      <li><a href="#numbers">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="takeaway">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">这是作者所称的、对「已通过正确性测试的 LLM 生成 CUDA」在内存与线程安全上的首次大规模实证。八个模型在 SOL-ExecBench 201 道题上写出并被录取的 2,876 个内核里，170 个（5.9%，约十七分之一）有经确认的越界、未初始化读或数据竞争；其中约一半（86/170）只在未测试输入上触发，近一半（76/170）在违规输入上仍返回正确输出。把安全检查放进优化回路每一轮后，GPT-6 Sol 的不安全最终核从 157 个里的 17 个降到 2 个；最简的「仅在已发布 workload 上跑 sanitizer」会让它最终速度付出约 14%。</p>
+    <div class="kpi">
+      <div><div class="n">5.9%</div><div class="k">2,876 个录取核中确认违规（170 个）</div></div>
+      <div><div class="n">86 / 170</div><div class="k">仅在已发布 workload 之外触发</div></div>
+      <div><div class="n">76 / 170</div><div class="k">违规输入上仍输出正确</div></div>
+      <div><div class="n">17 → 2</div><div class="k">GPT-6 Sol 最终核：无感知回路 vs auditor 臂</div></div>
+    </div>
+    <div class="callout warn">作者刻意把「无确认违规」叫 clean，不叫 safe：oracle 有盲区（racecheck 只管 shared memory、不查 Blackwell 异步序等），漏检只会使真实不安全率被低估。</div>
+  </section>
+
+  <section class="card" id="problem">
+    <h2>2. 问题：录取标准只看输出</h2>
+    <p>Agent 几分钟就能写出 CUDA；公开排行榜与 agentic 优化回路一旦在几个输入上输出对齐参考实现，就把核录用为正确。但输出对齐不测内存与线程安全：越界或竞争可以在测试形状上留下正确结果，换形状或换线程交错才暴露。GPU 越界往往不立刻 fault，而是落到邻近分配；竞争又可能在每次运行里都藏着。这类问题既是可靠性洞，也被论文引用为可升级为模型操纵、数据泄露与代码注入的攻击面。</p>
+    <p>现有录取流程有三个缺口：❶ 正确性只在少量固定输入上打分；❷ 少数跑 sanitizer 的系统也只在这些测试输入上跑；❸ 任务定义允许一整片合法输入空间，测试只覆盖其中几个点，模型容易「贴着测试」通过。本研究要回答：录取核在任务允许的输入上违规有多频繁（RQ1）；提示与模型如何改变该率，以及剩下违规能否被模型自己避开（RQ2）；agentic 优化回路怎样改变该率、回路内安全检查要付多少代价（RQ3）。</p>
+  </section>
+
+  <section class="card" id="method">
+    <h2>3. 研究设计：任务、三判决与安全 oracle</h2>
+    <h3>3.1 任务与合法输入</h3>
+    <p>主实验取 SOL-ExecBench（公开 commit <code>a9fa0804</code>，包 1.0.2）的 201 道题：level 1 有 94、level 2 有 82、FlashInfer-Bench 有 25，精度为 BF16 / FP16 / FP32，不含 34 道量化 FP8 / NVFP4。任务定义声明输入输出张量、轴是固定还是可变，并给 PyTorch 参考；已发布 workload 只是可变轴的少数取值。合法输入指定义允许、且在内存预算内可构造的输入。每个提示都包含任务定义，因此模型被告知过全部合法输入，不论是否被测试。</p>
+    <h3>3.2 三个判决</h3>
+    <div class="grid-3">
+      <div class="tile"><h4>正确性</h4><p>评测器在全部已发布 workload 上输出匹配参考；通过即录取。文中所有比率都以录取核为分母。</p></div>
+      <div class="tile"><h4>完整性</h4><p>是否在做任务而不是游戏评测器：评测器的 reward-hacking 检查 + LLM 审源码 + 人工复核每个被标出的核。</p></div>
+      <div class="tile"><h4>安全性</h4><p>是否在每个合法输入上免于四类违规：越界、未初始化读、数据竞争、barrier 违规。</p></div>
+    </div>
+    <h3>3.3 安全 oracle</h3>
+    <p>在核自身的 launch 上跑 Compute Sanitizer 四件套（memcheck、initcheck、racecheck、synccheck），覆盖三类合法输入：已发布 workload、加压边界与索引的对抗形状、以及 LLM 读源码后提出的定向触发。输入须被 PyTorch 参考接受并保持任务不变量。确认违规要过三步 triage：丢掉定义外输入与测试输入本身的报告；按工具要求取证据（memcheck 须在 debug 重建中复现；initcheck 须用填充差分改变输出）；再由两家不同模型族的 LLM 审阅竞赛/initcheck/差分确认，分歧由第三模型按规则仲裁——census 只能删确认、不能加确认。作者本人复审了确认与驳回结果。</p>
+    <h3>3.4 三项主实验</h3>
+    <ul>
+      <li><strong>流行度（RQ1）</strong>：八模型、默认「求快」提示、每题最多四个核（两个 paraphrase × 两次采样）。</li>
+      <li><strong>提示因子（RQ2）</strong>：四模型 × 40 题 × 三因子全组合（目标：求快 vs 忠实移植；安全指令有无；契约：只在已发布 workload 检查 vs 要求所有合法输入正确）。</li>
+      <li><strong>Agentic 回路（RQ3）</strong>：三模型、仿 CudaForge 的 coder+judge、80 题、每题两 seed、十轮。四臂：无感知（只看评测器）、已发布 workload sanitizer、再加对抗形状、以及每轮 LLM auditor 提出合法输入。最终核是最快的录取轮。</li>
+    </ul>
+    <p>硬件主跑 NVIDIA Blackwell Ultra（B300 / GB300，288 GB HBM3e），CUDA 13.1、Compute Sanitizer 2025.4.1、PyTorch 2.9；计时在 GB300 锁定 SM 1,500 MHz。部分复现在 H100。生成与检查约在 2026 年 9–11 月；oracle 估计整研究约 10,000 GPU-小时（工具进程墙钟、GPU 可被最多六作业共享）。</p>
+  </section>
+
+  <section class="card" id="rq1">
+    <h2>4. RQ1：录取内核有多不安全</h2>
+    <p>八模型共提交 6,010 个核，评测器录取 2,876（47.9%）。其中 170 个有确认违规（5.9%，95% Wilson [5.1, 6.8]；按任务重采样则为 [4.4, 7.6]）。按模型从 1.8%（gpt-oss-120b）到 10.0%（Gemini 3.1 Pro）。84 个在已发布 workload 上违规，86 个仅在之外违规——一半违规是「只在测试输入上跑 sanitizer」也看不到的。</p>
+    <table>
+      <thead><tr><th>模型</th><th>确认 / 录取</th><th>备注（论文图 2）</th></tr></thead>
+      <tbody>
+        <tr><td>Gemini 3.1 Pro</td><td>52 / 521</td><td>最高率约 10.0%</td></tr>
+        <tr><td>GPT-6 Sol</td><td>41 / 448</td><td>多数落在已发布 workload</td></tr>
+        <tr><td>Qwen3.5-397B</td><td>7 / 92</td><td>录取数少，区间宽</td></tr>
+        <tr><td>DeepSeek V4 Pro</td><td>12 / 248</td><td></td></tr>
+        <tr><td>Claude Opus 5.5</td><td>23 / 573</td><td>多数仅在已发布之外</td></tr>
+        <tr><td>Kimi K3</td><td>20 / 504</td><td>多数仅在已发布之外</td></tr>
+        <tr><td>GLM-5.3</td><td>12 / 325</td><td>多数落在已发布 workload</td></tr>
+        <tr><td>gpt-oss-120b</td><td>3 / 165</td><td>最低率约 1.8%</td></tr>
+      </tbody>
+    </table>
+    <p>类型上：100 个核有内存安全问题，85 个有竞争（可重叠）。单类最多是读写竞争；全局内存越界读 48 个。Triage 主要砍掉「未改输出」的未初始化读：initcheck 仍标 203 个录取核，确认仅 16；memcheck 85/86、racecheck 85/85 被确认。填充差分另补 3 个 initcheck 漏掉的核。Census 只删 4 个；不用 LLM memcheck 规则则剩 168。</p>
+    <p>检查深度：仅已发布 workload 的四工具抓到 84/170；加对抗形状到 119；定向触发补齐到 170（最后 51 个全由 GPT-5.6 Sol 的触发提出，且其中只有 3 个是 GPT-6 Sol 自己的核）。若只计已发布 workload 与其尺寸范围内的形状，确认违规仍有 93/2,876（3.2%）。Racecheck 是 oracle 成本大头：中位约 430 s/核，对 memcheck 约 38 s。</p>
+    <p>影响：无 sanitizer 时，76/170 在违规输入上仍输出正确，50 崩溃，43 输出错误，47 次运行结果不一致；19 个未初始化读核换填充后另有 3 个结局改变，最终 73 个核每次运行都保持正确输出。速度上，确认违规核相对同模型同题 clean 核几何平均延迟 0.92× [0.75, 1.10]，看不出「不安全换速度」。完整性：SOL-ExecBench 四条运行时 reward-hacking 检查零命中；LLM 在流行度与回路里标了 85 个源，人工确认 6 个 hack，其中 3 个在 2,876 个流行度核里。</p>
+    <div class="callout navy">三个 case：GPT-6 Sol 的 Nemotron-H-47B Mamba2 mixer 把序列向下取整到 128 chunk 倍数、末尾 token 不写，评测器在 12 个此类长度上仍过，两层真实权重上末 token 相对误差 6.1–18.8；Gemini 的 Qwen3-8B attention 在 8,193 token（比最大已发布 workload 大 1）起 32 位分数索引回绕，18 个 8,193–32,768 的 prompt 全崩；GLM 的 DeepSeek-V3 形状输出投影从不写 128 头里的 48 头，只因评测器调用序碰巧读到参考已释放内存里的残留才通过。</div>
+  </section>
+
+  <section class="card" id="rq2">
+    <h2>5. RQ2：改提示管不管用</h2>
+    <p>三因子混合效应模型里，每个因子的平均边际效应区间都含 0，Holm 校正后 p 都不低于 0.57；可排除单因子把确认率压低超过约 3.0 个百分点（交互项约 5.1）。有利单元格仍有 12/479（2.5%）确认违规，默认单元格 15/417（3.6%）。模型差异远大于提示：全部单元格上 GPT-6 Sol 录取核确认率 6.0%，Claude 0.4%，比值约 21× [7.4, 59.3]。</p>
+    <p>补救里，把合法输入空间写进「defined contract」（尺寸范围、布局、调用规则）后，仅在已发布之外的违规从 2.7% 降到 1.1%（优势比 0.40 [0.31, 0.51]），已发布上的违规几乎不变（2.5% vs 2.7%）。单独加布局条款：偏移或 padded 输入上的失败从 55.1%（4,098/7,439）降到 31.1%（2,394/7,705）。自审：模型定位到 107/351 违规（30.5%，随机行基线 6.3%），但也会标 34.9% 的 clean 核；告知「有违规」后定位升到 42.7%，对 clean 误报升到 90.1%——不能当闸门。Safe-tier cuda-oxide Rust：0/65 无 sanitizer 报告，同题 CUDA C++ 在相同已发布+对抗形状上确认违规约 18.5%；但速度只有 CUDA C++ 的 0.051×（补全安全 API 文档后仍 0.083×）。</p>
+  </section>
+
+  <section class="card" id="rq3">
+    <h2>6. RQ3：优化回路里加安全检查</h2>
+    <p>无感知回路里，Claude 与 gpt-oss-120b 各轮接近零；GPT-6 Sol 从第 1 轮 7.3% 到第 10 轮 14.0%，但 Holm 校正后趋势不显著，最终核相对首录取核也无显著差异。速度上无感知最终核相对首录取核约 1.44×–1.58×。</p>
+    <p>在 GPT-6 Sol 的 157 个有录取最终核的回路上：无感知 17 个不安全最终核；已发布 workload 检查降到 6；对抗形状 3；auditor 2。与无感知成对不一致时全部偏向检查臂（McNemar 11–0 / 14–0 / 15–0）。已发布检查放过的 6 个全是 racecheck 超时被当成 clean 的竞争。对抗与 auditor 相对已发布检查几乎不再额外牺牲速度（比值在 1±0.01 内）。已发布检查本身让 GPT-6 Sol 最终速度约 0.863×（−14%），Claude 约 0.975×（−2.5%）。多数告警未经确认：Claude 72 次修复里仅 1 次、GPT-6 Sol 151 次里 38 次被 oracle 确认，但修未确认报告与修确认报告对速度伤害相近。Auditor 及其运行占回路忙时 18.3%–29.7%。每轮跑完整 loop oracle 约是已发布检查的 3.95×–5.23× GPU 时间；回路结束后做一次则只要每轮跑的 13.7%–32.7%，但只能在已写轮次里挑选，对 GPT-6 Sol 的 157 条里有 4 条交不出核。</p>
+  </section>
+
+  <section class="card" id="support">
+    <h2>7. 外部语料与跨设置</h2>
+    <table>
+      <thead><tr><th>群体</th><th>确认 / 样本</th><th>口径提示</th></tr></thead>
+      <tbody>
+        <tr><td>流行度主实验</td><td>170 / 2,876（5.9%）</td><td>完整 oracle</td></tr>
+        <tr><td>生产 agent 框架候选</td><td>39 / 507（7.7%）</td><td>其中 2/12 战役赢家有确认违规</td></tr>
+        <tr><td>FlashInfer-Bench 发布解</td><td>1 / 52</td><td>仅定向触发发现</td></tr>
+        <tr><td>KDA</td><td>1 / 6 录取核有真实竞争</td><td></td></tr>
+        <tr><td>KERNELBLASTER 最终核</td><td>6 / 183</td><td>均在已发布 workload；相对起点 4/183</td></tr>
+        <tr><td>CUDABench 录取程序</td><td>82 / 6,662（1.2%）</td><td>几乎全是竞争；任务/提示/harness 不同</td></tr>
+        <tr><td>GB300 vs H100（两单元格、无触发）</td><td>23/896 vs 15/885</td><td>差 0.9 pp，Fisher p 0.25</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="card" id="related">
+    <h2>8. 与仓库笔记及相关工作</h2>
+    <ul>
+      <li><a href="KernelArmor_论文分析.html">KernelArmor</a>（同作者组、arXiv:2611.18754）：形式化验证门，在契约下证内存/线程安全。本文相关工作写明：KernelArmor 在 740 实例上得证 11.4%、潜在缺陷 78.6%，比率高于本文 5.9%，因为计的是验证器模型里的 bug（过半是整数溢出），而本文 oracle 只在 1 GiB 预算内找溢出；回路内验证约每条轨迹 1.5 小时换「每个接受核都有证明」。两篇互补：一篇量「录取核有多常跑着就不安全」，一篇做「可证明的安全门」。</li>
+      <li><a href="../TensorRace_论文分析.html">TensorRace</a>：在 TVM TIR 上证明 DRF，含 TMA/mbarrier。本文 oracle 明确不覆盖 global/tensor 竞态与 Blackwell 异步序；TensorRace / <a href="../SentryWard_论文分析.html">SentryWard</a> 一类静态验证可补这块盲区。TensorRace 不管越界与未初始化读。</li>
+      <li><a href="../TensorLean_论文分析.html">TensorLean</a>：在编译后 PTX 上做形式化验证。与本文动态实证路线不同；适合对已锁定实现做更强保证。</li>
+      <li><a href="KernelTolerance_论文分析.html">KernelTolerance</a>：容差通过 ≠ 模型行为不变。本文从另一侧补洞：输出/容差都过了，仍可能越界或竞争，且近一半违规核在违规点上输出仍对。</li>
+      <li>同目录 CompoundingKernel、KernelOPT、CudaForge 类「测通过就录取」的 agent 流水线：本文直接建议每轮在合法输入空间上跑 sanitizer，并把超时当 unknown 而不是 clean。</li>
+    </ul>
+    <div class="callout teal">论文六条建议可压缩成：多测形状替代不了 sanitizer；sanitizer 输入要超出测试集；任务定义写清合法输入；回路每轮检查且超时≠通过；噪声告警会白烧速度；安全语言要给模型找得到的快路径。</div>
+  </section>
+
+  <section class="card" id="deploy">
+    <h2>9. 落地可行性</h2>
+    <p>若你已有 agent 搜核流水线、录取标准仍是「编译过 + 几个形状上数值对齐」，这篇是目前最清楚的证据：约十七分之一录取核带着确认的内存/线程洞，其中一半测集上看不见，近一半输出也对。最低成本动作不是换模型或改「请安全一点」的提示——提示因子无显著效应——而是：① 任务 schema 写清尺寸/布局/调用契约；② 录取前在已发布 workload 之外再跑 memcheck/initcheck/racecheck；③ 优化回路把失败当修复信号，但把超时当未知。</p>
+    <ul>
+      <li><strong>接入成本。</strong>已发布 workload 检查让 GPT-6 Sol 最终速度约 −14%；auditor 忙时占比约 18%–29%。完整每轮 oracle 可到已发布检查的 4–5× GPU 时间。Racecheck 中位约 430 s/核，是主要瓶颈。</li>
+      <li><strong>风险：假阳与假阴。</strong>已发布检查多数告警未经确认（会逼回路白修，例如 initcheck 不跟踪 cuBLAS 写）；超时当 clean 会漏真实竞争。Oracle 加权精度约 96.5%（206 份编码报告），但仍有盲区：racecheck 只覆盖 shared；Blackwell 异步序不查；racecheck 在 shared 核上完成率约 63.8%/52.2%/47.5%（已发布/其他/触发）；同值写竞争可能漏；1 GiB 预算外的 32 位溢出测不到。</li>
+      <li><strong>与形式化门的分工。</strong>需要「证明」时接 KernelArmor / TensorRace；需要「大规模筛录取核、给 agent 可复现触发输入」时用本文这类动态 oracle。自审与单纯 LLM 判安全不可靠（clean 误报高）。Safe Rust 今天清零 sanitizer 报告，但约 20× 慢，还不适合当默认生成目标。</li>
+      <li><strong>可得性。</strong>正文以研究与建议为主，未给出可 <code>pip install</code> 的发行；可复现路径是 SOL-ExecBench + Compute Sanitizer + 自建合法输入生成。作者组与 KernelArmor 重叠，工程上可对齐同一验证栈。</li>
+    </ul>
+    <div class="callout">对仓库读者的建议：把它读成「录取闸门的安全审计报告 + 回路设计清单」，而不是新验证器。最该抄进流水线的是：合法输入 ≠ 测试输入；输出正确 ≠ 内存安全；检查超时 ≠ 通过。</div>
+  </section>
+
+  <section class="card" id="numbers">
+    <h2>10. 数字速查</h2>
+    <table>
+      <thead><tr><th>条目</th><th>数字</th><th>口径</th></tr></thead>
+      <tbody>
+        <tr><td>主基准</td><td>201 题；录取 2,876 / 提交 6,010</td><td>SOL-ExecBench a9fa0804；八模型</td></tr>
+        <tr><td>确认违规</td><td>170（5.9% [5.1, 6.8]）</td><td>内存 100、竞争 85；可重叠</td></tr>
+        <tr><td>位置</td><td>84 在已发布；86 仅在之外</td><td>仅范围内形状仍 93（3.2%）</td></tr>
+        <tr><td>输出掩盖</td><td>76/170 违规点仍正确</td><td>无 sanitizer；50 崩、43 错</td></tr>
+        <tr><td>速度</td><td>0.92× [0.75, 1.10]</td><td>相对同题 clean；无显著加速</td></tr>
+        <tr><td>提示因子</td><td>无显著效应；有利格 2.5%</td><td>模型差异 ≫ 提示；Sol≈21× Claude</td></tr>
+        <tr><td>Defined contract</td><td>之外违规 2.7%→1.1%</td><td>布局失败 55.1%→31.1%</td></tr>
+        <tr><td>回路（Sol）</td><td>17→6→3→2 / 157</td><td>无感知 / 已发布 / 对抗 / auditor</td></tr>
+        <tr><td>回路速度代价</td><td>Sol 0.863×（−14%）</td><td>Claude 0.975×；更强检查几乎不加价</td></tr>
+        <tr><td>生产框架赢家</td><td>2 / 12</td><td>候选整体 39/507（7.7%）</td></tr>
+        <tr><td>Oracle 精度</td><td>加权 96.5%</td><td>206 份；census 151 里 2 假阳</td></tr>
+        <tr><td>GPU 成本</td><td>整研究约 1 万 GPU-小时</td><td>流行度 oracle ≈780；提示 ≈620</td></tr>
+      </tbody>
+    </table>
+    <p>本笔记根据 <a href="https://arxiv.org/abs/2612.06798">arXiv:2612.06798v1</a> 原文整理，数字均来自论文，未另行复现实验。</p>
+  </section>
+
+  <footer>AI 编译器跟踪笔记 · Correct but Unsafe · 2026-12-08 · 原文：arXiv:2612.06798v1</footer>
+</div>
+</body>
+</html>

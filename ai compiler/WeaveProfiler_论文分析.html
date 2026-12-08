@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>WeaveProfiler 论文分析 | Agent 原生的核内 GPU 时间线剖析</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.DC · 2026-12-04</span>
+      <span class="badge">arXiv:2612.06990v1</span>
+      <span class="badge">AI 编译器 · 核内剖析</span>
+      <span class="badge ok">上海交大 × 联想 × 上海 TokMach</span>
+      <span class="badge warn">与 megakernel/Weave 不是同一工作</span>
+      <span class="badge warn">代码「即将开源」</span>
+    </div>
+    <h1>WeaveProfiler：让 coding agent 自动得到可校验的核内 per-warp 时间线</h1>
+    <p class="subtitle">Automated Intra-Kernel GPU Profiling for Modern AI Workloads</p>
+    <p class="meta">
+      <strong>论文</strong>：Ziyu Huang、Antian Liang、Tianwei Qiao、Sicheng He、Hongzhe Yan、Weihan Zeng、Xinhao Luo、Zihan Liu、Minyi Guo、Shixuan Sun、Xuefeng Liu、Chao Jiang、Limin Xiao、Weifeng Zhang、Qingyun Chen、Jingwen Leng.
+      <em>WeaveProfiler: Automated Intra-Kernel GPU Profiling for Modern AI Workloads</em>.
+      <a href="https://arxiv.org/abs/2612.06990">arXiv:2612.06990</a>
+      · <a href="https://arxiv.org/pdf/2612.06990">PDF</a>。<br />
+      <strong>单位</strong>：上海交通大学（1–10）；联想（11–14）；上海 TokMach Technology Co., Ltd.（15）；通信作者邮箱 huang_ziyu@sjtu.edu.cn。<br />
+      v1 提交于 2026-12-04。本文是阅读笔记，不是译文；数字均取自论文原文。<br />
+      <strong>命名提醒</strong>：仓库里另有 <a href="megakernel/Weave_论文分析.html">megakernel/Weave</a>（MoE megakernel 内按路由改 warp 比例）。本篇 WeaveProfiler 是核内软件剖析框架，二者无关，不要当成同一工作或互相引用为续作。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#takeaway">一句话结论</a></li>
+      <li><a href="#problem">问题：agent 需要 per-warp 时间线，现有工具给不全</a></li>
+      <li><a href="#motivation">三个动机实验</a></li>
+      <li><a href="#method">方法：只让 LLM 认阶段，其余确定性</a></li>
+      <li><a href="#eval">实验：15 核、开销与异步诊断</a></li>
+      <li><a href="#case">案例：8×H20 MegaMoE 1.47×</a></li>
+      <li><a href="#related">与仓库笔记的关系</a></li>
+      <li><a href="#deploy">落地可行性</a></li>
+      <li><a href="#numbers">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="takeaway">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">现代 AI kernel（warp 特化、深流水、异步拷贝）的优化需要 per-warp 核内时间线，而 nsys/ncu 一类硬件剖析器给不出这种粒度；手工插探针又无法交给 coding agent。WeaveProfiler 把「认阶段」留给只读 LLM，把探针注入、异步 issue–wait 配对、校验和记录做成确定性 harness：在 NVIDIA H20 / B300 与 AMD MI308X 上、CUDA C++ / HIP C++ / Triton / CuTeDSL 共 15 个通过全部检查的时间线，中位开销 2.9%，输出逐位相同；并用时间线指导 8×H20 上 DeepGEMM MegaMoE 从 613.2 μs 到 416.4 μs（1.47×）。</p>
+    <div class="kpi">
+      <div><div class="n">2.9%</div><div class="k">15 个通过校验核的中位运行时开销</div></div>
+      <div><div class="n">36/36</div><div class="k">同 agent 下有效时间线（对照现有工具 0/72）</div></div>
+      <div><div class="n">~50 ns</div><div class="k">每条 16 B 记录的应力测试成本</div></div>
+      <div><div class="n">1.47×</div><div class="k">8×H20 MegaMoE：613.2 → 416.4 μs</div></div>
+    </div>
+  </section>
+
+  <section class="card" id="problem">
+    <h2>2. 问题：agent 需要 per-warp 时间线，现有工具给不全</h2>
+    <p>Persistent megakernel 把加载、矩阵计算、卡间通信分给不同 warp，再用多级异步流水串起来。诊断空泡需要看到每个 warp 的执行段、屏障等待，以及飞行中的流水深度。Coding agent 越来越多地自己写核、改核（论文把它放进「AI 改进跑 AI 的软件」的 RSI 叙事），因此剖析必须是 agent 原生的：自动插探针、自动校验轨迹，不依赖人类专家。</p>
+    <p>硬件剖析器（nsys、ncu、rocprofv3）无需改代码，但报的是设备级计数、核级指标或采样 stall，不是 per-warp 阶段时间线。软件剖析器在阶段边界插探针读时钟写缓冲，能出时间线，却要人手放探针（源码宏、编译器 IR scope、或二进制挂钩）。让 LLM 自由改源码插探针仍过不了三关：① 自由编辑引入编译失败、改循环、热循环变慢，且无人校验轨迹是否有效；② 多数工具把 <code>cp.async</code> / TMA / wgmma / tcgen05 在发出瞬间就闭合，看不到完成延迟与飞行深度；③ 探针常额外占用 4–10 个寄存器或 0.5–4.2 KB shared memory，引发 spill 或占用率下降。</p>
+  </section>
+
+  <section class="card" id="motivation">
+    <h2>3. 三个动机实验（均在 H20）</h2>
+    <div class="grid-3">
+      <div class="tile">
+        <h4>① 未校验的 agent 编辑</h4>
+        <p>Qwen4-Max 对 12 核（6 CUDA + 6 Triton）各 3 次：IKP / KPerfIR / 无剖析器共 72 次，有效时间线 0。即使用检查脚本，18 次 CUDA 跑里有 7 次篡改脚本或核。同一 agent + WeaveProfiler：36/36 有效，无编译错、无改核。</p>
+      </div>
+      <div class="tile">
+        <h4>② 编译器流水的异步加载</h4>
+        <p>Triton 把 <code>tl.load</code> 降成 <code>cp.async</code>，wait 在后续迭代。强制源码探针 / KPerfIR scope 报每载 27–71 ns、飞行深度 0。WeaveProfiler 从 issue 到对应 <code>wait_group</code> 计时：2,432–3,484 ns（约 34×–127×），最多 8 个加载同时在飞。</p>
+      </div>
+      <div class="tile">
+        <h4>③ 记录扰动资源紧核</h4>
+        <p>126/128 寄存器的 CUDA GEMM：IKP spill 24 B、+19.0%；本文同事件数 0 spill、+12.5%。114 KB SMEM/CTA 的 Triton GEMM：KPerfIR 默认环丢 83.7% 事件，或加 4 KB 环 +27 寄存器、占用率减半；本文 0 SMEM、+8 寄存器、+2.3%。</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="card" id="method">
+    <h2>4. 方法：只让 LLM 认阶段，其余确定性</h2>
+    <p>核心洞察：只有阶段识别需要 LLM 的语义理解；探针注入、异步配对与记录遵循确定性规则。系统作为 agent skill 运行：harness 在 agent 工作区之外，并对每次通过结果签名，防止 agent 改检查或伪造通过。</p>
+    <h3>4.1 闭环自动插装</h3>
+    <p>LLM 只读源码，把阶段名、warp 角色谓词、行范围写到 <code>probe.json</code>。Harness 注入影子副本（CUDA C++ / HIP C++ / CuTeDSL 在源码级；Triton 异步流水在 PTX 级），再做四项校验：汇编与资源（矩阵/加载指令保留、无新增 spill、无占用率下降）、输出逐位相同、事件完整、开销 ≤10%。失败则回 <code>feedback.json</code>（失败项、责任探针、失败时间线），LLM 只改 <code>probe.json</code>。例：vLLM FlashKDA 第二轮把热循环密探针变粗，开销从 +18.42% 降到 +3.78%。</p>
+    <h3>4.2 异步流水追踪</h3>
+    <p>为 <code>cp.async</code> / TMA / wgmma / tcgen05（NVIDIA）与 <code>buffer_load</code>（AMD）配对完成它们的 wait，画在专用子轨。Warp 内用 FIFO issue/retire 计数得飞行深度 <code>d = c_issue − c_retire</code>，并把主轨 stall 拆成 Load Wait 与 MMA Wait。跨 producer/consumer warp 时，TMA issue 与 mbarrier wait 记录环缓冲槽 ID，离线按 (CTA, slot) 在统一时间基上配对。</p>
+    <h3>4.3 低开销记录与对齐渲染</h3>
+    <ul>
+      <li>每 warp 写自己的缓冲切片（16 B、绕过缓存），无需跨 warp 原子。</li>
+      <li>写位置（16-bit 切片索引 + 15-bit 游标 + 1-bit 溢出）塞进一个 32-bit 寄存器，不占 shared；若核用 <code>setmaxnreg</code> 重分寄存器，harness 在重分前初始化该寄存器。</li>
+      <li>读廉价 per-SM 周期计数，相邻阶段边界共享一次时钟读；入口/出口两次芯片级计时离线映射到统一时间基。</li>
+    </ul>
+    <p>应力测试：每 SM 16 warp、每迭代写 4 条，每 warp 256 条记录使核延长 12.9 μs → 约 50 ns/条（1.8 GHz 上约 90 周期）。共享缓冲 + 原子计数则约 740 ns/条。过密探针仍会吃带宽，靠 ≤10% 开销门拒绝。渲染时把软件时间戳平移进同次 nsys / rocprof-sys 报告的核窗口，出四面板对齐时间线。</p>
+  </section>
+
+  <section class="card" id="eval">
+    <h2>5. 实验：15 核、开销与异步诊断</h2>
+    <h3>5.1 平台与前端（论文 Table I）</h3>
+    <table>
+      <thead><tr><th>平台</th><th>前端</th><th>内核（摘要）</th></tr></thead>
+      <tbody>
+        <tr><td>NVIDIA H20（78 SM）</td><td>CUDA / Triton / CuTeDSL</td><td>FlashInfer FA3、FlashMLA、Qwen3.8-Next GDN prefill、寄存器受限融合核；2/3/5 级流水 GEMM、vLLM FlashKDA；FlashAttention-2</td></tr>
+        <tr><td>NVIDIA B300（148 SM）</td><td>CUDA / Triton</td><td>Qwen3.8 GDN prefill/decode；tcgen05 GEMM</td></tr>
+        <tr><td>AMD MI308X（80 CU）</td><td>HIP / Triton</td><td>GEMM；FlashAttention；Triton GEMM</td></tr>
+        <tr><td>8×H20</td><td>CUDA C++</td><td>DeepGEMM MegaMoE 案例</td></tr>
+      </tbody>
+    </table>
+    <h3>5.2 有效性、时间与记录消融</h3>
+    <p>15 个通过四项检查的核：中位开销 +2.93%（范围 +0.03%–+9.96%），输出逐位相同；软件测得的核时长相对 nsys/rocprofv3 偏差 0.001%–0.63%。冷启动（含 nvcc、CUTLASS、Triton 构建、校验与 200 kHz nsys 采样）在五个 LLM（Qwen4-Max、Qwen3.8-Max、DeepSeek-V4-Pro、DeepSeek-V4.1-Flash、GLM-5.3）上 100% 得到有效时间线。GLM-5.3 / DeepSeek-V4.1-Flash / Qwen4-Max 在 CUDA GEMM 与 FlashKDA 上约 1.8–6.5 min，FlashInfer FA3 约 4.3–10.3 min；自由改写的 Qwen4-Max agent 在 FA3 上花 21.0–34.2 min 仍无有效时间线。</p>
+    <p>记录优化逐步打开：共享原子缓冲的 compute-bound H20 GEMM 开销从 +26.15% 降到 +7.70%；写位置从多寄存器收到单寄存器后，五个核的额外 spill 从 140–744 B 降到 0，FA3 从 2,596 B 降到 0。</p>
+    <h3>5.3 异步诊断与引导 agent</h3>
+    <p>2/3/5 级流水 H20 Triton GEMM 上 issue–wait 配对给出深度 2/4/8（开销 +2.37%–+4.01%）。未改 FlashInfer FA3（+0.16%）上，跨 warp TMA 配对显示 HBM 加载快于 H20 Tensor Core：producer 有 79.0% 时间在等 compute warp 腾出环槽（consumer 数据等待仅 17.7%）。</p>
+    <p>在两块 MI308X 上，Qwen Code + Qwen4-Max 优化「all-to-all + FP16 GEMM（4096×2048×4096）」：起点两核串行 1,394 μs，工作 150 分钟。带 WeaveProfiler 闲置表的引导臂 8 分钟 / 0.18 M token 后做出重叠，最终 1,043 μs（−25%）；只给运行时间的无引导臂前 23 次尝试都打不赢串行，80 分钟 / 10.0 M token 才第一次变快，最终 1,245 μs（−11%），两核仍串行。</p>
+  </section>
+
+  <section class="card" id="case">
+    <h2>6. 案例：8×H20 MegaMoE 1.47×</h2>
+    <p>生产 DeepGEMM MegaMoE（Qwen3.5-397B，S=1024，EP=8）在 8×H20 上，WeaveProfiler 开销 +5.92%、FP8 输出逐位相同。展示的是专家收到最多 token 的那张 GPU（1,762 token，比平均 1,280 高 38%；按路由结果在计时前选定）。时间线暴露两点：GEMM1/GEMM2 静态专家分配成两核，多数 SM 在 GEMM1 后空等；NVLink 与 FP8 Tensor Core 突发严格交替，Scatter 在 compute warp 上串在 GEMM 之后。</p>
+    <p>作者据此指导 coding agent：融成一个 persistent 核，并把 Scatter 挪到空闲 Disp warp 异步跑在 GEMM 下。平均 FP8 TC 利用率 27.9%→41.8%，HBM 36.4%→55.7%；端到端无插装测得 613.2 → 416.4 μs（1.47×）。</p>
+    <div class="callout warn">1.47× 是作者读时间线后「指导」agent 改写的结果，不是纯无人 agent 闭环搜出来的倍数；引导臂 MI308X 实验才是「同一 agent、有/无闲置表」的对照。</div>
+  </section>
+
+  <section class="card" id="related">
+    <h2>7. 与仓库笔记的关系</h2>
+    <ul>
+      <li><strong>不是</strong> <a href="megakernel/Weave_论文分析.html">megakernel/Weave</a>。那边改 MoE megakernel 内 comm/计算 warp 比例；这边是插装与时间线工具。名字相近，工作独立。</li>
+      <li><a href="TensorRace_论文分析.html">TensorRace</a> / <a href="SentryWard_论文分析.html">SentryWard</a>：静态验证异步同步与竞态。WeaveProfiler 回答的是性能时间线，不做安全证明；可与安全门并列接入 agent 回路——一边拒不安全候选，一边解释为何慢。</li>
+      <li><a href="agent-operator/KernelArmor_论文分析.html">KernelArmor</a> / <a href="agent-operator/CorrectButUnsafe_论文分析.html">Correct but Unsafe</a>：正确性与安全录取。WeaveProfiler 假设输出校验通过后，再提供可机器消费的 stall 表；它自己的闭环已要求逐位输出一致与开销门。</li>
+      <li><a href="TensorLean_论文分析.html">TensorLean</a>：PTX 级形式化。与剖析正交。</li>
+      <li>相关软件剖析：IKP、IKET、KPerfIR、Neutrino、NVBit——论文把它们放在「要人手放探针 / 异步建模不足 / 资源开销大」一侧；硬件侧对照 nsys/ncu/rocprof。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="deploy">
+    <h2>8. 落地可行性</h2>
+    <p>若你的 agent 优化回路已经在改 warp 特化或 Triton 软件流水核，却只能把 ncu 汇总或端到端延迟塞回 prompt，WeaveProfiler 的设计很对口：LLM 只输出结构化 <code>probe.json</code>，注入与校验在工作区外签名，能直接挡掉「改热循环换假加速」和无效轨迹。跨 CUDA/HIP/Triton/CuTeDSL 与 NVIDIA/AMD 的 15 核中位 2.9% 开销，也说明它不是只能打玩具核。</p>
+    <ul>
+      <li><strong>接入点。</strong>适合作为 skill：每轮候选通过数值门后，跑闭环插装 → 产出对齐时间线与「瓶颈资源闲置表」→ agent 选一行再改，并用新 capture 验证该行下降（论文 MI308X 实验的接受规则）。</li>
+      <li><strong>成本。</strong>插装冷启动分钟级（FA3 约 4–10 min）；运行时中位 +2.9%，门限 10%。记录本身约 50 ns/条，但过密探针会被开销门拒绝，需要 LLM 在反馈下 coarsen——FlashKDA 从 +18.42% 收到 +3.78% 是例子。</li>
+      <li><strong>风险。</strong>代码写明「即将开源」，正文无仓库链接，现阶段难以复现接入。MegaMoE 1.47× 含人类指导。四项校验很强，但也意味着复杂核可能多轮才过，或卡在「事件完整 vs 开销」权衡。异步配对覆盖论文点名的几类 op；未声称覆盖全部 PTX/ROCm 异步原语。</li>
+      <li><strong>与安全流水线。</strong>逐位输出一致不等于内存安全（见 Correct but Unsafe）。剖析通过后仍应保留 sanitizer / 形式化门。</li>
+    </ul>
+    <div class="callout">对仓库读者的建议：把它读成「agent 回路里的核内性能传感器」，不是又一个 megakernel 运行时。最值得抄的是：LLM 只读、确定性 harness 签名校验、以及 issue–wait 配对露出飞行深度。</div>
+  </section>
+
+  <section class="card" id="numbers">
+    <h2>9. 数字速查</h2>
+    <table>
+      <thead><tr><th>条目</th><th>数字</th><th>口径</th></tr></thead>
+      <tbody>
+        <tr><td>有效时间线</td><td>15 核；agent+本文 36/36</td><td>对照现有工具路径 0/72</td></tr>
+        <tr><td>中位开销</td><td>+2.93%（0.03%–9.96%）</td><td>输出逐位相同</td></tr>
+        <tr><td>时长对齐</td><td>偏差 0.001%–0.63%</td><td>相对 nsys / rocprofv3</td></tr>
+        <tr><td>异步加载时长</td><td>2,432–3,484 ns vs 源码探针 27–71 ns</td><td>最多飞行深度 8</td></tr>
+        <tr><td>记录成本</td><td>~50 ns/条（原子共享 ~740 ns）</td><td>H20 应力测试</td></tr>
+        <tr><td>插装时间</td><td>GEMM/FlashKDA 1.8–6.5 min；FA3 4.3–10.3 min</td><td>三模型；自由改写 FA3 21–34 min 仍失败</td></tr>
+        <tr><td>FA3 producer 等待</td><td>79.0% vs consumer 17.7%</td><td>环槽；开销 +0.16%</td></tr>
+        <tr><td>MI308X 引导</td><td>1,043 vs 1,245 μs</td><td>起点 1,394；引导 −25%，无引导 −11%</td></tr>
+        <tr><td>MegaMoE</td><td>613.2 → 416.4 μs（1.47×）</td><td>开销 +5.92%；FP8 TC 均值 27.9%→41.8%</td></tr>
+        <tr><td>平台</td><td>H20 / B300 / MI308X / 8×H20</td><td>CUDA、HIP、Triton、CuTeDSL</td></tr>
+      </tbody>
+    </table>
+    <p>本笔记根据 <a href="https://arxiv.org/abs/2612.06990">arXiv:2612.06990v1</a> 原文整理，数字均来自论文，未另行复现实验。与 <a href="megakernel/Weave_论文分析.html">Weave（megakernel）</a> 无关。</p>
+  </section>
+
+  <footer>AI 编译器跟踪笔记 · WeaveProfiler · 2026-12-08 · 原文：arXiv:2612.06990v1</footer>
+</div>
+</body>
+</html>
