@@ -1,0 +1,470 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SubGPU Pipelining 论文分析 | 卡内空间流水</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.DC · 2026-11-11</span>
+      <span class="badge">arXiv:2611.14904v1</span>
+      <span class="badge">GPU 动态调度 · 卡内空间流水</span>
+      <span class="badge ok">NVIDIA</span>
+      <span class="badge warn">原文未标会议</span>
+      <span class="badge warn">硅片只测两级，通信是虚拟 kernel</span>
+    </div>
+    <h1>SubGPU Pipelining：连续子图各占一块 SM，微批逐级流过</h1>
+    <p class="subtitle">SubGPU Pipelining: Intra-GPU Fine-Grained Spatial Parallelism for LLM Inference</p>
+    <p class="meta">
+      <strong>作者：</strong>Muralidhar Andoorveedu、Marius Juston、Tingkai Liu、Sanjay Patel。单位均为 NVIDIA。邮箱前缀 <code>mandoorveedu</code>、<code>mjuston</code>、<code>tingkail</code>、<code>sanjpatel</code>。<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2611.14904" target="_blank" rel="noopener">arXiv:2611.14904</a>
+      · <a href="https://arxiv.org/pdf/2611.14904" target="_blank" rel="noopener">PDF</a>
+      · DOI <a href="https://doi.org/10.48550/arXiv.2611.14904" target="_blank" rel="noopener">10.48550/arXiv.2611.14904</a><br />
+      <strong>状态：</strong>v1，分类 cs.DC，arXiv 标注 2026-11-11，PDF 首页署 November 2026。正文、摘要和参考文献都没有写会议、录用或页码。许可是 arXiv 非独占分发许可，不是 CC BY。原文没有给出代码仓库或 artifact。<br />
+      本文是阅读笔记，不是译文。图是根据论文结构重画的示意，不是原文插图。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：带宽一阵一阵</a></li>
+      <li><a href="#s3">背景：流水可以落在卡内</a></li>
+      <li><a href="#s4">现有方案的缺口</a></li>
+      <li><a href="#s5">机制：四件事绑在一起搜</a></li>
+      <li><a href="#s6">实验怎么做的</a></li>
+      <li><a href="#s7">结果怎么读</a></li>
+      <li><a href="#s8">开销与局限</a></li>
+      <li><a href="#s9">落地可行性</a></li>
+      <li><a href="#s10">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">解码一步里有几十个很短的 kernel，访存型的先把 HBM 打满，算力型的又把带宽空出来。SubGPU 把重复计算图切成有序的连续段，每段绑到一块不相交的 SM 上当作空间流水级，微批按依赖流过这些级。切分点、每级 SM 数和微批大小必须一起搜，因为每一段的时长取决于当时还叠着谁。</p>
+    <div class="kpi">
+      <div><div class="n">2.2×</div><div class="k">仿真：每卡吞吐对齐时，每用户吞吐最高到 Temporal 的 2.2×（图 4，线性插值）</div></div>
+      <div><div class="n">1.9×</div><div class="k">仿真：每用户吞吐对齐时，每卡吞吐在延迟一端最高到 1.9×（§5.2.2）</div></div>
+      <div><div class="n">10.33%</div><div class="k">硅片：36 层迭代 14.970 ms → 13.424 ms（§5.3.3，global batch 2,048）</div></div>
+      <div><div class="n">71.8% → 83.6%</div><div class="k">平均 DRAM 读写占峰值的比例；活跃 SM 同时从 85.9% 降到 71.7%（图 7）</div></div>
+    </div>
+    <div class="callout warn">2.2× 和 1.9× 是分析仿真在帕累托前沿上插值出来的，论文写明这些曲线不是用来预测实测时间的（§5.2.1）。硅片只实现并详报了一种两级配置：全注意力 FMHA 占 68 个 SM，两层 macro 里其余算子占 80 个 SM；通信用虚拟 kernel，不是 32 张 B200 的真 NVLink。同一 batch 点上，仿真里最好的两级配置只把完工时间缩短 6.6%（§5.4）。三组数字不能互相代替。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：卡加得再多，卡内仍是一阵一阵</h2>
+    <p>论文把成本放在延迟敏感服务的解码段。一层里要跑几十个 GPU kernel：归一化、注意力、投影、路由、专家、残差。B200 上、小 batch 时，单个解码 kernel 的量级是微秒。启动开销、空转的 SM、没用上的 HBM 带宽因此都会进每步时间（§1）。</p>
+    <p>TP、DP、EP、CP、PP 把问题摊到多张卡上。作者认为下面三件事与卡数无关，加卡解决不了：</p>
+    <ul>
+      <li><strong>启动开销。</strong>小解码 batch 上，每个 kernel 的派发延迟占这一步的可观比例。正文没有给出这个比例的测量值。</li>
+      <li><strong>算力没用满。</strong>低 batch 的专家投影这类访存型算子，可以在占满全部 SM 之前就碰到 HBM 屋顶线。把 SM 都给它，卡仍然是空的。</li>
+      <li><strong>带宽需求是阵发的。</strong>整步可以是访存墙，中间夹着算力墙或延迟墙的 kernel 时，内存带宽仍会有一段空着。</li>
+    </ul>
+    <p>调度问题因此落在单卡内部、一次前向的算子序列上：哪些连续算子应该同时占住不同的 SM，微批要切多细，才能让互补的资源需求叠在一起，又不要把共享的 HBM、L2 和网络打穿。</p>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 背景：空间流水级是 SM 分区，不是新的核</h2>
+    <p>跨卡流水（GPipe 的微批、PipeDream 的异步日程、Megatron 的交错流水）把不同的层放到不同的 GPU。CTA-Pipelining 把依赖粒度降到 thread block，让相邻 kernel 的 CTA 在多卡上同时推进，对象仍是跨卡。这些工作不处理单卡 SM 没填满的问题（§2.1）。</p>
+    <p>卡内早就有人做流水。Kim 等用引用计数记分牌重叠连续 kernel 里互不依赖的部分。VersaPipe 把级显式映射到 SM，并在粗粒度和细粒度流水之间自动调。cuSync 保留独立 kernel，用 tile 级的生产者–消费者同步换掉整核屏障。Rammer 把算子降成细任务，再排一张静态的时空日程（§2.2）。SubGPU 把自己收成更窄的一条：延迟导向、只切连续段、段绑到不相交的 SM、再选微批大小。逻辑模型不绑定某一种派发机制（§2.2 末、§6）。</p>
+    <p>资源分区本身也更早。Adriaens 等在并发应用之间切 SM；Janzén 等用软件强制不相交的 SM 子集，再为每个分区建模型去排有优先约束的任务图；Zhao 等在搜索 SM 划分时计入带宽和 cache 干扰。CUDA Stream 可以同时提交 kernel，不保证它们真的同驻，也不给出显式 SM 分区。Green Context 把这件事收成一等接口：同一个 CUDA context 里，stream 绑到 SM 子集，上面启动的 kernel 就在这个子集上跑（§2.4）。</p>
+    <div class="callout navy">和仓库里几篇卡内调度对着看，决定的东西不一样。<a href="NanoFlow_论文分析.html">NanoFlow</a> 把服务 batch 切成 nano-batch，联合搜索大小、顺序和资源份额，用来叠计算、访存和网络。本篇正文用这一句概括它（§2.2）。<a href="DynaFlow_论文分析.html">DynaFlow</a> 用可编程前端把逻辑模型从物理日程上解开。<a href="Comet_论文分析.html">Comet</a> 和 <a href="../llm inference/TokenWeave_论文分析.html">TokenWeave</a> 处理的是计算与通信的重叠，粒度分别是融合核里的 tile 和波次。本篇的级是一块 SM 池，级上跑的仍是原来的 kernel。</div>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 现有方案的缺口</h2>
+    <div class="grid-3">
+      <div class="tile"><h4>整卡串行对不齐屋顶线</h4><p>Temporal 基线让每个 kernel 都能用满 SM，一次只跑一个。访存型 kernel 用不满这些 SM；算力型或延迟型 kernel 又让带宽闲着。缺口是「同时只暴露一种资源需求」（§1）。</p></div>
+      <div class="tile"><h4>切分、SM 和微批互相改时长</h4><p>孤立 kernel 的耗时加总不能给候选打分。切一刀、挪几个 SM、改微批，都会改重叠、共享资源争用、cache 状态和别人的完成时间（摘要、§3.2）。</p></div>
+      <div class="tile"><h4>分区原语还不等于流水</h4><p>Green Context、持久 kernel、CUDA event、CUDA Graph 都只提供一部分：分区、同驻、依赖信号、低开销重复提交。模型还要求同一级上的段串行，并且交接足够便宜（§2.4、§6.1）。</p></div>
+    </div>
+    <p>Megakernel 是另一条实现路线，不是本篇要补的调度变量。正文把 ThunderKittens 的整段前向、以及 MPK 的 SM 级任务图，写成互补：它们把算子序列收进一颗常驻核，在核内做软件流水。SubGPU 的定义是日程本身。§6.1 把「每级一个常驻 worker、用队列喂微批」写成可选实现，用来减启动、多留一点片上状态，需要单独工程和评测。硅片原型走的是零修改 kernel 加 Green Context（贡献列表、§5.3、§8）。</p>
+    <p>空间数据流芯片是第三条线。Kitsune 给 GPU 加架构原语，让同驻的空间流水在片上跑；SambaNova 的 RDU 把计算、本地存储和搬运铺到可重构阵列上，SN40 上的 BatchStreaming 用来做解码（§2.3）。仓库里的 <a href="../arch/dataflow/Kitsune_论文分析.html">Kitsune 笔记</a> 分析的是那组原语。本篇不改 SM 的微结构，分区用现成的 Green Context。</p>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 机制：切分点、SM 数、微批是一次搜索</h2>
+    <p>重复区域是一张算子 DAG，例如一层 Transformer。区域之间的依赖留到把多个区域拼成完整前向的时候再接。一次合法切分把这张图切成 K 个非空、有序、依赖连续的段：每个前缀都对前驱封闭，所以每一刀都尊重依赖（§3.1）。</p>
+
+    <h3>5.1 配置是一个五元组</h3>
+    <p>物理级有 D 个。段数要么等于级数（K = D），要么多一段（K = D + 1）。多出来的情况是周期边界：这一区域的最后一段和下一区域的第一段可以共用同一级。论文用 w ∈ {0, 1} 表示是否复用边界，并写 K = D + w。PDF 在这句话里排成了 <code>K = D + w/</code>，前后文和式 (3) 都是 w 取 0 或 1、K 取 D 或 D+1，这里按后者读。</p>
+    <p>式 (1) 的绑定很窄：w = 0 时一段一级；w = 1 时只有最后一段回到第 1 级，中间段仍是一一对应。配置写成</p>
+    <p><code>θ = (D, w, c, p, b)</code></p>
+    <p>c 是切分，p 是各级 SM 数，b 是微批大小（式 2）。约束是：各级 SM 两两不相交，每级至少 p<sub>min</sub> 个，总和等于这张卡的 N<sub>SM</sub>；b 必须整除每卡 batch B，微批数 m = B / b（式 3）。D 从 2 到 |V| − w。p<sub>min</sub> 的具体个数正文没有给。报告的搜索另加了自己的限制：每级是正偶数个 SM，并且用满整卡（§4.2）。B200 在图 3 和硅片实验里都是 N<sub>SM</sub> = 148。</p>
+    <div class="fig">
+      <svg viewBox="0 0 760 196" role="img" aria-label="一一对应与首尾共用一级">
+        <text x="20" y="22" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">w = 0：四段对四级</text>
+        <rect x="20" y="36" width="78" height="36" rx="4" fill="#ffedd5" stroke="#c2410c"/>
+        <rect x="106" y="36" width="78" height="36" rx="4" fill="#f0fdfa" stroke="#0f766e"/>
+        <rect x="192" y="36" width="78" height="36" rx="4" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <rect x="278" y="36" width="78" height="36" rx="4" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="59" y="58" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12">段 1</text>
+        <text x="145" y="58" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12">段 2</text>
+        <text x="231" y="58" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12">段 3</text>
+        <text x="317" y="58" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12">段 4</text>
+        <text x="59" y="90" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11" fill="#57534e">级 1</text>
+        <text x="145" y="90" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11" fill="#57534e">级 2</text>
+        <text x="231" y="90" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11" fill="#57534e">级 3</text>
+        <text x="317" y="90" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11" fill="#57534e">级 4</text>
+        <text x="420" y="22" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">w = 1：最后一段回到级 1</text>
+        <rect x="420" y="36" width="70" height="36" rx="4" fill="#ffedd5" stroke="#c2410c"/>
+        <rect x="498" y="36" width="70" height="36" rx="4" fill="#f0fdfa" stroke="#0f766e"/>
+        <rect x="576" y="36" width="70" height="36" rx="4" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <rect x="654" y="36" width="82" height="36" rx="4" fill="#ffedd5" stroke="#c2410c"/>
+        <text x="455" y="58" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12">段 1</text>
+        <text x="533" y="58" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12">段 2</text>
+        <text x="611" y="58" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12">段 3</text>
+        <text x="695" y="58" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12">段 4</text>
+        <path d="M695 76 C695 112, 455 112, 455 76" fill="none" stroke="#c2410c" stroke-width="1.4"/>
+        <text x="575" y="128" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11" fill="#9a3412">段 4 与段 1 共用级 1，这一级上的工作串行</text>
+        <text x="20" y="162" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">微批还要等数据前驱。同一物理级上，按全局拓扑序排在前面的任务没做完，下一段不能开始（式 4）。</text>
+        <text x="20" y="182" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">形式模型把依赖信号和段间交接的延迟当成 0。交接若不便宜，式 4 的最长路会偏短。</text>
+      </svg>
+      <p class="figcap">绑定只有这两种。图是按式 (1) 重画的结构，不是原文插图。矩形宽度不代表 SM 数，也不代表时间。</p>
+    </div>
+
+    <h3>5.2 日程是增广任务图上的最长路</h3>
+    <p>一个任务是「某个区域实例、某个微批、某一段」。区域实例在 Transformer 里通常就是一层。任务有两类前驱：数据前驱（包括跨层），以及同一物理级上、按固定全局派发序排在它前面的那一个任务。级边把同一分区上的工作串起来，w = 1 时也包括共用第 1 级的那两段。两类边都朝前，增广图无环（§3.2）。</p>
+    <p>开始时间取两类前驱完成时间的最大值，完成时间再加这一段的有效时长 τ。空的最大值当 0。前向完工时间 T(θ) 是最后一个任务的完成时间（式 4、式 5）。τ 固定时，这就是事件图上的最长路。优化目标是在合法配置里把 T 降到最小（式 6）。论文报告的结果在每个配置内部用静态选择；运行中改切分或改 SM 留在 §6.2，没有放进实验。</p>
+    <p>τ 不能事先查表。事件驱动仿真把每个段再展开成里面的 kernel。一级只执行队头，不能越过被挡住的工作。依赖放开或活跃计数归零时，重算活跃集合的完成时间，再推进到下一事件。这样填流水、稳态、排空、跨层重复和队头阻塞都在，不假设各级等长（§4.1）。</p>
+    <div class="grid-2">
+      <div class="tile"><h4>计算按 SM 比例线性缩放</h4><p>式 (8)：该 kernel 的计算速率等于（本级 SM / 全卡 SM）乘以它在满卡上的模型速率。访存并发随 SM 增加，但被每 SM 的标定值、硬件上限和剩余需求卡住。</p></div>
+      <div class="tile"><h4>共享资源和 cache 是状态</h4><p>L2 命中与 HBM 流量一起占 L2 带宽。未命中侧的总并发选一条非线性的 HBM 响应。并发任务共享网络。计算和搬运可以同时走，任务要等模型里的工作都做完。</p></div>
+    </div>
+    <p>Cache 模型跟踪权重和激活对象的容量受限驻留，未命中记到 HBM。每次仿真开始时驻留表是空的，按确定的准入和驱逐策略演化。激活写可以给后面的读做种子，也可以把别人挤出去。KV cache 当成流式流量，不进入驻留表。权重复用因此是日程跑出来的结果，论文没有把它写成 SubGPU 自带的收益。集合通信是显式任务，带建立延迟和与载荷相关的链路工作；计算 kernel 配了基础启动开销。同一次扫描里，Temporal 和 SubGPU 用同一套共享与 cache 策略（§4.1）。</p>
+
+    <h3>5.3 搜索空间先说明为什么不能穷举</h3>
+    <p>外层并行配置 q 决定卡数和 TP、DP、EP、CP、PP，从而决定每卡的算子图、局部形状和集合通信任务。一个搜索点是 (q, B, b, D, π)，π 是固定的共享与 cache 策略。式 (7) 把每个点上的合法 SM 分配数，乘上一一对应与边界复用两类切分的个数，再对所有点求和。</p>
+    <p>一个示意格点就够大：20 个算子的链、五级，切分加绑定有 15,504 种。在「用满预算、SM 量子为 2」的政策下，把 148 个 SM 分给五个非空有序级，有 1,088,430 种分配。这一格在计入 X 里其他点之前大约是 1.7×10<sup>10</sup> 种组合（§3.3）。穷举随外层网格变大很快不现实。更实质的原因是候选不能靠孤立 kernel 成本相加来打分。</p>
+
+    <h3>5.4 实际搜索是提案加打磨，不是最优性证明</h3>
+    <p>搜索离线跑。推理引擎选用算好的配置（§4.2）。对每个可行的工作负载和部署：</p>
+    <ol>
+      <li>实例化本地图。用每个 kernel 的计算、访存、cache、通信特征做动态规划，找一个锚定的、尊重依赖的连续划分，使同一段里的 kernel 彼此差异小。目的是让重叠起来的段使用不同资源。这个目标用来提出切分，不预测执行时间。</li>
+      <li>再评估合法的循环旋转。有改进的旋转可以变成式 (1) 的边界复用。</li>
+      <li>用均匀分配和按服务量比例的分配做种子。便宜的、带依赖的完工时间估计先引导成对的 SM 转移；事件仿真再打磨原始分配和估计器改过的分配，最后再打磨当前最好的那一个。仿真结果会记忆化。</li>
+      <li>默认情况下，估计器引导的转移一直做到没有改进（L<sub>est</sub> = ∞）。每次仿真打磨的趟数有上界。转移量子 g = 2 个 SM（算法 1、算法 2）。</li>
+      <li>微批个数会试到少于、接近和多于物理级数。Temporal 使用一个等于整批的微批。这些是搜索选择，不是模型的定义。扫完做帕累托过滤。</li>
+    </ol>
+    <p>硬件输入包括分数据类型的计算吞吐、HBM 与 L2 的容量和带宽、每 SM 的发射带宽、通信延迟和带宽，以及一条经验的「HBM 带宽对并发」曲线。每个 kernel 有标定的在途字节数。集合通信的日程先按延迟/带宽成本选定，再施加全局链路争用（§4.3）。</p>
+    <div class="callout teal">算法 1、2 保证的是：在有限网格上，分配搜索停在「没有可行的一步转移能改进目标」或达到趟数上限。小图可以穷举，用来诊断切分和分配启发式。论文把报告的点写成这条网格上找到的最好配置，并写明不是全局最优的证明（§4.3）。</div>
+    <p>图 3 画了一种五级的合法分配，用来说明段可以不一样长：Norm+QKV 22、Attention 28、Output/Residual 20、Router/Dispatch 16、Expert/Combine 62，总和 148。图注写这是一种可行配置，不是规定的切分。框宽按 SM 数画。图 2 的时间条是手选的相对长度，用来露出不等长和气泡，图注写明不是仿真输出，两张面板也不能比绝对完工时间。硅片用的 68/80 不在这两张图里。</p>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 实验怎么做的</h2>
+    <p>两边用同一个工作负载：GPT-OSS 120B 的解码（模型卡 arXiv:2508.10925，本篇不另测模型质量）。输入序列长度 32,768，KV 历史 32,768。部署设定是 32 张 B200：注意力 TP8/DP4，MoE 为 EP32（§5.1）。层在滑动窗口注意力和全注意力之间交替。滑动窗口明显短于全注意力，把两种注意力放进同一级，相邻层上这一级会失衡。所以设计按两层 macro 来做，而不是按单层（§5.1）。</p>
+    <div class="grid-2">
+      <div class="tile"><h4>仿真扫前沿</h4><p>§4 的共享资源仿真估计一次完整前向的完工时间。一个前沿点可以有自己的切分、batch、微批、级数和 SM 分配。每用户吞吐被当作延迟的倒数度量。曲线在声明的模型假设下看空间执行的空间，不预测实测（§5.2.1）。</p></div>
+      <div class="tile"><h4>硅片只详报一个点</h4><p>一张 B200 模拟上述 32 卡部署里一个 rank 的工作量。Global decode batch 取 2,048。Kernel 用 TensorRT-LLM 1.3.0rc22.post1，不改 kernel。通信换成虚拟 kernel（§5.3.1）。</p></div>
+    </div>
+    <p>虚拟通信覆盖注意力的 all-reduce，以及 MoE 的 dispatch 和 combine 端点。每条通信的时间下限是 3 μs 加上载荷字节除以 900 GB/s。900 GB/s 被写成单向 B200 NVLink 带宽（§5.3.1）。这是 α 加字节/带宽 的下限，不是在 32 卡上测到的通信时间，正文也没有写虚拟 kernel 是否还会更长。</p>
+    <p>作者在硬件上实现了所提出的几种流水，每一级、每一块 SM 都用 Green Context。实测 kernel 时长和仿真用的 SOL 估计不一致，级的相对长短会变，所以每种设计的 SM 数在硅上重调，目标是平衡各级、把测到的迭代延迟降下来，不直接搬仿真的分配。正文没有解释 SOL 这个缩写。调完之后，延迟最低的是名为 Macro 的两级设计，后面的硅片小节只展开这一组。其他设计的延迟没有列表（§5.3.2）。</p>
+    <div class="fig">
+      <svg viewBox="0 0 760 248" role="img" aria-label="实测的两级 SM 划分和微批流向">
+        <text x="16" y="22" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">Temporal：同一层序列，一个 batch，148 个 SM 按时间串行</text>
+        <rect x="16" y="34" width="728" height="28" rx="4" fill="#f5f0e6" stroke="#a8a29e"/>
+        <text x="380" y="53" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12">滑动窗口注意力 · 全注意力 · 其余算子 · 下一层…… 全部可使用 148 SM</text>
+        <text x="16" y="88" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">SubGPU Macro：两级，两个等大微批。条宽按 68 : 80 画 SM 数，不表示时间</text>
+        <rect x="16" y="100" width="334" height="52" rx="4" fill="#ffedd5" stroke="#c2410c"/>
+        <text x="183" y="122" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">68 SM · 只跑全注意力 FMHA</text>
+        <text x="183" y="140" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11" fill="#57534e">一个 Green Context，两条 CUDA stream</text>
+        <rect x="358" y="100" width="386" height="52" rx="4" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="551" y="122" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">80 SM · 两层 macro 的其余算子</text>
+        <text x="551" y="140" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11" fill="#57534e">含滑动窗口注意力，以及后面层的 kernel</text>
+        <text x="16" y="176" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">依赖用 CUDA event 和 CUDA Graph 维持。图 6 是迭代中部一段 1.8 ms 的插桩回放，用来看时间线；端到端时间以无插桩的 CUDA event 为准。</text>
+        <text x="16" y="198" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">68 + 80 = 148。这是硅上调出来的划分。图 3 的 22 / 28 / 20 / 16 / 62 是另一张示意，没有在 B200 上按这个比例测量。</text>
+        <text x="16" y="228" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">两层 macro 的原因：滑动窗口远短于全注意力。两种注意力若共用一级，相邻层的这一级会失衡（§5.1）。</text>
+      </svg>
+      <p class="figcap">硅片详报的结构，依据 §5.3.2 和图 6 的文字。时间方向上的先后没有按 Nsight 轨迹重描，因为正文没有给出各 kernel 的墙钟宽度。</p>
+    </div>
+    <p>对照的 Temporal 基线跑同一层序列，一个 batch，148 个 SM。SubGPU 每个 Green Context 拥有两条 stream，两个等大微批从中流过。正文没有写出每个微批的 token 数。也没有写明仿真 §5.4 里的 batch 2,048 是全局 batch 还是模型中的每卡 batch B；硬件写明 2,048 是 global decode batch，单卡模拟的是一个 rank。本地 rank 上的 token 数没有单独给出。两处「2,048」不要默认成切分之后的同一个批量。</p>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 结果怎么读</h2>
+    <h3>7.1 仿真前沿给出区间，不给出一个运行点的绝对吞吐</h3>
+    <p>图 4 比较两边各自保留下来的最好前沿，点与点之间线性插值。每卡吞吐对齐时，SubGPU 的每用户吞吐最高到 Temporal 的 2.2×。增益在吞吐那一端最大：高于 5,000 tokens/s/GPU 时是 1.8–2.2×，3,000 到 5,000 tokens/s/GPU 之间是 1.3–1.8×。每用户吞吐对齐时，100 到 600 tokens/s/user 之间每卡吞吐高 1.1–1.4×，靠近延迟那一端最高到 1.9×（§5.2.2）。</p>
+    <p>两端会靠近。Batch 很小时，独立微批不够把级填上。另一端算子更偏算力墙，Temporal 的满卡 SM 已经被用得较好，空间共调度剩下的位置变少。论文把增益归到中间区间上联合选出来的那组配置，不归到「某一种切分永远更快」。</p>
+    <p>图 5 按级数把 SubGPU 候选分开。更多的级可以把资源切得更贴每个段，也多一条并发；同时 SM 被分得更碎，而且需要足够的微批把每一级喂饱。因为首尾可以共用一级，D 级配置里的段数是 D 或 D+1。级数因此和切分、边界复用、微批、每级分配绑在一起。正文没有读出哪个级数在前沿上占优，也没有给出图 5 上的坐标数字。</p>
+
+    <h3>7.2 硅片上墙钟下降，单类 kernel 的驻留时间上升</h3>
+    <p>20 次预热之后，三轮、每轮 100 次无插桩的 CUDA Graph 回放，给出 36 层平均完工时间：Temporal 14.970 ms，SubGPU 13.424 ms，缩短 10.33%（§5.3.3）。这两句没有给标准差。对应的 Nsight 采集是另一套：200 kHz，四次稳态回放。平均 DRAM 读加写从峰值的 71.8% 升到 83.6%。148 个 SM 里处于活跃的比例从 85.9% 降到 71.7%。均值来自未分箱的 200 kHz 样本；图 7 的全迭代面板按 100 μs 分箱，放大面板按 40 μs 分箱。</p>
+    <table>
+      <thead>
+        <tr><th>算子类别</th><th>Temporal 驻留 (ms)</th><th>SubGPU 驻留 (ms)</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Norm + QKV</td><td>0.556 ± 0.001</td><td>1.358 ± 0.002</td></tr>
+        <tr><td>Full attention</td><td>10.957 ± 0.008</td><td>15.345 ± 0.020</td></tr>
+        <tr><td>Sliding attention</td><td>0.190 ± 0.001</td><td>0.426 ± 0.002</td></tr>
+        <tr><td>Router / Dispatch</td><td>1.406 ± 0.000</td><td>3.473 ± 0.010</td></tr>
+        <tr><td>Expert MLP</td><td>0.981 ± 0.003</td><td>3.059 ± 0.012</td></tr>
+        <tr><td>Output / Combine</td><td>0.930 ± 0.005</td><td>2.789 ± 0.017</td></tr>
+      </tbody>
+    </table>
+    <p>表是图 7 里的总 kernel 驻留时间，均值 ± 标准差，标准差跨四次回放。Router/Dispatch 的 Temporal 一栏印成 ±0.000，这是显示精度。六类在 SubGPU 列都长于 Temporal 列。论文的读法是：每个 kernel 分到的 SM 更少，所以自己占级的时间变长；重叠把内存系统利用率拉高，并把端到端时间缩短（§5.3.3）。驻留时间不是该类的墙钟，也不能和 13.424 ms 相加后当成论文给出的指标。两套测量本身就不是同一次回放：迭代均值来自三轮无插桩 Graph，驻留来自四次 Nsight。</p>
+    <p>笔记把六类均值相加，只为核对「驻留合计是否盖过墙钟」，不是论文的结果。Temporal 六类之和是 15.020 ms，比 14.970 ms 高 0.050 ms，方向上接近一次串行迭代，0.050 ms 落在两套测量之间，不能解释成某一类被漏计。SubGPU 六类之和是 26.450 ms，高于 13.424 ms 的墙钟。多出来的驻留与两级同时占用一致。不要把 26.450 / 13.424 写成论文的加速比。论文给出的硅片加速就是 10.33% 的迭代时间。</p>
+
+    <h3>7.3 仿真的 6.6% 和硅片的 10.33% 方向相同，配置不一定相同</h3>
+    <p>§5.4 说两边在 batch 2,048 上都看到 SubGPU 比 Temporal 短，幅度不同。仿真里最好的两级配置把完工时间缩短 6.6%，这句话指向 §5.2；§5.2 的正文没有写出 6.6%，也没有给出该配置的切分和 SM 数。硅片的 68/80 是按实测延迟重调的，论文明确不复用仿真分配。所以 6.6% 和 10.33% 不宜读成同一组 θ 的「模型对实测」。</p>
+    <p>作者把一部分差距归到仿真对单 kernel 偏乐观：模型允许 kernel 跑到接近峰值 DRAM 带宽的 99%，真实执行的 kernel 效率更低，还有额外的端点开销。这些小成本在串行的 Temporal 上累加；在 SubGPU 里，不在关键路径上的成本可以和另一级重叠，被部分藏住。于是 Temporal 相对自己的模型掉得更多，测到的加速大于仿真。这是作者的归因，不是一次把 6.6% 与 10.33% 拆成「模型偏差」和「额外优化」的实验。论文把两套结果合在一起看成可行性证明，并写还有别的切分、分配和 kernel 可以继续优化（§5.4）。</p>
+    <div class="callout warn">读摘要时把「最高 2.2× / 1.9×」留在图 4 的插值比较里。硅片能核对的句子是：一种两级、两个等大微批、global batch 2,048、虚拟通信，36 层从 14.970 ms 到 13.424 ms，DRAM 读写占比从 71.8% 到 83.6%，活跃 SM 从 85.9% 到 71.7%。</div>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 开销与局限</h2>
+    <h3>模型里被设成零、硅片上又没单列的开销</h3>
+    <ul>
+      <li><strong>交接延迟。</strong>式 (4) 假设依赖信号和段间交接的延迟可忽略，边只表示先后。仿真对 kernel 使用配置好的基础启动开销，不细模启动和同步的动态过程（§3.2、§7）。硅片用 CUDA event 和 CUDA Graph，没有单独报告 event、Graph 捕获或 Green Context 的时间与显存。</li>
+      <li><strong>SM 变少以后的 kernel。</strong>图 7 的驻留时间全部变长。论文把原因写成每个 kernel 分到的 SM 更少（§5.3.3）。两个微批会不会使同一类 kernel 的驻留被计两次，正文没有拆开。活跃 SM 比例下降是同一组采集里的另一面：71.7% 对 85.9%。</li>
+      <li><strong>虚拟通信的地板。</strong>3 μs 加上字节除以 900 GB/s 是虚拟 kernel 的时间下限，不是 SubGPU 引入的额外开销，也不是真链路的测量。</li>
+      <li><strong>搜索成本。</strong>正文只说搜索贵到适合离线做。没有给出一次搜索的时间、仿真调用次数或内存。</li>
+    </ul>
+
+    <h3>什么时候这张日程没有位置</h3>
+    <p>§7 把适用条件写清楚了。需要足够的独立工作去填各级：batch 要能露出多个微批，算子的资源画像要互补，而且有些 Temporal 算子在用满 SM 之前就碰到带宽或并行度上限。Batch 小到填不满流水，或者大 kernel 已经把卡用满，机会就变小。这和 §5.2.2 两端前沿贴合是同一句话。</p>
+    <p>微批还会改权重复用。并发段的工作集若留不住 L2，重复的 HBM 流量可以抵消空间重叠。模型更大、权重和激活更大时，这件事更重。把数据预取进 L2 可能减轻，但预取本身要占 HBM、L2，有时还要占执行资源，因此会改每一段并发时的时长。Temporal 同样可以预取。预取的评估被写成超出本文范围、仍在进行（§6.3、§7）。没有数字。</p>
+
+    <h3>还没测的调度自由度</h3>
+    <ul>
+      <li><strong>动态改配置。</strong>§6.2 允许切分、级数、边界复用、SM 分配和微批随 KV 长度、层类型、专家负载或可用 batch 变化。切换点以及重建执行资源的成本取决于具体机制。仿真和原型在每个被评估的配置内部都是静态的。</li>
+      <li><strong>持久 kernel。</strong>可以减启动、让级内状态多留一会儿。论文把它排除在定义之外，硅片没有用这条实现（§6.1）。</li>
+      <li><strong>外层并行的再选择。</strong>SubGPU 跑在外层 TP/DP/EP/CP/PP 已经分到这张卡上的那份工作里面。理想的外层策略在加上 SubGPU 之后可能改变，正文没有搜这个外层（§6.4）。有 PP 时，SubGPU 是每个流水 rank 内部的日程。外层通信必须变成增广图里的任务或数据边。硅片用虚拟 kernel 代替了这条边。</li>
+      <li><strong>工作负载宽度。</strong>硅片是 GPT-OSS 120B 解码、一种两级设计、一张卡模拟一个 rank。稠密模型、别的 GPU、端到端服务、以及和穷举搜索对照，都写在未来工作里（§7）。图 5 的级数比较没有落到硬件。</li>
+    </ul>
+    <p>实现上还要处理切分粒度、依赖信号、缓冲、失败和配置切换。这些成本随机制变化，不属于逻辑定义，本文也没有测量（§7）。</p>
+  </section>
+
+  <section class="card" id="s9">
+    <h2>9. 落地可行性：GPU / AI 芯片软件栈能借什么</h2>
+    <h3>运行时要交出的是「队列绑到不相交的 SM」</h3>
+    <p>逻辑模型要四件事：执行容量可以受控地切开，不同级能异步推进，绑在同一级上的段必须串行，依赖信号要在。性能还要求交接足够便宜（§2.4、§6.1）。B200 原型用 Green Context 做第一件，用 event 和 CUDA Graph 做后面几件，kernel 保持 TensorRT-LLM 原样。CUDA Stream 单独不够：它可以并发提交，不保证同驻，也没有显式分区。</p>
+    <p>自研栈若只有进程级配额，或者改配额要重建 context，就做不成「一次迭代里两块 SM 同时跑两段」。可以先提供和 Green Context 同形的接口：创建时指定 SM 子集，子集上的队列互不抢 SM，依赖用现有的事件或图来串。本篇没有测切换分区要多久，也没有测分区占多少显存。<a href="Bullet_论文分析.html">Bullet</a> 笔记里 Green Context 的显存代价来自那篇论文引用的其他工作，不能挪到这里当测量值。</p>
+
+    <h3>搜索放在离线，验收不要看 SM 忙率</h3>
+    <p>四个旋钮是切分、段到级的绑定（含首尾是否共用）、每级 SM 数、微批大小。时长通过重叠、争用和 cache 耦合，所以打分必须跑带共享资源的日程，不能把单 kernel 的屋顶线相加。式 (7) 那个 10<sup>10</sup> 量级说明在线穷举不现实。论文的用法是离线搜、引擎查表（§4.2）。这和「每个解码步按 SLO 改一次 SM」不是同一频率。</p>
+    <p>仿真给出的 SM 数不能直接烧进引擎。SOL 估计和实测 kernel 的相对时长不同，硅上是按测到的迭代延迟重调的。68 和 80 是调完的结果。软件栈应把「分区比例」留成可测的参数，而不是把分析模型的分配当成常量。</p>
+    <p>验收线用迭代墙钟和 DRAM 读写占比。本篇里活跃 SM 从 85.9% 降到 71.7% 的同时，DRAM 从 71.8% 升到 83.6%，墙钟降 10.33%。只盯 SM 占用率会把这组结果读反。单类 kernel 变慢（图 7）同样是预期现象，只要驻留被另一级盖住。</p>
+
+    <h3>层类型不对称时，流水周期要放大</h3>
+    <p>GPT-OSS 的滑动窗口注意力远短于全注意力。按单层切，相邻层上同一级的负载会翻。作者因此用两层 macro：一级只放全注意力 FMHA，另一级放两层里其余的一切，包括滑动窗口注意力（§5.1、§5.3.2）。对芯片栈，值得留的是这条结构规则：重复区域的定义要让各级在周期上大致可重叠，而不是默认「一层一个 DAG」。别的模型若注意力形态更匀，周期可以回到一层；正文没有测那种模型。</p>
+
+    <h3>和已有调度笔记各管一层</h3>
+    <table>
+      <thead>
+        <tr><th>笔记</th><th>调度决定</th><th>和本篇叠在一起时</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><a href="NanoFlow_论文分析.html">NanoFlow</a></td>
+          <td>nano-batch 的大小、顺序和资源份额，叠计算、访存、网络。那篇笔记的主判断是大批次服务迭代的算力墙</td>
+          <td>同是卡内、同要联合搜索批和资源。本篇把资源收成不相交的 SM 级，段必须是依赖连续的切分，目标是解码前向的完工时间。本篇对象是短的、以访存为主的解码 kernel。两边的倍数不能对换</td>
+        </tr>
+        <tr>
+          <td><a href="DynaFlow_论文分析.html">DynaFlow</a></td>
+          <td>主机侧 Python 决定子图怎么拆微批、怎么重叠、何时换成融合核</td>
+          <td>可以放在外面，决定这一轮用哪份预计算的 SubGPU 配置。切分和 SM 数是配置的内容。两篇都没有测这种叠法，也都有主机侧或离线的准备成本</td>
+        </tr>
+        <tr>
+          <td><a href="Bullet_论文分析.html">Bullet</a></td>
+          <td>同一张卡上按 SLO 在 prefill 和 decode 之间动态切 SM</td>
+          <td>同样消费 SM 分区。Bullet 切的是两个阶段，要在服务过程中改；本篇切的是同一次解码前向里的空间流水级，报告的配置是静态的。分区接口可以共用，配额策略不能共用</td>
+        </tr>
+        <tr>
+          <td><a href="Comet_论文分析.html">Comet</a></td>
+          <td>MoE 层里共享张量的 tile 顺序；通信和计算各用一批 thread block</td>
+          <td>重叠发生在融合核内部。本篇保持独立 kernel。硅片上的 dispatch / combine 是虚拟 kernel，没有测 Comet 那种真链路重叠</td>
+        </tr>
+        <tr>
+          <td><a href="../llm inference/TokenWeave_论文分析.html">TokenWeave</a></td>
+          <td>低延迟张量并行里，按波次把 AllReduce 和计算重叠</td>
+          <td>本篇仿真把集合通信写成任务。硅片的 all-reduce 是虚拟的。10.33% 不能读成通信重叠的收益</td>
+        </tr>
+        <tr>
+          <td><a href="OverlapAdvisor_论文分析.html">OverlapAdvisor</a></td>
+          <td>进程启动时，从已有的 MoE 重叠策略里选预测最快的一个</td>
+          <td>同是离线或启动时选定、运行中保持静态。决策变量是策略身份。本篇的变量是切分点、SM 向量和微批</td>
+        </tr>
+        <tr>
+          <td><a href="TISA_论文分析.html">TISA</a></td>
+          <td>tile 带着依赖类型，核内调度器在 tensor、vector、DMA 之间重排</td>
+          <td>粒度在功能单元和 tile。本篇的级是 SM 池，级内仍是原来的 kernel 启动。不在一个时间尺度上</td>
+        </tr>
+        <tr>
+          <td><a href="VDCores_论文分析.html">VDCores</a></td>
+          <td>把 TMA 和计算单元收成虚拟核，设备上按依赖和资源就绪发射 μop</td>
+          <td>设备端跨过 kernel 边界重排。本篇的并发边界是 SM 分区，分区之内不改 kernel 里的发射</td>
+        </tr>
+        <tr>
+          <td><a href="../arch/dataflow/Kitsune_论文分析.html">Kitsune</a></td>
+          <td>用架构原语让空间数据流流水在 GPU 上同驻</td>
+          <td>本篇 §2.3 引用它作为硬件路线。硅片结果不依赖新的 SM 原语，依赖 Green Context</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div class="callout teal">比较可行的落地顺序：在已有 Green Context 或等价 SM 掩码的 NVIDIA 栈上，先接两层 macro、两级、两个等大微批，SM 数按实测迭代延迟调。验收看 36 层墙钟和 DRAM 读写占比，并同时记录活跃 SM 是否下降。图 4 的 2.2× / 1.9× 是仿真插值的上界句，不能当硅片验收线。真多卡通信、动态重配、权重预取、持久 kernel，以及没有 SM 分区原语的芯片，都不在这篇的实测范围内。</div>
+    <h3>代码</h3>
+    <p>原文没有仓库、行数或许可证。原型写明零修改现有 CUDA kernel，软件版本是 TensorRT-LLM 1.3.0rc22.post1。本笔记没有对照实现。</p>
+  </section>
+
+  <section class="card" id="s10">
+    <h2>10. 数字速查</h2>
+    <table>
+      <thead>
+        <tr><th>项目</th><th>数字</th><th>对照与出处</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>仿真，每卡吞吐对齐</td><td>每用户吞吐最高 2.2×；高于 5,000 tokens/s/GPU 为 1.8–2.2×；3,000–5,000 为 1.3–1.8×</td><td>相对 Temporal，图 4，线性插值，§5.2.2。不是硅片</td></tr>
+        <tr><td>仿真，每用户吞吐对齐</td><td>每卡吞吐在 100–600 tokens/s/user 为 1.1–1.4×；延迟一端最高 1.9×</td><td>同上。两端前沿接近持平，正文没有给交叉点的 batch</td></tr>
+        <tr><td>仿真，batch 2,048 的两级</td><td>完工时间缩短 6.6%</td><td>§5.4，回指 §5.2。§5.2 正文没有这个数，也没有这组配置的 SM 分配</td></tr>
+        <tr><td>硅片迭代时间</td><td>14.970 ms → 13.424 ms，缩短 10.33%</td><td>36 层，§5.3.3。20 次预热后，三轮×100 次无插桩 CUDA Graph。未给标准差</td></tr>
+        <tr><td>DRAM 读写</td><td>峰值的 71.8% → 83.6%</td><td>四次稳态回放的未分箱 200 kHz 均值，图 7、§5.3.3</td></tr>
+        <tr><td>活跃 SM</td><td>85.9% → 71.7%</td><td>148 个 SM 中的活跃比例。与 DRAM 同一采集。下降和墙钟下降同时成立</td></tr>
+        <tr><td>硅片 SM 划分</td><td>全注意力 FMHA 68；其余 80</td><td>§5.3.2、图 6。两个等大微批，每级两条 stream。68+80=148</td></tr>
+        <tr><td>图 3 的示意划分</td><td>22 / 28 / 20 / 16 / 62</td><td>五级，总和 148。图注写明是可行配置，不是实测</td></tr>
+        <tr><td>图 6 的时间窗</td><td>1.8 ms</td><td>完整回放中部的一段插桩轨迹。不是 36 层迭代时间</td></tr>
+        <tr><td>驻留时间</td><td>见第 7 节的表</td><td>图 7，四次回放的均值 ± 标准差。SubGPU 列全部更长</td></tr>
+        <tr><td>笔记核算的驻留合计</td><td>Temporal 15.020 ms；SubGPU 26.450 ms</td><td>六类均值相加。论文没有这个和。对照墙钟 14.970 ms 与 13.424 ms，两套测量</td></tr>
+        <tr><td>搜索规模，一个格点</td><td>15,504 种切分绑定；1,088,430 种五级分配；约 1.7×10<sup>10</sup></td><td>§3.3。20 算子链、五级；148 SM、量子 2、用满预算。计入其他网格点之前</td></tr>
+        <tr><td>SM 转移量子</td><td>2</td><td>算法 1、§4.2。报告的搜索还要求每级正偶数并使用全部 SM</td></tr>
+        <tr><td>仿真对 DRAM 的假设</td><td>kernel 可接近峰值的 99%</td><td>§5.4，用来解释为何实测加速大于 6.6%。是作者的归因</td></tr>
+        <tr><td>虚拟通信</td><td>下限 3 μs + 字节 / 900 GB/s</td><td>§5.3.1。单向 B200 NVLink。是模型下限，不是实测链路，也没有写是否还有更长的项</td></tr>
+        <tr><td>工作负载</td><td>GPT-OSS 120B 解码；序列与 KV 历史各 32,768；32×B200 的设定为注意力 TP8/DP4、MoE EP32</td><td>§5.1。硅片是一张 B200 模拟一个 rank，global batch 2,048</td></tr>
+        <tr><td>软件</td><td>TensorRT-LLM 1.3.0rc22.post1；零修改 kernel</td><td>§5.3.1、§8。无公开仓库信息</td></tr>
+        <tr><td>B200 SM 数</td><td>148</td><td>图 3 图注 N<sub>SM</sub>=148；§5.3.2</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>
+    阅读笔记的数字依据 arXiv:2611.14904v1（cs.DC，2026-11-11；PDF 首页署 November 2026）。原文未声明会议或录用。图 7 的驻留时间以 PDF 文本层为准。笔记把六类均值相加得到 15.020 ms 与 26.450 ms，这两个和不是论文给出的指标。未发现随文代码。同目录：
+    <a href="DynaFlow_论文分析.html">DynaFlow</a> ·
+    <a href="NanoFlow_论文分析.html">NanoFlow</a> ·
+    <a href="Comet_论文分析.html">Comet</a> ·
+    <a href="Bullet_论文分析.html">Bullet</a> ·
+    <a href="OverlapAdvisor_论文分析.html">OverlapAdvisor</a> ·
+    <a href="TISA_论文分析.html">TISA</a> ·
+    <a href="VDCores_论文分析.html">VDCores</a> ·
+    <a href="../llm inference/TokenWeave_论文分析.html">TokenWeave</a> ·
+    <a href="../arch/dataflow/Kitsune_论文分析.html">Kitsune</a>
+  </footer>
+</div>
+</body>
+</html>
