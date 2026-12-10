@@ -1,0 +1,467 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SALT 论文分析 | 过载时对前缀缓存推理做会话准入</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.DC · 2026-12-07</span>
+      <span class="badge">arXiv:2612.11196</span>
+      <span class="badge">LLM 推理 · 会话准入</span>
+      <span class="badge ok">哈尔滨工业大学</span>
+      <span class="badge warn">网关层，不改 vLLM</span>
+    </div>
+    <h1>SALT：新会话当场准入或拒绝</h1>
+    <p class="subtitle">SALT: Fail-Fast Session Admission for Prefix-Cached LLM Serving under Overload</p>
+    <p class="meta">
+      <strong>作者：</strong>Jie Dai、Meng Hao、Weizhe Zhang、Jiaxi Li、Hongwei Yang、Hui He（哈尔滨工业大学），Desheng Wang（哈尔滨工业大学深圳）<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2612.11196" target="_blank" rel="noopener">arXiv:2612.11196</a>
+      · <a href="https://arxiv.org/pdf/2612.11196" target="_blank" rel="noopener">PDF</a>
+      · <a href="https://arxiv.org/html/2612.11196" target="_blank" rel="noopener">HTML</a><br />
+      分类 cs.DC，交叉 cs.LG、cs.PF。13 页，12 图，4 表。代码论文写明将发布于
+      <a href="https://github.com/Dreamer-HIT/SALT" target="_blank" rel="noopener">Dreamer-HIT/SALT</a>。
+      本文是阅读笔记，不是译文。图是根据论文结构重画的示意，不是原文插图。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：过载过后命中率仍是零</a></li>
+      <li><a href="#s3">停放把过载收成门口的队列</a></li>
+      <li><a href="#s4">排队模型里的余波</a></li>
+      <li><a href="#s5">生命表、高斯余量和空闲加权</a></li>
+      <li><a href="#s6">实验怎么做的</a></li>
+      <li><a href="#s7">结果怎么读</a></li>
+      <li><a href="#s8">接到未修改的 vLLM</a></li>
+      <li><a href="#s9">局限</a></li>
+      <li><a href="#s10">简评</a></li>
+      <li><a href="#s11">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">前缀缓存让多轮会话变便宜，也让正在跑的请求和这份缓存抢同一块 GPU 显存。一次十几分钟的过载就能把 vLLM 推进一个命中率为零的状态，负载回到平时能撑住的水平之后它还出不来。SALT 在网关对每个会话只决定一次：第一个请求要么马上进入，要么马上拒绝；已经进入的会话，后面的轮次不再拒绝。窗口按会话一辈子的平均 KV 占用来留，这个占用用生命表在线学，再加一块高斯余量。</p>
+    <div class="kpi">
+      <div><div class="n">0 / 22</div><div class="k">23 次过载运行里，SALT 崩溃次数 / vLLM 默认调度崩溃次数</div></div>
+      <div><div class="n">6.7×</div><div class="k">过载结束后，满足时延目标的轮次吞吐，相对默认调度</div></div>
+      <div><div class="n">+33%</div><div class="k">同一段 goodput，相对 Mooncake 式按请求拒绝</div></div>
+      <div><div class="n">2.5–3.4×</div><div class="k">Synth 上 3 秒内拿到首 token 的会话数，相对 CONCUR / Basin 的停放</div></div>
+    </div>
+    <div class="callout warn">6.7 倍的分母是已经崩溃、goodput 掉到零的默认调度。和同样能避免崩溃的办法比，Synth 上 SALT 与事先调好的会话窗口只差 +0.3%。2.5–3.4 倍比的是“首 token 在 3 秒内”的会话数：停放的中位等待是 3 分钟。停放最终会把 SALT 拒绝掉的会话也跑完，Synth 上过载后的 goodput 因此比 SALT 高 9%–16%。倍数要连同对照物一起读。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：一次过载把节点留在崩溃态</h2>
+    <p>超算中心已经在用 GPU 节点对外提供 LLM 推理。论文举的量级是：CSCS Alps 上的平台服务过超过 1000 名研究者的 1300 万次请求，ALCF 在 DGX A100 上用 vLLM，GWDG 的 Slurm 服务超过 10 万用户。这些请求是交互式的、一阵一阵的，集群本身却是按批作业建的。</p>
+    <p>多轮对话和 agent 每次都把已经长起来的上下文再送回来。公开的 GitHub Copilot agent 轨迹里，抽一天的样本，一个会话平均 27 次模型调用，结束时上下文 77K token。前缀缓存把这段上下文的 KV 留在显存里，下一轮就不用重算 prefill。vLLM 在请求结束后仍把块留在池里，池子不够时优先换出最早被释放的块。在跑的请求和这些缓存前缀共用一个池，大小记为 <em>M</em>。Llama-3.1-8B 在论文的 A800 上大约是 46.2 万 token（表中为 461,792）。</p>
+    <p>论文用 goodput 衡量引擎：同时满足首 token 时间（TTFT）不超过 3 秒、每个输出 token 不超过 100 ms 的轮次，每秒有多少。用户先碰到的是会话第一个请求的 TTFT，网关里排队的时间也算进去。</p>
+    <h3>崩溃比过载活得更久</h3>
+    <p>一次运行先过载 15 分钟，再把到达率降到“没有过载时引擎能稳住”的水平，继续 30 分钟。图 1 的描述是：默认调度在过载期间丢掉缓存命中，goodput 掉到零，阴影结束后仍然停在那里。Basin 式停放让过载之后才到的新会话为第一个 token 等上好几分钟。SALT 把准入的会话在大约一秒内启动。</p>
+    <p>崩溃的操作定义写在动机实验里：运行的最后 10 分钟，命中率低于 0.3，并且引擎队列里平均还有超过 5 个请求在等。合成 agent 负载 Synth 上，vLLM 在 10 次过载中崩溃 8 次。这 10 次由图 5a 里的八组 Synth 成对运行和两次预实验组成。3 次没有过载的对照一次都没有崩溃。崩溃态里命中率是 0，过载结束后 20–30 分钟 goodput 仍是 0。抢占很少，在跑请求占着 KV 池的 96%–98%，缓存没有地方可放。</p>
+    <p>加一层和 GPU 池一样大的主机内存 KV，也挡不住。第二层能留下被换出的前缀，却不限制正在跑的请求占多少显存。论文把这种状态叫亚稳态：触发去掉之后，维持机制仍把系统留在坏状态里。</p>
+    <div class="fig">
+      <svg viewBox="0 0 760 196" role="img" aria-label="两条正反馈把引擎留在低命中状态">
+        <rect x="16" y="16" width="168" height="64" rx="6" fill="#ffedd5" stroke="#c2410c"/>
+        <text x="100" y="42" text-anchor="middle" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="13" font-weight="700">过载进入</text>
+        <text x="100" y="62" text-anchor="middle" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="12" fill="#57534e">新会话、更长队列</text>
+        <rect x="248" y="16" width="200" height="64" rx="6" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="348" y="42" text-anchor="middle" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="13" font-weight="700">在跑请求占满池</text>
+        <text x="348" y="62" text-anchor="middle" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="12" fill="#57534e">前缀被换出</text>
+        <rect x="512" y="16" width="232" height="64" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="628" y="42" text-anchor="middle" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="13" font-weight="700">回访未命中</text>
+        <text x="628" y="62" text-anchor="middle" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="12" fill="#57534e">重算上下文，本轮更长</text>
+        <rect x="40" y="118" width="320" height="58" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="200" y="142" text-anchor="middle" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="13" font-weight="700">环 R1</text>
+        <text x="200" y="160" text-anchor="middle" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="12" fill="#57534e">更长的请求继续占着显存</text>
+        <rect x="400" y="118" width="320" height="58" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="560" y="142" text-anchor="middle" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="13" font-weight="700">环 R2</text>
+        <text x="560" y="160" text-anchor="middle" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="12" fill="#57534e">轮次间隔变长，更多前缀来不及复用</text>
+        <path d="M184 48 H248" stroke="#1c1917" stroke-width="1.5" marker-end="url(#arr1)"/>
+        <path d="M448 48 H512" stroke="#1c1917" stroke-width="1.5" marker-end="url(#arr1)"/>
+        <defs><marker id="arr1" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0 0 L6 3 L0 6 Z" fill="#1c1917"/></marker></defs>
+      </svg>
+      <p class="figcap">两条环共用“回访未命中”这一点。R1：在跑请求换出前缀，下一轮重算并跑得更久，于是有更多请求同时在跑。R2：排队把一个会话的相邻轮次拉开，复用发生前上下文已经被换掉。会话窗口卡在过载进入的地方：同时活跃的会话数。</p>
+    </div>
+    <p>同期工作在 prefill–decode 分离的 SGLang 上报告了类似的、由缓存驱动的崩溃。Alps 上一个推理模型的输入里，超过 90% 与近期请求重复，所以命中率一旦掉到零，prefill 的成本会整段回来。</p>
+    <h3>按请求拒绝打错了粒度</h3>
+    <p>队列上限，以及 Mooncake 在预测 TTFT 会错过目标时拒绝单个请求，作用在轮次上。一个会话的大多数轮次属于已经在服务的会话。若每一轮以相同概率被独立拒绝，落在后续轮次上的拒绝比例是 <em>1 − 1/E[K]</em>，Synth 上大约 88%。论文自己的运行里，77%–84% 的被拒绝轮次属于已经服务过的会话。每次这样的拒绝都浪费该会话已经缓存的上下文。</p>
+    <p>把同时活跃的会话数封顶，粒度是对的，也能阻止崩溃。接下来的差别是：进不来的会话在门口等，还是在第一个请求上就被拒绝。</p>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 停放把过载收成门口的队列</h2>
+    <p>CONCUR 把暂时不能准入的 agent 留在 pending。Basin 把新会话的第一次调用停在网关，只在持续过载、且队头已经等了 15 分钟时才丢掉。论文把两者都叫停放（parking）：会话在网关等一个槽空出来。CONCUR 面向离线批推理，在意的是整批做完的时间。Basin 与 SALT 同期，崩溃现象报告在分离式 SGLang 上。</p>
+    <div class="grid-2">
+      <div class="tile"><h4>过载被搬走，没有被去掉</h4><p>停着的会话不占 GPU 显存，但排在它后面的新会话都要等。过载的每一秒都在加长这队积压。Basin 式停放下，过载结束后到达的会话，首 token 要等上几分钟。</p></div>
+      <div class="tile"><h4>上限必须贴着负载</h4><p>CONCUR 发表的阈值放在这篇的负载上会损失 goodput。在一个负载上调好的阈值，上下文长度加倍之后会把缓存打抖动。SALT 想要一个不用按负载再调的窗口。</p></div>
+    </div>
+    <table>
+      <thead><tr><th>办法</th><th>多余负载去哪</th><th>要事先选定的东西</th><th>在 Synth 上的代价</th></tr></thead>
+      <tbody>
+        <tr><td>vLLM 默认；主机 KV 层；限制在跑请求数</td><td>引擎队列</td><td>层的大小；请求数上限</td><td>崩溃留着</td></tr>
+        <tr><td>队列帽；按预测 TTFT 拒绝（Mooncake）</td><td>被拒绝的轮次</td><td>帽；时延模型</td><td>拆开正在进行的会话</td></tr>
+        <tr><td>CONCUR</td><td>停在网关</td><td>KV 占用阈值</td><td>过载后的积压</td></tr>
+        <tr><td>Basin</td><td>停放；持续过载才丢弃</td><td>预测器；剖析出的容量</td><td>过载后的积压</td></tr>
+        <tr><td>停放，客户端等满 θ 就走</td><td>停放，超时后丢失</td><td>耐心 θ</td><td>θ 变大，积压又回来</td></tr>
+        <tr><td>SALT</td><td>第一个请求就被拒绝</td><td>一组一次定死的常数</td><td>拒绝的是新会话</td></tr>
+      </tbody>
+    </table>
+    <p>这张表对应论文表 1。代价一栏是他们在 Synth 上看到的现象。电话网的对照是：呼叫在建立时被拒绝，正在进行的通话不被拆掉。一个已经在门口等了几分钟的会话，时延目标反正也达不成；被当场拒绝的客户端可以立刻去另一个节点。</p>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 排队模型：余波停在已准入的会话上</h2>
+    <p>第 3 节把停放和 fail-fast 写成经典的延迟系统与损失系统。模型里没有缓存，缓存由第 4 节的窗口去保护。会话按泊松到达，过载段长度为 <em>T<sub>p</sub></em>、速率 <em>λ<sub>hi</sub></em>，之后速率 <em>λ<sub>lo</sub></em>。系统从空开始。一个被准入的会话占 <em>W</em> 个槽里的一个，直到最后一轮结束，寿命 <em>S</em> 独立同分布，均值 <em>1/μ</em>，平方变异系数 <em>c<sup>2</sup></em>。停放时，槽满则进 FIFO；fail-fast 时，到达即拒绝。两种规则都不拒绝已准入会话的任何一轮。被拒绝的会话不回来。寿命与准入决定无关；GPU 上引擎饱和时寿命会变长，所以 <em>μ</em> 读成该阶段实测的每槽释放率。网关看不见一个会话未来的寿命和占用。</p>
+    <div class="fig">
+      <svg viewBox="0 0 760 168" role="img" aria-label="同样的到达，停放积压，fail-fast 当场拒绝">
+        <text x="16" y="28" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="13" font-weight="700">停放</text>
+        <rect x="70" y="12" width="70" height="28" rx="4" fill="#f0fdfa" stroke="#0f766e"/><text x="105" y="31" text-anchor="middle" font-size="12" font-family="Segoe UI, sans-serif">槽 1</text>
+        <rect x="148" y="12" width="70" height="28" rx="4" fill="#f0fdfa" stroke="#0f766e"/><text x="183" y="31" text-anchor="middle" font-size="12" font-family="Segoe UI, sans-serif">槽 2</text>
+        <rect x="226" y="12" width="70" height="28" rx="4" fill="#f0fdfa" stroke="#0f766e"/><text x="261" y="31" text-anchor="middle" font-size="12" font-family="Segoe UI, sans-serif">槽 3</text>
+        <rect x="312" y="12" width="86" height="28" rx="4" fill="#f0f4f8" stroke="#1e3a5f"/><text x="355" y="31" text-anchor="middle" font-size="12" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif">排队</text>
+        <rect x="406" y="12" width="86" height="28" rx="4" fill="#f0f4f8" stroke="#1e3a5f"/><text x="449" y="31" text-anchor="middle" font-size="12" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif">再排队</text>
+        <text x="520" y="31" font-size="12" fill="#57534e" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif">过载后的会话排在积压后面</text>
+        <text x="16" y="92" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="13" font-weight="700">拒绝</text>
+        <rect x="70" y="76" width="70" height="28" rx="4" fill="#f0fdfa" stroke="#0f766e"/><text x="105" y="95" text-anchor="middle" font-size="12" font-family="Segoe UI, sans-serif">槽 1</text>
+        <rect x="148" y="76" width="70" height="28" rx="4" fill="#f0fdfa" stroke="#0f766e"/><text x="183" y="95" text-anchor="middle" font-size="12" font-family="Segoe UI, sans-serif">槽 2</text>
+        <rect x="226" y="76" width="70" height="28" rx="4" fill="#f0fdfa" stroke="#0f766e"/><text x="261" y="95" text-anchor="middle" font-size="12" font-family="Segoe UI, sans-serif">槽 3</text>
+        <rect x="312" y="76" width="70" height="28" rx="4" fill="#ffedd5" stroke="#c2410c"/><text x="347" y="95" text-anchor="middle" font-size="12" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif">拒绝</text>
+        <rect x="400" y="76" width="120" height="28" rx="4" fill="#f0fdfa" stroke="#0f766e"/><text x="460" y="95" text-anchor="middle" font-size="12" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif">稍后的会话马上开始</text>
+        <text x="70" y="140" font-size="12" fill="#57534e" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif">同一组到达、窗口都是 3。深色条表示过载结束后的到达。停放不占 GPU，但把等待转移给后来的会话。</text>
+      </svg>
+      <p class="figcap">示意图对应论文图 3 的结构：停放把多余会话留在网关，fail-fast 在到达时拒绝，过载结束后的会话不必排在积压后面。</p>
+    </div>
+
+    <h3>定理 3.1：余波跟过载长度的关系</h3>
+    <p>停放时，过载结束后再过 <em>τ</em> 秒，积压的期望至少是</p>
+    <p><em>E[Q(T<sub>p</sub>+τ)] ≥ (λ<sub>hi</sub> − Wμ) T<sub>p</sub> − (Wμ − λ<sub>lo</sub>) τ − W(1+c<sup>2</sup>)</em>。</p>
+    <p>积压的期望至少随过载长度线性增长，并且在过载结束后仍保持为正的时间，至少是 <em>[(λ<sub>hi</sub>−Wμ)T<sub>p</sub> − W(1+c<sup>2</sup>)] / (Wμ−λ<sub>lo</sub>)</em> 秒。空闲只会推迟离开，证明用 Lorden 界控制到时刻 <em>t</em> 为止能离开多少会话。</p>
+    <p>fail-fast 时没有会话在网关等待。过载结束后 <em>τ</em> 秒到达的会话被拒绝的概率，不超过 <em>Pr(N<sub>old</sub>(τ) + Π(τ) ≥ W)</em>。<em>N<sub>old</sub></em> 是过载结束前准入、此刻仍活跃的会话数，<em>Π</em> 是与之独立的泊松变量。这个上界只通过最多 <em>W</em> 个已准入会话的剩余寿命与过载发生关系，与过载有多长无关。直观上，一个无穷服务器系统包住了这个损失系统，拒绝意味着那个系统里已经有 <em>W</em> 个会话。</p>
+    <p>长过载结束时还活着的会话，倾向于是寿命长的那些（检查悖论）。它们平均还要 <em>(1+c<sup>2</sup>)/(2μ)</em> 秒才结束。这就是 fail-fast 余波的时间尺度。他们的工作点上，界里的常数 <em>W(1+c<sup>2</sup>)</em> 已经和积压本身一样大，所以定理给出的是尺度；积压有多大，用流体极限：</p>
+    <div class="callout navy">过载结束时留下的积压 <em>q<sub>0</sub></em> 排空时间 <em>t<sub>d</sub> ≈ q<sub>0</sub> / (Wμ − λ<sub>lo</sub>) = q<sub>0</sub> / (Wμ(1−ρ<sub>W</sub>))</em>，其中 <em>ρ<sub>W</sub> = λ<sub>lo</sub>/(Wμ)</em>。低负载接近容量时，排空时间发散。Basin 的流体模型对“等着进入的会话队列”给出同一个排空时间。fail-fast 没有这队积压可排。</div>
+
+    <h3>在“到达即决定”的规则里，它拒绝得最少</h3>
+    <p>命题 3.2：在到达时就做决定、看不见寿命和占用、同时活跃不超过 <em>W</em> 的策略中，只要有空槽就准入的 fail-fast，到任意时刻 <em>t</em> 为止准入的会话数随机地不少于其他策略。无论让不让会话等，只要不看寿命、同时活跃不超过 <em>W</em>，长期每秒准入的会话数都不会超过 <em>Wμ</em>。因此在饱和处，让会话等待并不增加吞吐。GPU 过载期间，fail-fast 准入的会话数落在这个上界的 3% 以内。</p>
+    <p>推论 3.3 把客户端的耐心加回来。若停放的会话等满 <em>θ</em> 就离开，队列里只剩最近 <em>θ</em> 秒到达的会话，流体模型里过载后的最长等待是 <em>min{θ, w<sub>∞</sub>}</em>，<em>w<sub>∞</sub></em> 是无限耐心下的最长等待。fail-fast 下一次重试只是网关处的另一次到达：引擎里的会话数不会因此超过 <em>W</em>，在被准入之前也不消耗 GPU。停放和 fail-fast 是 <em>θ</em> 这条轴的两端。停放把 <em>θ</em> 留给客户端；OpenAI 与 Anthropic 的 Python SDK 默认超时 600 秒，和论文停放运行里最长等待 557–807 秒是同一量级。拒绝则是网关自己把 <em>θ</em> 设成 0。客户端若不停重试，会在自己那边把队列重建出来，此时仍用推论 3.3，<em>θ</em> 换成重试预算。</p>
+    <div class="callout teal">论文把这一节收成一句操作原则：每个新会话在第一个请求上准入或拒绝，不要把等多久交给客户端的耐心；已准入会话的后续轮次不再拒绝。</div>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 窗口按一辈子的平均占用来留</h2>
+    <p>SALT 是未修改的 vLLM 前面的两块：闸门，和每秒重算一次 <em>W</em> 的窗口估计。闸门只在会话的第一个请求上决定。活跃会话数小于 <em>W</em> 就准入并转发给引擎，否则立刻拒绝。已准入会话的后续轮次不经过这道判断。估计器的输入是引擎 KV 池大小 <em>M</em>，以及按轮次下标积累的占用和会话结束。</p>
+    <div class="fig">
+      <svg viewBox="0 0 760 188" role="img" aria-label="SALT 闸门与窗口估计位于未修改的 vLLM 之前">
+        <rect x="16" y="28" width="150" height="72" rx="6" fill="#faf7f2" stroke="#a8a29e"/>
+        <text x="91" y="58" text-anchor="middle" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="14" font-weight="700">多轮客户端</text>
+        <text x="91" y="78" text-anchor="middle" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="12" fill="#57534e">带会话号的请求</text>
+        <rect x="230" y="16" width="250" height="96" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="355" y="42" text-anchor="middle" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="14" font-weight="700">闸门</text>
+        <text x="355" y="64" text-anchor="middle" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="12" fill="#57534e">首请求：活跃数 &lt; W 则进入</text>
+        <text x="355" y="84" text-anchor="middle" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="12" fill="#57534e">否则立即 429；后续轮次直通</text>
+        <rect x="544" y="28" width="196" height="72" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="642" y="58" text-anchor="middle" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="14" font-weight="700">未修改的 vLLM</text>
+        <text x="642" y="78" text-anchor="middle" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="12" fill="#57534e">KV 池 M：在跑 + 前缀</text>
+        <rect x="230" y="128" width="510" height="44" rx="6" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="485" y="155" text-anchor="middle" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="13">窗口估计，每秒一次：生命表上的终身平均占用，空闲乘 P_H，再加高斯余量 → W</text>
+        <path d="M166 64 H230" stroke="#1c1917" stroke-width="1.5" marker-end="url(#arr2)"/>
+        <path d="M480 64 H544" stroke="#1c1917" stroke-width="1.5" marker-end="url(#arr2)"/>
+        <defs><marker id="arr2" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0 0 L6 3 L0 6 Z" fill="#1c1917"/></marker></defs>
+      </svg>
+      <p class="figcap">结构对应论文图 4。估计器把 W 交给闸门；引擎把 M 报给估计器；闸门把轮次的开始、结束和会话结束记进生命表。原型里闸门跑在负载发生器进程内，位于它自己的 HTTP 客户端之前。</p>
+    </div>
+
+    <h3>5.1 为什么必须按终身平均，不能按此刻的占用</h3>
+    <p>会话的 KV 占用随轮次增长，因为每一轮的上下文都包含前面所有轮次；会话空闲时，SALT 计费的占用又会按回访概率下降。命题 4.1：在任何不看寿命和占用轨迹的准入策略下，长期每个活跃会话的平均占用是</p>
+    <p><em>f<sub>life</sub> = E[∫<sub>0</sub><sup>S</sup> F(a) da] / E[S]</em>，</p>
+    <p><em>F(a)</em> 是年龄 <em>a</em> 时的占用。平稳时它等于当前活跃会话的平均占用。冷启动后许多槽一起填上，活跃会话都还年轻。占用若随年龄增长，此刻的平均会低估 <em>f<sub>life</sub></em>。占用从 <em>f<sub>0</sub></em> 线性增长时，冷启动瞬间的平均趋于 <em>f<sub>0</sub></em>，而 <em>f<sub>life</sub> = f<sub>0</sub> + β(1+c<sup>2</sup>)/(2μ)</em>。准入不能收回，所以一个槽必须按整个寿命的平均来预算，不能按现在看起来有多小。这是第 3 节那个检查悖论从另一头看：长寿命在“此刻还活着”的样本里权重更大。</p>
+    <p>估计用一张按轮次下标索引的生命表。对下标 <em>k</em> 记录三件事：会话在第 <em>k</em> 轮之后结束的频率 <em>h<sub>k</sub></em>，停在该下标的时长 <em>d<sub>k</sub></em>，这段时间里的平均占用 <em>φ̄<sub>k</sub></em>。存活概率 <em>r<sub>0</sub> = 1</em>，<em>r<sub>k+1</sub> = r<sub>k</sub>(1−h<sub>k</sub>)</em>，于是</p>
+    <p><em>f̂<sub>life</sub> = Σ r<sub>k</sub> d<sub>k</sub> φ̄<sub>k</sub> / Σ r<sub>k</sub> d<sub>k</sub></em>，</p>
+    <p>这是把终身平均按轮次拆开后的插入估计。稀疏行向合并后的值收缩；还没观察到的更大下标，用几何尾部，并按每轮平均增量把占用继续加长。结束的会话少于 <em>n<sub>0</sub> = 5</em> 之前，窗口用平滑后的当前平均占用。这个快照会在冷启动后低估，但系统离满还远，低估被吸收。表刚开始用时误差方向相反：最先结束的是短会话，估计偏高。偏高在五分钟内缩下去，因此冷启动后的最初几分钟 SALT 偏保守。</p>
+
+    <h3>5.2 高斯余量</h3>
+    <p>每个槽都按均值预算，总占用在均值两侧晃，大约一半时间会溢出 KV 池。命题 4.2 用正态近似：<em>N</em> 个会话占用独立、均值 <em>f<sub>life</sub></em>、标准差 <em>σ</em> 时，满足</p>
+    <p><em>N f<sub>life</sub> + z<sub>1−ε</sub> σ √N ≤ M</em></p>
+    <p>的最大 <em>N</em>，使总占用超过 <em>M</em> 的概率大约是 <em>ε</em>。SALT 取 <em>ε = 0.1</em>，<em>z = 1.28</em>，<em>σ</em> 取 <em>f<sub>life</sub></em> 乘当前占用的变异系数。这是无缓冲呼叫准入里的高斯等效容量。呼叫的速率从建立起就是平稳的，会话的占用却随年龄涨，所以式中的均值必须是命题 4.1 的终身平均。这里的溢出换出前缀，并拖慢引擎。一次运行里，余量使窗口比 <em>M / f̂<sub>life</sub></em> 小 13%–14%（Synth）；上下文加倍或 14B 模型上小 17%–20%。Bernstein 界可以对任意有界独立占用给出严格的 <em>ε</em>，代价是窗口更小；SALT 用的是高斯形式。</p>
+
+    <h3>5.3 空闲加权，以及它和 TTL 的关系</h3>
+    <p>空闲会话若按整段上下文计费，窗口会被一个未必马上回来的会话一直压着。SALT 对空闲年龄 <em>g</em> 的上下文乘权重 <em>P<sub>H</sub>(g) = Pr(Z ≤ g+H | Z &gt; g)</em>，即空闲间隔 <em>Z</em> 在接下来 <em>H</em> 秒内结束的概率。运行中的轮次按“已保留的 KV”计费，具体是提示长度加上“已生成 token”和“输出长度的滑动平均”里较大的那个；空闲时计费为 <em>P<sub>H</sub>(g) · (c + û)</em>，<em>c</em> 是上下文长度，<em>û</em> 是每轮平均增量。</p>
+    <p>命题 4.3(a)：对任意空闲间隔分布，<em>P<sub>H</sub></em> 平均计下的量，等于超时为 <em>H</em> 的 TTL 缓存会为它持有的量，<em>E[∫<sub>0</sub><sup>Z</sup> P<sub>H</sub>(g) dg] = E[min(Z, H)]</em>。两边都等于 <em>∫ Pr(g &lt; Z ≤ g+H) dg</em>。(b) 设 <em>T<sub>C</sub></em> 是 LRU 的特征时间，即此刻仍在缓存中的最老上下文的空闲年龄。当“在跑 KV，加上过去 <em>H</em> 秒内释放的全部上下文（含已经结束的会话）”这块 TTL 占用 <em>O<sub>H</sub></em> 超过 <em>M</em> 时，<em>T<sub>C</sub></em> 恰好掉到 <em>H</em> 以下。因此若轮次回来的那些时刻 <em>O<sub>H</sub> ≤ M</em> 的概率至少是 <em>1−ε</em>，回访命中率至少是 <em>F<sub>Z</sub>(H) − ε</em>。</p>
+    <div class="callout teal">SALT 没有在 vLLM 里装一个 TTL 驱逐器。TTL 只用来决定空闲上下文该按多少显存计费，使得 <em>H</em> 秒内回来的上下文在池子不溢出时仍留在缓存里。真正换出仍是 vLLM 自己的策略。Continuum 按工具调用把 KV 钉住一段 TTL，论文认为两者互补，并且没有评估 Continuum。</div>
+    <p>(a) 是关于均值的等式。<em>O<sub>H</sub></em> 还计入最近 <em>H</em> 秒内已经结束的会话的上下文，大约占 <em>M</em> 的 5%，SALT 并不向这些会话收费。所以 <em>ε</em> 被当成名义水平，余量是否够用放到 GPU 上检查：SALT 的任何一次 GPU 过载里，重建出的 <em>O<sub>H</sub></em> 超过 <em>M</em> 的时间最多 1%。</p>
+
+    <h3>5.4 常数、刹车和开销</h3>
+    <p>论文说没有调参步骤：表 2 的每个常数都在第一次 GPU 运行之前，于 Synth 的仿真里定死，然后所有负载和模型沿用，也不做离线剖析。第 5.5 节会改 <em>ε</em>、<em>H</em>、<em>n<sub>0</sub></em> 和刹车的队列阈值，看 goodput 动多少。</p>
+    <table>
+      <thead><tr><th>常数</th><th>作用</th><th>取值</th></tr></thead>
+      <tbody>
+        <tr><td><em>ε</em></td><td>式 (4) 里名义的溢出概率</td><td>0.1（<em>z</em> = 1.28）</td></tr>
+        <tr><td><em>H</em></td><td>空闲加权的复用视野</td><td>15 秒</td></tr>
+        <tr><td><em>n<sub>0</sub></em></td><td>启用生命表前需要结束的会话数；也是收缩权重</td><td>5</td></tr>
+        <tr><td>周期</td><td>更新 <em>f̂<sub>life</sub></em> 和 <em>W</em></td><td>1 秒</td></tr>
+        <tr><td><em>τ<sub>s</sub></em></td><td>平滑每轮增量 <em>û</em> 和占用的离散程度</td><td>30 秒</td></tr>
+        <tr><td>预热</td><td>启用 <em>P<sub>H</sub></em> 之前要观察到的回访次数；在此之前空闲上下文按全额计</td><td>40</td></tr>
+        <tr><td>刹车</td><td>10 秒命中率；正在等首 token 的请求数。触发后把窗口缩小 30 秒</td><td>0.5；8</td></tr>
+      </tbody>
+    </table>
+    <p><em>P<sub>H</sub></em> 来自回访间隔的 Kaplan–Meier 估计。紧急刹车是唯一会推迟已准入会话的情况：10 秒命中率低于 0.5，且超过 8 个请求在等首 token 时，在轮次边界暂停已准入会话。GPU 运行里它一次都没有触发。准入判断是一次比较；40 个活跃会话时，生命表和窗口的每秒更新大约 60 μs。</p>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 实验怎么做的</h2>
+    <p>主测试台是一张 NVIDIA A800 80GB PCIe，vLLM 0.31.0，打开前缀缓存，调度器保持默认。Qwen2.5-14B-Instruct 的上下文用 YaRN 伸到 64K。另一台是四张 A100-SXM4-80GB，经 PCIe 互连，用张量并行跑 Llama-3.1-70B-Instruct，prefill 大约 1,750 token/s。A800 是 A100 的出口型号。网关和负载发生器与引擎在同一台主机上，走 vLLM 的 OpenAI 兼容接口。仿真器是一个 vLLM 式引擎的迭代级模型，KV 池由在跑请求和 LRU 前缀缓存共享，迭代时间用各测试台的微基准拟合。GPU 上的网关跑的是仿真器里那份 SALT 代码，在第一次 GPU 运行前冻结。</p>
+    <table>
+      <thead><tr><th>设置</th><th>负载 / 模型</th><th>KV 池（token）</th><th>过载 / 其后的到达率（会话/秒）</th><th>种子</th></tr></thead>
+      <tbody>
+        <tr><td>Synth</td><td>Synth，Llama 8B，1×A800</td><td>461,792</td><td>0.16 / 0.06</td><td>2, 4, 6, 11–15</td></tr>
+        <tr><td>上下文 ×2</td><td>Synth 输入与上限 ×2，Llama 8B，1×A800</td><td>461,792</td><td>0.09 / 0.03</td><td>2, 4, 6, 11–13</td></tr>
+        <tr><td>14B</td><td>Synth，Qwen 14B，1×A800</td><td>238,336</td><td>0.09 / 0.03</td><td>2, 4, 6</td></tr>
+        <tr><td>轨迹</td><td>Copilot 轨迹，Llama 8B，1×A800</td><td>461,792</td><td>0.075 / 0.03</td><td>2, 4, 6（另 8, 10, 12 只跑 SALT 和调好的窗口）</td></tr>
+        <tr><td>70B×4</td><td>Synth，Llama 70B，4×A100</td><td>497,072</td><td>0.09 / 0.04</td><td>2, 4, 6</td></tr>
+      </tbody>
+    </table>
+    <p>到达率的单位是会话每秒。23 次配对过载运行就是这张表里默认调度与 SALT 都跑到的那些种子：8 + 6 + 3 + 3 + 3。括号里的轨迹种子不在这 23 次里。</p>
+    <h3>负载和流程</h3>
+    <p>Synth 的会话泊松到达，起始上下文对数正态、中位数 4,096 token，每轮加上工具结果和一段输出，轮次之间有短的工具思考或长的用户思考。轮次数均值 10，上下文一旦超过 32K 就提前结束。加倍变体把每段输入和这个上限乘 2。轨迹重放公开的 2026 Copilot agent 会话：一天里均匀抽出 10,459 个，保留记录中的调用、提示长度、输出长度和调用间隔。会话平均 27 次调用（中位数 14），持续 52 分钟（中位数 6.5 分钟）。重放时到达仍是泊松，上下文单调增长，没有提示编辑，也没有跨会话共享提示。生产提示的中位数是 56K token，实验把全部输入长度乘 0.25 以放进单卡 8B，输出长度和间隔保持原值。引言里的 77K 是未缩放样本的结束上下文；这组 GPU 实验把输入长度乘了 0.25。</p>
+    <p>每次运行从空系统开始，过载 15 分钟，再以较低速率跑 30 分钟。两个速率都用仿真器选定，使单独的低速率是可维持的；四卡节点的速率在它第一次运行前就定了。低速率单独使用时，每个设置至少 10 个仿真种子没有把默认调度打崩溃；6 次没有过载的 GPU 运行（Synth 三次，14B、轨迹、四卡各一次）也没有。同一配置共用种子，各方法看见同一批会话。种子 2、4、6 是计划第一次 GPU 运行时，仿真器预测默认调度会崩溃的那些。除非另作说明，被拒绝的会话不重试。</p>
+    <h3>基线都是他们自己在网关侧做的</h3>
+    <p>除了 vLLM 默认，还有一块 56 GiB 的主机 KV，经 vLLM 自带卸载接上。Mooncake 式的预测 TTFT 拒绝，把 Mooncake 准入检查里的 TTFT 测试用到每一轮，预测超过 3 秒就拒绝；面向分离式 decode 的解码检查没有做。队列帽是他们的变体：在 CONCUR 窗口上，已有四轮在等就再拒绝一轮。这两种按请求拒绝的轮次都不重试。</p>
+    <p>CONCUR 按设计跑：KV 占用低时把活跃 agent 窗口加性增大，占用高且命中率下降时乘性减小（AIMD），窗口之上的已准入 agent 在轮次边界暂停。新会话停放。为了把“窗口”和“多余会话怎么处理”拆开，同一窗口也用 SALT 的 fail-fast 再跑一版。fail-fast 版一次用发表的阈值——原文写明较低阈值需要更仔细的校准——一次用他们在 Synth 上从仿真的 236 组设置里搜出来的阈值，称为调好的窗口。这些阈值和 SALT 的常数一样，在任何 GPU 运行前于 Synth 上定死，因此其他负载对两者都是新的。调好的窗口另有停放版，以及客户端 10 秒后放弃的停放版。</p>
+    <p>Basin 式停放移植的是 Basin 的网关：新会话按到达顺序在一个队列里等，已准入会话的峰值上下文放得进预算才准入，预算随命中率调整。移植时这些峰值上下文是直接给的。停放的会话只在持续过载、队头等满 15 分钟时丢弃。移植去掉了 decode 显存出借，以及按会话优先级排列引擎队列，这两件需要 Basin 改过的分离式引擎。</p>
+    <div class="callout warn">跑之前就固定的指标是：过载后的 goodput、有轮次被拒绝的会话比例、第一个请求的 TTFT。看到数据之后才定义的视图是：3 秒内启动（on-time）、过载后成功（过载结束后 20 分钟内到达的会话里，10 秒内启动且没有被拒绝的比例），以及过载期间的 goodput、全程 goodput。摘要里的 6.7 倍和 33% 属于事先固定的过载后 goodput。2.5–3.4 倍用的是事后定义的 on-time 视图，虽然 3 秒这个门槛和 goodput 的 TTFT 目标相同。</div>
+    <p>一次运行算崩溃，仍是最后 10 分钟命中率低于 0.3 且引擎队列平均超过 5 个请求在等。被拒绝的轮次算失败。“A 比 B 高 <em>x</em>%”的意思是 <em>A = (1 + x/100) B</em>。区间是种子上成对差的 95% 置信区间。Basin 原论文把网关等待记成会话级变慢，这里把等待记进第一个请求的 TTFT。</p>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 结果怎么读</h2>
+    <h3>崩溃：23 次里 0 对 22</h3>
+    <p>Synth、上下文加倍、Qwen2.5-14B、轨迹、四卡节点，共 23 次配对过载。SALT 一次都没有进入上面的崩溃定义，默认调度进入了 22 次。有一次轨迹运行过载后的 goodput 仍然高，只在临近结束时才算崩溃，它记在这 22 次里。事先没有被仿真挑中的 8 个种子上，默认调度崩溃了 7 次。任何一个带会话窗口的控制器，在所有运行里都没有崩溃。因此“不崩溃”首先是会话封顶的效果，SALT、CONCUR、Basin 和调好的窗口共享这一点。</p>
+    <p>过载之后，SALT 在时延目标内完成的轮次是默认调度的 6.7 倍；全程是 2.7 倍，全程这个视图是看到数据后定义的。唯一一次默认调度自己恢复的配对运行里，SALT 的 goodput 与它相差在 3.6% 以内。56 GiB 主机 KV、把在跑请求限制为 32，在三个 GPU 种子上都没有阻止崩溃。先以低速率热身 15 分钟，也没有。</p>
+
+    <h3>按请求拒绝能避免持续崩溃，但拆会话</h3>
+    <p>Synth 上，预测 TTFT 拒绝没有留下持续崩溃。46% 的会话至少有一轮被拒绝，其中一半发生在会话已经开始之后。每次运行的前 25 分钟里，有 7–11 分钟 goodput 低于 0.1 轮/秒；SALT 没有出现这种掉坑。SALT 过载后的 goodput 比这种 Mooncake 式拒绝高 33%，全程高 42%（全程为事后视图）。队列帽在 45% 的会话上拒绝了某一轮；相对它，SALT 在 Synth 上高 26%，上下文加倍时高 19%。图 5 的图注把相对按请求拒绝的过载后 goodput 概括成高 19%–33%，就是这几个格子。</p>
+
+    <h3>2.5–3.4 倍量的是按时启动的会话</h3>
+    <p>在三个种子上把 Synth 的每个会话跟到底，被拒绝的会话算失败。调好的窗口加 fail-fast、同一窗口加停放、以及 10 秒放弃，三者窗口、种子、引擎相同，只改多余会话的去向。CONCUR、调好的窗口加停放、Basin 式停放都不带超时，也没有拒绝任何会话，但只有 24%–33% 的会话在 3 秒内拿到首 token。SALT 是 82%，同时拒绝了 17%。82% 对 24%–33% 就是 2.5–3.4 倍。停放下第一个请求的中位等待是 3 分钟。图 6 里 SALT 的曲线在它准入的比例 0.83 处走平，停放要到用户愿意等 6.5–7.6 分钟以后才在“已经启动的会话比例”上超过 SALT。</p>
+    <p>过载后成功（事后定义）在 SALT 上是 0.96，停放是 0–0.04。Basin 式的 15 分钟丢弃没有触发，因为没有停放会话等满 15 分钟；论文给出的停放最长等待是 557–807 秒。上下文加倍和轨迹上，SALT 按时启动的会话分别是 Basin 式停放的 2.1 倍和 1.3 倍；三个负载放在一起，相对 Basin 式停放是 1.3–2.5 倍。</p>
+    <p>停放等上几分钟之后，会把 SALT 拒绝的会话也服务掉。这些会话的后续轮次若本身满足 TTFT 和每 token 时延，就算进 goodput，等待已经记在第一个请求上。因此三个负载上，停放的过载后 goodput 都更高，Synth 上高 9%–16%。这不与“饱和吞吐不超过 <em>Wμ</em>”冲突：命题 3.2 的长期速率上界两边都受；停放多完成的是过载期间被 fail-fast 拒绝、后来才进入的那些会话。</p>
+    <p>九次停放运行在过载结束时门口有 35–67 个会话，排空用了 18 分钟到超过 30 分钟，和各自积压、释放率下的式 (1) 同形。仿真里用一个拟合的释放率 <em>Wμ = 0.088</em> s<sup>−1</sup>（<em>W</em> = 32，15 分钟过载，五个种子），在 <em>ρ<sub>W</sub> ≤ 0.8</em> 时，平均排空时间的误差在 1%–8%。过载从 5 分钟加长到 30 分钟时，停放的过载后成功从 1.00 掉到 0.01；fail-fast 维持在 0.95–1.00，拒绝比例随过载变长而上升，最多 24%（仿真，八个种子）。八个 Synth 种子上，SALT 和调好的窗口都在过载结束后 212 秒内停止拒绝。每一次这种临近尾声的拒绝发生时，过载期间准入的会话仍占着至少 21 个槽。余波就是这些仍占着槽的剩余寿命。</p>
+    <p>客户端 10 秒就离开时，积压不留下，过载后成功 0.97，接近 SALT 的 0.96；离开的会话占 20%，SALT 拒绝 17%。把等待上界 <em>θ</em> 从 0 放到无限，更长的上界拒绝更少，但 GPU 上 120 秒的上界让过载后成功掉到 0.64。这三次 GPU 运行用的是仿真预测会崩溃的种子，所以落在仿真 20 个种子的平均之下。被拒绝后的重试到不了引擎，持续重试的客户端在自己一侧等，已准入会话不被拖慢，也没有运行因此崩溃。</p>
+
+    <h3>不重调窗口时，它跟得上在 Synth 上调好的窗口</h3>
+    <p>八个 Synth 种子上，SALT 过载后的 goodput 比 CONCUR 发表阈值高 9%，与调好的窗口持平（+0.3%，区间 −2.7% 到 +3.3%）。两者都和没有过载的运行对齐：那时限制 goodput 的是需求。这八个种子上两者都拒绝 14% 的会话。注意这是八种子的 14%，前面全方法对比的三种子是 17%，分母不同。过载期间容量吃紧时，SALT 多服务 7.7%（区间 +0.8% 到 +14.7%，此视图为事后定义），原因是缓存还在。过载最后 10 分钟，它的特征时间 <em>T<sub>C</sub></em> 没有掉到 <em>H</em> = 15 秒以下，命中率维持在接近 1，直到空闲间隔远长于 <em>H</em> 才跌下去。由轮次日志重建的 <em>T<sub>C</sub></em>，对所有控制器、两种负载，能对 96%–100% 的回访预测是否命中。调好的窗口在三个种子的两个上，有 20%–22% 的时间 <em>T<sub>C</sub></em> 低于 <em>H</em>。</p>
+    <p>上下文加倍后，SALT 的窗口缩到 Synth 上的一半以下，没有重调；调好的窗口仍保持 18–23 个会话，并且发生缓存抖动。六个种子上 SALT 的 goodput 都更高，总体高 10%（区间 +3% 到 +17%）。</p>
+    <p>Qwen2.5-14B 上两个窗口持平，0.285 对 0.281 轮/秒。四卡 70B 上，过载后的 goodput 三个种子都是 SALT 更高，总体高 53%，但区间是 −39% 到 +146%，盖过了零。过载期间高 83%（+33% 到 +133%），SALT 拒绝的会话更少。仿真里，十二个留出的 Synth 变体上 SALT 与调好的窗口相差在 2% 以内，同一组常数下窗口从 19 到 76 个会话。论文认为优势在于到达这个 goodput 不需要一次调参；调好的窗口在仿真里、在调试点附近也是平的。</p>
+    <p>轨迹上两种窗口都没有让引擎崩溃，默认调度在三个配对种子上全部崩溃。四分之一的轨迹会话活得过 45 分钟的运行，SALT 按一种运行里到不了的寿命给每个槽做预算，余量又随占用的离散程度变大。这个偏保守的预算使过载后 goodput 低于调好的窗口，两组各三个轨迹种子上分别低 16% 和 35%。</p>
+
+    <h3>消融：空闲加权和终身平均是主项</h3>
+    <p>GPU 上，若窗口按当前平均占用来定、且不加余量，过载早期大约是 SALT 的两倍。多出来的会话准入后把上下文长上去，大约一个寿命之后缓存抖动。它过载后的 goodput 比 SALT 低 10%；即便加上 SALT 的余量仍低 6%。仿真里这个“当前平均 + 余量”只低 1%（表 4）。</p>
+    <table>
+      <thead><tr><th>仿真变体</th><th>Synth（8 种子）</th><th>上下文 ×2（6 种子）</th></tr></thead>
+      <tbody>
+        <tr><td>SALT 的过载后 goodput</td><td>0.620 轮/秒</td><td>0.282 轮/秒</td></tr>
+        <tr><td>不做空闲加权（<em>P<sub>H</sub></em> ≡ 1）</td><td>−6%</td><td>−10%</td></tr>
+        <tr><td>不要余量（<em>z</em> = 0）</td><td>+1%</td><td>−7%；6 次里 2 次抖动，有余量时为 0</td></tr>
+        <tr><td>生命表立即使用</td><td>+1%</td><td>0%</td></tr>
+        <tr><td>当前平均窗口 + 余量</td><td>−1%</td><td>−15%</td></tr>
+      </tbody>
+    </table>
+    <p>表 4 的加粗标准是变动达到 5% 或更多，且没有运行崩溃。空闲加权在两个负载上都有账；余量和终身平均要到上下文加倍才显出来。仿真里把 <em>ε</em>、<em>H</em>、<em>n<sub>0</sub></em> 或刹车队列阈值单独改一个，Synth 上 goodput 的变动不超过 1.5%，上下文加倍不超过 7.3%。</p>
+
+    <h3>仿真器对上了事先登记的结局</h3>
+    <p>每次 GPU 运行前，他们登记仿真器对结局（崩溃或恢复）和 goodput 的预测。最终校准下，登记的 100 个结局全部预测对。SALT 过载后 goodput 的平均绝对误差是 0.023 轮/秒，共 32 次 GPU 运行。这个校准把所有迭代时间乘 1.2，是在第一批 GPU 结果出来之后选定的；最早的十次运行发生在登记制度之前。因此“100 次全对”对应的是最终校准之下、已经登记过的那些运行。</p>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 接到未修改的 vLLM</h2>
+    <p>SALT 不改调度器、不改块管理和前缀缓存。它要引擎在启动时报告 KV 池大小 <em>M</em>，刹车还要引擎的命中率。其余状态都来自闸门自己转发的流量。论文列了五样输入。</p>
+    <ol>
+      <li><strong>会话标识。</strong>每个请求带一个会话号，类似于 Continuum 的请求带程序号。实验里由负载发生器提供。没有这一位，闸门无法把后续轮次和第一次准入绑在一起。</li>
+      <li><strong>每一轮的开始和结束。</strong>闸门要转发请求并看见流式响应结束，才能把运行中的轮次标成空闲，并记下上下文长度。只拦请求、不看响应，生命表和空闲年龄都建不起来。</li>
+      <li><strong>会话结束信号。</strong>实验里由负载发生器显式发送。部署时可以接 agent 框架的结束事件；没有的话退回空闲超时。仿真里超时能用，代价是槽要占到超时才释放。</li>
+      <li><strong>池大小 <em>M</em>。</strong>vLLM 启动时报告。窗口公式的右边就是它。</li>
+      <li><strong>命中率。</strong>只服务于刹车。窗口本身不读它。GPU 实验里刹车没有触发，但论文仍把它留在设计里。</li>
+    </ol>
+    <p>拒绝在部署描述里是立即的 HTTP 429，用 <code>Retry-After</code> 或 <code>x-should-retry: false</code> 告诉客户端还要不要回来。原型的闸门在负载发生器进程里。论文给出的计算量是：准入一次比较，40 个活跃会话的每秒更新约 60 μs。这是原型里的表更新时间。</p>
+    <h3>多轮 agent 服务上可以怎么用</h3>
+    <p>成本的单位是会话，因为前缀跨轮复用。按请求拒绝会打在已经缓存了上下文的会话上：Synth 上独立拒绝的理论比例大约 88% 落在后续轮次，实测被拒绝轮次的 77%–84% 属于已经服务过的会话。闸门应只在第一个请求上说不，已准入会话的后续轮次继续转发。唯一会在轮次边界推迟已准入会话的是刹车，并且实验里没有发生。</p>
+    <p>首 token 的承诺若是几秒，等待上界应靠近 0。等几秒在图 9 里已经表现得像 fail-fast；等 10 秒的放弃把过载后成功留在 0.97，等 120 秒则掉到 0.64。OpenAI 与 Anthropic SDK 默认 600 秒超时，若网关停放，积压的长度由这个耐心决定。若网关拒绝但客户端对同一节点盲重试，积压会在客户端侧重建。拒绝响应里应写明不要对同一节点重试。论文的讨论是：集群里被一个节点拒绝的会话可以立刻去另一个节点；把会话送到确有空槽的节点，是他们标出的延伸，实验没有做跨节点协调。</p>
+    <p>工具调用带来的空闲不应当按整段上下文永久占槽。<em>H</em> = 15 秒的条件概率，平均正好等于一段 15 秒 TTL 会持有的时间：短的工具间隔仍被保护，久不回来的上下文不再把窗口压满。会话结束最好由框架显式通知，否则空闲超时把槽留到时钟走完，窗口会被已经死去的 agent 占着。</p>
+    <p>不要用“限制同时在跑的请求数”或主机 KV 卸载代替会话窗。32 个在跑请求的上限和 56 GiB 主机层，在三个种子上都没有阻止崩溃。固定阈值也不要只在一种上下文长度上调：上下文加倍后，调好的窗口仍守着 18–23 个会话并抖动，SALT 把窗口收到一半以下，goodput 高 10%。若过载会长时间高于 KV 池能稳住的速率，论文自己的下一步是让窗口再读实测的缓存状态，像 CONCUR 那样把环闭上。他们的窗口是针对短暂过载的开环预算；轨迹的全日仿真里，会话能在运行中结束、到达率又是池子撑得住的那些点上，它与调好的窗口持平。</p>
+    <div class="callout teal">接入点是 OpenAI 兼容 API 前面的会话闸门：读 <em>M</em>、转发并看完流、按会话号做一次比较。引擎保持原样。跨节点把被拒会话送到有空槽的副本，以及持续过载下的闭环，论文写在讨论里，不在实验里。</div>
+  </section>
+
+  <section class="card" id="s9">
+    <h2>9. 局限：这些倍数依赖什么</h2>
+    <ul>
+      <li><strong>6.7 倍依赖崩溃态的分母。</strong>默认调度在 22/23 次里停在命中率为零。和同样封顶的调好窗口比，Synth 上是 +0.3%。读容量规划时用后一个比较。</li>
+      <li><strong>2.5–3.4 倍是首 token 时间，而且视图是事后定义的。</strong>停放的中位等待 3 分钟，所以按时启动的比例差得大。过载后 goodput 上，停放因为最终服务了被拒绝的会话，Synth 反而高 9%–16%。两个指标方向相反。</li>
+      <li><strong>23 次里有 15 次种子是仿真预测会崩溃后选的。</strong>没有被挑中的 8 次里默认调度仍崩溃 7 次，所以现象不限于挑选过的种子。低负载、无过载的 6 次 GPU 运行没有崩溃。</li>
+      <li><strong>70B 的区间很宽。</strong>过载后总体高 53%，95% 区间 −39% 到 +146%。三个种子都更高，但还不能把 53% 当成稳定的加速比。过载期间的 +83%（+33% 到 +133%）区间在零以上。</li>
+      <li><strong>长会话上窗口偏保守。</strong>轨迹中四分之一的会话活过 45 分钟，SALT 按到不了的寿命做预算，两组种子上 goodput 比调好的窗口低 16% 和 35%。这是终身平均在删失样本上的直接后果。</li>
+      <li><strong>常数仍然是选定的。</strong>它们在 GPU 之前于 Synth 仿真里定死，之后不再按负载重调，也没有离线剖析。这和“每个负载搜 236 组阈值”不同，但 <em>ε</em>、<em>H</em>、<em>n<sub>0</sub></em> 仍是人定的。仿真里单改一个，goodput 变动不超过 1.5%（Synth）或 7.3%（上下文加倍）。</li>
+      <li><strong>模型把缓存和寿命的反馈先拿掉了。</strong>第 3 节的寿命与准入无关，被拒绝的会话不回来。GPU 上饱和时寿命更长，<em>μ</em> 用该阶段的实测释放率来读。缓存是否守住，靠第 4 节的窗口和第 5 节的 <em>T<sub>C</sub></em>、<em>O<sub>H</sub></em> 检查，不靠定理本身。</li>
+      <li><strong>高斯余量是近似。</strong>名义 <em>ε</em> = 0.1，论文把它当作名义水平。结束会话在最近 <em>H</em> 秒的上下文约占 <em>M</em> 的 5%，SALT 不向这些会话收费。GPU 上 <em>O<sub>H</sub></em> 超过 <em>M</em> 的时间最多 1%，这是测量结果。</li>
+      <li><strong>生命表在两头都会偏。</strong>冷启动的当前平均低估终身占用；最先结束的短会话又使年轻的表高估，高估在五分钟内缩回，最初几分钟偏保守。几何尾部和稀疏行收缩的具体公式，正文没有展开成可单独实现的伪码，只有算法 1、2 的结构。</li>
+      <li><strong>原型闸门在负载发生器进程内。</strong>会话号和结束信号由发生器提供。空闲超时会把槽占到过期。60 μs 是 40 个会话的表更新时间。</li>
+      <li><strong>单引擎、未做分离式。</strong>Basin 的崩溃报告在 prefill–decode 分离的 SGLang 上。SALT 的讨论认为只要有池大小、命中率、会话号和结束信号，就可以搬到带前缀缓存的其他引擎，但实验只在 vLLM 的同机 prefill/decode 上做了。跨节点准入没有实现。</li>
+      <li><strong>开环窗口对的是短暂过载。</strong>持续高于池子能稳住的速率时，论文认为要加上对缓存状态的反馈。按会话类别（例如首个提示的长度）分配服务水平，被写成多类随机背包，实验没有做。</li>
+      <li><strong>仿真校准用到了第一批 GPU 结果。</strong>迭代时间 ×1.2 是事后选定的。最终校准下 100 个登记结局全部预测对，最早十次运行还没有登记。用仿真去选速率和种子时，要记住这层顺序。</li>
+      <li><strong>对照系统是移植。</strong>CONCUR 与 Basin 都是作者在网关侧的实现。Basin 移植省掉了 decode 显存出借和引擎队列的会话优先级，峰值上下文是直接给定的。Mooncake 只取了 TTFT 检查。文中的倍数相对这些网关侧移植。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s10">
+    <h2>10. 简评</h2>
+    <p>这篇论文把“会话要不要封顶”和“进不来的会话在哪里等”拆开了。封顶本身就能挡住亚稳态：带窗口的控制器在这些运行里都没有崩溃，主机 KV 和在跑请求上限则不能。排队模型说明余波的长度由处理方式决定。停放的积压至少随过载长度线性增长，排空时间在低负载接近容量时发散；当场拒绝的余波只剩最多 <em>W</em> 个已准入会话的剩余寿命，与过载持续了多久无关。在到达即决定、又不看未来的规则里，有空槽就准入拒绝得最少，饱和吞吐也不因为让人排队而提高。这是比再做一个 AIMD 阈值更值得留下的部分。</p>
+    <p>窗口的设计对着“准入不能收回”：冷启动时年轻会话看起来很小，按此刻占用会把窗口开到大约两倍，一个寿命之后缓存抖动。生命表估的是终身平均，高斯项把总占用的波动留出 13%–20%，空闲项平均等价于一段 15 秒的 TTL 持有量，但并不改 vLLM 的驱逐。常数一次定死之后，Synth 上与调好的窗口持平，上下文加倍时高 10%，轨迹上则因为会话活得比实验长而低 16% 和 35%。空闲加权在仿真的两个负载上都有 6%–10% 的账，单独拧 <em>ε</em> 或 <em>H</em> 则动得不大。</p>
+    <p>实验上最硬的是崩溃计数，0 对 22，而且无过载的对照和会话窗口的其他控制器帮助把“封顶”与“SALT 的估计器”分开。6.7 倍主要是崩溃态 goodput 为零的另一种说法。和 Mooncake 式按请求拒绝比，过载后 goodput 高 33%，同时避免把拒绝打进已经开始的会话，这个对比和摘要的主张一致。和停放比，按时启动的会话多 2.5–3.4 倍，过载后 goodput 却可以更低：服务目标若是秒级首 token，前者是对的指标；若用户愿意等许多分钟、且在意最终完成的轮次，停放会把被拒绝的会话补回来。</p>
+    <p>落到未修改的 vLLM 上，形状是清楚的：网关持有会话表，引擎只提供 <em>M</em> 和（为了刹车的）命中率，决策在第一个请求上结束。真正要补的是论文已经写明的两处。过载若一直高于池子能稳住的速率，开环预算不够，需要像 CONCUR 那样读缓存状态。多节点上，拒绝应当把会话送到有空槽的副本。客户端若对同一节点盲重试，SDK 的 600 秒超时会在客户端把积压重建出来。轨迹上的保守，也说明上线时要看会话寿命是否长于观测窗口，不能只看 Synth 上与调好窗口持平的那一格。</p>
+  </section>
+
+  <section class="card" id="s11">
+    <h2>11. 数字速查</h2>
+    <table>
+      <thead><tr><th>项目</th><th>数字</th><th>对照与范围</th></tr></thead>
+      <tbody>
+        <tr><td>崩溃</td><td>SALT 0，默认调度 22</td><td>23 次配对过载。未预选的 8 个种子上默认调度崩溃 7 次。有会话窗口的控制器均未崩溃</td></tr>
+        <tr><td>过载后 goodput</td><td>默认调度的 6.7×；比预测 TTFT 拒绝高 33%</td><td>事先固定的指标。全程分别是 2.7× 和 +42%，全程为事后视图。唯一自行恢复的运行里，SALT 与默认相差在 3.6% 内</td></tr>
+        <tr><td>相对队列帽</td><td>Synth +26%，上下文 ×2 +19%</td><td>队列帽在 45% 的会话上拒绝了某一轮。预测 TTFT 拒绝是 46%，其中一半发生在会话开始之后</td></tr>
+        <tr><td>按时启动</td><td>SALT 82%，停放 24%–33%，即 2.5–3.4×</td><td>Synth，三种子，3 秒含网关等待。SALT 拒绝 17%。中位等待：停放 3 分钟。停放在 6.5–7.6 分钟后才在累计启动比例上超过 SALT</td></tr>
+        <tr><td>相对 Basin 式停放的按时启动</td><td>三个负载 1.3–2.5×；上下文 ×2 为 2.1×，轨迹为 1.3×</td><td>15 分钟丢弃未触发。停放最长等待 557–807 秒</td></tr>
+        <tr><td>过载后成功</td><td>SALT 0.96，停放 0–0.04，10 秒放弃 0.97</td><td>事后定义：过载后 20 分钟内到达、10 秒内启动且未被拒绝。120 秒等待上界在 GPU 上为 0.64</td></tr>
+        <tr><td>停放的 goodput</td><td>Synth 上比 SALT 高 9%–16%</td><td>三个负载上都更高。过载结束时 9 次运行有 35–67 个停放会话，排空 18 到超过 30 分钟</td></tr>
+        <tr><td>与调好窗口</td><td>八个 Synth 种子 +0.3%（−2.7% 到 +3.3%）；比发表阈值高 9%</td><td>两者都拒绝 14%（八种子）。过载期间 SALT 多 7.7%（+0.8% 到 +14.7%）。上下文 ×2：+10%（+3% 到 +17%），窗口缩到一半以下</td></tr>
+        <tr><td>更大的模型</td><td>14B：0.285 对 0.281 轮/秒。70B：过载后 +53%（−39% 到 +146%）</td><td>70B 过载期间 +83%（+33% 到 +133%），三个种子上 SALT 拒绝更少</td></tr>
+        <tr><td>轨迹</td><td>比调好窗口低 16% 和 35%</td><td>两组各三个种子。约四分之一的会话活过 45 分钟。默认调度在三个配对种子上全部崩溃</td></tr>
+        <tr><td>余量与计费</td><td>窗口比 <em>M/f̂</em> 小 13%–14%（Synth），17%–20%（上下文 ×2 或 14B）</td><td><em>ε</em> = 0.1，<em>H</em> = 15 秒。<em>O<sub>H</sub></em> 超过 <em>M</em> 的时间 ≤ 1%。结束会话的近期上下文约占 <em>M</em> 的 5%</td></tr>
+        <tr><td>消融（仿真）</td><td>SALT 为 0.620 与 0.282 轮/秒</td><td>去掉空闲加权 −6% / −10%。去掉余量 +1% / −7%，后者 6 次中 2 次抖动。GPU 上当前平均窗口的 goodput 低 10%（加余量仍低 6%）</td></tr>
+        <tr><td>停止拒绝</td><td>过载结束后 212 秒内</td><td>八个 Synth 种子，SALT 与调好的窗口。此时过载中准入的会话仍占至少 21 槽。GPU 过载中 fail-fast 的准入在 <em>Wμ</em> 的 3% 以内</td></tr>
+        <tr><td>仿真器</td><td>100 个登记结局全部预测对；goodput 误差 0.023 轮/秒</td><td>32 次 GPU 运行。校准为迭代时间 ×1.2，选定于第一批 GPU 结果之后</td></tr>
+        <tr><td>开销</td><td>一次比较；约 60 μs / 40 个活跃会话</td><td>原型，闸门在负载发生器进程内。刹车阈值 0.5 与 8，GPU 上未触发</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>
+    阅读笔记依据 arXiv:2612.11196（2026-12-07 提交，cs.DC）。崩溃次数、6.7 倍、33%、2.5–3.4 倍来自摘要，范围和例外写在第 6、7、9 节。事先固定的指标与看到数据后定义的视图在第 6 节分开。
+  </footer>
+</div>
+</body>
+</html>
