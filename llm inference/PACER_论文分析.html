@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PACER 论文分析 | 给高带宽闪存加上资源感知的 MoE 专家预取</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.AR · 2026-12-02</span>
+      <span class="badge">arXiv:2612.02987v1</span>
+      <span class="badge">LLM 推理 · MoE 专家预取 · HBF</span>
+      <span class="badge ok">华为苏黎世 × ETH Zürich（Mutlu）</span>
+      <span class="badge warn">仅预印本，未见会议录用</span>
+      <span class="badge warn">仿真，不是硅片实测</span>
+    </div>
+    <h1>PACER：给高带宽闪存加上“看资源脸色”的 MoE 专家预取</h1>
+    <p class="subtitle">PACER: Accelerating Mixture-of-Experts LLM Inference on High Bandwidth Flash Memory via Resource-Aware Expert Prefetching and Caching</p>
+    <p class="meta">
+      <strong>作者：</strong>Geraldo F. Oliveira、Ahmet Caner Yüzügüler、Renzo Andri、Arash Tavakkol、Mohammad Sadrosadati、Onur Mutlu（ETH Zürich）、Lukas Cavigelli；除 Mutlu 外均为华为苏黎世<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2612.02987" target="_blank" rel="noopener">arXiv:2612.02987</a>
+      · <a href="https://arxiv.org/pdf/2612.02987" target="_blank" rel="noopener">PDF</a>
+      · <a href="https://arxiv.org/html/2612.02987" target="_blank" rel="noopener">HTML</a><br />
+      本文是 FLINT 的后续工作（同一批作者，直接建在 FLINT 的控制器上）。FLINT 本身在论文里标注为 HPCA 2027（to appear）；PACER 目前只有预印本，没有看到会议信息。<br />
+      本文是阅读笔记，不是译文。图是根据论文结构重画的示意，不是原文插图。论文没有给 PACER 自己的开源链接。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：直接把预取搬到 HBF 上会出三个问题</a></li>
+      <li><a href="#s3">做法总览：一个理念，软件加三块硬件</a></li>
+      <li><a href="#s4">软件：两阶段预取与受保护的替换策略</a></li>
+      <li><a href="#s5">硬件：读单元、写节流、寿命控制</a></li>
+      <li><a href="#s6">评测设置与口径</a></li>
+      <li><a href="#s7">结果怎么读</a></li>
+      <li><a href="#s8">落地可行性与对国产 AI 芯片的启示</a></li>
+      <li><a href="#s9">局限与需要核实的地方</a></li>
+      <li><a href="#s10">与 FLINT 及仓库已有笔记的关系</a></li>
+      <li><a href="#s11">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">FLINT 让 GPU 在“需要某个专家时”才去高带宽闪存（HBF）读它，MoE 的稀疏路由使 GPU 要等闪存。PACER 想提前把专家搬进 HBM，但在 HBF 上直接照搬预取会出三个问题：预取的数据被需求读覆盖而白读一次、专家权重和 KV cache 抢 HBM 容量与带宽、无用预取加速闪存磨损。PACER 的做法是让每次预取只用“别人没在用的资源”：HBM 空闲带宽、KV cache 没占的容量、以及缓存命中省下来的闪存读。仿真里，它在五个 MoE 模型上平均比 FLINT 快 1.46 倍，闪存寿命（按服务的 token 数）是 FLINT 的 3.54 倍。</p>
+    <div class="kpi">
+      <div><div class="n">1.46×</div><div class="k">相对 FLINT 的解码吞吐（五模型平均，最高 2.71×）</div></div>
+      <div><div class="n">3.56×</div><div class="k">相对 H³ 的解码吞吐（平均，最高 7.97×）</div></div>
+      <div><div class="n">3.54×</div><div class="k">相对 FLINT 的闪存寿命，按服务的 token 数（平均）</div></div>
+      <div><div class="n">4–6×</div><div class="k">50 ms TPOT 目标下，同 batch 比纯 HBM 少用的加速器封装数（摘要口径）</div></div>
+    </div>
+    <div class="callout warn">这些倍数全部来自修改后的 FLINT 仿真器，没有任何硅片或真机测量；论文没有单独的局限小节。摘要里的“少 4–6 倍封装”是“同一个 batch size”下的比较，正文第 7.1 节显示：在 20 个“模型 × 上下文”组合里，有 15 个组合纯 HBM 的多卡方案能撑到更大的 batch。读摘要时请连同第 7 节一起看。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：直接把预取搬到 HBF 上会出三个问题</h2>
+    <h3>2.1 起点：FLINT 还会让 GPU 等闪存</h3>
+    <p>前沿 MoE（如 DeepSeek-V3 的 671B 参数、Kimi K2 的 1T 参数）的权重装不进一颗 B200 封装的 HBM。FLINT 的办法是把权重放进封装内的 HBF，GPU 的读缺失打到 HBF 时，再由控制器凑成 2 MiB 的 burst（512 个 plane 各读 4 KiB 页）去读。问题是 MoE 的专家要到门控（gate）算完才知道，GPU 只能“等专家被选中以后才去读”。</p>
+    <p>论文在 8K 上下文下量化了这个等待：</p>
+    <ul>
+      <li>在 FLINT 下，batch size 为 1 和 16 时，GPU 平均有 19% 的解码步时间在等专家的页读取（最高 33%）。</li>
+      <li>一个“完美预取器”（假设提前一层就知道准确的专家）在 batch size 为 1 时，把这段等待从平均 11.1% 降到 1.3%，解码吞吐提高 10.7%。</li>
+      <li>但在 batch size 为 16 时，完美预取器只在 Llama-4 Maverick 和 DeepSeek-V4-Pro 上变快；另外三个模型上它只有 FLINT 的 0.94 到 0.98 倍，反而更慢。</li>
+    </ul>
+    <p>也就是说，“有个预取”不等于“更快”。论文把原因归成三条。</p>
+    <h3>2.2 三个限制</h3>
+    <div class="grid-3">
+      <div class="tile"><h4>① 同一块数据从闪存读两次</h4><p>预取的 burst 先放在 HBF 的页缓冲里等着流向 HBM。这期间如果有需求读用到同一个页缓冲，就会把它覆盖。batch size 为 16 时，完美预取器的 burst 有 37% 到 42% 被覆盖（Llama-4 Maverick 除外）；在 DeepSeek-V3、Qwen3-235B、Kimi K2 上，这使页读取比 FLINT 多出 23% 到 28%。</p></div>
+      <div class="tile"><h4>② 专家和 KV cache 抢 HBM</h4><p>专家缓存只能用 KV cache 和激活剩下的 HBM 容量。128K 上下文、batch size 为 64 时，五个模型里有四个的 KV cache 本身就超过 HBM。8K 上下文下，DeepSeek-V3 和 Qwen3-235B 在 batch size 16、64 时，缓存只放得下一个解码步所读专家的 19% 到 65%。在这种容量下 LRU 会抖动：命中率最多 4.2%，换成“按最近 32 个解码步的访问频率”淘汰，可以到 10% 到 53%。另外，写进 HBM 的专家还会和 KV 读等需求争带宽。</p></div>
+      <div class="tile"><h4>③ 无用预取磨损闪存</h4><p>每次页读取都会干扰同一块的相邻单元（读干扰）。按论文参数（每块 10<sup>6</sup> 次读、每次 4 KiB），约每 3.8 GiB 闪存读流量就要刷新一块，而每次刷新消耗该块的一个 P/E 周期。batch size 为 16 时，即使完美预取器也会让页读取比 FLINT 多 52% 到 60%（DeepSeek-V3、Qwen3-235B、Kimi K2）。</p></div>
+    </div>
+    <p>这里有两个对照值得记：专家缓存容量无限时，完美预取器在 batch size 16 的这三个模型上是 FLINT 的 1.37 到 1.48 倍（有限容量下是 0.94 到 0.98 倍）；说明“专家缓存容量被 KV cache 挤占”是主要原因之一。另外 batch size 为 1 时，朴素预取靠缓存命中比 FLINT 少读 13% 到 55% 的页，说明缓存命中既提速也省寿命，这正是后面“用省下的读来买预取额度”的出发点。</p>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 做法总览：一个理念，软件加三块硬件</h2>
+    <p>核心理念是让预取“资源感知”：只用 GPU 没用的 HBM 带宽、KV cache 没占的 HBM 容量，以及“缓存命中省下的闪存读”。落到实现上：</p>
+    <div class="fig">
+      <svg viewBox="0 0 760 250" role="img" aria-label="PACER 的软件与硬件分工">
+        <rect x="16" y="14" width="728" height="62" rx="6" fill="#ffedd5" stroke="#c2410c"/>
+        <text x="30" y="38" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">软件（融合进模型已有的 GPU kernel）</text>
+        <text x="30" y="60" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">两阶段门控预取 → 每层预取计划（按期望效用排序） → 受保护的 HBM 专家缓存替换策略</text>
+        <rect x="16" y="98" width="228" height="124" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="130" y="122" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">拷贝保留读单元</text>
+        <text x="130" y="144" text-anchor="middle" font-size="12" fill="#57534e">HBM 基座 die</text>
+        <text x="130" y="164" text-anchor="middle" font-size="12" fill="#57534e">需求读先查缓存目录：</text>
+        <text x="130" y="182" text-anchor="middle" font-size="12" fill="#57534e">命中就服务；预取在途就等；</text>
+        <text x="130" y="200" text-anchor="middle" font-size="12" fill="#57534e">否则转给 HBF</text>
+        <rect x="266" y="98" width="228" height="124" rx="6" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="380" y="122" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">HBM 写节流引擎</text>
+        <text x="380" y="144" text-anchor="middle" font-size="12" fill="#57534e">HBF 基座 die</text>
+        <text x="380" y="164" text-anchor="middle" font-size="12" fill="#57534e">用上一层的空闲周期预估</text>
+        <text x="380" y="182" text-anchor="middle" font-size="12" fill="#57534e">到截止时间的“写预算”，</text>
+        <text x="380" y="200" text-anchor="middle" font-size="12" fill="#57534e">预算内才发预取</text>
+        <rect x="516" y="98" width="228" height="124" rx="6" fill="#fff7ed" stroke="#9a3412"/>
+        <text x="630" y="122" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">寿命控制引擎</text>
+        <text x="630" y="144" text-anchor="middle" font-size="12" fill="#57534e">HBF 基座 die</text>
+        <text x="630" y="164" text-anchor="middle" font-size="12" fill="#57534e">每个 HBF 堆栈一个“投机预算”：</text>
+        <text x="630" y="182" text-anchor="middle" font-size="12" fill="#57534e">缓存省下的读记入贷方，</text>
+        <text x="630" y="200" text-anchor="middle" font-size="12" fill="#57534e">无用预取记借方</text>
+        <path d="M130 76 V98" stroke="#1c1917" stroke-width="1.4"/>
+        <path d="M380 76 V98" stroke="#1c1917" stroke-width="1.4"/>
+        <path d="M630 76 V98" stroke="#1c1917" stroke-width="1.4"/>
+        <text x="380" y="240" text-anchor="middle" font-size="11" fill="#57534e">三块硬件都与 FLINT 的 burst 调度器配合，预取请求按截止时间交给它</text>
+      </svg>
+      <p class="figcap">PACER 的分工示意。软件决定“预取什么”，三块硬件分别约束“别被覆盖”“别拖慢需求请求”“别比 FLINT 磨得更快”。</p>
+    </div>
+    <p>PACER 沿用 FLINT 的 2 MiB burst、页缓冲加缓存缓冲流水线和幻影 plane 刷新，自己新增的是预取与缓存这一层。</p>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 软件：两阶段预取与受保护的替换策略</h2>
+    <h3>4.1 两阶段门控预取</h3>
+    <p>论文选的是“门控预取”：用第 L+1 层自己没改过的门控，对更早的隐状态做预测，不需要训练预测器，也不用改模型。论文引用的数据是 Mixtral 上这样能选中 84% 的相同专家（引自他人工作，不是 PACER 实验）。</p>
+    <ul>
+      <li><strong>第一阶段（预取点 1）：</strong>在第 L 层门控开始处，把门控用到进入该门控前的隐状态上，预测第 L+1 层专家。提前量约一层，可以早发预取，但准确度较低。</li>
+      <li><strong>第二阶段（预取点 2）：</strong>在第 L+1 层开始处再算一次。此时隐状态已包含第 L 层专家的输出，更准，但提前量只剩第 L+1 层的注意力 kernel。它撤销尚未发出且不再被预测到的预取，并补发新预测到、但还没在缓存里或在途的预取。</li>
+      <li>预测给每个专家一个“校准后的预取置信度”（论文用 60 个校准区间）。同一 batch 的各 token 的置信度求和，得到“期望效用”，用来对候选排序；至少一个 token 会读到的概率叫“批置信度”，用来破平。</li>
+    </ul>
+    <h3>4.2 受保护的替换策略（hint-protected replacement）</h3>
+    <p>HBM 里的专家缓存不是硬件缓存，而是 HBM 的一段地址范围，由运行时按 burst 大小的槽位管理。状态保存在 HBM 基座 die 上的专家状态表（SRAM）里：每个专家最近 32 个解码步中被读取的次数、它的 burst 占了哪些槽、是否受保护。</p>
+    <ul>
+      <li><strong>“首次读取前保护”：</strong>刚预取进来的专家访问频率低，容易马上变成下一个被淘汰的对象。所以它在所属层的专家 kernel 结束前不允许被淘汰，这样就缓解了抖动。</li>
+      <li><strong>淘汰顺序：</strong>先淘汰未受保护的；同组内先淘汰访问频率最低的，频率相同再按 LRU。</li>
+      <li><strong>全被保护时：</strong>新预取请求在 HBF 感知前就被丢弃；需求读缺失时直接从 HBF 读，不写入缓存槽。这样需求读不会等，受保护的专家也不会被挤掉。</li>
+      <li>预取提示 kernel 是融合进模型原有 kernel 的：预取点 1 与门控融合、预取点 2 与下一层第一个 kernel 融合。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 硬件：读单元、写节流、寿命控制</h2>
+    <h3>5.1 拷贝保留读单元（copy-preserving read unit，HBM 基座 die）</h3>
+    <p>目标：每个被正确预测的 burst 最多从闪存感知一次。做法是让“预取请求成为唯一去感知这个 burst 的请求”。每个需求读先查 HBM 专家缓存目录（每个 burst 一项，19 位；最大模型约 1.1 MiB）：有效位已置位就从缓存槽服务；预取在途就先挂起，等写入 HBM 后再服务；都不是才转发到 HBF，并且在 HBF 里需求读等页缓冲空出来，而不是覆盖预取的 burst。</p>
+    <h3>5.2 HBM 写节流引擎（HBF 基座 die）</h3>
+    <p>目标：预取写进 HBM 不能拖慢 KV 读等需求请求。HBM 控制器给每个 HBM 堆栈维护两个计数器：服务需求请求的周期数，和被写入的字节数。引擎取上一层的空闲周期占比，假设到截止时间（目标层 expert kernel 开始）前保持不变，乘以剩余时间和写带宽得到该堆栈的空闲字节。因为写会交错到全部堆栈，最忙的那个堆栈先耗尽，所以“HBM 写预算 = 最忙堆栈的空闲字节 × 堆栈数”。预取提示 kernel 按期望效用从高到低选候选，直到装满预算；放不下的留给预取点 2 重新考虑。HBM 写队列满时，请求被丢弃。</p>
+    <h3>5.3 寿命控制引擎（HBF 基座 die）</h3>
+    <p>目标：长期看，PACER 对每个 HBF 堆栈的页读取不超过 FLINT。每个堆栈一个“投机预算”，单位是 burst（512 次页读）：</p>
+    <ul>
+      <li><strong>贷方：</strong>HBM 专家缓存服务了某个 burst、且同一个解码步里没有任何请求再去闪存感知它时，记一笔贷方（因为 FLINT 至少会读它一次）。</li>
+      <li><strong>借方：</strong>每发出一个预取请求记一笔借方；预算可以为负，但不低于 −W（W 是一个 MoE 层从一个 HBF 堆栈能读到的不同专家 burst 的最大数）。借方会越界的预取直接丢掉，不排队等待。</li>
+      <li><strong>退还：</strong>预取最终代替了一次需求读，就退还借方；无用预取的借方保留，由以后的命中偿还；预算为负时不会被重置。</li>
+    </ul>
+    <p>论文因此强调，这样做的好处是不需要“寿命目标”或 token 速率假设，在任何 token 速率下页读取都保持在 FLINT 的常数倍之内。batch size 小的时候，缓存命中率高（稳态下每个解码步读到的 burst 里，batch size 为 1 时有 53% 到 90% 已在缓存），所以额度充足。</p>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 评测设置与口径</h2>
+    <div class="callout warn">口径先说清楚：本文所有性能、能耗、寿命数字都是仿真或建模结果，没有硅片、没有 HBF 真机。论文声明的“已验证”仅限于其仿真器（对真实 HBM 和 GPU 硬件，以及对 MQSim 的 HBF 部分）。路由轨迹是唯一来自真实 GPU 部署的输入。</div>
+    <table>
+      <thead><tr><th>项目</th><th>设置（论文原文）</th><th>性质</th></tr></thead>
+      <tbody>
+        <tr><td>仿真器</td><td>开源的 FLINT 仿真器；能耗按每比特访存流量与每操作字节的 GPU 算术计费；PACER 新增 SRAM 的泄漏按每封装 3.3 W 计</td><td>仿真</td></tr>
+        <tr><td>GPU</td><td>B200：144 个 SM、2.5 GHz、MFU 0.5；HBM3e 8 个堆栈，每个 1 TB/s（合计 8 TB/s，与 8 个 HBF 堆栈相同）</td><td>模型参数</td></tr>
+        <tr><td>HBF</td><td>Gen-1 SLC；8 个堆栈，每个 512 GiB、1 TB/s；4 KiB 页，1024 页/块；tR = 2 µs；2 MiB burst（512 次页读）</td><td>模型参数（引自厂商资料与 H³，非实测）</td></tr>
+        <tr><td>可靠性</td><td>读干扰阈值 10<sup>6</sup> 次读/块；10<sup>5</sup> P/E 周期/块（商用 SLC 下限）；寿命假设理想磨损均衡，用最忙 HBF 堆栈的“每 token 页读取数”折算</td><td>假设</td></tr>
+        <tr><td>PACER 自身</td><td>60 个校准区间；访问频率统计窗口 32 个解码步；每个 HBM 堆栈 16 MiB 的 HBM 写队列</td><td>设计参数</td></tr>
+        <tr><td>每比特能耗</td><td>HBM 4、HBF 读 20、HBF 编程 100、D2D 1、NVLink 1.3（pJ/bit）。论文因此写“HBF 读的每比特能耗是 HBM 的五倍”</td><td>模型参数</td></tr>
+        <tr><td>模型</td><td>DeepSeek-V3、DeepSeek-V4-Pro、Qwen3-235B-A22B、Llama-4 Maverick、Kimi K2，各用原生精度</td><td>—</td></tr>
+        <tr><td>负载</td><td>用 WSE 负载生成器生成整模型解码轨迹；上下文 2K / 8K / 32K / 128K，batch size 1 / 4 / 16 / 64；各模型的路由专家取自一次真实 GPU 部署上跑 MMLU 的记录；缓存经功能性预热；预测置信度的校准区间用前后两半数据交叉拟合</td><td>轨迹是实测路由，执行是仿真</td></tr>
+        <tr><td>基线</td><td>(i) FLINT；(ii) H³（在 HBM 基座 die 上用双缓冲的延迟隐藏缓冲区，配合框架提前一层给的静态提示）；(iii) 纯 HBM 最小切分（把权重切到刚好放得下的最少封装数上；KV 放不下时标“容量不可行”，不重新切分）</td><td>仿真</td></tr>
+        <tr><td>指标</td><td>每秒解码 token 数、每 token 能耗、闪存寿命（按服务的 token 数，相对 FLINT 的倍数）；TPOT 目标为 50 ms</td><td>仿真</td></tr>
+        <tr><td>不含</td><td>预填充（PACER 在预填充不发预取，因为预填充会读每层全部专家），所以只评估解码；也没有模型精度实验</td><td>—</td></tr>
+      </tbody>
+    </table>
+    <p>“完美预测器”是一个对照：假设在预取点 1 就知道该解码步实际会选的专家，用来度量预测误差的代价。</p>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 结果怎么读</h2>
+    <h3>7.1 解码吞吐</h3>
+    <ul>
+      <li>相对 FLINT、H³、纯 HBM 最小切分（按每个 GPU 封装算）：平均 1.46×、3.56×、2.82×，最高 2.71×、7.97×、5.92×。PACER 平均有 79.8% 的专家读取由 HBM 专家缓存服务。</li>
+      <li>只看 DeepSeek-V3、Qwen3-235B、Kimi K2：和“保留缓存与静态权重区、但不预取”的 PACER 相比，预取在 batch size 1、4、16 下平均提速 1.03×、1.10×、1.07×；GPU 等页读取的占比由 3.8% 降到 0.7%、14.1% 降到 5.3%、20.1% 降到 14.1%。</li>
+      <li>平均达到“完美预测器版 PACER”的 98.9%，除 DeepSeek-V3、batch size 16、128K 上下文（差 12.1%，此时寿命控制引擎丢掉了 97.6% 的预取请求）外，差距都在 4.4% 以内。</li>
+      <li>相对 FLINT 的提升随上下文变长而减小：2K 时 1.52×，128K 时 1.37×，因为 KV cache 留给专家缓存的 HBM 更少。</li>
+      <li>相对纯 HBM 最小切分（每封装）的提升随 batch size 增大而下降：batch size 1 到 64，DeepSeek-V3、Qwen3-235B、Kimi K2 从 3.73× 降到 1.76×，Llama-4 Maverick 从 3.21× 降到 2.00×，DeepSeek-V4-Pro 从 5.86× 降到 2.39×。</li>
+    </ul>
+    <h3>7.2 解码步时间与 50 ms TPOT 目标</h3>
+    <ul>
+      <li>相对 FLINT，PACER 在 20 个“模型 × 上下文”组合里的 6 个上，把满足 TPOT 目标的最大 batch size 提高到 4 倍，都在 2K 或 8K 上下文；其余组合不变。</li>
+      <li>H³ 只在 batch size 1 时满足目标；PACER 能满足目标的 batch size 是 H³ 的 4 到 64 倍。</li>
+      <li>一个 PACER 封装对比纯 HBM 最小切分：在 5 个组合里（Llama-4 Maverick 的所有上下文，以及 128K 的 Qwen3-235B）能撑到同样大的 batch size；另外 15 个组合里，纯 HBM 方案用 4 个封装（Kimi K2 与 DeepSeek-V4-Pro 为 6 个）能撑到更大的 batch size。</li>
+    </ul>
+    <h3>7.3 能耗</h3>
+    <ul>
+      <li>平均每 token 能耗是 FLINT 的 0.55 倍、H³ 的 0.20 倍、纯 HBM 最小切分的 1.02 倍。原因是 FLINT 的能耗里页读取占 73.1%，PACER 只占 42.0%。</li>
+      <li>预取本身是用能耗换吞吐：在 DeepSeek-V3、Qwen3-235B、Kimi K2 上，batch size 1、4、16 分别多耗 13%、10%、2%；DeepSeek-V4-Pro 最多多耗 27%。</li>
+      <li>和纯 HBM 最小切分比：batch size 1 时 PACER 的能耗最多是它的 0.80 倍，batch size 16 时除 Llama-4 Maverick（最多 0.99 倍）外，PACER 反而更耗能，因为 HBF 读每比特的能耗是 HBM 的五倍，而纯 HBM 不读闪存。</li>
+    </ul>
+    <h3>7.4 闪存寿命</h3>
+    <ul>
+      <li>平均是 FLINT 的 3.54 倍：最忙的 HBF 堆栈上，每 token 页读取数只有 FLINT 的 28.3%；而且在所有比较过的配置里，每个堆栈的每 token 页读取数都比 FLINT 少。</li>
+      <li>随 batch size 1、4、16、64，每 token 页读取数分别是 FLINT 的 9.7%、28.8%、45.5%、69.1%（缓存命中服务的专家读取比例由 95.6% 降到 58.7%）。</li>
+      <li>最小的一个点：Qwen3-235B、batch size 64、8K 上下文只延长 1.06×（只有 35.0% 的专家读取命中缓存，不预取的版本为 0）。</li>
+      <li>预取用寿命换吞吐：PACER 平均只有“不预取版本”寿命的 0.91 倍，batch size 1 时 0.77 倍；无用预取在预取总量里的占比在 batch size 1 最大，各模型为 16.9% 到 71.4%。</li>
+    </ul>
+    <h3>7.5 对照片外内存（主机 DRAM）</h3>
+    <p>论文还把“PACER 的专家放在 HBF”与“同一套 PACER，但专家放主机 DRAM 经链路读”做了比较（8K 上下文）。batch size 1 和 4 时，HBF 相对 NVLink-C2C（450 GB/s）平均快 1.36× 和 3.74×，相对 PCIe Gen5 x16（64 GB/s）平均快 5.38× 和 20.86×。最小的一项是 DeepSeek-V4-Pro、batch size 1、NVLink-C2C，只快 1.12×。对 DeepSeek-V3、Qwen3-235B、Kimi K2，专家字节中有 19% 到 58% 要跨主机链路，链路至少 85% 的解码步时间都是忙的。</p>
+    <h3>7.6 消融（8K 上下文，相对 FLINT）</h3>
+    <table>
+      <thead><tr><th>加入的机制</th><th>论文给出的效果</th></tr></thead>
+      <tbody>
+        <tr><td>不预取的 PACER（帕累托前沿的另一端）</td><td>相对 PACER，寿命 1.13×、吞吐 0.94×；两端的寿命都超过 FLINT 的 4 倍</td></tr>
+        <tr><td>只加预取</td><td>吞吐最多 1.07×，替代 28% 的需求页读取；但寿命只有“不预取”的 0.80 倍，HBM 写入是 1.51 倍</td></tr>
+        <tr><td>拷贝保留读单元</td><td>防止需求读覆盖预取 burst（最多涉及 11.5%）；寿命最多 +1.11×，吞吐变化在 0.6% 内</td></tr>
+        <tr><td>受保护替换策略</td><td>吞吐 +1.04×，寿命 +1.06×（平均）；“首次读取前保护”让无用预取占比减半</td></tr>
+        <tr><td>HBM 写节流引擎</td><td>batch size 16 时，无用预取的页读取减少 41%，HBM 写入减少 7%</td></tr>
+        <tr><td>寿命控制引擎</td><td>8K 上下文下不丢任何预取请求，所以不损失吞吐</td></tr>
+      </tbody>
+    </table>
+    <h3>7.7 面积（CACTI 估计）</h3>
+    <p>论文先用 CACTI 在 22 nm 估计所有新增 SRAM，再按文献缩放系数折算到 7 nm。每个 HBM 基座 die 最多多 6.13 mm²（7 nm；22 nm 下为 22.1 mm²），其中 16 MiB 的 HBM 写队列占 5.71 mm²；专家状态表中访问频率 90 KiB（0.04 mm²）、缓存目录 1.1 MiB（0.38 mm²）。每个 HBF 基座 die 最多多 0.14 mm²（7 nm；22 nm 下为 0.50 mm²），不超过 FLINT 在 HBF 基座 die 上新增面积的 3.6%；其中每个 HBF 堆栈的队列为 369 KiB（0.14 mm²）。在这个 16 MiB 队列大小下，PACER 最多因队列满而丢弃 4.6% 的预取请求。</p>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 落地可行性与对国产 AI 芯片的启示</h2>
+    <p>以下“可行性”和“启示”是我的判断，不是论文结论；论文没有讨论供应链、国产芯片或硅片实现。</p>
+    <h3>8.1 工程可行性</h3>
+    <ul>
+      <li><strong>前提是 HBF 要存在，而且基座 die 可定制。</strong>论文用的是 HBF Gen-1 SLC 的模型参数（引自厂商资料与 H³），没有真机数据。PACER 的三块硬件分别落在 HBM 基座 die 和 HBF 基座 die 上，并且和 FLINT 的 burst 调度器配合，所以它不是能单独拆出来的“软件优化”。</li>
+      <li><strong>硬件面积不大，但不是零：</strong>每个 HBM 基座 die 最多 6.13 mm²（7 nm，主要是写队列），HBF 基座 die 0.14 mm²。我按堆栈数粗算，8 个 HBM 堆栈合计约 49 mm²（8 × 6.13，是我的算术，论文没有给总数）。要不要在 HBM 基座 die 里放这块逻辑，取决于是否掌握基座 die 的设计。</li>
+      <li><strong>软件侧要改推理 kernel：</strong>预取提示要和门控、下一层首个 kernel 融合，并且要访问专家状态表和 HBM 空闲周期计数器。对已有推理框架意味着要进到 kernel 和运行时。</li>
+      <li><strong>不影响模型输出（推断）：</strong>预取只改变数据到达的时间，需求读仍然按真实门控结果读；论文没有做精度实验，因为它的设计不改变模型。</li>
+    </ul>
+    <h3>8.2 对国产 AI 芯片 / GPU 的启示</h3>
+    <ul>
+      <li><strong>软件部分可以先搬到现有“HBM + 主机内存/CXL/SSD”分层上验证。</strong>两阶段门控预取、“首次读取前保护”加频率替换、用空闲带宽决定预取数量，这些在 HBM 之外的容量层上也成立。论文第 7.5 节显示，换成主机 DRAM 后，决定性因素是链路带宽：专家字节要过链路，链路在三个大模型上至少 85% 的解码步时间是忙的。国产卡如果主机链路带宽更低，这种卸载的上限更低（推断）。</li>
+      <li><strong>先量自己的模型：</strong>门控预取的价值取决于“相邻层门控能预测多准”和“一个解码步要读多少专家”。论文给的是 batch size 1 时每层读 0.8% 到 6.3% 的专家、batch size 16 时 10% 到 52%；国产芯片的模型和 batch 分布需要自己测一遍，才能判断专家缓存是否会抖动。</li>
+      <li><strong>“预算化”的思路可以单独借用。</strong>把预取限定在 HBM 空闲带宽预算内（读两个计数器就能估），把无用预取记成借方并用缓存省下的读偿还；这是个运行时策略，不一定要新增硬件。但它依赖 HBM 控制器能把“需求周期数”和“写字节数”暴露出来。</li>
+      <li><strong>如果要做类 HBF 方案：</strong>这篇论文也说明了闪存读干扰是一类新的设计约束。读干扰阈值、P/E 寿命和刷新策略会直接变成“预取能不能发”的约束，而不只是闪存控制器的内部事。</li>
+      <li><strong>对采购型方案的现实意义有限：</strong>如果无法定制 HBM 或 HBF 基座 die，只能采用其中的软件部分，硬件两项和 HBF 相关的寿命控制拿不到。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s9">
+    <h2>9. 局限与需要核实的地方</h2>
+    <ul>
+      <li><strong>全是仿真，没有硅片。</strong>HBF 本身、PACER 的三块逻辑都没有实现；面积是 CACTI 估计再按系数缩放；寿命是按页读取折算的相对值，不是天数。若要估绝对寿命，还要用到 10<sup>6</sup> 次读阈值、10<sup>5</sup> P/E 和理想磨损均衡三个假设。</li>
+      <li><strong>只有预印本。</strong>没有看到会议信息，没有同行评议结果；前作 FLINT 在论文里写的是 HPCA 2027（to appear）。</li>
+      <li><strong>“少 4–6 倍封装”是同 batch size 口径。</strong>第 7.2 节显示 15/20 的组合里纯 HBM 多卡方案能撑到更大 batch；而 PACER 的优势主要在小 batch size、2K 到 8K 上下文。另外，论文这里的纯 HBM 最小切分卡数是“4 个，Kimi K2 和 DeepSeek-V4-Pro 为 6 个”，而仓库 FLINT 笔记的最小切分表里 DeepSeek-V3 是 8 个；两篇的基线口径是否一致，需要逐项核对。</li>
+      <li><strong>最坏点的收益不明：</strong>DeepSeek-V3、batch size 16、128K 上下文这个点上，PACER 与完美预测器差 12.1%，寿命控制引擎丢掉 97.6% 的预取请求；正文没有给出这个点上相对 FLINT 的数字。长上下文、大 batch 下，PACER 的收益在收缩（2K 的 1.52× 到 128K 的 1.37×，Qwen3-235B 在 batch size 64 的寿命仅 1.06×）。</li>
+      <li><strong>路由轨迹只来自 MMLU。</strong>正文里没有看到其他数据集或长文本/代码类负载的路由统计；专家命中率和预取置信度的校准是否迁移，没有验证。</li>
+      <li><strong>只评估解码。</strong>预填充没有预取；PACER 本身只在单个 GPU 封装上评估，多封装的专家放置只在相关工作里说“可以结合”。</li>
+      <li><strong>能耗并非全面占优。</strong>相对 FLINT 能耗更低，但相对纯 HBM 最小切分，batch size 16 时除 Llama-4 Maverick 外 PACER 反而更耗能；预取本身还增加能耗。</li>
+      <li><strong>复现性：</strong>论文引用 FLINT 仿真器为开源（github.com/huawei-csl/flint-sim）。我在 2026-12-10 上午用 curl 检查，这个地址返回 404（仓库不存在或未公开）；WSE 负载生成器（github.com/huawei-csl/wse-workload-generator）返回 200。PACER 没有单独的代码链接。H³ 在仿真器里的实现细节没有逐项核对。</li>
+      <li><strong>表 1 的提取噪声。</strong>本文数字来自 arXiv HTML 全文；表 1 中带公式的数值（如 HBM 容量、L2 带宽、每 SM 每周期 FLOPs）在转换文本里排版不清晰，本文未引用；所引参数都能与正文互相印证。</li>
+    </ul>
+    <div class="callout teal">和 FLINT 的关系可以这样记：FLINT 解决“权重放不下，怎么用闪存装下并读得快”；PACER 在它之上解决“MoE 专家怎么提前搬”。两篇连起来是：容量墙 → 闪存层 → 闪存层上的预取与寿命。</div>
+  </section>
+
+  <section class="card" id="s10">
+    <h2>10. 与 FLINT 及仓库已有笔记的关系</h2>
+    <table>
+      <thead><tr><th>工作</th><th>PACER 论文里的定位</th></tr></thead>
+      <tbody>
+        <tr><td>FLINT（HPCA 2027，to appear；仓库有 <code>llm inference/FLINT_论文分析.html</code>）</td><td>PACER 建在它之上，沿用 burst 调度器、页缓冲加缓存缓冲流水线和幻影 plane 刷新。FLINT 是“需求驱动”：专家被门控选中才读，GPU 要等。PACER 在它前面加预取与缓存，并加三块硬件控制副作用。</td></tr>
+        <tr><td>H³（CAL 2026）</td><td>HBM 基座 die 上有暂存缓冲，用框架提前一层给的静态提示预取。论文认为静态提示在门控跑完之前预测不了专家，PACER 平均快 3.56×，最高 7.97×。</td></tr>
+        <tr><td>SlipStream（论文标注 HPCA 2027；arXiv:2611.14776）</td><td>把 GPU kernel 读 HBF 的权重页按读取顺序暂存进 HBM 基座 die 的缓冲区。论文说它对 MoE 只在门控选中之后才暂存，所以不预取后面几层的专家。</td></tr>
+        <tr><td>HyPAIC（arXiv:2611.04144）</td><td>把 MoE 权重放进 HBF，简短讨论过预取专家，但没有具体实现；评估里是假设一个预取命中率，而不是真的预测专家。</td></tr>
+        <tr><td>专家卸载与预取系统（主机内存、存储）</td><td>预取的专家要过一条比 HBM 低一到两个数量级带宽的链路；论文认为它们没有处理 HBF 页缓冲被覆盖、专家缓存争 KV 容量、无用预取磨损闪存这三件事。</td></tr>
+      </tbody>
+    </table>
+    <p>与本仓库已有笔记的关系（只做定位，不重复内容）：</p>
+    <ul>
+      <li><strong>FLINT：</strong>直接前作。读本篇前建议先读 FLINT 笔记里“HBF 是什么”“突发缓冲控制器”和“幻影 plane 刷新”三节。</li>
+      <li><strong>PagedExperts_SGLang：</strong>同样处理“专家装不进 GPU”，但它在软件里把专家分页到主机内存和 NVMe，且按层用 LRU 管理槽位。PACER 的第 2.2 节恰好观察到：缓存放不下一个解码步的专家时，LRU 会抖动。这是个值得对照的点。</li>
+      <li><strong>ExpertPlex：</strong>解决 MoE 的预填充/解码分离里权重重复的问题，与本篇的存储层级问题正交。</li>
+      <li><strong>simulator/FlashGPU-sim：</strong>GPU 周期级仿真，与 PACER 使用的 FLINT 仿真器不同，没有重叠。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s11">
+    <h2>11. 数字速查</h2>
+    <p>以下全部是论文报告的仿真数字（B200 模型参数，五个 MoE 模型），除标注外为平均值。</p>
+    <table>
+      <thead><tr><th>项目</th><th>数字</th><th>对照对象 / 备注</th></tr></thead>
+      <tbody>
+        <tr><td>解码吞吐</td><td>1.46×（最高 2.71×）/ 3.56×（最高 7.97×）/ 2.82×（最高 5.92×）</td><td>FLINT / H³ / 纯 HBM 最小切分（每封装）</td></tr>
+        <tr><td>相对完美预测器</td><td>98.9%</td><td>多数点差距在 4.4% 以内；最大差 12.1%（DeepSeek-V3、batch size 16、128K）</td></tr>
+        <tr><td>专家读取命中缓存</td><td>79.8%</td><td>batch size 1 时 95.6%（寿命分析口径），batch size 64 时 58.7%</td></tr>
+        <tr><td>50 ms TPOT</td><td>最大 batch size 最高 4× FLINT（6/20 个组合）；是 H³ 的 4–64×</td><td>摘要：同 batch size 下比纯 HBM 少 4–6× 封装；正文：15/20 个组合纯 HBM 多卡仍能撑到更大 batch</td></tr>
+        <tr><td>每 token 能耗</td><td>0.55× / 0.20× / 1.02×</td><td>FLINT / H³ / 纯 HBM 最小切分；页读取占能耗 73.1%（FLINT）→ 42.0%（PACER）</td></tr>
+        <tr><td>闪存寿命（按 token 数）</td><td>3.54×；最小 1.06×（Qwen3-235B、batch size 64、8K）</td><td>相对 FLINT；每 token 页读取数为 FLINT 的 28.3%，按 batch size 1/4/16/64 为 9.7%/28.8%/45.5%/69.1%</td></tr>
+        <tr><td>相对主机 DRAM 方案</td><td>batch size 1 / 4：1.36× / 3.74×（NVLink-C2C）；5.38× / 20.86×（PCIe Gen5）</td><td>8K 上下文；最小 1.12×（DeepSeek-V4-Pro，batch size 1，NVLink-C2C）</td></tr>
+        <tr><td>FLINT 下 GPU 等页读取</td><td>解码步的 19%（最高 33%）</td><td>batch size 1 和 16</td></tr>
+        <tr><td>无用预取增加的页读取</td><td>完美预取器 +52% 到 60%；朴素预取 +51% 到 60%</td><td>batch size 16；DeepSeek-V3、Qwen3-235B、Kimi K2；相对 FLINT</td></tr>
+        <tr><td>面积（7 nm，CACTI 估计）</td><td>HBM 基座 die 6.13 mm²；HBF 基座 die 0.14 mm²</td><td>HBF 侧不超过 FLINT 新增面积的 3.6%；SRAM 泄漏约 3.3 W/封装</td></tr>
+        <tr><td>粒度参数</td><td>burst 2 MiB = 512 × 4 KiB；缓存目录每 burst 19 位（约 1.1 MiB）</td><td>HBM 写队列 16 MiB / 堆栈；访问频率窗口 32 个解码步；60 个校准区间</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>
+    阅读笔记依据 arXiv:2612.02987v1（2026-12-02，cs.AR，预印本）的 arXiv HTML 全文。数字均来自论文摘要、第 3 节与第 6、7 节；“落地可行性与对国产 AI 芯片的启示”一节为作者判断，已在文中注明。分析仓库路径：<code>llm inference/PACER_论文分析.html</code>。与 FLINT 笔记互补，不重复。只上传分析文档，不上传论文 PDF。
+  </footer>
+</div>
+</body>
+</html>
