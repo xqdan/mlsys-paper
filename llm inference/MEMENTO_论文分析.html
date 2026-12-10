@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MEMENTO 论文分析 | 在 decode 里重读，按未来还能召回的条目压缩 KV</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.LG · 2026-12-07</span>
+      <span class="badge">arXiv:2612.10360v1</span>
+      <span class="badge">LLM 推理 · KV 驱逐</span>
+      <span class="badge ok">密歇根 × 莱斯 × Lambda × Workato</span>
+      <span class="badge ok">准确率在 Transformers；吞吐在 vLLM，单卡 H200</span>
+      <span class="badge warn">4.2× 是总 decode 吞吐，单请求会变慢</span>
+    </div>
+    <h1>MEMENTO：让模型重读刚写完的一块，留下以后还会被注意到的 KV</h1>
+    <p class="subtitle">A Memory You Can't Recall Is No Memory at All: MEMENTO for Query-Agnostic KV Cache Compression in Multi-Turn Inference</p>
+    <p class="meta">
+      <strong>作者：</strong>Liangzhao Chen（密歇根大学安娜堡分校）、Hoang Anh Duy Le（莱斯大学）（共同一作）、Jianwen Xie（Lambda）、Zhuang Wang、Anshumali Shrivastava（莱斯大学）、Zhaozhuo Xu（Workato，通讯）<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2612.10360" target="_blank" rel="noopener">arXiv:2612.10360</a>
+      · <a href="https://arxiv.org/html/2612.10360" target="_blank" rel="noopener">HTML</a>
+      · <a href="https://arxiv.org/pdf/2612.10360" target="_blank" rel="noopener">PDF</a><br />
+      已核对：该编号就是这篇 MEMENTO，不是另一篇同名工作。分类 cs.LG，CC BY 4.0，提交于 2026-12-07。本文是阅读笔记，不是译文。图是根据论文结构重画的示意，不是原文插图。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：留下的未必还能被召回</a></li>
+      <li><a href="#s3">重读怎么打分、怎么驱逐</a></li>
+      <li><a href="#s4">重读嵌进 decode 的一步</a></li>
+      <li><a href="#s5">实验怎么做的</a></li>
+      <li><a href="#s6">准确率怎么读</a></li>
+      <li><a href="#s7">24 GiB 下的吞吐</a></li>
+      <li><a href="#s8">落地可行性</a></li>
+      <li><a href="#s9">局限：这些倍数依赖什么假设</a></li>
+      <li><a href="#s10">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">多轮 agent 的上下文会一直涨，预算却逼着系统在还不知道下一轮要看哪里之前就把 KV 扔掉。MEMENTO 不按当前位置、key 几何或当前 query 的注意力打分。它把刚写完的一块 token 再喂进去，用这些「重读 query」对缓存条目的注意力最大值当信用，再对多次重读取平均。重读 token 和正在解码的 token 走同一次前向，论文把打分成本写成每步 1+ε 次前向，而不是 2 次。Muse-Glimmer-30B 在 BrowseComp-Plus 上 51.0% 对全缓存 55.0%，SWE-bench Verified 上 71.5% 对 73.5%，预算大约是全注意力缓存的 12% 和 23%。把整个进程卡在 24 GiB、权重算在里面时，Qwen3-8B 六路长生成的总 decode 吞吐是单路全缓存的 4.2 倍。</p>
+    <div class="kpi">
+      <div><div class="n">4.19×</div><div class="k">表 15：746.9 对 178.3 tok/s。正文写成 4.2×</div></div>
+      <div><div class="n">51.0% / 55.0%</div><div class="k">Muse，BrowseComp-Plus，M = 4096 对全缓存</div></div>
+      <div><div class="n">71.5% / 73.5%</div><div class="k">Muse，SWE-bench Verified 200 题，M = 8192</div></div>
+      <div><div class="n">0.63 GiB</div><div class="k">Qwen3-8B 单请求封顶；全缓存一路长到 3.9 GiB</div></div>
+    </div>
+    <div class="callout warn">4.2× 是六路请求的总吞吐，对照的是 24 GiB 里只能放下的那一路全缓存。同一张表里，默认 CUDA Graph 把 batch 6 填到 8，倍数掉到 3.17×（574.5 对 181.5 tok/s），每路从 181.5 掉到 96.2 tok/s。预算扫描里默认设置重跑是 47.0%，不是主表的 51.0%。τ²-bench 的 banking 域从全缓存 43.3% 掉到 18.6%。论文未给出代码仓库。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：现在看起来重要，不等于以后 query 会看它</h2>
+    <p>论文用 Tulving 和 Pearlstone 的区分当引子：一条痕迹还在，和一条痕迹能被线索唤起，不是一回事。KV cache 是痕迹，注意力是唤起。一个 token 只要还在缓存里就「在」；只有未来的 query 稳定地注意到它，它才用得上。可访问性取决于后来的 query，也取决于 softmax 里和它抢注意力的其他条目，所以既不能从 token 自己读出来，也不能从已经见过的 query 读出来。</p>
+    <p>多轮 agent 把推理、工具调用和观察一直往上下文里堆。预算一到，就必须在还不知道哪一轮会用到它们之前驱逐，而且驱逐不可逆。现有策略分成两族。与 query 无关的，用位置、key 几何或注意力统计打分，量的是缓存里有什么。与 query 有关的，用当前请求的注意力打分，于是活下来的缓存贴着已经见过的那条线索。一次冲高的 token 可以活过一个以后会被反复看的 token。预算花在前者身上，后者的损失留给后面每一轮。</p>
+    <p>忠实的检验是发出未来那条线索、看它的 query 注意谁。驱逐的时候那条线索还不存在。MEMENTO 的替代是重读：上下文切成短块，一块写完就再喂一次，让模型自己的注意力当「以后会看哪里」的代理。</p>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 重读打分，提交时才驱逐</h2>
+    <p>一轮是一次用户或工具输入，加上随后的解码。一个会话里的多轮共用一份预算。文本以 B 个 token 为一块进入缓存，无论它是模型生成的还是工具返回的。只有受保护前缀 P<sub>prot</sub> 永不驱逐。默认 B = 128，近因窗口 W = 256，每头预算 M = 4096（SWE-bench Verified 上 8192），prefill 分块 B<sub>0</sub> = 2048。只给全注意力层打分和驱逐。</p>
+    <div class="fig">
+      <svg viewBox="0 0 760 150" role="img" aria-label="解码 token 与重读 token 同一步，提交后按均值驱逐">
+        <rect x="16" y="28" width="168" height="96" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="100" y="58" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">正在写</text>
+        <text x="100" y="80" text-anchor="middle" font-size="12">真实 token z</text>
+        <text x="100" y="100" text-anchor="middle" font-size="12" fill="#57534e">logits 留下，KV 进缓存</text>
+        <rect x="204" y="28" width="168" height="96" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="288" y="58" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">正在重读</text>
+        <text x="288" y="80" text-anchor="middle" font-size="12">同一前向里的副本</text>
+        <text x="288" y="100" text-anchor="middle" font-size="12" fill="#57534e">logits 丢掉，KV 不进缓存</text>
+        <rect x="392" y="28" width="168" height="96" rx="6" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="476" y="58" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">信用</text>
+        <text x="476" y="80" text-anchor="middle" font-size="12">一块内取最大注意力</text>
+        <text x="476" y="100" text-anchor="middle" font-size="12" fill="#57534e">多次重读取平均</text>
+        <rect x="580" y="28" width="164" height="96" rx="6" fill="#faf7f2" stroke="#a8a29e"/>
+        <text x="662" y="58" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">提交时驱逐</text>
+        <text x="662" y="80" text-anchor="middle" font-size="12">前缀和最近 W 个豁免</text>
+        <text x="662" y="100" text-anchor="middle" font-size="12" fill="#57534e">超预算则留 top-K</text>
+      </svg>
+      <p class="figcap">一块在接下来的 B 步里被逐 token 重读。分数只在一块提交时更新，驱逐也只在那时发生。新生成、还没被自己的重读提交过的条目，计数为 0，暂时不驱逐。</p>
+    </div>
+    <p>定义 1：一块 c 的最后一个 token 在位置 end(c)。重读把 c 再放到 end(c)+1 到 end(c)+B。每个全注意力层、每个 KV 头上，第 r 个副本的 query 给缓存条目 x 一个 softmax 权重；这一块对 x 的信用是 r = 1…B 上的最大值。分组 query 注意力时，最大还要扫过共享该 KV 头的 query 头。重读产生的 KV 不进入缓存。</p>
+    <p>定义 2：条目 x 的召回分是所有「看得到它」的已提交重读的信用平均。受保护前缀，以及计数仍为 0 的新条目，分数是正无穷。定义 3：缓存超过预算 K 时，每个头最新的 W 个条目决策分也是正无穷，其余用召回分，留下预算允许的最高分条目。K 是所有全注意力层和 KV 头上的条目总数，按每头 M 报告。</p>
+    <p>全局阈值和每头恰好 M 条不是一回事。召回分是注意力概率，跨头可比。表 5 里，改成每头固定 M 之后，MEMENTO 仍在八列上领先对应的每头基线；全局阈值再给 MEMENTO 加上 3.1 到 10.5 个点。基线换成全局阈值，有的升有的降。</p>
+    <h3>会话开头和轮边界没有 decode token 可搭便车</h3>
+    <p>会话的第一段提示按 B<sub>0</sub> 切块，每块用自己的前向重读，副本只看见这一块和它前面的块。附录算法 2 把这笔一次性成本写成 |P| 个辅助 token。轮边界上，飞行中的重读和排队的块也用单独的前向做完，提交后再驱逐一次。返回的输入先 prefill、不带重读 token、也不在这时驱逐，完整的 B-token 块留到下一轮的 decode 里重读。论文故意不在这一轮的第一个 token 之前给返回输入打分，以免打分落在首 token 延迟上；排空可以和工具调用重叠。Buffer 在凑满 B 之前跨轮保留，并且受保护。</p>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 为什么重读可以几乎不另付一次前向</h2>
+    <p>单独做重读会把每一轮的解码延迟加倍。Decode 一步只出一个 token，却要把权重和 KV 都读一遍，算力有空。算法 1 在每步把真实 token z 和下一个重读副本放进同一次 batched forward，各自有位置和 mask。只有 z 看见整个缓存、交出 logits、把自己的 KV 写进缓存。副本只看见该块结束时的缓存加上它前面的副本，只更新信用。于是一块的重读摊在下一块被写出来的那 B 步上。副本复用这一步本来就要读的权重和缓存，所以打分是每步 1+ε 次前向，不是 2 次。</p>
+    <p>第 3.2 节把重读 query 解释成检索胞的见证：一个落入某条目检索胞、并且注意力不低于驱逐阈值的重读 query，为该条目作证。命题 1 给出覆盖区域内注意力输出误差的上界；定理 1 把它和「按当前请求保留同样条数」的策略比较。比较是有条件的：若当前请求已经能预告未来，query 相关的选择可以赢。因为驱逐不可逆，下一轮重新选择也找不回上一轮扔掉的条目。证明的假设和不等式在附录 B，这篇笔记不把界的常数当成实测误差。</p>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 实验怎么做的</h2>
+    <div class="grid-2">
+      <div class="tile">
+        <h4>模型和基准</h4>
+        <p>Muse-Glimmer-30B、Qwen3.8-27B、Qwen3-8B，推理打开。BrowseComp-Plus 先有问题、证据在后来的检索里。τ²-bench 三个域（retail、telecom、banking）的策略和工具 schema 在第一条提示里，而且几乎每题都超过预算。SWE-bench Verified 先有 issue，代码和测试输出后到。准确率各跑一次，种子 42。</p>
+      </div>
+      <div class="tile">
+        <h4>两套实现</h4>
+        <p>准确率用 HuggingFace Transformers 和变长 FlashAttention。吞吐和显存用作者的 vLLM 实现，一块 H200（附录 C.7）。流式设定：除受保护前缀外，prefill 和解码中都驱逐，被驱逐的条目不回来。七个驱逐基线在同一预算、同一前缀、同一定义下的驱逐时刻上跑。</p>
+      </div>
+    </div>
+    <p>表 7 的受保护前缀：BrowseComp-Plus 上 Muse 和 Qwen3.8 保护整段提示，Qwen3-8B 保护 4 个 sink；τ²-bench 保护 4 个 sink；SWE-bench 保护提示，并截到 M−W−1 个 token。与 query 无关的基线（StreamingLLM、KeyDiff、Expected Attention、LagKV）每头恰好留 M 条。MEMENTO、H2O、SnapKV、RocketKV 在层和头上用一个全局阈值，平均每头花 M。H2O 仍按自己的时钟、每步前向后驱逐，近因豁免 2048 条。</p>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 准确率怎么读</h2>
+    <p>表 2 是 M = 4096。粗体在原文里标的是该列最好的驱逐方法。全缓存是参照，不是驱逐方法。</p>
+    <table>
+      <thead>
+        <tr><th></th><th>BrowseComp Muse</th><th>BrowseComp Qwen3.8</th><th>τ² Muse retail / telecom / banking</th><th>τ² Qwen retail / telecom / banking</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>全缓存</td><td>55.0</td><td>58.0</td><td>83.3 / 92.1 / 43.3</td><td>86.0 / 93.0 / 42.3</td></tr>
+        <tr><td>最强基线（该列）</td><td>Expected Attention 37.5</td><td>H2O 38.5</td><td>H2O 在五列里最强；retail 57.0，telecom 55.3</td><td>H2O 26.3 / 61.4 / 12.4</td></tr>
+        <tr><td>MEMENTO</td><td>51.0</td><td>48.5</td><td>83.3 / 75.4 / 18.6</td><td>64.0 / 76.3 / 20.6</td></tr>
+      </tbody>
+    </table>
+    <p>Muse 的 BrowseComp-Plus 离全缓存 4 个点，强过最强基线 13.5 个点。Qwen3.8 离全缓存 9.5 个点。τ² 上六列都高于驱逐基线，Muse retail 打平全缓存；banking 两边都离全缓存很远（43.3→18.6，42.3→20.6）。论文的解释是：第一条提示超过预算（325 题里只有 4 题例外），所有方法都在任何请求到来之前就从提示里驱逐，丢掉的规则整题都回不来。SnapKV、RocketKV 只看提示末尾 32 或 128 个 token 的注意力，所以更吃亏；H2O 累积整段提示的注意力，因此是多数列上最强的基线。</p>
+    <p>表 3，Muse，SWE-bench Verified 200 题，M = 8192：全缓存解决 73.5%（147），MEMENTO 71.5%（143），Expected Attention 65.0%（130）。中位步数全缓存和 MEMENTO 都是 74，Expected Attention 是 87；后者 18% 的会话碰到步数或上下文上限还没有补丁。正文说这是全注意力缓存的 12%（BrowseComp-Plus）和 23%（SWE-bench）。表 9 能对上前一个比例的量级：Muse 的 BrowseComp 全缓存平均每头 35,450 条，MEMENTO 4,157 条。</p>
+    <p>表 9 里 Qwen3-8B 的 BrowseComp-Plus 全缓存只有 14.0%（28/200，95% Wald 半宽 4.8 个点）。MEMENTO 11.5%，Expected Attention 12.5%，StreamingLLM 9.5%。这一列上 MEMENTO 不是最高的驱逐方法，和全缓存的差距也落在半宽附近。H2O、SnapKV、RocketKV 的这一列，表 9 没有给。表 11 补了另外两个模型的 SWE-bench，本笔记不转抄正文没有展开的格子。</p>
+    <h3>重读预测的是下一轮，不是当前轮</h3>
+    <p>表 1 在全缓存的 Muse 会话上，事后看各规则留下的 KV 和下一轮实际注意的 KV 有多重合，M = 4096。和「下一轮最注意的 M 条」的重叠：随机 29.0%，key 范数 29.4%，value 范数 30.8%，KeyDiff 21.5%，H2O 51.2%，SnapKV 54.1%，MEMENTO 56.1%，能看见下一请求的 oracle 88.5%。八轮之后，被解码 query 最注意、且仍被留下的比例：H2O 75.0%，SnapKV 67.9%，请求 oracle 69.3%，MEMENTO 78.0%。下一轮注意力落在所留 KV 上的份额，BrowseComp-Plus 上 MEMENTO 65.1%，SnapKV 63.8%，H2O 61.5%。</p>
+    <h3>消融：平均，以及后来的重读</h3>
+    <p>表 4 把多次信用的合并规则换掉。平均在两个基准上都最好（51.0% 和 71.5%）。只留自己那一块的信用是 12.0% 和 39.5%；取最大是 18.5% 和 49.0%；求和是 43.5% 和 43.0%。中位数上，自己那一块的信用大约是后来一次信用的 140 倍（0.19 对 0.0013）。图 2 的预算扫描里，默认设置在扫描内部重跑是 47.0%，M 增到 16384 时升到全缓存的 55.0%。不刷新规则在 M = 4096 只有 13.0%，要到 16384 才追上。W 和 B 几乎不动准确率，所以 B 可以按速度选：B = 32 时每题打分 8.2 分钟，B = 512 时 6.3 分钟。这是准确率运行的时间，不是第 4.3 节的 decode 步长时间。</p>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 24 GiB 预算下，多出来的吞吐从并发来</h2>
+    <p>进程总预算 24 GiB，含 Qwen3-8B 的权重。每个请求是单轮 28,705 个 token：150 的提示加上 28,555 个生成 token，后者取 AIME24 上最长的参考生成。全缓存下一路请求的 KV 长到 3.9 GiB，预算里只放得下一路。MEMENTO 把一路封在 0.63 GiB，六路放得下，第七路超出。六路共享每一步，总 decode 吞吐是那一路全缓存的 4.2 倍（附录表 15）。同样预算下，任何有界缓存都能放进六路；吞吐差别只来自打分。StreamingLLM 不打分，是有界缓存的速度上沿：4.8 倍。MEMENTO 是它的 87%。</p>
+    <table>
+      <thead>
+        <tr><th>表 15，精确 batch 的 CUDA Graph</th><th>对齐 tok/s</th><th>错开 tok/s</th><th>相对全缓存</th><th>步 p50 / p99（毫秒）</th><th>峰值 HBM</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>全缓存（只能 1 路）</td><td>178.3</td><td>—</td><td>1.00×</td><td>5.6 / 6.1</td><td>23.0 GiB</td></tr>
+        <tr><td>StreamingLLM</td><td>857.1</td><td>855.0</td><td>4.81×</td><td>6.6 / 25.4</td><td>23.3 GiB</td></tr>
+        <tr><td>每步另一次前向</td><td>449.4</td><td>—</td><td>2.52×</td><td>13.0 / 14.7</td><td>23.8 GiB</td></tr>
+        <tr><td>块结束时一次重读整块</td><td>763.3</td><td>585.4</td><td>4.28×</td><td>6.5 / 90.1</td><td>23.6 GiB</td></tr>
+        <tr><td>嵌进 decode（算法 1）</td><td>746.9</td><td>749.7</td><td>4.19×</td><td>7.7 / 13.4</td><td>23.9 GiB</td></tr>
+      </tbody>
+    </table>
+    <p>错开是指第 i 路晚 21i 步开始，让各路的块边界错开。整块重读在对齐时吞吐更高（763.3），但 p99 步长 90.1 毫秒，错开后停顿时间从 42 秒涨到 114 秒，吞吐掉到 585.4。嵌进 decode 的停顿时间是对齐 12 秒、错开 0.9 秒，两种到达下吞吐几乎一样。论文说服务里请求不同时开始时，嵌进 decode 比整块重读快 28%：749.7 / 585.4 就是这个数。每步另做一次前向把步长拉到 13.0 毫秒，吞吐只剩 2.52 倍。</p>
+    <p>表 14 用 vLLM 默认的 CUDA Graph 尺寸，batch 6 会被填到 8：MEMENTO 574.5 tok/s，对全缓存 181.5，是 3.17 倍；每路 96.2 对 181.5。四路对齐、两边都放得下时，MEMENTO 峰值 22.2 GiB，是全缓存 38.2 GiB 的 58%，整段生成每路 1.02 倍（144.1 对 140.7），16k token 之后每步 1.18 倍。单路、24 GiB 下 MEMENTO 是 167.6 tok/s，对全缓存单路 181.5 的 0.92 倍。所以倍数来自多放请求，不是让同一路变得更快。</p>
+    <p>被驱逐的条目直接丢掉，不往主机搬。表 16：一次提交驱逐的 18 MiB 搬到主机要 0.41 毫秒、搬回 0.39 毫秒，折合大约增加 0.25% 的解码时间，但主机上要为每路留 3.3 GiB，而且请回 GPU 的条目仍要占显存，能同时跑的路数会变少。同一 24 GiB 限制下，vLLM 把全缓存换出到主机是 378.3 tok/s（峰值 25.5 GiB，论文注明 vLLM 把 24 GiB 加在自己的内存池上，所以进程峰值可以超过 24），重算是 390.0 tok/s。大约是嵌进 decode 的 746.9 的一半。</p>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 落地可行性</h2>
+    <p>准确率路径和吞吐路径不是同一份代码。前者在 Transformers 里跑算法 1 到 3。后者改的是 vLLM 的页缓存假设：vLLM 认为一个请求的所有层、所有头保存同一组位置，MEMENTO 让每个 KV 头保留自己的一组。每个请求因此独占一块定容（M 再加近因窗口、正在写的块和正在重读的副本；Qwen3-8B 上 0.63 GiB）。块内每个层、每个 KV 头有自己的长度和页表。提交时在 GPU 上算分数和那一个全局阈值，压缩核把每个头活下来的行挪到前面。页只在一个请求的头之间移动，不跨请求，所以没有一步把缓存拷到主机。解码用未改的变长 FlashAttention-3，把每个 (请求, KV 头) 当成一条自己长度的序列。</p>
+    <p>重读副本放在任何解码和驱逐页表之外的请求私有页里，下一块复用这些页。因为行按顺序放，mask 退化为长度：真实 token 读全部保留行，重读 token 读它那一块完成时还在的行，再加上它前面的副本。实现可以是扩展了成对 mask 的 FlashAttention-3，也可以是两次库存核再用 log-sum-exp 合并。FlashAttention 不返回注意力权重，所以每个重读 token 的 query 和 log-sum-exp 要存下来，一块结束时用一个核重算信用。每种 batch 大小各捕获一张 CUDA Graph。默认图尺寸把 6 填成 8 时，4.19 倍变成 3.17 倍。</p>
+    <div class="grid-2">
+      <div class="tile">
+        <h4>接到 vLLM</h4>
+        <p>论文已经有一份 vLLM 实现，但没有仓库，也没有说合进上游。要重做的不是一个驱逐回调：每头独立页表、压缩核、成对 mask 或两次核、信用重算、按精确 batch 捕获的图。和前缀缓存、跨请求共享块是对着干的，因为页不跨请求，头的长度还可以彼此不同。难度高，而且 4.2 倍依赖「图不要把 batch 填大」。</p>
+      </div>
+      <div class="tile">
+        <h4>接到 SGLang</h4>
+        <p>论文没有做 SGLang 移植。相关工作只把 SGLang 当成「用基数树复用共享前缀」的系统引用，不是实验平台。SGLang 的 radix 缓存价值就在跨请求共享前缀块；MEMENTO 的页不跨请求，每个头的保留位置还不一致。这两件事要同时成立，得先改页的身份，不是加一个驱逐策略。具体文件和行数原文没有写，这里不猜。接入难度不低于文中的 vLLM 改造，前缀复用还会额外打架。</p>
+      </div>
+    </div>
+    <p>收益和风险：</p>
+    <ul>
+      <li><strong>总吞吐的收益来自并发，单用户变慢。</strong> 24 GiB、六路、精确图：总吞吐 4.19 倍，步长从 5.6 毫秒变成 7.7 毫秒。单路是 0.92 倍。默认图是 3.17 倍总吞吐、每路 96.2 对 181.5 tok/s。这组请求是单轮 28.7k 生成，不是测准确率的那些多轮 agent。</li>
+      <li><strong>准确率收益集中在 30B 档、而且不均匀。</strong> Muse 的 BrowseComp 和 SWE 接近全缓存，并明显高于驱逐基线。Qwen3.8 的 BrowseComp 掉 9.5 个点。τ² banking 掉二十多个点。Qwen3-8B 的 BrowseComp 上 MEMENTO 不是最好的驱逐方法。每个格子一次运行。</li>
+      <li><strong>驱逐不可逆，前缀复用让路。</strong> 被丢掉的条目不重新加载。表 16 说明把它们留在主机几乎不省时间，还要占主机，并且请回 GPU 会挤掉并发。第一段提示的重读是一次性的 |P| 个辅助 token；轮边界的排空是额外前向。</li>
+      <li><strong>打分规则很脆。</strong> 表 4 里，把平均换成最大、求和或不刷新，BrowseComp 可以掉到 8.0%–18.5%。后来的重读是小预算能工作的原因：图 2 里不刷新要到 M = 16384 才追上。全局阈值值不值，取决于分数能不能跨头比较。</li>
+      <li><strong>几何结论是条件上界。</strong> 当前请求若已经能代表未来，query 相关策略可以更好。附录 B 的常数不是端到端误差表。</li>
+    </ul>
+    <div class="callout navy">和同目录已有笔记的分工：Hopper 4-bit KV、SealKV 一类是把留下的条目压短，不决定删谁。<code>XPool_论文分析.html</code> 把稀疏注意力用不到的历史放到主机，条目还在。<code>TideCache_论文分析.html</code> 和 <code>StateTier_论文分析.html</code> 管的是混合模型里全局 KV 与循环状态怎么分显存，不重读、不按注意力驱逐。MEMENTO 丢掉的条目不回来，打分来自重读 query。</div>
+  </section>
+
+  <section class="card" id="s9">
+    <h2>9. 局限：这些倍数依赖什么假设</h2>
+    <ul>
+      <li><strong>4.2 倍不是默认服务配置，也不是每路加速。</strong> 表 15 的 4.19 倍要求按精确 batch 捕获 CUDA Graph。默认图是 3.17 倍。单路更慢。对照的全缓存在这个预算下只能跑一路，所以倍数里有一大块是「多放了五路」。</li>
+      <li><strong>吞吐负载和准确率负载不是同一件事。</strong> 吞吐是 Qwen3-8B、单轮、28.7k 生成、一块 H200。准确率是多轮 agent，主力模型是 30B 和 27B。Qwen3-8B 的 BrowseComp 准确率没有表现出 30B 上那种「接近全缓存」。</li>
+      <li><strong>主表每个格子一次，种子 42。</strong> 扫描里把默认设置重跑，BrowseComp 从 51.0% 变成 47.0%。这个差距正文没有单独解释成噪声模型，只是两处数字都写了出来。</li>
+      <li><strong>banking、以及提示本身超过预算的任务，损失大。</strong> 规则在任何用户请求到来之前就被驱逐。MEMENTO 仍强于基线，但离全缓存远。</li>
+      <li><strong>只驱逐全注意力层。</strong> 混合模型里的线性注意力或 Mamba 状态不在这篇的预算里。没有张量并行、没有 PD 分离、没有把前缀缓存和这种每头变长页表放在一起的实验。</li>
+      <li><strong>代码仓库论文未给出。</strong> vLLM 实现的结构写在附录 C.7，不能据此当补丁使用。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s10">
+    <h2>10. 数字速查</h2>
+    <table>
+      <thead><tr><th>项目</th><th>数字</th><th>口径</th></tr></thead>
+      <tbody>
+        <tr><td>默认超参</td><td>M = 4096（SWE 8192），B = 128，W = 256，B<sub>0</sub> = 2048</td><td>除非另述。只动全注意力层</td></tr>
+        <tr><td>BrowseComp，Muse / Qwen3.8</td><td>51.0 / 48.5，全缓存 55.0 / 58.0</td><td>表 2，200 题由 Qwen3-32B 评判。最强基线 37.5 / 38.5</td></tr>
+        <tr><td>τ²，Muse</td><td>83.3 / 75.4 / 18.6，全缓存 83.3 / 92.1 / 43.3</td><td>retail / telecom / banking，pass@1，每题一次</td></tr>
+        <tr><td>SWE，Muse</td><td>71.5%（143）对 73.5%（147）</td><td>200 题，M = 8192。Expected Attention 65.0%（130），中位步数 87 对 74</td></tr>
+        <tr><td>缓存占比</td><td>约 12% 与 23%</td><td>第 4.2 节，Muse 的 BrowseComp 与 SWE。表 9：4,157 对 35,450 条/头</td></tr>
+        <tr><td>Qwen3-8B BrowseComp</td><td>全缓存 14.0，MEMENTO 11.5，Expected Attention 12.5</td><td>表 9。半宽 4.4–4.8 个点。不是 30B 上的结论</td></tr>
+        <tr><td>24 GiB 吞吐</td><td>746.9 对 178.3 tok/s，4.19×；正文写 4.2×</td><td>表 15，Qwen3-8B，H200，六路，精确 batch 的图。峰值 23.9 对 23.0 GiB</td></tr>
+        <tr><td>默认 CUDA Graph</td><td>574.5 对 181.5，3.17×；每路 96.2 对 181.5</td><td>表 14。batch 6 被填到 8</td></tr>
+        <tr><td>重读怎么排</td><td>嵌进 decode：步 7.7 / 13.4 毫秒；另一次前向 2.52×；整块错开 585.4 tok/s</td><td>表 15。StreamingLLM 4.81×，步 6.6 毫秒。嵌进 decode 是它的 87%</td></tr>
+        <tr><td>不驱逐、改换出</td><td>主机换出 378.3，重算 390.0，MEMENTO 746.9</td><td>表 16。一次提交 18 MiB，0.41 / 0.39 毫秒</td></tr>
+        <tr><td>扫描重跑</td><td>默认在图 2 内是 47.0%，M = 16384 到 55.0%</td><td>主表是 51.0%。不刷新在 4096 为 13.0%（图）或 12.0%（表 4）</td></tr>
+        <tr><td>代码</td><td>论文未给出仓库</td><td>准确率：Transformers。吞吐：自有 vLLM，未声明上游合并</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>
+    阅读笔记依据 arXiv:2612.10360v1（2026-12-07 提交，cs.LG）的 HTML 全文。准确率来自表 2、表 3、表 9；吞吐来自第 4.3 节与附录表 14、表 15、表 16；实现来自附录 C.7。表 10 的 Qwen3-8B τ² 全表、表 11 的其余 SWE 格子，正文摘要没有逐格展开，笔记不补写未读出的单元格。未给出的代码仓库保持为「论文未给出」。
+  </footer>
+</div>
+</body>
+</html>
