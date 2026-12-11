@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LePallas 论文分析 | Lean 辅助验证 TPU Pallas 核</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.LG · 2026-12-09</span>
+      <span class="badge">arXiv:2612.14168v1</span>
+      <span class="badge">TPU Pallas · Mosaic MLIR</span>
+      <span class="badge ok">Google</span>
+      <span class="badge ok">Lean 4 · 零自定义公理</span>
+      <span class="badge warn">单芯片、codegen 前边界；后端编译仍在 TCB</span>
+    </div>
+    <h1>LePallas：在 codegen 前的 Mosaic MLIR 上，用两条独立工作流证明 TPU Pallas 的执行安全与相对 JAX 的等价/精度</h1>
+    <p class="subtitle">Lean-Assisted Formal Verification of TPU Pallas Kernels</p>
+    <p class="meta">
+      <strong>论文</strong>：Tianle Liu、Zeyu Wang（共同一作）、Sihan Liu、Yiheng Duan、Chuan He、Liang Liu。
+      <em>LePallas: Lean-Assisted Formal Verification of TPU Pallas Kernels</em>.
+      <a href="https://arxiv.org/abs/2612.14168">arXiv:2612.14168</a>
+      · <a href="https://arxiv.org/pdf/2612.14168">PDF</a>
+      · <a href="https://arxiv.org/html/2612.14168">HTML</a>。<br />
+      <strong>单位</strong>：Google, Mountain View, CA, USA。<br />
+      v1 提交于 2026-12-09（约 12 页）。本文是阅读笔记，不是译文；数字均取自论文原文，未另行复现。图是根据论文结构重画的示意，不是原文插图。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#takeaway">一句话结论</a></li>
+      <li><a href="#problem">问题：TPU Pallas 的五类未检查契约</a></li>
+      <li><a href="#method">方法：两条工作流与 TCB</a></li>
+      <li><a href="#safety">工作流 1：执行安全</a></li>
+      <li><a href="#equiv">工作流 2：JAX 等价与精度门</a></li>
+      <li><a href="#results">实验：242 支持核、123 双认证、51 确认违规</a></li>
+      <li><a href="#related">与仓库笔记的关系</a></li>
+      <li><a href="#deploy">落地可行性</a></li>
+      <li><a href="#numbers">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="takeaway">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">LePallas 自称是<strong>首个</strong>面向 TPU Pallas、仅依赖 Lean 4 核心库且零自定义公理的形式化验证框架。它在 StableHLO 包装内、后端 codegen 之前的 Mosaic MLIR 边界工作：工作流 1 证明分块/VMEM/再访问/并行写/异步 DMA 五类执行契约；工作流 2 用两条隔离翻译器把核与 JAX 参考编进共享值模型，证明函数等价，并用反射式精度门抓住精确有理数会漏掉的窄化。在 6 个开源仓 242 个支持核上：执行安全证明 138/202，等价+精度证明 155/240，双认证 123；两工作流共确认 51 个不同核有违规（工作流 2：39；工作流 1：26；重叠 14）。</p>
+    <div class="kpi">
+      <div><div class="n">242</div><div class="k">至少一条工作流支持的开源 TPU Pallas 核</div></div>
+      <div><div class="n">138 / 155</div><div class="k">执行安全证明 / 等价+精度证明</div></div>
+      <div><div class="n">123</div><div class="k">两条工作流同时认证</div></div>
+      <div><div class="n">51</div><div class="k">确认违规的不同核（W1 26 · W2 39 · 重叠 14）</div></div>
+    </div>
+    <div class="callout warn">证书绑定检查 IR 中的具体 shape、block size 与调用方声明的标量域 D；多芯片集合通信与 SparseCore 并发不在范围。下游后端编译仍在 TCB 内。</div>
+  </section>
+
+  <section class="card" id="problem">
+    <h2>2. 问题：TPU Pallas 的五类未检查契约</h2>
+    <p>Pallas 核驱动 FlashAttention、MoE 分组 matmul、低精度量化等，但单元测试只覆盖少量 shape 与调度。Agent 写核又快过人工审计。GPU 验证器假设的是 SIMT + 共享内存 + barrier；TPU Pallas 则是：按核上 tile 网格逐步执行、索引映射驱动 HBM↔未清零 VMEM、输出块仅在连续步间保活、异步 DMA 靠<strong>字节计数</strong>信号量同步，且 MXU 默认可把 fp32 操作数收到 bf16。</p>
+    <div class="grid-2">
+      <div class="tile"><h4>1–2. 索引与 VMEM</h4><p>索引越界/漏覆盖可静默访问邻居或留尾块未写；VMEM 不自动清零，条件跳过写出时会冲刷陈旧 scratch。</p></div>
+      <div class="tile"><h4>3–4. 再访问与并行写</h4><p>任意轴上「离开再回来」会丢先前更新；并行轴上两格点写同一输出块则结果依赖次序。</p></div>
+      <div class="tile"><h4>5. 异步 DMA</h4><p>信号量按字节而非传输身份计数；未排空就读写会竞态；等长拷贝共享信号量可乱序完成；零趟循环可漏 wait。</p></div>
+      <div class="tile"><h4>精度盲区</h4><p>精确算术等价把 cast 当恒等，会漏 bf16 窄化、窄累加器与 softmax 行最大值截断等。</p></div>
+    </div>
+  </section>
+
+  <section class="card" id="method">
+    <h2>3. 方法：两条工作流与 TCB</h2>
+    <div class="fig">
+      <svg viewBox="0 0 760 170" role="img" aria-label="LePallas 双工作流">
+        <rect x="20" y="20" width="200" height="50" rx="6" fill="#ffedd5" stroke="#c2410c"/>
+        <text x="120" y="50" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">Mosaic MLIR（codegen 前）</text>
+        <rect x="280" y="20" width="200" height="50" rx="6" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="380" y="50" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">JAX ClosedJaxpr 参考</text>
+        <rect x="20" y="100" width="320" height="50" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="180" y="122" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">W1 执行安全</text>
+        <text x="180" y="140" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11" fill="#57534e">AST + 五契约反射证明 / 反驳</text>
+        <rect x="400" y="100" width="340" height="50" rx="6" fill="#fff7ed" stroke="#9a3412"/>
+        <text x="570" y="122" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">W2 等价 + 精度门</text>
+        <text x="570" y="140" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11" fill="#57534e">隔离翻译器 K∥S · 精确域 · 窄化审计</text>
+      </svg>
+    </div>
+    <p class="figcap">示意：核翻译从不拷贝参考；证明生成器在 TCB 外，新进程 replay 检查。</p>
+    <p><strong>TCB</strong>：Lean 4 内核与三条标准公理（propext、Classical.choice、Quot.sound）、replay 检查器、Mosaic 执行/值模型、定理陈述、MLIR/JAX/外层包装翻译器、精度提取器。证明库、战术规划器与 Python MLIR 解析器在 TCB 外。差分测试相对 JAX interpret 模式校验翻译器。作者强调无 LLM 翻译路径。</p>
+  </section>
+
+  <section class="card" id="safety">
+    <h2>4. 工作流 1：执行安全</h2>
+    <p>把五契约写成 Lean 谓词，对网格 G、标量域 D 与异步完成序做反射证明；失败时可产出形式化反驳与可执行反例管线（JAX TPU interpret + 模拟 DMA）。</p>
+    <ul>
+      <li>索引界与覆盖：区间算术评估块索引映射。</li>
+      <li>VMEM：拒未初始化读、未写输出、条件跳写、padding 掩码问题；查容量。</li>
+      <li>输出再访问自由：任意轴有序步上的静态依赖/单调性/有界枚举。</li>
+      <li>并行写不相交：含双核划分；别名输入输出须共享索引映射。</li>
+      <li>DMA：信号量守恒 + 竞态自由；直线迹一次检查；双缓冲预取循环用抽象状态机（Theorem 1–2）覆盖符号趟数 n 与余数 r。</li>
+    </ul>
+    <p>大模块用 Python 解析成行记录，Lean 回串比对字节以把解析器留在 TCB 外；小模块可直接在 Lean 内解析。</p>
+  </section>
+
+  <section class="card" id="equiv">
+    <h2>5. 工作流 2：JAX 等价与精度门</h2>
+    <h3>5.1 隔离翻译与证明</h3>
+    <p>核翻译器只读 Mosaic，参考翻译器只读 ClosedJaxpr，共用张量库。内存用逆索引写规则表达原地更新，避免展开整块。目标定理：∀f, ∀x. K(f,x)=S(f,x)，在符号输出坐标上证明。值域含有理数、扩展有理（±∞/NaN）、整数、自然数、布尔、32 位向量；exp/rsqrt 等经共享参数 f，需要代数律时泛化到有序域。外层 Python 包装单独翻译，并抽出调用方标量界作为假设。</p>
+    <p>若核有异步 DMA，K 中按同步拷贝建模；当工作流 1 已认证时，Theorem 1 保证该建模合理。27 个有 async DMA、工作流 1 未认证却被等价证明的核，同步 DMA 行为是显式假设。</p>
+    <h3>5.2 精度门（四步）</h3>
+    <p>精确 ℚ 会漏窄化：例如 bf16 在 1024+1 上 RNE 得 1024，而 fp32 得 1025。门检查：① matmul 最小精度相对参考；② 追踪窄化污点；③ 循环不动点/归约；④ cast 角色与边界 dtype。豁免单调 max 扫描、写后即弃缓冲、与参考一致的出口单次 bf16 round-trip 等。155 个证明核中，精度门把 24 个单遍 MXU bf16 收缩标为 advisory；MaxText 超连接系数反传因循环内截断被拒，出口-only 豁免后留下 155 证明。</p>
+  </section>
+
+  <section class="card" id="results">
+    <h2>6. 实验：242 支持核、123 双认证、51 确认违规</h2>
+    <p>2026 年 11 月 12–28 日快照：JAX Pallas、JAXBench、MaxText、Qwix、Tokamax、vLLM tpu-inference。主机 64 vCPU、117 GiB RAM、Lean 4.33.1；每目标 44 GiB 内存帽、1,500 s 超时。全程离线 CPU，无需预留 TPU。</p>
+    <table>
+      <thead><tr><th>仓</th><th>W1 支持 / 证明 / 确认违规 / 不定</th><th>W2 支持 / 证明 / 确认违规 / 不定</th><th>双认证</th></tr></thead>
+      <tbody>
+        <tr><td>JAX Pallas</td><td>14 / 12 / 2 / 0</td><td>15 / 12 / 3 / 0</td><td>12</td></tr>
+        <tr><td>JAXBench</td><td>16 / 14 / 2 / 0</td><td>18 / 14 / 4 / 0</td><td>14</td></tr>
+        <tr><td>MaxText</td><td>48 / 32 / 4 / 12</td><td>59 / 43 / 2 / 14</td><td>31</td></tr>
+        <tr><td>Qwix</td><td>12 / 11 / 1 / 0</td><td>12 / 10 / 2 / 0</td><td>10</td></tr>
+        <tr><td>Tokamax</td><td>66 / 51 / 6 / 9</td><td>82 / 54 / 14 / 14</td><td>39</td></tr>
+        <tr><td>TPU Inference</td><td>46 / 18 / 11 / 17</td><td>54 / 22 / 14 / 18</td><td>17</td></tr>
+        <tr><td><strong>合计</strong></td><td><strong>202 / 138 / 26 / 38</strong></td><td><strong>240 / 155 / 39 / 46</strong></td><td><strong>123</strong></td></tr>
+      </tbody>
+    </table>
+    <p>不定原因摘要：W1 的 38 例含跨数据依赖分支的在途 DMA（22）、跨循环迭代在途 DMA（7）、内存帽停 replay（8）等；W2 的 46 例含运行时 SMEM 不变量（20）、分析/搜索预算（11）等。互补性：13 个 W1 安全核在 W2 上有确认算术 bug；12 个仅被 W1 抓到安全契约问题（含 4 个 W2 在其顺序值模型下仍证明通过）。</p>
+    <h3>代表性缺陷（Table 3）</h3>
+    <ul>
+      <li><strong>安全</strong>：TPU Inference Gated DeltaNet 双缓冲槽在 ≥3 block/序列时写后读竞态；JAX Pallas 分页注意力零长 padding 跳过 init、空 batch 漏 wait。</li>
+      <li><strong>等价</strong>：Tokamax GDN-2/Raven/RWKV-7 绕锚点拆 exp 并 clamp，破坏取消；TPU Inference 分块量化 matmul 按未 pad 长度丢尾块；MaxText DeepSeek-V3 MLA 反传 floor 除丢余数行。</li>
+      <li><strong>精度</strong>：ragged paged attention v3 把行最大值 m 收到 bf16 再算 exp(s−m)，可致 NaN；上下文并行变体虽开 fp32 缓冲仍在内环截断。</li>
+    </ul>
+    <p>开销：等价证明中位 84.4 s/核（p90 228.3、p99 621.7、max 923.4）；失败核中位 13.0 s。IR 提取 0.15 s、预检 0.12 s、符号编码+证明生成 27.9 s、replay 51.1 s（证明包中位 1,039 行）。执行安全 replay 中位 31.2 s、峰值内存 2.17 GiB。</p>
+  </section>
+
+  <section class="card" id="related">
+    <h2>7. 与仓库笔记的关系</h2>
+    <ul>
+      <li><a href="Revolta_论文分析.html">Revolta</a>：同日前后挂出的多 ISA（PTX/AMD/NKI）汇编验证器，共享事件图与类型提升；LePallas 专攻 TPU Pallas 的 tile/DMA/精度契约，并在 Lean 内直接证执行安全与相对 JAX 等价。一条跨 GPU 族，一条钉 TPU 服务栈。</li>
+      <li><a href="../TensorLean_论文分析.html">TensorLean</a>：GPU PTX 上端到端 DRF+功能+浮点容差。LePallas 相关工作明确对比：GPU 验证器不迁移到 Pallas 执行契约；LePallas 用精确域 + <strong>静态精度门</strong> 补精确算术盲区，而不是 TensorLean 那套归纳舍入界。</li>
+      <li><a href="CorrectButUnsafe_论文分析.html">Correct but Unsafe</a>：CUDA 录取核的动态安全普查。LePallas 是 TPU 侧形式化门；共同结论是「输出/容差对齐不够」。</li>
+      <li><a href="KernelTolerance_论文分析.html">KernelTolerance</a>：核级容差 ≠ 模型行为。LePallas 的证书仍是固定 shape 上的核级等价/安全；上线仍需模型级验收。</li>
+      <li>JAXBench / agent 生成 TPU 核：论文点名容差抽样不够，应用证明覆盖声明域上所有输入与 DMA 完成序。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="deploy">
+    <h2>8. 落地可行性</h2>
+    <p><strong>适合什么。</strong>维护 JAX/MaxText/Tokamax/vLLM-TPU 一类 Pallas 库、或 agent 生成 TPU 核的团队；有 CPU 离线算力、能导出 Mosaic MLIR 与 ClosedJaxpr。双工作流应<strong>都跑</strong>：安全与算术/精度抓的是不同类失败。</p>
+    <ul>
+      <li><strong>可部署性。</strong>中位约 1–2 分钟级等价证明 + 半分钟级安全 replay，适合 CI/合并门，不太适合搜索内循环每步。反例管线接到 interpret 模式，利于给 agent 可复现触发。</li>
+      <li><strong>局限。</strong>单芯片、codegen 前；后端、多芯片、SparseCore 不在范围；证书绑 shape 与 D；精度门不覆盖 fp32 重关联、溢出、非线性紧 ULP 界；约 19% 支持核落在不定（DMA 跨分支、证明预算、内存帽等）。</li>
+      <li><strong>对 AI 生成算子流水线。</strong>JAXBench 式「随机输入容差过」应升级为：W1 契约门 + W2 等价/精度门 + 模型级评测。隔离翻译器避免「规格抄实现」。论文未给出公开代码仓库 URL（论文未给出）。</li>
+    </ul>
+    <div class="callout">坦率判断：这是目前对 TPU Pallas 最贴硬件契约的形式化尝试之一，且在六个生产仓上真挖到上游缺陷。工程接入的主要摩擦是：必须能稳定导出检查边界 IR、为每个入口准备参考与标量域、并接受约两成不定与「仅对检查过的 shape 有效」。和 Revolta/TensorLean 比，它不替代 GPU 栈验证，而是补上 TPU 服务核这一块。</div>
+  </section>
+
+  <section class="card" id="numbers">
+    <h2>9. 数字速查</h2>
+    <table>
+      <thead><tr><th>条目</th><th>数字</th><th>口径</th></tr></thead>
+      <tbody>
+        <tr><td>支持核</td><td>242（W1 202 · W2 240 · 两者 200）</td><td>摘要 / Table 2</td></tr>
+        <tr><td>证明</td><td>安全 138；等价+精度 155；双认证 123</td><td>Table 2</td></tr>
+        <tr><td>确认违规</td><td>51 不同核（W2 39=27 核心+12 边角；W1 26；重叠 14）</td><td>§7.1 / Table 5</td></tr>
+        <tr><td>不定</td><td>W1 38（18.8%）；W2 46（19.2%）</td><td>§7.1</td></tr>
+        <tr><td>时间</td><td>等价证明中位 84.4 s；失败 13.0 s；安全 replay 31.2 s</td><td>§7.4</td></tr>
+        <tr><td>精度门</td><td>155 证明中 24 个单遍 MXU advisory；已知坏测 9/9 拒</td><td>Table 7</td></tr>
+        <tr><td>环境</td><td>Lean 4.33.1；64 vCPU / 117 GiB；44 GiB 帽；1500 s 超时</td><td>§7</td></tr>
+        <tr><td>快照</td><td>2026-11-12–28；6 仓</td><td>Table 4</td></tr>
+      </tbody>
+    </table>
+    <p>本笔记根据 <a href="https://arxiv.org/abs/2612.14168">arXiv:2612.14168v1</a> 原文整理，数字均来自论文，未另行复现实验。</p>
+  </section>
+
+  <footer>AI 编译器跟踪笔记 · LePallas · 2026-12-11 · 原文：arXiv:2612.14168v1 · 不含 PDF</footer>
+</div>
+</body>
+</html>
