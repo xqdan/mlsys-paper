@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DuetServe 论文分析 | 预测 TBT 超标才在单卡里切 SM</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">ICML 2026 · PMLR 306</span>
+      <span class="badge">arXiv:2511.04791v2</span>
+      <span class="badge">GPU 动态调度 · 同卡 prefill / decode</span>
+      <span class="badge ok">USC × UC Riverside × UW–Madison</span>
+      <span class="badge warn">主结果只报均值 TBT</span>
+    </div>
+    <h1>DuetServe：默认混跑，预测 TBT 要破才在单卡里切 SM</h1>
+    <p class="subtitle">DuetServe: Harmonizing Prefill and Decode for LLM Serving via Adaptive GPU Multiplexing</p>
+    <p class="meta">
+      <strong>作者：</strong>Lei Gao、Chaoyi Jiang、Hossein Entezari Zarch、Daniel Wong、Mark D. Hill、Murali Annavaram（通讯）。南加州大学、加州大学河滨分校、威斯康星大学麦迪逊分校。<br />
+      <strong>原文：</strong>
+      <a href="https://proceedings.mlr.press/v306/gao26m.html" target="_blank" rel="noopener">PMLR v306 / gao26m</a>
+      · <a href="https://arxiv.org/abs/2511.04791" target="_blank" rel="noopener">arXiv:2511.04791</a>
+      · <a href="https://arxiv.org/pdf/2511.04791" target="_blank" rel="noopener">PDF</a><br />
+      <strong>会议：</strong>PMLR 页面的书目信息写的是 Proceedings of the 43rd International Conference on Machine Learning，卷 306，第 33270–33284 页，2026 年 7 月 6–11 日。arXiv v2 的页眉写首尔。徽章按这个会议写。<br />
+      本文是阅读笔记，不是译文。图是根据论文结构重画的示意，不是原文插图。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：混合迭代把 TBT 拉长</a></li>
+      <li><a href="#s3">背景：预算、拆卡、切 SM</a></li>
+      <li><a href="#s4">现有方案的缺口</a></li>
+      <li><a href="#s5">机制：预测、切分、去掉同步</a></li>
+      <li><a href="#s6">实验怎么做的</a></li>
+      <li><a href="#s7">结果怎么读</a></li>
+      <li><a href="#s8">开销与局限</a></li>
+      <li><a href="#s9">落地可行性</a></li>
+      <li><a href="#s10">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">DuetServe 默认仍把 prefill 和 decode 混在同一批、同一整卡上跑。注意力感知的 roofline 预测这一轮会超过 TBT 门槛时，才在单卡内把 SM 切成两份，让 decode 连跑若干步、prefill 在另一份 SM 上并行，并且这几步之间不做 CPU–GPU 同步。切分优化器把 decode 压到刚满足 TBT 的 SM 数，其余留给 prefill。</p>
+    <div class="kpi">
+      <div><div class="n">2.72 / 2.14</div><div class="k">Mooncake、QPS=5 的完成请求吞吐（req/s）。论文写成相对 vLLM 最高 1.3×（§5.2，图 6）</div></div>
+      <div><div class="n">&lt;150 vs &gt;200 ms</div><div class="k">Azure-Code、QPS=16、Qwen3-8B 的均值 TBT。对照是 vLLM 与 SGLang-Chunked（§5.2）</div></div>
+      <div><div class="n">1.28× → 1.04×</div><div class="k">合成负载、相对 vLLM。输出从 64 token 加长到 2048，增益收掉（表 2）</div></div>
+      <div><div class="n">8.02 / 5.69</div><div class="k">8×H100 完成请求吞吐（req/s），相对 Dynamo 约 1.4×。TBT 是 104.7 对 23.1 ms（表 3）</div></div>
+    </div>
+    <div class="callout warn">摘要的 1.3× 对得上 §5.2 的完成请求吞吐，口径是完成请求数除以端到端服务时间，不是 token/s，也不是尾延迟。8 卡那一格吞吐更高，均值 TBT 比整卡拆分的 Dynamo 差。Azure-Code 上相对 SGLang-Default 的吞吐只有 1.1×（13.57 对 12.43 req/s，QPS=16），差距主要在 TBT。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：一次混合迭代的长度就是 decode 的 TBT</h2>
+    <p>服务要同时守住两段延迟。Prefill 一次前向吃完整段输入，算力密集，主要决定 TTFT。Decode 每个 step 只生成一个 token，反复读写 KV，经常被 HBM 带宽卡住，延迟记成 TBT。连续批处理把长短请求放进同一次迭代，吞吐上去了；长 prefill 若和正在生成的 decode 同步执行，这一轮的墙钟时间会直接加进每个 decode token 的间隔（§1）。</p>
+    <p>Chunked prefill 用 token 预算把一轮的工作量封顶。预算通常取线性层 roofline 的拐点。论文测的是 4096×4096 的线性层：A100 大约在 2048 token 饱和，H100 大约在 8192 token 饱和；vLLM 在这两代卡上的默认预算也是 2048 和 8192（图 1(a)，§3）。拐点只说明线性层吃满了，不说明整轮延迟还能放进 TBT。</p>
+    <ul>
+      <li>图 1(b)：同样 8192 的预算下，纯 prefill 批次的延迟一直超过 180 ms。和 decode 混在一起时，TBT 会被抬到同一量级。论文引用 Sarathi 的典型门槛是 100 ms。这是动机里的参照，实验节没有写出 DuetServe 运行时用的 τ<sub>TBT</sub> 取值。</li>
+      <li>同一张图的最后一个点是单条 8192 token 的 prefill，注意力约占前向时间的 25%。预算封不住随序列变长的注意力。</li>
+      <li>图 1(c)：decode 同样只用 8 个 token 的预算，上下文变长后延迟相差超过 4 倍。KV 读随着缓存变长，线性层的 token 数不再代表这一轮有多慢。</li>
+    </ul>
+    <p>观察 1：把预算吃满可以打满线性层，同时打破 TBT。把预算改小能压延迟，线性层利用率一起掉。观察 2：只看 token 预算，prefill 和 decode 的注意力成本都控不住。</p>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 背景：拆到两张卡，或者在一张卡里切 SM</h2>
+    <p>另一条路是把 prefill 和 decode 放到不同 GPU 上（DistServe、Splitwise 一类）。延迟隔离变好，模型权重要复制，KV 要在卡间搬，流量一变，两阶段的卡数比例就错位。论文自己的对照在两张 H100 上、Qwen3-8B：聚合侧两张卡各放一份模型、轮询分发、预算 8192；拆分侧是 1P+1D。请求长度固定为输入 8000、输出 200。拆分系统的 TBT 随 QPS 比较稳，TTFT 在 QPS &gt; 4 之后陡增；聚合系统大约在 QPS = 7 饱和。拆分的总 token/s 不到聚合的一半（图 2，§3）。观察 3：拆卡能守 TBT，GPU 没有用满，请求吞吐下来。</p>
+    <p>单卡里切 SM 的现成接口，论文按粒度排了一遍（§2）。MIG 把卡切成静态实例。MPS 按进程分固定的 SM 组，不能在一个进程里切，改分区的代价也高。Green Context 可以让同一上下文里的不同 stream 落在互不相交的 SM 上，要快速改分区就得预先建多份 context，显存和灵活性都要付。论文没有给出这份显存的兆字节数。他们实际用的是 libsmctrl：在驱动层改一条 stream 或一个 kernel 能看见的 SM，不用改模型代码。</p>
+    <p>切得动，还要切得值。图 3(a) 用 cudaMemcpy 和 gemm 扫 H100 上活跃 TPC 的数量。一个 TPC 含两个 SM，也是他们采用的最小切分单位。HBM 带宽随 SM 超线性上升：大约 20% 的 SM 已经拿到约 60% 的峰值带宽。算力大致按 SM 数线性涨，只受 TPC 取整的影响。图 3(b)(c) 是端到端利用率的定性对比：prefill 把 SM 打满、HBM 空着；decode 反过来。正文没有给这两张利用率图的百分数。</p>
+    <div class="callout navy">调度上能用的事实就这一条：decode 用一小段 SM 仍能拿走大部分带宽，prefill 需要的是算力，算力跟 SM 数走。20% / 60% 来自 memcpy 和 gemm，不是注意力核。后面的优化器使用初始化时按每种分区大小测到的 Π<sub>SM</sub>(S) 和 B<sub>HBM</sub>(S)，不应把这一个点写成所有核的定律。</div>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 现有方案的缺口</h2>
+    <div class="grid-3">
+      <div class="tile"><h4>预算把两阶段焊在同一轮里</h4><p>Chunked prefill 和 DeepSpeed-FastGen 的 Dynamic SplitFuse 都在控制一轮的 token 数。混合批次仍同步执行，decode 要等这一轮结束。预算取在线性层拐点时，图 1(b) 的延迟已经超过 180 ms。</p></div>
+      <div class="tile"><h4>拆卡的比例改不动</h4><p>DistServe、Splitwise、Mooncake、Dynamo 把隔离做到整卡。附录 B 写：最优 P/D 比例取决于事先不知道的输出长度；换一台 GPU 的角色要重载模型、重建 KV。8 卡实验里这个过程大约 40 秒（表 3 的说明）。</p></div>
+      <div class="tile"><h4>静态 SM 配额跟不上流量</h4><p>MuxWise 静态切 SM。图 9 的三档固定配额在 Azure-Code、Azure-Conv、Mooncake 上吞吐起伏大。正文没有写出各档的 req/s，只下了「静态切分会一边空、一边堵」的判断。</p></div>
+    </div>
+    <p>相关工作里和本文最靠近的是 Bullet 与 Semi-PD：都用延迟模型和反馈在运行时改 SM（§6，各一句）。Nexus 用运行时、感知 KV 的解析模型做卡内拆分。MuxServe 同时做空间和时间共享，服务对象是多个模型的共置。POD-Attention 把两阶段的注意力融成一个核。这些都不是本文的实验基线。</p>
+    <div class="callout teal">和 <a href="Bullet_论文分析.html">Bullet</a> 的分工要先说清。两篇都是单卡、同一块显存、libsmctrl 按 stream 掩 SM，decode 都只拿刚够延迟门槛的算力。Bullet 的常态是两阶段一直空间共存，每个层组按 TPOT / TTFT 重切，prefill 侧切完要同步回 CPU。DuetServe 的常态是整卡混合执行；只有 roofline 认为混合批次会破 TBT 才切开，切开之后让 decode 连跑 k 步再同步。决策频率和默认路径不同。第 5.4 节对着看。</div>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 机制：先预测整卡，超标再切，切完去掉逐步同步</h2>
+    <p>每一轮从常规的 chunked prefill 起步：先把正在 decode 的请求放进 token 预算，剩下的额度再给等待的 prefill，一条 prompt 放不下就切块（§4，图 4）。这一步仍是时间共享。然后用第 4.1 节的模型预测混合批次在全部 SM 上的延迟。预测不超过 τ<sub>TBT</sub>，就在整卡上跑这个混合批次。预测超了，才把请求拆成 decode-only 和 prefill-only 两批，绑到互不相交的 SM 上同时跑（算法 1）。</p>
+    <div class="fig">
+      <svg viewBox="0 0 760 196" role="img" aria-label="默认混跑，预测超标才切 SM">
+        <rect x="16" y="28" width="150" height="64" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="91" y="54" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">混合批次</text>
+        <text x="91" y="74" text-anchor="middle" font-size="12" fill="#57534e">decode 先入预算</text>
+        <rect x="210" y="28" width="170" height="64" rx="6" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="295" y="54" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">roofline 预测</text>
+        <text x="295" y="74" text-anchor="middle" font-size="12" fill="#57534e">整卡延迟 ? τ</text>
+        <rect x="424" y="16" width="150" height="52" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="499" y="38" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">≤ τ：整卡混跑</text>
+        <text x="499" y="56" text-anchor="middle" font-size="12" fill="#57534e">时间共享</text>
+        <rect x="424" y="84" width="150" height="52" rx="6" fill="#ffedd5" stroke="#c2410c"/>
+        <text x="499" y="106" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">&gt; τ：枚举切分</text>
+        <text x="499" y="124" text-anchor="middle" font-size="12" fill="#57534e">Sd、Sp、k</text>
+        <rect x="608" y="84" width="136" height="52" rx="6" fill="#fff7ed" stroke="#9a3412"/>
+        <text x="676" y="106" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">两条 stream</text>
+        <text x="676" y="124" text-anchor="middle" font-size="12" fill="#57534e">空间共享</text>
+        <path d="M166 60 H210" stroke="#1c1917" stroke-width="1.5" marker-end="url(#arr1)"/>
+        <path d="M380 48 H424" stroke="#1c1917" stroke-width="1.5" marker-end="url(#arr1)"/>
+        <path d="M380 72 H402 V110 H424" stroke="#1c1917" stroke-width="1.5" fill="none" marker-end="url(#arr1)"/>
+        <path d="M574 110 H608" stroke="#1c1917" stroke-width="1.5" marker-end="url(#arr1)"/>
+        <text x="400" y="168" text-anchor="middle" font-size="12" fill="#57534e">冲突过去之后回到整卡。图 10 的第二轮就是切回混合执行。</text>
+        <defs><marker id="arr1" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0 0 L6 3 L0 6 Z" fill="#1c1917"/></marker></defs>
+      </svg>
+      <p class="figcap">按图 4 和算法 1 重画。空间切分是预测失败后的分支，不是每轮的默认动作。</p>
+    </div>
+
+    <h3>5.1 预测：token 项、逐请求的注意力、卡内 AllReduce</h3>
+    <p>算子分成三类（§4.1，分类来自 Vidur）。Token 级算子只跟批次里的 token 总数有关：线性层、LayerNorm、激活。线性层的浮点和字节数按输入、权重、输出三项算，QKV、输出投影、gate-up、down 只是换了输入输出维。延迟取算力时间和带宽时间的较大者：<code>t = max(F / Π<sub>SM</sub>, B / B<sub>HBM</sub>)</code>。Π 和 B 都是当前这组活跃 SM 的可达值，初始化时按分区大小 S 测好。</p>
+    <p>注意力是序列级的。对每个请求用查询长度 q 和已缓存长度 c 分别算浮点与字节，再套同一个 roofline，然后把批内请求的延迟加起来。公式覆盖三种形状：prefill（q &gt; 1、c = 0）、chunked prefill（q &gt; 1、c &gt; 0）、decode（q = 1、c &gt; 0）。相加意味着模型没有把批内注意力当成一次合并后的并行核。这会偏保守。论文没有单独给出由此带来的误差百分比。</p>
+    <p>张量并行的通信按 ring AllReduce 写进层延迟：启动项 2(N−1)α，传输项，再加上每卡本地规约。α 的例子是 H100 上 3 μs。通信发生在注意力线性层输出和 FFN 输出上。整层加总后乘层数，再加上词表投影：<code>t<sub>total</sub> = L · t<sub>block</sub> + t<sub>cls</sub></code>。TP = 1 时这一项是 0。多机、多拓扑不在这个公式里（附录 B）。</p>
+
+    <h3>5.2 切分：decode 刚达标，prefill 拿走剩下的 SM，并连跑 k 步</h3>
+    <p>预测已经超标时，系统多半处于 prefill 比 decode 更慢的区间。优化器让 decode 在 S<sub>d</sub> 上连跑 k 步，prefill 在 S<sub>p</sub> = S − S<sub>d</sub> 上跑一批。窗口长度是两者的较大值，<code>max(k · t<sub>d</sub>, t<sub>p</sub>)</code>。窗口里的 token 数是 k 乘以每步 decode token 数，再加上这批 prefill 的 token 数。目标是这个窗口的 token 吞吐最大，约束只有 <code>t<sub>d</sub>(S<sub>d</sub>) ≤ τ<sub>TBT</sub></code>（§4.2）。</p>
+    <p>搜索是枚举。S<sub>d</sub> 从 2 扫到 S，步长 2；decode 预测已经超门槛的候选直接丢掉。k 只试两个整数：<code>⌊t<sub>p</sub> / t<sub>d</sub>⌋</code> 和它加一。论文说 prefill 对总吞吐贡献更大，所以结果自然是 decode 拿刚够用的 SM，多出来的给 prefill。枚举的 CPU 开销被写成可忽略。图 10 那一次采样里，连同求解在内的 CPU 调度低于 1 ms。没有分布，也没有 P99。</p>
+    <div class="callout warn">优化器最大化的是预测窗口里的 token 吞吐。第 5 节报告的是完成请求吞吐。两个「吞吐」要分开记。论文把 τ<sub>TBT</sub> 写成预先给定的门槛，正文没有写实验里的毫秒数。图 1 里的 100 ms 是引用的典型值，不能回填成这次运行的门槛。</div>
+
+    <h3>5.3 执行：decode 用 CUDA Graph 连发，中间不同步</h3>
+    <p>空间共享时建两条 CUDA stream，libsmctrl 把每条 stream 绑到自己的 SM 区域（§4.3）。Decode 的核在初始化时录成 CUDA Graph，因为单步形状固定。Prefill 的注意力形状和分支会变，论文按 vLLM 的限制写成不能同样捕获，所以 prefill 仍由 CPU 逐个发射。发射一张图的开销低于 0.5 ms，prefill 逐核发射是几十毫秒。调度器因此先发 decode，避免 CPU 把 decode 堵住（图 5）。「几十毫秒」没有更细的数。</p>
+    <div class="fig">
+      <svg viewBox="0 0 760 210" role="img" aria-label="混合执行与 k 步无同步执行">
+        <text x="16" y="28" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">整卡混合</text>
+        <rect x="108" y="10" width="520" height="28" rx="4" fill="#fdba74" stroke="#c2410c"/>
+        <text x="368" y="29" text-anchor="middle" font-size="12">一轮混合前向，TBT 等于这一轮的长度</text>
+        <text x="16" y="78" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">切开之后</text>
+        <rect x="108" y="58" width="430" height="26" rx="4" fill="#99f6e4" stroke="#0f766e"/>
+        <text x="323" y="76" text-anchor="middle" font-size="12">prefill，Sp，一批</text>
+        <rect x="108" y="92" width="80" height="26" rx="4" fill="#fed7aa" stroke="#c2410c"/>
+        <rect x="192" y="92" width="80" height="26" rx="4" fill="#fed7aa" stroke="#c2410c"/>
+        <rect x="276" y="92" width="80" height="26" rx="4" fill="#fed7aa" stroke="#c2410c"/>
+        <rect x="360" y="92" width="80" height="26" rx="4" fill="#fed7aa" stroke="#c2410c"/>
+        <text x="492" y="110" font-size="12" fill="#57534e">decode × k，中间不同步</text>
+        <text x="16" y="154" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">图 10</text>
+        <rect x="108" y="136" width="312" height="26" rx="4" fill="#99f6e4" stroke="#0f766e"/>
+        <text x="264" y="154" text-anchor="middle" font-size="12">prefill，48 TPC</text>
+        <rect x="108" y="170" width="58" height="24" rx="3" fill="#fed7aa" stroke="#c2410c"/>
+        <rect x="170" y="170" width="58" height="24" rx="3" fill="#fed7aa" stroke="#c2410c"/>
+        <rect x="232" y="170" width="58" height="24" rx="3" fill="#fed7aa" stroke="#c2410c"/>
+        <rect x="294" y="170" width="58" height="24" rx="3" fill="#fed7aa" stroke="#c2410c"/>
+        <rect x="356" y="170" width="58" height="24" rx="3" fill="#fed7aa" stroke="#c2410c"/>
+        <text x="430" y="187" font-size="12" fill="#57534e">decode，18 TPC，k = 5</text>
+      </svg>
+      <p class="figcap">上两行按图 5 和 §4.2 重画。底行是图 10 第一轮的 TPC 数：48 + 18 = 66，和附录 B 的 H100 TPC 组数一致。第二轮切回主 stream 上的混合执行。</p>
+    </div>
+    <p>前瞻执行用来拆掉 decode 步与步之间的同步。常规一步要在 CPU 上采样、丢掉已经结束的请求、改 KV 映射、准备下一步的元数据，每一步都把 GPU 停下来。DuetServe 为每个请求预先留出多个 KV 槽，把未来 k 步的元数据一次准备好，然后连续重放 k 张图，中间不再同步。k 来自上一节的优化，不是另一个超参。</p>
+    <div class="callout warn">采样本身的数据通路没有写清。论文把「采样」列进被去掉的 CPU 同步里，机制段落只写了预留 KV 槽、准备元数据和连续重放。若下一个 token 仍要 CPU 写回才能进入下一张图，不同步就得不到新输入。这里不能补成「采样已经在 GPU 上」。</div>
+
+    <h3>5.4 和 Bullet：同一块卡，默认路径相反</h3>
+    <table>
+      <thead><tr><th></th><th>DuetServe</th><th><a href="Bullet_论文分析.html">Bullet</a></th></tr></thead>
+      <tbody>
+        <tr><td>默认</td><td>整卡混合批次，时间共享</td><td>两条 stream 空间共存，按层组重切</td></tr>
+        <tr><td>何时改 SM</td><td>混合批次的预测延迟超过 τ<sub>TBT</sub></td><td>每个 prefill 层组都按模型重切</td></tr>
+        <tr><td>目标</td><td>窗口 token 吞吐最大，只约束 decode 延迟</td><td>TPOT 的 P90 以内尽量缩短 prefill。两边都破了用折中比例</td></tr>
+        <tr><td>decode 的 SM</td><td>刚满足 TBT 的最少 SM，其余给 prefill</td><td>同样是刚满足 TPOT 的最少 SM。高负载且 TPOT 仍满足时可以暂停 decode</td></tr>
+        <tr><td>同步</td><td>切开后 k 步 decode 不同步；k 覆盖一次 prefill</td><td>prefill 每组层同步回 CPU。Decode 每步一张 CUDA Graph</td></tr>
+        <tr><td>模型</td><td>注意力逐请求相加的 roofline。Decode 在小 TPC 上故意估高。标定后性能没有明显变化（附录 A）</td><td>roofline 乘标定系数，再用共存带宽修正。笔记里写了 MAPE</td></tr>
+        <tr><td>实现</td><td>从零约 3000 行 Python，两条 CUDA stream 加 libsmctrl</td><td>改 SGLang，两个进程加 CUDA IPC，阶段切换只传元数据</td></tr>
+        <tr><td>实验对照</td><td>vLLM、两种 SGLang、Dynamo。没有跑 Bullet</td><td>chunked prefill。没有跑 DuetServe</td></tr>
+      </tbody>
+    </table>
+    <p>Bullet 这一列的层组、暂停 decode 和双进程，来自同目录笔记对那篇论文的整理。DuetServe 正文只把 Bullet 和 Semi-PD 写成用反馈与延迟模型动态改 SM（§6）。两篇的倍数不能横向比。硬件、模型、负载和基线都不同。能对照的是调度点：Bullet 把两阶段占不同 SM 当成稳态；DuetServe 把空间隔离放在 TBT 预测要破的分支上，并用 k 步前瞻拉开同步间隔。</p>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 实验怎么做的</h2>
+    <p>主实验是一台机器：96 核 Intel Xeon Platinum 8480C，两张 H100 80 GB，NVLink，驱动 580.95.05，CUDA 13.0，PyTorch 2.8.0（§5.1）。模型是 Qwen3-8B（TP = 1）和 Qwen3-14B（TP = 2）。到达过程是泊松。实现约 3000 行 Python，自带分页 KV、连续批处理、CUDA Graph、torch.compile 和 FlashAttention-3，卡间用 NCCL。正文没有给代码仓库。</p>
+    <table>
+      <thead><tr><th>轨迹（表 1）</th><th>请求数</th><th>ISL</th><th>OSL</th></tr></thead>
+      <tbody>
+        <tr><td>Azure-Code</td><td>19366</td><td>2047</td><td>28</td></tr>
+        <tr><td>Azure-Conv</td><td>8819</td><td>1155</td><td>211</td></tr>
+        <tr><td>Mooncake</td><td>1000（从更长轨迹里抽样）</td><td>12035</td><td>343</td></tr>
+      </tbody>
+    </table>
+    <p>表 1 的 ISL / OSL 是单列数字。正文说这三份轨迹的长度分布不同，没有写明这两列是均值还是别的统计量。</p>
+    <p>基线有四条。vLLM v0.10.1–v1：chunked prefill，H100 上预算 8192。SGLang v0.5.0 的默认调度：显存够、且能连续若干轮时先跑纯 prefill，再切到纯 decode 把积压清掉。SGLang-Chunked：打开 <code>enable-mixed-chunk</code>，预算同样 8192。Dynamo v0.5.1 配 vLLM 后端：两张卡时 1P+1D，KV 用 NIXL 做点对点传输。论文写对比系统统一用最大 batch 1024、显存占用比例 0.9、FlashAttention-3。DuetServe 自己的 token 预算常数没有单独写出。</p>
+    <p>指标是均值 TTFT、均值 TBT，以及输出请求吞吐：完成的请求数除以端到端服务时间。没有 P90 / P99，也没有 token/s 作为主指标。图 2 的 token/s 只属于动机实验。</p>
+    <p>附录的 8 卡实验是另一台规模：八张 H100、单机，Qwen3-32B、TP = 8，Azure-Conv，QPS = 24。Dynamo 从 4P+4D 起步，规划器可以改成 6P+2D 或 2P+6D。论文写资源有限，没有出这一个节点。</p>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 结果怎么读</h2>
+    <h3>单卡：TBT 压住了，吞吐倍数看负载</h3>
+    <p>图 6 是 Qwen3-8B、TP = 1 的三份轨迹。论文的总判断是：DuetServe 的均值 TBT 最低，完成请求吞吐最高。能落到数字上的是下面几条。</p>
+    <ul>
+      <li>Azure-Code，QPS = 16：DuetServe 的均值 TBT 低于 150 ms；vLLM 和 SGLang-Chunked 超过 200 ms。同一段写 SGLang-Default 的 TBT 不受限、超过 680 ms，因为反复插入纯 prefill、把 decode 打断。680 ms 这句没有再次标明 QPS。</li>
+      <li>同一点的吞吐：DuetServe 13.57 req/s，SGLang-Default 12.43 req/s，论文记为 1.1×。对照是 SGLang-Default，不是 vLLM。</li>
+      <li>轻负载下 vLLM 的 TTFT 最低。DuetServe 的 TTFT 略高。论文把它解释成有意让 prefill 让路，保住 decode。没有给出这两条 TTFT 的毫秒数。</li>
+      <li>Azure-Conv 和 Mooncake：TTFT 的增长在 QPS 超过 15 和 3 之后仍被压住。TBT 仍低于 vLLM 和 SGLang。绝对毫秒数没有写进正文。</li>
+      <li>Mooncake，QPS = 5：vLLM 2.14 req/s，DuetServe 2.72 req/s。这是「相对 vLLM 最高 1.3×」的那一句，也是摘要 1.3× 对得上的正文位置。</li>
+    </ul>
+    <p>Azure-Code 的输出很短（表 1 的 OSL 是 28），吞吐只比一个 TBT 已经超过 680 ms 的基线高 1.1×。Mooncake 的输入很长（ISL 12035），1.3× 出现在这里。读的时候按负载拆开，不要收成一个通用倍数。</p>
+
+    <h3>两张卡：拆卡的 TBT 更低，吞吐被 prefill 那张卡卡住</h3>
+    <p>图 7 是 Azure-Code、Qwen3-14B、TP = 2，QPS 从 7 扫到 17。DuetServe 的吞吐在各档最高，TBT 是第二低。vLLM-TP2 和 SGLang-Chunked-TP2 在 QPS 超过 13 之后 TBT 升过 200 ms；DuetServe 在饱和时仍低于 150 ms。SGLang-Default-TP2 再次因为 prefill 插入而 TBT 不受限。Dynamo-1P1D 的 TBT 最低，prefill 那张卡成为瓶颈，decode 那张卡喂不饱。图 7 没有在正文给出 req/s。</p>
+
+    <h3>八张卡：吞吐和利用率换来更高的均值 TBT</h3>
+    <p>表 3，Azure-Conv，Qwen3-32B，QPS = 24。Dynamo 5.69 req/s，TTFT 110.2 s，TBT 23.1 ms，平均 GPU 利用率 74.6%。DuetServe 8.02 req/s，TTFT 58.9 s，TBT 104.7 ms，利用率 93.5%。论文写吞吐高 1.4×、TTFT 更低。Dynamo 的 TBT 更低，被解释成 decode 工人没有吃满，与 74.6% 的利用率一致。角色切换会抢占在飞的 decode，新的 prefill 卡要重新加载并预热、重建 KV，大约 40 秒，这段时间系统降容。这是整卡拆分的重配置成本，不是 DuetServe 的切分成本。</p>
+    <div class="callout">1.4× 只来自这一个 QPS、一个模型和单机 8 卡。它比摘要的 1.3× 对照不同：一边是 Dynamo，一边是 vLLM。表 3 同时说明隔离越彻底，均值 TBT 可以更低，代价是利用率。</div>
+
+    <h3>消融：输出越长，增益越接近没有</h3>
+    <p>表 2 把输入固定在 4096，在最大服务容量下和 vLLM 比。</p>
+    <table>
+      <thead><tr><th>ISL / OSL</th><th>吞吐（vLLM → DuetServe，req/s）</th><th>均值 TBT（ms）</th><th>吞吐比</th></tr></thead>
+      <tbody>
+        <tr><td>4096 / 64</td><td>10.0 → 12.8</td><td>170 → 105</td><td>1.28×</td></tr>
+        <tr><td>4096 / 1024</td><td>8.8 → 9.8</td><td>55 → 50</td><td>1.11×</td></tr>
+        <tr><td>4096 / 2048</td><td>6.9 → 7.2</td><td>45 → 44</td><td>1.04×</td></tr>
+      </tbody>
+    </table>
+    <p>输出越长，prefill 在一轮里的占比越低，两阶段抢卡的时间越短，切分的好处越接近没有。论文的解释是：decode 重的时候预测器很少报警，系统留在聚合模式，因此不必一直付拆卡的权重复制和 KV 搬运。表 2 没有给出各档实际切开的迭代比例，1.04× 也不能从这张表里分成「模型误差」和「真的没切」。</p>
+    <p>图 8 比较预测和实测延迟，负载是 8×1024 的 prefill 和 16×1024 的 decode，模型是 Qwen3-8B（TP = 1）和 Qwen3-14B（TP = 2）。Prefill 在不同 TPC 数上贴着实测走，延迟差不多线性下降，直到大约 40 个 TPC 后变平。Decode 在 TPC 很少时模型故意估高，可能在 decode 侧留下空泡。作者认为这很少改变最优分区，因为 decode 每步只产一个 token，对窗口吞吐贡献小。估低则有害：decode 分到的 SM 不够，prefill 会在同步点上等。他们试过标定，实验里没有带来明显的性能变化。图 8 没有 MAPE 或百分误差。</p>
+    <p>图 9 是三档静态配额 Sd22-Sp44、Sd33-Sp33、Sd44-Sp22，对 Qwen3-8B 和 Qwen3-14B 的三份轨迹。名字两两相加都是 66，与附录 B 的 H100 TPC 组数、图 10 的 48+18 一致。正文仍把它们称为 SM 配额，没有写单位。图上没有列出 req/s。结论只保留定性的那句：静态配额随负载失衡，自适应切分的吞吐更高。</p>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 开销与局限</h2>
+    <table>
+      <thead><tr><th>开销</th><th>论文给出的数</th><th>出处与边界</th></tr></thead>
+      <tbody>
+        <tr><td>求解切分加 CPU 调度</td><td>低于 1 ms</td><td>图 10 的一次两轮采样，含求解。不是百分位</td></tr>
+        <tr><td>重放一张 decode 图</td><td>低于 0.5 ms</td><td>§4.3。对照是 prefill 逐核发射的几十毫秒</td></tr>
+        <tr><td>AllReduce 启动</td><td>例子：H100 上 3 μs</td><td>§4.1 公式里的 α，不是端到端测量</td></tr>
+        <tr><td>libsmctrl 改掩码</td><td>没有微秒数</td><td>§2 只写运行时开销小、不用改模型。不能沿用别的论文的重配置时间</td></tr>
+        <tr><td>Dynamo 换卡角色</td><td>大约 40 s</td><td>附录 B。这是基线的重配置，不是 DuetServe 的切分延迟</td></tr>
+      </tbody>
+    </table>
+    <ul>
+      <li><strong>尾延迟没有测。</strong>主结果全是均值 TTFT 和均值 TBT。服务 SLO 通常看尾部。均值低于 150 ms 不能推出 P99 也在 150 ms 内。</li>
+      <li><strong>门槛 τ<sub>TBT</sub> 没有给出。</strong>算法对它敏感：估高一点就少切，估低一点就常切。100 ms 只出现在 §3 对 Sarathi 的引用里。</li>
+      <li><strong>预测误差没有百分数。</strong>附录 A 说 prefill 贴合、decode 在小分区上估高，标定无明显收益。图 8 不能读成「误差可以忽略」。</li>
+      <li><strong>SM 和 TPC 的单位混写。</strong>算法 1 的循环变量叫 SM 数，步长 2。图 10 和附录 B 用 TPC，H100 为 66 个 TPC 组，每个 TPC 两个 SM。图 9 的 22 / 33 / 44 没有单位。实现时 S 取 132 还是 66，正文没有写。</li>
+      <li><strong>前瞻路径里的采样没写完。</strong>见第 5.3 节。k 步期间请求结束、KV 映射变化，靠的是预先多留槽；槽不够或提前结束的请求如何在不同步的情况下退出，没有单独说明。</li>
+      <li><strong>主实验是自研栈。</strong>约 3000 行从零写起，带了 torch.compile 和 FlashAttention-3。相对 vLLM / SGLang 的 1.1×、1.3× 里含有实现差异。图 9 才是同一套栈上的调度对照，而它没有数字。</li>
+      <li><strong>没有和 Bullet、Semi-PD、MuxServe、Nexus 对打。</strong>§6 只点名。单卡空间共享这条线上，本文的证据是相对 chunked prefill 和 1P1D，不是相对另一套动态 SM 调度。</li>
+      <li><strong>规模停在单机。</strong>主结果两张 H100。8 卡只有表 3 一个工作点。多机通信模型、异构卡、集群变大之后优势如何变，附录 B 列为后续工作。SLO 失手被写成很少，且只出现在到达率超过峰值容量的极端饱和；没有给出失手次数。</li>
+      <li><strong>NCCL 核是否服从 SM 掩码，正文没有写。</strong>TP = 1 的 Qwen3-8B 没有这问题。TP = 2 和 TP = 8 的通信项进了延迟模型，执行一节只写了两条计算 stream。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s9">
+    <h2>9. 落地可行性：GPU / AI 芯片软件栈能借什么</h2>
+    <h3>先做「默认不切」的策略，再做掩码</h3>
+    <p>值得留的调度形状是：整卡混合执行是稳态；延迟模型说这一轮的 decode 间隔会破线，才把计算单元分成两份。表 2 说明为什么默认不切：输出 2048 token 时相对 vLLM 只剩 1.04×，TBT 从 45 ms 到 44 ms。一直切开，会在没有干扰的时段付空泡。图 10 的第二轮切回主 stream，说明这条回路是双向的。</p>
+    <p>掩码接口要能在一次迭代内换掉，并且不重建上下文、不复制权重和 KV。MIG / MPS 在 §2 被排除，原因是进程级和重配置代价。Green Context 能切，论文认为快速切换要预建 context。libsmctrl 是本文真正依赖的实现，它改的是驱动里 stream 的可见 SM。自研栈若只有进程配额，就只能做成图 9 那种静态档，做不到「这一轮切、下一轮合」。官方接口若能按队列指定下一批 kernel 的计算单元，libsmctrl 这一层可以换掉。论文没有测 AMD，也没有给出改掩码的微秒数。</p>
+    <h3>模型要含序列长度，带宽曲线要按本芯片重测</h3>
+    <p>Token 预算的拐点（A100 约 2048、H100 约 8192，图 1(a)）保不住 TBT：8192 的纯 prefill 仍超过 180 ms，decode 在预算为 8 时延迟还能差 4 倍以上（图 1(b)(c)）。软件栈里的预测至少要有两项，token 级的线性层，加上随 q、c 变的注意力。本文把批内注意力延迟相加，再把卡内 ring AllReduce 加进层时间。这个结构可以搬。系数不能搬：Π(S) 和 B(S) 在初始化时按分区大小测，图 3 的「20% SM 约 60% 带宽」来自 memcpy 和 gemm。带宽若随计算单元线性涨，decode 就不再能用一小段 SM 拿走大部分带宽，优化器里「尽量少给 decode」的那一侧会变。</p>
+    <p>误差的用法也要留着。估高 decode 只会多留一点空泡；估低会把 SM 分少，prefill 在窗口结束处空等（附录 A）。他们的标定没有带来明显性能变化，所以不能把「上线后再拟合一个 α」写成已经验证的步骤。模型要在调度路径上返回：图 10 那次含求解在内低于 1 ms。这是一次采样，验收时要自己加百分位。</p>
+    <h3>执行引擎要允许 decode 连跑 k 步</h3>
+    <p>k 不是新的指令，是 <code>t<sub>p</sub> / t<sub>d</sub></code> 附近的两个整数。它的作用是让慢的 prefill 盖住若干个快的 decode，窗口用 <code>max</code> 对齐。跑得起来，依赖三件运行时：decode 的形状能收成图，重放低于 0.5 ms；prefill 允许动态形状、逐核发射；这 k 步之间运行时不插入主机同步。若芯片运行时必须每步把 token 交回主机再发下一条，图 5 下半的时间线不成立。采样写在哪一侧，本文没有定（第 5.3 节），移植时要先定这个数据通路。</p>
+    <p>同一块设备内存上放两套执行流，是为了不搬 KV。8 卡实验里 Dynamo 换角色大约 40 秒，还要重载模型和重建缓存（附录 B）。这个数说明整卡拆分的控制面有多慢。它不能用来证明 SM 掩码本身有多快，DuetServe 没有报自己的掩码延迟。</p>
+    <h3>和已有笔记叠在一起时，决策不在同一层</h3>
+    <table>
+      <thead><tr><th>笔记</th><th>调度决定什么</th><th>和 DuetServe 怎么放</th></tr></thead>
+      <tbody>
+        <tr><td><a href="Bullet_论文分析.html">Bullet</a></td><td>同卡两阶段的 SM 边界，层组粒度，守 TPOT / TTFT</td><td>同一问题的另一种稳态。DuetServe 默认合卡，Bullet 默认分 SM。叠成一个系统之前，要先定「谁拥有掩码」</td></tr>
+        <tr><td><a href="DynaFlow_论文分析.html">DynaFlow</a></td><td>主机侧决定子图拆批、重叠或换成融合核</td><td>可以放在更外面，决定这一轮用不用融合核。DuetServe 决定的是阶段和 SM。两边的 CPU 时间来自不同论文，不能把图 10 的 1 ms 和那篇的动态模式时间比大小</td></tr>
+        <tr><td><a href="NanoFlow_论文分析.html">NanoFlow</a></td><td>把一次迭代切成 nano-batch，叠计算、访存和网络</td><td>本文 §6 只把它当作核级重叠。NanoFlow 切的是批次内部的资源份额，DuetServe 切的是 prefill 与 decode。都要占 SM 时会互相覆盖</td></tr>
+        <tr><td><a href="Comet_论文分析.html">Comet</a></td><td>MoE 层内 tile 谁先算，通信和计算各用一批 thread block</td><td>只在通信进了关键路径时相关。DuetServe 把 AllReduce 收成层延迟里的一项，不调度 tile</td></tr>
+        <tr><td><a href="../llm inference/TokenWeave_论文分析.html">TokenWeave</a></td><td>张量并行 AllReduce 与计算重叠，通信核占少量 SM</td><td>TP = 2 / 8 时，TokenWeave 已经预留一小块 SM。DuetServe 再按阶段切剩余 SM。本文没有写 NCCL 核落在哪一份掩码里</td></tr>
+        <tr><td><a href="OverlapAdvisor_论文分析.html">OverlapAdvisor</a></td><td>进程启动时为 MoE 专家并行选一套重叠策略</td><td>选择发生在启动，对象是已有策略。DuetServe 的选择发生在每一轮，对象是 SM 和 k</td></tr>
+        <tr><td><a href="TISA_论文分析.html">TISA</a> / <a href="VDCores_论文分析.html">VDCores</a></td><td>核内按 tile 或 μop，在 tensor、vector、DMA 或 TMA 与计算单元之间重排</td><td>时间尺度在一条指令或一条 μop。DuetServe 在一轮迭代上决定要不要把卡切开。两层可以同时存在，本文没有这种实验</td></tr>
+      </tbody>
+    </table>
+    <div class="callout teal">比较可行的落地顺序：先在现有服务里加一个「混合批次延迟预测」，只在预测超标时把 decode 和 prefill 分到两条队列；队列的计算单元掩码能在一轮内换掉，且两队列看见同一块 KV。验收用均值 TBT 和完成请求吞吐分开看，并加上尾延迟。1.3× 只适合作为 Mooncake、Qwen3-8B、相对 vLLM、QPS = 5 的对照，不适合当通用验收线。表 3 的 1.4× 要连同 TBT 从 23.1 ms 变到 104.7 ms 一起看。没有 CU 掩码的芯片、多机拓扑、以及和 Bullet 的正面对比，都不在这篇的实测里。</div>
+    <h3>代码</h3>
+    <p>正文写大约 3000 行 Python，从零实现，经 Python API 调用 libsmctrl。没有给出仓库地址，也没有写许可证。基线版本是 vLLM v0.10.1–v1、SGLang v0.5.0、Dynamo v0.5.1。复现要自己对齐这些版本和 CUDA 13.0。</p>
+  </section>
+
+  <section class="card" id="s10">
+    <h2>10. 数字速查</h2>
+    <table>
+      <thead><tr><th>项目</th><th>数字</th><th>对照与出处</th></tr></thead>
+      <tbody>
+        <tr><td>摘要吞吐</td><td>最高 1.3×</td><td>相对 state-of-the-art。与 §5.2 Mooncake 的完成请求吞吐同一量级</td></tr>
+        <tr><td>Mooncake 吞吐</td><td>2.72 对 2.14 req/s</td><td>Qwen3-8B，QPS = 5，相对 vLLM。§5.2，图 6</td></tr>
+        <tr><td>Azure-Code 吞吐</td><td>13.57 对 12.43 req/s，1.1×</td><td>Qwen3-8B，QPS = 16，相对 SGLang-Default。不是相对 vLLM</td></tr>
+        <tr><td>Azure-Code 均值 TBT</td><td>DuetServe &lt; 150 ms；vLLM 与 SGLang-Chunked &gt; 200 ms</td><td>QPS = 16，Qwen3-8B。SGLang-Default 超过 680 ms，该句未再次标明 QPS</td></tr>
+        <tr><td>TP = 2 的 TBT</td><td>DuetServe &lt; 150 ms；两个 chunk 基线在 QPS &gt; 13 后 &gt; 200 ms</td><td>图 7，Azure-Code，Qwen3-14B。Dynamo 的 TBT 最低，正文无 req/s</td></tr>
+        <tr><td>合成负载</td><td>1.28× / 1.11× / 1.04×；TBT 170→105、55→50、45→44 ms</td><td>表 2，相对 vLLM，ISL = 4096，OSL = 64 / 1024 / 2048，最大服务容量</td></tr>
+        <tr><td>8 卡</td><td>8.02 对 5.69 req/s（1.4×）；TTFT 58.9 对 110.2 s；TBT 104.7 对 23.1 ms；利用率 93.5% 对 74.6%</td><td>表 3，Qwen3-32B，TP = 8，Azure-Conv，QPS = 24，相对 Dynamo</td></tr>
+        <tr><td>换卡角色</td><td>大约 40 s</td><td>附录 B，Dynamo 重配置。期间降容</td></tr>
+        <tr><td>线性层拐点</td><td>A100 约 2048 token，H100 约 8192 token</td><td>图 1(a)，4096×4096。vLLM 默认预算与此相同</td></tr>
+        <tr><td>预算吃满的延迟</td><td>纯 prefill 超过 180 ms；单条 8192 prefill 的注意力约占 25%</td><td>图 1(b)。典型 TBT 门槛 100 ms 引自 Sarathi，不是本文实验设置</td></tr>
+        <tr><td>decode 随上下文</td><td>预算同为 8，延迟相差超过 4×</td><td>图 1(c)</td></tr>
+        <tr><td>拆卡动机实验</td><td>Disagg 的总 token/s 不到 Agg 的一半；TTFT 在 QPS &gt; 4 陡增；Agg 约在 QPS = 7 饱和</td><td>图 2，两张 H100，Qwen3-8B，输入 8000、输出 200</td></tr>
+        <tr><td>带宽随 SM</td><td>约 20% SM 达到约 60% 峰值带宽；算力大致线性</td><td>图 3(a)，cudaMemcpy 与 gemm，H100</td></tr>
+        <tr><td>预测曲线拐平</td><td>prefill 延迟大约到 40 个 TPC 后变平</td><td>图 8。无百分误差。Decode 小 TPC 上故意估高</td></tr>
+        <tr><td>图 10 的一次切分</td><td>prefill 48 TPC，decode 18 TPC，k = 5；CPU 调度低于 1 ms</td><td>随后一轮回到混合执行。48+18 = 66</td></tr>
+        <tr><td>发射开销</td><td>CUDA Graph 低于 0.5 ms；prefill 逐核为几十毫秒</td><td>§4.3。所以先发 decode</td></tr>
+        <tr><td>实现</td><td>约 3000 行 Python</td><td>§5.1。正文无仓库</td></tr>
+        <tr><td>轨迹规模</td><td>19366 / 8819 / 1000 条；ISL 2047、1155、12035；OSL 28、211、343</td><td>表 1。ISL/OSL 的统计定义未写明</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>
+    阅读笔记的数字依据 arXiv:2511.04791v2（提交于 2026-05-30，cs.LG；PDF 页眉为 ICML 2026、首尔、PMLR 306）。会议名称、页码与日期以 <a href="https://proceedings.mlr.press/v306/gao26m.html" target="_blank" rel="noopener">PMLR 页面</a>为准：第 43 届 ICML，卷 306，第 33270–33284 页，2026-07-06 至 07-11。文中引用的实验结果与 PMLR 相机版 PDF 的抽文本一致。未把论文 PDF 放进仓库。同目录：
+    <a href="Bullet_论文分析.html">Bullet</a> ·
+    <a href="DynaFlow_论文分析.html">DynaFlow</a> ·
+    <a href="NanoFlow_论文分析.html">NanoFlow</a> ·
+    <a href="Comet_论文分析.html">Comet</a> ·
+    <a href="OverlapAdvisor_论文分析.html">OverlapAdvisor</a> ·
+    <a href="TISA_论文分析.html">TISA</a> ·
+    <a href="VDCores_论文分析.html">VDCores</a> ·
+    <a href="../llm inference/TokenWeave_论文分析.html">TokenWeave</a>
+  </footer>
+</div>
+</body>
+</html>
