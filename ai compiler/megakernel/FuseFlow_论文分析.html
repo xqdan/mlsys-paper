@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FuseFlow 论文分析 | GEMM + 通信 + 归一化融成 TP megakernel</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    .callout.warn { border-left-color: #ca8a04; background: #fffbeb; }
+    table {
+      width: 100%; border-collapse: collapse; font-size: 13.5px; margin: 12px 0 18px;
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    th, td { border: 1px solid var(--line); padding: 8px 10px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 26px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.15;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 20px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+    @media print {
+      body { background: #fff; }
+      header.hero, section.card, nav.toc { box-shadow: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="hero">
+      <div class="badge-row">
+        <span class="badge hot">arXiv cs.DC · 2026-12-10</span>
+        <span class="badge">arXiv:2612.16414v1</span>
+        <span class="badge">13 页 · 15 图</span>
+        <span class="badge ok">中科院计算所 × Infrawaves × 清华 × 上海创智</span>
+        <span class="badge">TP 推理 · GEMM+RS+Norm+AG megakernel</span>
+        <span class="badge warn">未见官方公开代码仓库</span>
+      </div>
+      <h1>把短投影和 MoE 里露出来的 TP 通信，也塞进同一颗 megakernel</h1>
+      <p class="subtitle">FuseFlow: Mega Kernel system for General and Efficient Computation and Communication Overlapping</p>
+      <p class="meta">
+        <strong>作者：</strong>Mingjun Zhang、Shuyong Zhu（通讯）、Ruohai You（中科院计算所）；Yanmin Jia、Xiaohe Hu（兼上海创智）、Ping Zhang、Ruya Gu（Infrawaves）；Han Zhang（清华）；Yujun Zhang（中科院计算所）。<br />
+        <strong>原文：</strong><a href="https://arxiv.org/abs/2612.16414" target="_blank" rel="noopener">arXiv:2612.16414</a>
+        · <a href="https://arxiv.org/pdf/2612.16414v1" target="_blank" rel="noopener">PDF v1</a>
+        · 许可 nonexclusive-distrib 1.0
+        · arXiv 注释：13 pages, 15 figures；v1 日期 2026-12-10<br />
+        <strong>代码：</strong>正文写实现约 7.4K 行 CUDA C++/Python（基于 CUTLASS）并另加约 2K 行接入 SGLang，但<strong>未给出仓库链接，也未写将开源</strong>。本笔记于 2026-12-14 核对：GitHub 组织 Infrawaves 公开库无 FuseFlow；同名 <code>fuseflow-compiler</code> / <code>sriharshapy/fuseflow</code> 等是无关的 MLIR 融合项目，不要误当作本文 artifact。<br />
+        本文是阅读笔记，不是译文。数字只引用 arXiv:2612.16414v1 摘要、引言、§6–§7 与表 1/2。不要把算子加速直接读成吞吐，也不要和同目录 Weave（MoE EP warp 调度）或 <a href="../../llm%20inference/TokenWeave_%E8%AE%BA%E6%96%87%E5%88%86%E6%9E%90.html">TokenWeave</a>（RS+Norm+AG 融合 + 两路切分）混用口径。
+      </p>
+    </header>
+
+    <nav class="toc">
+      <h2>目录</h2>
+      <ol>
+        <li><a href="#s1">一句话结论</a></li>
+        <li><a href="#s2">问题：成对融合盖不住短 GEMM 和 MoE 夹层</a></li>
+        <li><a href="#s3">做法：四算子流水线、交错 swizzle、chunk 通信</a></li>
+        <li><a href="#s4">调参：只动性能关键 chunk，再用仿真器剪枝</a></li>
+        <li><a href="#s5">评测：算子、端到端与理论上界</a></li>
+        <li><a href="#s6">和已有笔记的分工</a></li>
+        <li><a href="#s7">落地可行性与局限</a></li>
+        <li><a href="#s8">数字速查</a></li>
+      </ol>
+    </nav>
+
+    <section class="card" id="s1">
+      <h2>1. 一句话结论</h2>
+      <p class="lead">FuseFlow 做的不是「再把 GEMM 和一次集合通信绑在一起」，而是把 <strong>GEMM、ReduceScatter、归一化、AllGather</strong> 四者放进同一颗 warp 特化的 megakernel，面向节点内张量并行（TP）推理，同时覆盖稠密与 MoE。动机很具体：现有分解 / 成对融合主要靠相邻 GEMM 藏通信；短投影（QKV / output）藏不住，MoE 里 topk、AlltoAll 又把专家 GEMM 和 TP 集合拆开，归一化仍常停在关键路径上。FuseFlow 用生产者–消费者流水线、rank 交错 swizzle 和 chunk 级通信对齐「tile 级 GEMM vs 行级归一化」，再用剪枝 + kernel 时延仿真器在指数级 chunk 配置里挑参。</p>
+      <div class="kpi">
+        <div>
+          <div class="n">1.84×</div>
+          <div class="k">约 50 个 GEMM 形状上，GEMM-head 相对无重叠基线的算子加速上界（图 12；摘要同数）</div>
+        </div>
+        <div>
+          <div class="n">1.31×</div>
+          <div class="k">端到端吞吐：相对无重叠，Qwen3-32B 最高；70B / 30B-A3B 为 1.29× / 1.14×（图 11）</div>
+        </div>
+        <div>
+          <div class="n">1.28×</div>
+          <div class="k">端到端延迟加速上界（图 10，相对无重叠；引言亦写 1.28×）</div>
+        </div>
+        <div>
+          <div class="n">153.3×</div>
+          <div class="k">配置调参时间相对穷尽 GPU profiling 的最大加速；Top-5 至少保留最优的 98.6%（§6.3）</div>
+        </div>
+      </div>
+      <div class="callout">
+        定位写硬：它站在 <strong>TP + SP 拆 AllReduce（RS→Norm→AG）</strong> 这条线上，把 TokenWeave 一类「通信–归一化融合」再往前接到 GEMM。评测机是 8×Hopper、NVSwitch 900 GB/s；基线是 cuBLAS+NCCL 串行、AsyncTP、FLUX、TokenWeave，框架是 SGLang。摘要里的 1.84× 是<strong>重叠带来的算子加速</strong>，1.31× 是<strong>端到端吞吐</strong>；引言另报算子最高 1.84×、端到端延迟最高 1.28×、吞吐最高 1.31×——读的时候分清三层。
+      </div>
+    </section>
+
+    <section class="card" id="s2">
+      <h2>2. 问题：成对融合盖不住短 GEMM 和 MoE 夹层</h2>
+      <p>节点内 TP 仍是低延迟推理的默认切分：线性层权重切开后，每层通常要两次 AllReduce（attention 输出投影后、MLP down 后）。即便走 NVLink，通信仍可占推理时延约 20%（文中引用 Chang et al.、Gond et al.）。缓解路径两条：</p>
+      <ul>
+        <li><strong>分解：</strong>把 GEMM 切成子张量，算完一块就异步发通信（多 stream / 多核）。代价是小 GEMM 利用率掉、launch 增多。</li>
+        <li><strong>融合：</strong>把通信写进 GEMM 核，按 tile 完成即重叠（FLUX、FlashOverlap、TileLink、Syncopate 等）。避免切核，但仍多是「一颗 GEMM ↔ 一次集合」的成对范式。</li>
+      </ul>
+      <p>作者用 TP=8 的动机实验（图 3）把成对范式的两个缺口钉死：</p>
+      <div class="grid-2">
+        <div class="tile">
+          <h4>短 GEMM 藏不住通信</h4>
+          <p>MLP-1 / MLP-2 通常够长，能盖住大部分通信；output 与 QKV 投影偏短，通信仍露在关键路径。MoE 更糟：topk、AlltoAll 夹在专家 GEMM 和 TP 集合之间，直接融合断了，RS / AG 继续裸奔。</p>
+        </div>
+        <div class="tile">
+          <h4>归一化还在关键路径</h4>
+          <p>在 SP 下 AllReduce 可拆成 RS+AG，中间只对本地 token 分片做归一化（TokenWeave / 现代引擎已这样做）。成对 GEMM 融合往往没吃到这一步。图 3(b)：即便开了 SP，归一化仍可占端到端约 1%。</p>
+        </div>
+      </div>
+      <p>由此推出四算子联合融合：对稠密模型，长 MLP GEMM 可以去藏短投影藏不住的通信与归一化；对 MoE，扩大融合范围后，即使中间有夹层算子，RS/AG 仍能和别处的计算重叠。但成对方案不能直接加长：标准 GEMM swizzle 只顾 L2 locality，不管跨 rank 的通信进度；GEMM 按 tile、归一化按完整 token 行，粒度对不上；通信配置一旦同时影响上游消费速度和下游就绪时刻，搜索空间呈指数（§4.2）。</p>
+      <div class="callout warn">
+        Challenge 1 是流水线怎么排（swizzle + 粒度 + 同步税）；Challenge 2 是 chunk 配置怎么调（吞吐最大 ≠ 核时延最小，穷举不可行）。后文两章分别对这两题。
+      </div>
+    </section>
+
+    <section class="card" id="s3">
+      <h2>3. 做法：四算子流水线、交错 swizzle、chunk 通信</h2>
+      <p>系统概览见图 4。核内用 warp 特化保留 CUTLASS 式 GEMM 角色（TMA load / MMA / epilogue），再加两类专用 warp：<strong>RS warp</strong>（ReduceScatter）与 <strong>NormAG warp</strong>（归一化 + AllGather）。通信走 Multimem PTX：<code>multimem.ld_reduce</code> 做 RS，<code>multimem.st</code> 做 AG；图 5 显示其延迟低于常规 LD/ST、TMA 与 NCCL（文中亦引用 TokenWeave 的同类选择）。按 GEMM 相对通信的位置，实现两种 megakernel：</p>
+      <table>
+        <thead>
+          <tr><th>变体</th><th>算子顺序</th><th>依赖直觉</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>GEMM-head</td>
+            <td>GEMM → RS → Norm → AG</td>
+            <td>epilogue 把 tile 写入对称内存并原子加完成计数；全 TP rank 齐了才 RS；行上各列 tile 齐了才 NormAG。GEMM 继续产后续 tile，RS/NormAG 消费已完成数据。</td>
+          </tr>
+          <tr>
+            <td>GEMM-tail</td>
+            <td>RS → Norm → AG → GEMM</td>
+            <td>先通信与归一化准备输入；某输入 tile 的所有行都走完 RS+Norm+AG 后，GEMM 才开算。RS/NormAG 继续为后续 tile 备料。</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h3>Rank-interleaved swizzling</h3>
+      <p>仍沿 <em>N</em> 维扫 tile（保 L2、对齐行依赖），但改变 CTA 在各 TP rank 行上的访问顺序。标准 swizzle 常先吃完某一 rank 的相邻行，再换下一个 rank：GEMM-head 早期波次只让少数 rank 的 tile 就绪，RS 负载挤到这些 rank；GEMM-tail 则上游各 rank 差不多齐，GEMM 却从上到下扫，容易卡在尚未就绪的输入上。FuseFlow 让 cluster 内 CTA 覆盖相邻 rank 的同 <em>N</em> 坐标行，沿 <em>N</em> 走完后<strong>跳到其他 TP rank 的行</strong>，而不是继续同 rank 的下一组行（图 6）。目的是摊平下游 RS，并让 GEMM-tail 的消费节奏跟上上游就绪。</p>
+
+      <h3>Chunk-level communication</h3>
+      <p>整块 tile 交给单个 RS warp 时，寄存器装不下，只能多批串行规约，行完成被拖慢。观察 Multimem：每条向量化 <code>ld_reduce</code> 每 lane 回 16 B，一 warp 在不 spill 前提下最多持有 <code>Vec</code> 个这样的向量。于是把 RS 区域切成 chunk：高 <code>C_h</code> 行、宽 <code>C_w</code> 个列 tile，且 <code>C_h · C_w ≤ Vec</code>（图 7）。同一 GEMM tile 可拆成多个独立通信任务，空闲 RS warp 从共享计数器抢 chunk，并行啃同一 tile 的不同部分。默认仍先沿 <em>N</em> 走完再进下一组行，优先让早行对 NormAG 就绪。</p>
+      <p>每个 chunk 还带四类同步：轮询 GEMM tile 就绪、更新复位计数、通知 NormAG、领取下一 chunk。作者把后两类中「不必卡在关键路径上」的部分叠进通信往返：flag 复位紧跟轮询发出，领取下一 chunk 不等复位完成——dependency-aware synchronization overlapping。</p>
+    </section>
+
+    <section class="card" id="s4">
+      <h2>4. 调参：只动性能关键 chunk，再用仿真器剪枝</h2>
+      <p>chunk 大小与执行顺序同时影响带宽利用、下游行就绪和 RS–AG 争用。设每 rank 有 <em>R</em> 行、<em>T<sub>N</sub></em> 个列 tile、每 <code>Vec</code> 个 row-tile 单元有 <em>S</em> 种合法划分，则即便不计顺序，搜索空间也可到 <code>S^{P R T_N / Vec}</code>（§4.2）。穷举不可行。</p>
+      <h3>性能关键 chunk 的三条观察</h3>
+      <ul>
+        <li><strong>观测 1（仅 GEMM-head）：</strong>第一波 GEMM 结束时，后调度 rank 的某些行块列 tile 未齐，沿 <em>N</em> 的 RS 会空等。</li>
+        <li><strong>观测 2：</strong>GEMM 波边界上，快 rank 继续推进自己的后续行收益有限，应让带宽给慢 rank。</li>
+        <li><strong>观测 3：</strong>尾部有的 rank 已开 AG，另一些还在 RS，争用拖长慢 rank 的尾。</li>
+      </ul>
+      <p>只对上述位置做两类手术：<strong>column splitting</strong>（保 chunk 大小、改顺序，先做部分列 tile）与 <strong>chunk downsizing</strong>（窗口内改小 chunk，少占 inflight RS、让出带宽）。候选从指数降到每形态数百量级：列切分 <code>O(P N_t)</code>，降尺寸 <code>O(P W N_t)</code>。</p>
+      <p>默认均匀策略也有形状启发式：rank 大致均衡时，最大 chunk（<code>C_h C_w = Vec</code>）+ 沿 <em>N</em> 最优。GEMM 主导时取 <code>C_h=1</code>（<code>1×Vec</code>）好早点完成单行；通信主导时取 <code>C_w=1</code>（<code>Vec×1</code>）少 flag 轮询、抬 RS 效率。图 13 消融：Qwen3-32B / Llama-3.3-70B 上 <code>1×Vec</code> 优于 <code>Vec×1</code> 约 1.7% / 0.5%；通信主导的 Qwen3-30B-A3B 上 <code>Vec×1</code> 反超 1.1%。</p>
+
+      <h3>Kernel-duration simulator</h3>
+      <p>剪枝后仍要 warmup + 多次计时。仿真器分控制面（事件驱动：GEMM 波次、tile 信号、RS chunk 完成、RMSNorm 完成）与数据面（按 Multimem 指令率估 TX/RX，对瓶颈链路用公共缩放因子 <code>s∈(0,1]</code> 做带宽共享）。难预测的是 epilogue / NormAG 前的 <code>fence.acq_rel.sys</code>：用当前 inflight RS 与排队 AG 的 drain 时间估。图 15：fence MAE 1.05 µs；NVLink byte 模型相对硬件计数 TX 最多差 2.5%、RX 最多 4.2%。仿真挑 Top-<em>K</em> 再上 GPU：Top-1 仅达最优的 94.53%–100%，Top-5 至少 98.63%；文取 <em>K</em>=5。调参墙钟 16.3–74.6 s，相对穷尽 750–7,541 s，最高 153.3×；CPU 仿真本身 1.3–15.6 s。变长输入可对代表形状预搜，未见形状用近邻匹配。</p>
+    </section>
+
+    <section class="card" id="s5">
+      <h2>5. 评测：算子、端到端与理论上界</h2>
+      <h3>设置</h3>
+      <p>单机 8×Hopper、180 核 Xeon、1.8 TB 主机内存；NVSwitch 机内 NVLink 900 GB/s。软件栈：CUDA 13.0、NCCL 2.29、PyTorch 2.13、CUTLASS 4.7.0。实现约 7.4K 行 CUDA C++/Python，另约 2K 行接入 SGLang；prefill chunk 16384。模型：Qwen3-32B、Llama-3.3-70B（稠密），Qwen3-30B-A3B（MoE）；另扫约 50 个真实负载派生的 GEMM 形状（固定 <em>N</em>=8k，变 <em>M×N</em> 与 <em>K</em>）。</p>
+      <p>算子级对照是「GEMM + AllReduce + 归一化」的<strong>无重叠串行</strong>（cuBLAS + NCCL），因为现有方法不直接支持四算子融合。端到端对照：AsyncTP（分解）、FLUX（GEMM+RS / AG+GEMM）、TokenWeave（RS+Norm+AG + wave-aware 两路切分）。</p>
+
+      <h3>算子级（图 9）</h3>
+      <p>三模型、多种 TP：GEMM-head 相对无重叠 1.24–1.80×，GEMM-tail 1.05–1.29×；TP=8 时增益通常更大。各模型 GEMM-head 最高约 1.80× / 1.63× / 1.67×（32B / 70B / 30B-A3B），GEMM-tail 最高约 1.28× / 1.24× / 1.29×。Head 系统性高于 Tail：前者可在后续 GEMM 波次继续时消费已完成输出；后者必须等输入 tile 的所有行走完 RS+Norm+AG，且 GEMM 本身占比更大，重叠空间更小。</p>
+
+      <h3>端到端（图 10–11）</h3>
+      <p>延迟：相对无重叠 1.04–1.28×；相对「各设定下最强竞争方法」最高约 1.21×，几乎处处不低于现有重叠方案（仅一处例外，文中未点名）。吞吐：相对无重叠，32B / 70B / 30B-A3B 分别为 1.31× / 1.29× / 1.14×；相对最强基线最高约 1.12×。作者提醒：TokenWeave 最接近，但其两路 batch 重叠要改 serving 框架，且分解可能伤及其他算子。</p>
+
+      <h3>形状扫描与理论上界（图 12）</h3>
+      <p>GEMM-head 1.18–1.84×，GEMM-tail 1.16–1.74×；<em>K</em> 越小（通信占比越大）加速通常越大。相对「重叠理论上界」（计算瓶颈时上界是 AllReduce 时延；通信瓶颈时是 GEMM+归一化时延），多数配置吃到超过 85% 的理论重叠收益。小 <em>M×N</em> 时同步税相对更重，比例下降；<em>K</em>=2048 的通信主导点上，比例可超过 1（head 最高 1.29×、tail 最高 1.21×）——因为融合 RS+Norm+AG 本身就比「分离 AllReduce + 归一化」更省，重叠之外还有融合红利。此处无重叠基线改用同一 CUTLASS GEMM，以隔离实现差异。</p>
+
+      <h3>消融（表 1，GEMM-head，M=8k）</h3>
+      <table>
+        <thead>
+          <tr><th>累积配置</th><th>32B</th><th>70B</th><th>30B-A3B</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>无重叠</td><td>1.00</td><td>1.00</td><td>1.00</td></tr>
+          <tr><td>朴素 megakernel</td><td>1.32×</td><td>1.30×</td><td>1.26×</td></tr>
+          <tr><td>+ swizzling</td><td>1.59×</td><td>1.54×</td><td>1.37×</td></tr>
+          <tr><td>+ chunk-level</td><td>1.71×</td><td>1.60×</td><td>1.51×</td></tr>
+          <tr><td>+ sync overlap</td><td>1.74×</td><td>1.62×</td><td>1.52×</td></tr>
+          <tr><td>+ chunk tuning</td><td>1.80×</td><td>1.63×</td><td>1.58×</td></tr>
+        </tbody>
+      </table>
+      <p>相对前一档：swizzle 再抬 8.7–20.5%，chunk 通信约 3.9–10.2%，同步重叠 0.7–1.8%，chunk 调参 0.7–3.8%。只调性能关键 chunk 相对最佳均匀配置：三模型 1.036× / 1.007× / 1.038×（图 13）。分观测贡献：观测 2 最大（2.97% / 0.44% / 3.53%），观测 3 约 0.6% / 0.2% / 0.5%，观测 1 很小或为零。</p>
+    </section>
+
+    <section class="card" id="s6">
+      <h2>6. 和已有笔记的分工</h2>
+      <ul>
+        <li><strong><a href="../../llm%20inference/TokenWeave_%E8%AE%BA%E6%96%87%E5%88%86%E6%9E%90.html">TokenWeave</a>：</strong>同样盯 TP AllReduce + RMSNorm，核心是融合 RS–Norm–AG（少占 SM）再加 wave-aware 两路 token 切分。FuseFlow 显式把 TokenWeave 当作「通信–归一化已能融、但重叠仍靠分解」的对照，自己把 GEMM 也拉进同一颗核，并评测里直接比端到端。</li>
+        <li><strong><a href="Weave_%E8%AE%BA%E6%96%87%E5%88%86%E6%9E%90.html">Weave</a>：</strong>假定 MoE 层已是 persistent megakernel，按路由在核内改通信/计算 warp 比例。FuseFlow 管的是 <strong>TP 集合与相邻 GEMM/归一化</strong>，不是 EP dispatch/combine 的 warp 日程；二者叠的并行轴不同。</li>
+        <li><strong>MPK / Event Tensor / Fleet / Mirage：</strong>编译器或任务抽象，目标是把一般张量图（可含通信）降成 megakernel。FuseFlow 是手写 / CUTLASS 模板化的专用四算子核 + 离线 chunk 调参，不提供新 IR。</li>
+        <li><strong>PDL 重构 Megakernel / One Megakernel is Not Enough：</strong>讨论「常驻大核 vs 多核+PDL」或融合边界。FuseFlow 固定融合边界为 GEMM+RS+Norm+AG 两种顺序，小 M 时还会回退到「分离 GEMM + 融合 RS+Norm+AG」（§7）。</li>
+        <li><strong>Syncopate / TileLink / FLUX：</strong>成对或编译器生成的算通重叠；FuseFlow 的差异声明是四算子联合、chunk 与跨 rank swizzle，以及针对指数配置空间的剪枝仿真器。</li>
+      </ul>
+      <div class="callout teal">
+        同名「FuseFlow」在 GitHub 上另有 MLIR/稀疏数据流编译器（如 <code>lrubens/fuseflow-artifact</code>），与本文无关。写检索或引用时务必带 arXiv:2612.16414 或「GEMM / Multimem / SGLang」关键词。
+      </div>
+    </section>
+
+    <section class="card" id="s7">
+      <h2>7. 落地可行性与局限</h2>
+      <p><strong>能落地的部分。</strong>问题切在生产 TP 路径上：短投影、MoE 夹层、归一化冗余，都是 serving 会碰到的。机制闭环完整——两种核顺序、swizzle、chunk、同步重叠、剪枝规则、可验证的仿真器（fence / NVLink 字节模型都有硬件对照），并接到 SGLang。对已经在用 Multimem、并接受「按形状离线调 chunk」的团队，这篇给出的可迁移判断是：不要只融一对 GEMM+comm；在 SP 拆开的 RS/AG 之间把归一化和足够长的 GEMM 一起排进流水线，并用波边界上的局部 chunk 手术替代全局穷举。</p>
+      <p><strong>代码现状（2026-12-14 核对）。</strong>论文报告 7.4K + 2K 行实现量，但全文<strong>没有 GitHub / GitLab 链接，没有 “will open-source” 承诺，arXiv 注释也只有 “13 pages, 15 figures”</strong>。检索 Infrawaves 组织公开仓库、以及作者姓名 + FuseFlow / megakernel，均未发现可指向本文的官方代码。同名 MLIR 项目必须排除。因此目前只能按论文复现设计与数字，不能当作可 pip 安装的插件。</p>
+      <p><strong>硬限制要写进结论。</strong></p>
+      <ul>
+        <li><strong>小 M / decode：</strong>§7 承认波次少、同步税可能压过重叠收益；实际用离线 profiling 在 megakernel 与「分离 GEMM + 融合 RS+Norm+AG」之间二选一。不要把 1.84× 形状扫描结果直接当成 decode 服务数字。</li>
+        <li><strong>仅机内 Multimem：</strong>不能直接支持多节点；作者认为 TP 本就多在节点内，多机扩展留作未来工作。</li>
+        <li><strong>硬件与栈绑定：</strong>评测是 8×Hopper + NVSwitch；通信路径依赖 Multimem PTX。无对称内存 / 无 NVSHARP 类能力时，图 5 的后端优势与流水线假设都要重估。</li>
+        <li><strong>调参仍是离线税：</strong>单形态可压到几十秒级，但变长 serving 要靠代表形状预搜 + 近邻；线上路由突变时没有 Weave 那种 launch 时微秒级选策。</li>
+        <li><strong>对照口径：</strong>算子级只对无重叠串行；端到端虽比了 AsyncTP / FLUX / TokenWeave，但「唯一例外」未展开。读吞吐 1.31× 时记住那是相对无重叠的 Qwen3-32B，不是相对 TokenWeave。</li>
+      </ul>
+      <div class="callout navy">
+        若只留一句：成对算通融合在短 GEMM 和 MoE 夹层上会露通信，FuseFlow 用四算子 megakernel 把归一化也拉进重叠窗口，并证明 chunk 不必穷举——但落地仍卡在「Multimem 机内 TP + 离线形状调参 + 代码未公开」。有 TokenWeave 融合通信核的团队，下一步问题是要不要、以及何时把相邻 GEMM 也焊进同一颗核。
+      </div>
+    </section>
+
+    <section class="card" id="s8">
+      <h2>8. 数字速查</h2>
+      <table>
+        <thead>
+          <tr><th>项目</th><th>数字</th><th>条件与对照</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>摘要重叠加速</td><td>最高 1.84×</td><td>算子级重叠；与图 12 GEMM-head 上界一致</td></tr>
+          <tr><td>摘要端到端吞吐</td><td>最高 1.31×</td><td>图 11：32B 1.31×，70B 1.29×，30B-A3B 1.14×；相对无重叠</td></tr>
+          <tr><td>端到端延迟</td><td>1.04–1.28×</td><td>图 10，相对无重叠；相对最强竞争方法最高约 1.21×</td></tr>
+          <tr><td>算子 GEMM-head / tail</td><td>1.24–1.80× / 1.05–1.29×</td><td>图 9，三模型多 TP；head 各模型最高 1.80 / 1.63 / 1.67×</td></tr>
+          <tr><td>形状扫描</td><td>head 1.18–1.84×；tail 1.16–1.74×</td><td>图 12，约 50 形状，固定 N=8k</td></tr>
+          <tr><td>相对理论重叠收益</td><td>多数 &gt;85%；K=2048 时可 &gt;1（1.29× / 1.21×）</td><td>图 12(c)(d)；超额来自 RS+Norm+AG 融合红利</td></tr>
+          <tr><td>表 1 累积（M=8k head）</td><td>朴素 1.26–1.32× → 最终 1.58–1.80×</td><td>swizzle / chunk / sync / tuning 逐步叠加</td></tr>
+          <tr><td>只调关键 chunk</td><td>1.036× / 1.007× / 1.038×</td><td>相对最佳均匀配置；三模型</td></tr>
+          <tr><td>仿真器 Top-K</td><td>Top-1：94.53%–100%；Top-5：≥98.63%</td><td>相对穷尽 GPU 最优；取 K=5</td></tr>
+          <tr><td>调参时间</td><td>16.3–74.6 s vs 750–7,541 s；最高 153.3×</td><td>仿真+Top-5 GPU vs 穷尽；CPU 仿真 1.3–15.6 s</td></tr>
+          <tr><td>仿真器误差</td><td>fence MAE 1.05 µs；TX ≤2.5%，RX ≤4.2%</td><td>图 15</td></tr>
+          <tr><td>TP 通信占比（背景）</td><td>最高约 20%</td><td>引言引用既有工作；非本文新测</td></tr>
+          <tr><td>归一化占比（动机）</td><td>端到端最高约 1%</td><td>图 3(b)，开 SP 后仍在关键路径</td></tr>
+          <tr><td>实现规模</td><td>~7.4K + ~2K 行</td><td>CUDA C++/Python + SGLang 接入；未见公开仓库</td></tr>
+          <tr><td>测试床</td><td>8×Hopper，NVLink 900 GB/s</td><td>CUDA 13.0 / NCCL 2.29 / PyTorch 2.13 / CUTLASS 4.7.0</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <footer>
+      阅读笔记依据 arXiv:2612.16414v1（2026-12-10；注释 13 pages, 15 figures）。倍数与百分数以摘要、引言、§4–§7、表 1/2、图 3/9–15 为准。代码状态依据 2026-12-14 对论文全文与公开 GitHub 的核对：未见官方仓库。同目录：
+      <a href="Weave_论文分析.html">Weave</a> ·
+      <a href="EventTensor_论文分析.html">Event Tensor</a> ·
+      <a href="Fleet_论文分析.html">Fleet</a> ·
+      <a href="MPK_论文分析.html">MPK</a> ·
+      <a href="PDL重构Megakernel_论文分析.html">PDL 重构 Megakernel</a>
+      · 相关：<a href="../../llm%20inference/TokenWeave_%E8%AE%BA%E6%96%87%E5%88%86%E6%9E%90.html">TokenWeave</a>
+    </footer>
+  </div>
+</body>
+</html>
