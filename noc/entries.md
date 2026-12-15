@@ -1,6 +1,6 @@
 # AI 芯片 / GPU 片上网络（NoC）条目清单
 
-截至 2026-12-07（Asia/Shanghai）。用于持续追加，不必先改综述页。本清单只收与**片上网络**直接相关的材料；片间 / 机柜级互联（NVLink、NVSwitch、UALink、TPU ICI、NeuronLink、Cerebras SwarmX、Dojo 的 Tile 间与 Z-plane 等）仅在条目里作界限说明，不作为主体。
+截至 2026-12-14（Asia/Shanghai）。用于持续追加，不必先改综述页。本清单只收与**片上网络**直接相关的材料；片间 / 机柜级互联（NVLink、NVSwitch、UALink、TPU ICI、NeuronLink、Cerebras SwarmX、Dojo 的 Tile 间与 Z-plane 等）仅在条目里作界限说明，不作为主体。
 
 摘要中的事实与数字均来自已打开的公开源（论文摘要或正文、官方文档、Hot Chips 报道、公司技术文），并标明出处。未核实的数字不写。
 
@@ -149,3 +149,7 @@
 - **2026-12-02** · 经验分享 · chiplet · Chiplet 已有 D2D，为什么还需要跨 Die NoC？（电子工程专辑转载路科验证）
   基于 Arteris 11 月 24 日技术文、FlexGen/Ncore Multi-Die 数据手册与 Chiplet Summit 2026 资料，总结：(a) FlexGen Multi-Die 在 NoC 与 PHY 间用专用 D2D Controller 把 NoC 内部协议直接封装为可配置 FLIT，不在 Die 边界恢复 AXI，可保留 VC、拥塞反馈、QoS 属性；(b) D2D Controller 支持最多 8 个独立收发虚拟通道 + Credit 流控，并延伸 Urgency/Pressure/Hurry QoS；文中给出 W ≥ B × Tcredit 的 credit 窗口估算（例：32GB/s、100ns 往返需约 3.2KB 在途窗口）；(c) Ncore Multi-Die 通过 GIU 连接各 Die 一致性 NoC（AMBA CXS.B 等接口），采用分层 NUMA 地址映射：每颗 chiplet 维护自己的地址表，每跨一次边界重新解码；(d) Ncore 支持最多 4 颗 Die、每 Die 最多 4 条链路，直接路由/经中间 Die 转发/可选多链路交织，提出 Sub-Assembly（预定义合法 Die 组合）与 Port Renaming（应对 chiplet 旋转的 GIU 逻辑端口重映射）。
   https://www.eet-china.com/mp/a543503.html
+
+- **2026-09-01** · 论文 · 加速器 / 网内计算 · LLM Inference on IMC-NoC Architecture with Balanced Dataflow and Fine-Grained Parallelism（arXiv:2609.00857，NUS，Yimin Wang、Yue Jiet Chong、Xuanyao Fong）
+  提出 LEAP：2D mesh NoC，每个 PE+router 称为 macro；router 同时含 NMC（scratchpad+矩阵乘逻辑）与 INC（in-router 互联与归约逻辑）。IMC PE 存静态权重、NMC 处理动态数据、INC 做部分和归约；软件侧做分区/映射/调度，并用 prefill-decode 解耦动态重配 PE 组织。摘要称相对商用 GPU 平台吞吐 ≥1.52×、能效 24.91×（正文对照 H100 的 LEAP-D）。对比表与 FRED、CINOC 等 in-router computing 并列，可作为「网内计算」脉络（与已收录的 Collective-Capable NoC 对照）的新增例子。macro 级分解中 router 占功耗 56.32%、面积仅 17.51%，因承担数据搬运与网内处理。
+  https://arxiv.org/abs/2609.00857
