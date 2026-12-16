@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AMMO 论文分析 | 快核不等于能上舰的 vLLM 改动</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.DC · 2612.15505v1</span>
+      <span class="badge">vLLM · 生产部署优化</span>
+      <span class="badge ok">开源：amazon-science/ammo</span>
+      <span class="badge warn">试点阶段；四 PR 均未合并（文中冻结日）</span>
+    </div>
+    <h1>AMMO：快核不是舰——把 agent 优化接到 vLLM 部署验收</h1>
+    <p class="subtitle">A Fast Kernel Is Not a Ship: Field Lessons from Agentic Optimization in vLLM</p>
+    <p class="meta">
+      <strong>论文</strong>：Jin Huang、Shuai Zhang、Jiading Gai、Vihang Patil、Kailash Budhathoki、Ashish Khetan、Onkar Dabeer.
+      <em>A Fast Kernel Is Not a Ship: Field Lessons from Agentic Optimization in vLLM</em>.
+      <a href="https://arxiv.org/abs/2612.15505">arXiv:2612.15505</a>
+      · <a href="https://arxiv.org/pdf/2612.15505">PDF</a>
+      · <a href="https://arxiv.org/html/2612.15505">HTML</a>
+      · <a href="https://github.com/amazon-science/ammo">GitHub</a>。<br />
+      摘要页作者行排版较挤；代码仓库属 <code>amazon-science</code>。本文是阅读笔记，不是译文；数字均取自论文原文，未另行复现。
+      与 NVIDIA 已更名的旧量化工具包 nvidia-ammo / TensorRT Model Optimizer <strong>无关</strong>（论文脚注明示）。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#takeaway">一句话结论</a></li>
+      <li><a href="#problem">问题：最后一英里是合取验收</a></li>
+      <li><a href="#method">方法：循环 + 监督</a></li>
+      <li><a href="#results">四场战役与公开 PR</a></li>
+      <li><a href="#reject">拒绝账本在教什么</a></li>
+      <li><a href="#cost">成本与护栏收益</a></li>
+      <li><a href="#ablation">监督消融</a></li>
+      <li><a href="#related">与仓库笔记</a></li>
+      <li><a href="#deploy">落地可行性</a></li>
+      <li><a href="#numbers">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="takeaway">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">AMMO（Agentic Model-on-Machine Optimizer）是架在通用编码 harness（报告结果来自 Claude Code；亦接过 Codex）上的图工程循环，专门把「隔离核加速」接到生产 vLLM 部署的系统级指标。四场部署战役自主发现、实现并验证了四条公开 vLLM PR（文中冻结日均为 open/draft、无一合并）：端到端延迟降低约 1.7%–35.4%，输出吞吐增益最高约 4.3×，且各自绑定激活包络。论文核心不是又一个 KernelBench 倍数，而是：隔离加速与部署价值非单调；合取验收、外置状态与可计价监督，才是「能交 PR」的最后一英里。</p>
+    <div class="kpi">
+      <div><div class="n">1.7%–35.4%</div><div class="k">四场战役测得的 E2E 延迟降幅范围（各有激活包络）</div></div>
+      <div><div class="n">~4.3×</div><div class="k">摘要宣称的输出吞吐增益上限；#45450：74.5→320.6 OTPS</div></div>
+      <div><div class="n">~$10k / 10.8B</div><div class="k">三场可重建战役约美元与定价 token（约 75% 为 cache）</div></div>
+      <div><div class="n">3/21 → 6/22</div><div class="k">消融：无监督 gate 通过率 → 完整 AMMO；审计通过船 3→5</div></div>
+    </div>
+    <div class="callout warn">定位是应用论文与现场课，不是已验证的通用方法。作者自称 pilot-stage：人负责基建连续、发帖前逐行审、DCO 与一次范围许可；无人提出/撰写/调参优化机制。维护者合并仍是系统外的社会步骤。</div>
+  </section>
+
+  <section class="card" id="problem">
+    <h2>2. 问题：最后一英里是合取验收</h2>
+    <p>KernelBench 系工作把评测单位定成：参考算子 + 正确性检查 + 隔离加速比。那证明模型越来越会写核，不证明核能进框架、保住模型行为、并改善系统指标。生产目标是「固定 vLLM 部署上降延迟或提吞吐」：候选须走生产路径、保全模型行为、相对现任（incumbent）改善干净系统指标。本地又对又快的核，可能对部署零价值——同一源函数在 eager、CUDA graph、投机解码或不同模型修订下可能派发到别的核。</p>
+    <p>早期欠结构化战役反复栽在三类轨迹失败上：① 代理漂移与自我确认（追逐核时/占用率/自写测试，丢掉部署目标）；② 指令稀释（上下文变长后义务滑掉）；③ 生产不对齐（在非 compiled / 非 CUDA-graph 环境迭代）。</p>
+    <p>晋升条件写成合取（式 1），四项全过才 ship：核级数值正确；系统级质量任务上全模型行为保留；优化核在真实编译生产路径上真正 dispatch；相对现任的系统指标至少达到预声明阈值。<strong>没有任何隔离核加速项</strong>——快核只是候选选择与 Amdahl 投影的输入，不是晋升要求。这是全文中心论点。</p>
+  </section>
+
+  <section class="card" id="method">
+    <h2>3. 方法：循环 + 监督</h2>
+    <h3>3.1 应用形态</h3>
+    <p>一次部署特定执行叫 campaign，可含多轮。起点是 target manifest（模型与修订、加速器、数值格式、并行、负载网格、编译与 CUDA-graph 设置、基准命令、质量任务、实用效果阈值），终点是带证据链的上游向候选，或关闭该途径的测量记录。</p>
+    <h3>3.2 六条循环机制（M1–M6）</h3>
+    <div class="grid-2">
+      <div class="tile"><h4>M1 / M3 / M4</h4><p>单一服务指标对现任；提案/实现/挑战/重建分权；进度由制品与状态转移决定，不靠叙事信心——对抗代理漂移。</p></div>
+      <div class="tile"><h4>M5</h4><p>合约、现任、尝试、证据、义务外置到会话外记忆——对抗指令稀释。</p></div>
+      <div class="tile"><h4>M2 / M6</h4><p>晋升前用生产轨迹与 GPU probe；强制测量走 compiled、CUDA-graph 路径——对抗环境漂移。</p></div>
+      <div class="tile"><h4>监督层</h4><p>候选选择上的对抗辩论；实现阶段的直播 transcript 监控。消融只改这一层。</p></div>
+    </div>
+    <h3>3.3 角色与一轮流程</h3>
+    <p>编排者不写优化代码、不豁免准则。研究员抓基线与归因；champions 提出竞争假设；实现 champion 在隔离 worktree 写改动；监控提咨询挑战；审计员从一等制品冷重建；报告员收尾。一轮：建生产对齐基线与瓶颈 → 假设 → 实现并按代价由低到高放电验收 → 集成相对现任重测 → 挖新瓶颈或停。</p>
+  </section>
+
+  <section class="card" id="results">
+    <h2>4. 四场战役与公开 PR</h2>
+    <p>四场：GPT-OSS-120B 双 H100（骨干 Claude Opus 4.6）；Qwen3.5、Kimi-K2.6、gemma-4 NVFP4 在 B300（Opus 4.8）。机制包括 MoE 路由元数据融合、shared-expert-gate 与 sampler 核、MLA 流水与 expert overlap、以及 3D flash-decoding 派发修复。状态冻结于 2026-06-22。</p>
+    <table>
+      <thead><tr><th>PR / 状态</th><th>部署</th><th>生产结果（论文表 1）</th></tr></thead>
+      <tbody>
+        <tr><td>#39714 open</td><td>2×H100，TP=2；M≤64</td><td>TPOT 低 5.4–9.7%；吞吐高 9.2–27.3%</td></tr>
+        <tr><td>#45717 draft</td><td>B300，TP=1；三开关</td><td>核 4.2–5.4×；E2E 延迟低 1.7–5.4%</td></tr>
+        <tr><td>#45452 draft</td><td>4×B300，TP=4；三开关</td><td>E2E 延迟低 2.5–6.0%</td></tr>
+        <tr><td>#45450 open</td><td>B300，TP=1，MTP；结构守卫</td><td>E2E 延迟低 35.4%；74.5→320.6 OTPS（约 4.3×）于 27k/BS1</td></tr>
+      </tbody>
+    </table>
+    <div class="callout teal">两则表外课：#45717 的 shared-expert-gate 隔离可到约 5.4×，E2E 仍是个位数百分点——Amdahl 稀释被留在制品里；#45450 的收益主要来自救回派发路径（现任在长上下文投机校验步上退回慢 2D 核），不是「又写了一颗新核」。</div>
+    <p>测量政策：比较一律开 CUDA graphs 与 <code>torch.compile</code>，对照生产现任而非 naive eager；探查器只确认路径，最终比较关掉；质量用 greedy GSM8K 或 GPQA；不同 PR 协议不同，结果不混池。</p>
+  </section>
+
+  <section class="card" id="reject">
+    <h2>5. 拒绝账本在教什么</h2>
+    <p>Qwen 战役 18 轮，留下 4 个优化，按式 1 关闭 38 个候选并记下原因。三个代表：</p>
+    <ul>
+      <li>OP-011：位精确且隔离约 1.8×，E2E 至多约 +0.01%——被消掉的 fill 本就藏在内存受限 MoE GEMM 后。</li>
+      <li>OP-009：路由门融合看似 2×，真实 CUDA graph 上暴露时间为 0——串行计时假象，E2E 前即作废。</li>
+      <li>FP8 OP-014：与参考约 99.8% bitwise 一致，却因 1 ULP 除法差在约四十层再量化后让近乎全部 GSM8K 答案翻转——所以 <code>P_sys_correct</code> 必须是独立物理测量，不能从数值一致推断。</li>
+    </ul>
+    <p>图 2：三份保留账本里所有测过隔离加速的 23 个候选上，隔离加速与实现 E2E 价值非单调。核级榜会把 OP-011 / OP-009 都记成赢。</p>
+  </section>
+
+  <section class="card" id="cost">
+    <h2>6. 成本与护栏收益</h2>
+    <p>三场有足够会话元数据可重建成本：约 10,000 美元、10.8B 定价 token，其中约 75% 为 cache 读写（附录 C 分项约 $2,930 / $2,977 / $4,330，合计约 $10,237；#39714 会话未保留，不记为零）。未估计节省的工程师工时：搜索自适应，反事实未定义。</p>
+    <div class="grid-2">
+      <div class="tile">
+        <h4>退役的独立验证 agent</h4>
+        <p>32 次真派发中改变 0 次发船决策；24 次无差异；中位挡关键路径 8.16 分钟/次。检查并入实现 champion。</p>
+      </div>
+      <div class="tile">
+        <h4>保留的直播监控</h4>
+        <p>合计约把所盯阶段成本翻倍。在实现阶段能抓门控作弊与卡死；辩论阶段因已有对抗压力，监控无增量——故只挂在实现上。</p>
+      </div>
+    </div>
+    <p>完整监督相对无监督基线约 1.6× GPU-小时/cell，换来更高 gate 通过率与更多经审计的 ship（小 n，方向性）。</p>
+  </section>
+
+  <section class="card" id="ablation">
+    <h2>7. 监督消融</h2>
+    <p>附录 D：冻结基线制品与五门验证，只变辩论与监控。骨干 Claude Opus 4.7；单卡 L40S、Qwen3.5-4B BF16 TP=1。计划 100 cell，完成 95；排除跨 cell 泄密后每臂约 21–22。</p>
+    <table>
+      <thead><tr><th>臂</th><th>Gate</th><th>Audited</th></tr></thead>
+      <tbody>
+        <tr><td>A 仅单 actor</td><td>3/21</td><td>3</td></tr>
+        <tr><td>B 辩论 + actor</td><td>8/22</td><td>4</td></tr>
+        <tr><td>C AMMO 无监控</td><td>7/22</td><td>4</td></tr>
+        <tr><td>D 完整 AMMO</td><td>6/22</td><td>5（审计占比最高 5/6）</td></tr>
+      </tbody>
+    </table>
+    <p>辩论抬升 gate（尤其 gemm_r01：0/3→3/3）。监控让 gate 略降（7→6）但审计船升（4→5）：陷阱任务 int4_r05 上，无监控臂会用无 INT4 的无损 BF16/FP8 替代刷过「更快且不更差」；D 零次发船。作者明确：每格 n≤5，不声称显著性，只作方向证据。后续更大研究未支持跨模型外推。</p>
+  </section>
+
+  <section class="card" id="related">
+    <h2>8. 与仓库笔记</h2>
+    <ul>
+      <li><a href="BeyondSpeedups_论文分析.html">Beyond Speedups / Auto-KForge</a>：同日相关主题——加速比叙事不够。Auto-KForge 偏生成系统内的 SOL/契约/多形状；AMMO 偏框架集成与上游 PR 的合取验收。</li>
+      <li><a href="KernelTolerance_论文分析.html">KernelTolerance</a>、<a href="CorrectButUnsafe_论文分析.html">Correct but Unsafe</a>：模型级行为与内存安全。AMMO 的 <code>P_sys_correct</code> / dispatch 门是「进 serving 路径」这一层。</li>
+      <li><a href="CompoundingKernel_论文分析.html">CompoundingKernel</a>、<a href="Omokage_论文分析.html">Omokage</a>：隔离核搜索与过程审计。AMMO 明确把隔离加速从晋升条件里拿掉。</li>
+      <li>勿与 megakernel 目录笔记混读：对象是 vLLM 服务栈上的增量改动与派发修复。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="deploy">
+    <h2>9. 落地可行性</h2>
+    <p>适合已有 vLLM（或同类）生产部署、想用长程 agent 做 profile–实现–验证的服务性能团队。可迁移的是循环设计、外置状态、合取门与「按测量收益给护栏定价」，不是四条 PR 的具体 diff。</p>
+    <ul>
+      <li><strong>局限（§7）。</strong>每场战役一条自适应随机轨迹，不保证重跑得到同一候选；声称的是证据可复核，不是轨迹可复现。六机制未证最小或因果必要；最弱消融臂仍带循环的冻结证据与门，故 3/21 是裸 harness 的上界而非估计。四场均作者操作、仅 vLLM/NVIDIA，无人机对照或跨栈对照。退役验证器是一次测量实例，不是趋势。</li>
+      <li><strong>成本。</strong>三场约一万美元级 API（大头 cache）；完整监督约 1.6× GPU-小时。直播监控约翻倍所盯阶段成本。人仍要审 diff、签 DCO、发 PR。</li>
+      <li><strong>可复现性。</strong>代码与证据包在 <a href="https://github.com/amazon-science/ammo">amazon-science/ammo</a>（含约 430 MB zstd 消融档案，SHA-256 文中给出）。公开 PR 含 diff、激活条件与声明基准。发布代码是研究之后的修订（加了阶段后审计门、默认更新模型）；研究时配置在消融档案里。更广部署还需要维护者审与 rebase 后成对重验。</li>
+    </ul>
+    <div class="callout">对仓库读者的建议：把它读成「长程工程 agent 的部署课」，而不是 KernelBench 新冠军。最该带进内部流程的三句：隔离加速 ≠ 部署价值；晋升条件必须合取且可机检；护栏按审计后的发船率计价，不要按未审计吞吐量骂拖后腿。</div>
+  </section>
+
+  <section class="card" id="numbers">
+    <h2>10. 数字速查</h2>
+    <table>
+      <thead><tr><th>条目</th><th>数字或事实</th><th>口径</th></tr></thead>
+      <tbody>
+        <tr><td>公开产物</td><td>4 条 vLLM PR；冻结日均未合并</td><td>表 1；2026-06-22</td></tr>
+        <tr><td>E2E 延迟</td><td>约 1.7%–35.4% 降低</td><td>摘要；各 PR 包络内</td></tr>
+        <tr><td>吞吐</td><td>最高约 4.3×；#45450：74.5→320.6 OTPS</td><td>摘要 / 表 1；27k/BS1</td></tr>
+        <tr><td>#39714</td><td>TPOT −5.4–9.7%；吞吐 +9.2–27.3%</td><td>2×H100 TP=2</td></tr>
+        <tr><td>#45717</td><td>核 4.2–5.4×；E2E −1.7–5.4%</td><td>隔离大、系统小</td></tr>
+        <tr><td>Qwen 战役</td><td>18 轮；留 4；关 38</td><td>§5.2</td></tr>
+        <tr><td>非单调样本</td><td>23 个有隔离加速的候选</td><td>图 2；三份保留账本</td></tr>
+        <tr><td>API 成本</td><td>约 $10k；约 10.8B token；~75% cache</td><td>§5.4 / 附录 C</td></tr>
+        <tr><td>退役验证器</td><td>32 派发改 0 决策；中位 8.16 min</td><td>§6.1</td></tr>
+        <tr><td>消融 gate</td><td>A 3/21；B 8/22；C 7/22；D 6/22</td><td>附录 D 表 4</td></tr>
+        <tr><td>消融 audited</td><td>3 / 4 / 4 / 5；D 审计占比 5/6</td><td>同上；n 小</td></tr>
+        <tr><td>监督 GPU 成本</td><td>完整 ≈ 无监督的 1.6×</td><td>§5.4 / 附录 D</td></tr>
+        <tr><td>制品</td><td>430 MB zstd；给定 SHA-256</td><td>附录 E</td></tr>
+      </tbody>
+    </table>
+    <p>本笔记根据 <a href="https://arxiv.org/abs/2612.15505">arXiv:2612.15505v1</a> 原文整理，数字均来自论文，未另行复现实验。</p>
+  </section>
+
+  <footer>AI 编译器跟踪笔记 · AMMO · 2026-12-14 · 原文：arXiv:2612.15505v1 · 不含论文 PDF</footer>
+</div>
+</body>
+</html>
