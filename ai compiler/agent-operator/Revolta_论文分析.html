@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Revolta 论文分析 | 跨 ISA 验证生产级 ML kernel</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.PL · 2026-12-09</span>
+      <span class="badge">arXiv:2612.14258v1</span>
+      <span class="badge">算子验证 · Multi-ISA</span>
+      <span class="badge ok">Stanford × EPFL</span>
+      <span class="badge ok">PTX / AMD / Trainium NKI.ISA</span>
+      <span class="badge warn">固定 launch；理想实数算术；单 block 仿真</span>
+    </div>
+    <h1>Revolta：把多加速器汇编抬到共享事件图与类型表达式，再统一做竞态检查与近似/位运算提升</h1>
+    <p class="subtitle">A Multi-ISA Framework for Verifying Machine Learning Kernels</p>
+    <p class="meta">
+      <strong>论文</strong>：François Costa、Mark Chen、Merritt Vassallo、Christos Kozyrakis、Thomas Bourgeat、Alex Aiken、Charly Castes、Azalia Mirhoseini（* Equal contribution）。
+      <em>Revolta: A Multi-ISA Framework for Verifying Machine Learning Kernels</em>.
+      <a href="https://arxiv.org/abs/2612.14258">arXiv:2612.14258</a>
+      · <a href="https://arxiv.org/pdf/2612.14258">PDF</a>
+      · <a href="https://arxiv.org/html/2612.14258">HTML</a>。<br />
+      <strong>单位</strong>：Stanford University、EPFL。<br />
+      v1 提交于 2026-12-09。本文是阅读笔记，不是译文；数字均取自论文原文，未另行复现。图是根据论文结构重画的示意，不是原文插图。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#takeaway">一句话结论</a></li>
+      <li><a href="#problem">问题：验证成了 agent 写核的瓶颈</a></li>
+      <li><a href="#method">方法：前端 → 事件图 + 类型表达式 → 求解</a></li>
+      <li><a href="#graph">图检查：同步、竞态与 ISA 定制规则</a></li>
+      <li><a href="#lift">渐进提升：位运算与数值近似</a></li>
+      <li><a href="#results">实验：841 个核、111 个有问题、28 个上游修复</a></li>
+      <li><a href="#related">与仓库笔记的关系</a></li>
+      <li><a href="#deploy">落地可行性</a></li>
+      <li><a href="#numbers">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="takeaway">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">Revolta 把 NVIDIA PTX、AMD 汇编与 AWS Trainium 的 NKI.ISA 各自前端符号执行成<strong>共享</strong>的事件图与带类型表达式，在图上统一做 barrier / 竞态 / ISA 定制检查；再对通过同步检查的核做类型感知提升与近似替换，用快速规范化检查精确等价，难例落到 Lean。在其支持类核上评测了 841 个，找出 111 个有问题的核，维护者已接受 28 个修复（脚注：22 merged，6 accepted，含一次独立重发现），覆盖 vLLM、CUTLASS、TensorRT-LLM、HipKittens、FlyDSL、AITER、NKI Library 等。</p>
+    <div class="kpi">
+      <div><div class="n">841</div><div class="k">评测核：PTX 590 + AMD 137 + Trainium 42 + 融合 GEMM 72</div></div>
+      <div><div class="n">111 / 28</div><div class="k">发现问题的核 / 上游已接受修复</div></div>
+      <div><div class="n">72 / 72</div><div class="k">融合激活 GEMM 全部验证通过（修复后）</div></div>
+      <div><div class="n">57–149×</div><div class="k">可复用替换相对直接 Lean 证融合 GEMM 的加速</div></div>
+    </div>
+    <div class="callout warn">Accept 保证的是：在前端忠实建模 ISA、提升规则与求解器可靠的前提下，固定 launch 下每个合法输入、每个合法调度，合法性守卫成立且输出相对规格在容差 ε 内（实数语义）。IEEE-754 舍入、NaN/溢出、跨 block/跨核同步不在已检查范围内。</div>
+  </section>
+
+  <section class="card" id="problem">
+    <h2>2. 问题：验证成了 agent 写核的瓶颈</h2>
+    <p>作者的前景是用 LLM 为「模型 × 负载 × 硬件」组合生成高度特化的 ML kernel。差分测试能快速筛，但覆盖输入空间有限，且可能被 reward hacking。已有形式化/等价检查工具又卡在三处：</p>
+    <div class="grid-3">
+      <div class="tile"><h4>异步与可见性</h4><p>TMA / cp.async、按字节计数的 mbarrier、AMD 的 waitcnt、Trainium 信号量等，使「发出」不等于「完成」；现有工具多绑在单一 ISA。</p></div>
+      <div class="tile"><h4>位级与近似</h4><p>BitDelta 一类移位解包、tanh 近似 GELU 等，硬编码模式或严格代数相等都会拒掉合法优化。</p></div>
+      <div class="tile"><h4>多加速器</h4><p>N 个 ISA × M 种分析 = N×M 实现，跟不上硬件增殖。</p></div>
+    </div>
+    <p>关键洞察：提升与竞态检查正交于「定义指令/同步语义」；像 LLVM 那样，硬件前端只产出共享 IR，分析与求解共享。目标核类：地址与同步由 launch 配置与标量参数决定，barrier arrive/wait 匹配不依赖调度；排除数据依赖索引、原子、基于 flag/计时的同步。</p>
+  </section>
+
+  <section class="card" id="method">
+    <h2>3. 方法：前端 → 事件图 + 类型表达式 → 求解</h2>
+    <div class="fig">
+      <svg viewBox="0 0 760 160" role="img" aria-label="Revolta 多 ISA 共享验证管线">
+        <rect x="12" y="28" width="120" height="96" rx="6" fill="#ffedd5" stroke="#c2410c"/>
+        <text x="72" y="58" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">PTX / AMD / NKI</text>
+        <text x="72" y="80" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11" fill="#57534e">ISA 前端</text>
+        <text x="72" y="98" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11" fill="#57534e">符号执行</text>
+        <path d="M140 76 H168" stroke="#1e3a5f" stroke-width="2" marker-end="url(#a)"/>
+        <defs><marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 1 L10 5 L0 9 z" fill="#1e3a5f"/></marker></defs>
+        <rect x="172" y="20" width="150" height="112" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="247" y="48" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">共享 IR</text>
+        <text x="247" y="72" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11" fill="#57534e">事件图</text>
+        <text x="247" y="92" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11" fill="#57534e">类型表达式 Φ_low</text>
+        <text x="247" y="112" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11" fill="#57534e">算术单元</text>
+        <path d="M330 76 H358" stroke="#1e3a5f" stroke-width="2" marker-end="url(#a)"/>
+        <rect x="362" y="20" width="160" height="112" rx="6" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="442" y="48" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">共享检查</text>
+        <text x="442" y="72" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11" fill="#57534e">WellSync / Race</text>
+        <text x="442" y="92" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11" fill="#57534e">Custom checks</text>
+        <text x="442" y="112" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11" fill="#57534e">渐进提升 Φ</text>
+        <path d="M530 76 H558" stroke="#1e3a5f" stroke-width="2" marker-end="url(#a)"/>
+        <rect x="562" y="28" width="180" height="96" rx="6" fill="#fff7ed" stroke="#9a3412"/>
+        <text x="652" y="58" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">求解后端</text>
+        <text x="652" y="80" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11" fill="#57534e">规范化 → Lean</text>
+        <text x="652" y="100" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11" fill="#57534e">Accept / Reject / Unknown</text>
+      </svg>
+    </div>
+    <p class="figcap">示意：硬件前端只负责解码与声明规则；图检查、提升与求解跨 ISA 共享。</p>
+    <h3>3.1 三态裁决</h3>
+    <ul>
+      <li><strong>Accept</strong>：每条指令被检查、图检查通过、求解器证明义务（含合法性守卫与 ‖Φ(x)−Ψ(x)‖_∞ ≤ ε(x)）。</li>
+      <li><strong>Reject</strong>：图检查失败，或找到合法输入违反守卫 / 对 Φ_low 的容差——只有反例才认证违规。</li>
+      <li><strong>Unknown</strong>：未建模指令、求解无解等；限制覆盖率而非 soundness 主张。</li>
+    </ul>
+    <p>默认策略：先走 Volta 式规范化做精确等价； inconclusive 再把义务（含守卫与容差）译成 Lean 定理，由 LLM agent 写证明、Lean 接受才算过。浮点按精确实数建模，只把数学近似相对 ε 检查；实现里提升替换当作精确（Δ=0）。</p>
+    <h3>3.2 实现规模</h3>
+    <p>约 41,929 行 Rust + 63 行 Lean（不含将单独发布的汇编解析 crate，约 31,843 行）。三个前端约占代码 49%：PTX 11,414、AMD 7,290、Trainium 1,723。共享部分含类型表达式与提升 6,283、规格 1,872、事件图 2,402、图检查 1,798、规范化求解 2,213、Lean 后端 2,487 Rust + 63 Lean。</p>
+  </section>
+
+  <section class="card" id="graph">
+    <h2>4. 图检查：同步、竞态与 ISA 定制规则</h2>
+    <p>走 DRF 路线：一次符号仿真得到事件图，再证所有合法调度对应同一图。顺序是：</p>
+    <ol>
+      <li><strong>Barrier / WellSync</strong>：证明每一代 arrive 与 wait 的匹配在所有调度下一致；对可增减计数的 mbarrier，额外用 PREFIX（min-cut）排除「不完整前缀提前归零」。</li>
+      <li><strong>共享内存竞态</strong>：冲突访存（同地址、至少一个写）必须在 &lt;exec 上有序。</li>
+      <li><strong>Custom checks</strong>：前端用 <code>add_check</code> / <code>label</code> 声明 Ordered、Before、Between、Through、Prefix 等；例如 PTX 的 proxy fence、TMEM 生命周期、mbarrier 生命周期。</li>
+    </ol>
+    <div class="callout teal">通过这三层后，唯一性定理保证：每个调度抽出同一 Φ_low；合法输入上输出即 Φ_low(x)。异步指令被拆成 issue / effect / completion 三事件，线程可在 issue 后继续，与 effect 无因果边，直到 barrier 观察到 completion。</div>
+  </section>
+
+  <section class="card" id="lift">
+    <h2>5. 渐进提升：位运算与数值近似</h2>
+    <p>三阶段：① 前端性能提升（去掉不影响计算的缓存提示等）得到 Φ_low；② 共享类型感知提升（约 80 条通用改写，按类型/编码/字节布局陈述，不点名某核/某 ISA）得到 Φ；③ 替换提升把匹配的数值模式换成数学算子（如 tanh 近似 GELU → GELU）。</p>
+    <p>§7.3：四条独立 Triton 激活上，可复用替换相对直接 Lean 提速 390,000–4,000,000×；四个融合 GEMM 例子从 1,045–1,444 s 降到 9.72–21.2 s（57.4–149×）。§7.4：CUTLASS/AMD 二进制 GEMM 与三个 BitDelta 版本，作者称现有框架都无法相对算术规格验证这五个核。§7.5：对 256×64 输出块、K=256–8192 的方阵乘切片，三 ISA 验证时间从 12–14 s 升到 453–558 s；峰值内存 PTX 1.21→36.94 GiB，AMD 1.15→35.94，NKI.ISA 1.05→32.88。</p>
+  </section>
+
+  <section class="card" id="results">
+    <h2>6. 实验：841 个核、111 个有问题、28 个上游修复</h2>
+    <p>环境：双路 32 核 AMD EPYC 9334 节点上用 16 CPU 核、64 GB RAM；Lean 证明生成用 Claude Opus 5.5。覆盖矩阵乘、FlashAttention、softmax、RMSNorm、激活、卷积、池化等。</p>
+    <table>
+      <thead><tr><th>来源</th><th>测试</th><th>Accepted</th><th>良性竞态</th><th>Findings</th></tr></thead>
+      <tbody>
+        <tr><td>PTX 合计（12 库）</td><td>590</td><td>523</td><td>34</td><td>67</td></tr>
+        <tr><td>AMD HIP 合计（8 库）</td><td>137</td><td>99</td><td>0</td><td>38</td></tr>
+        <tr><td>Trainium NKI.ISA（2 库）</td><td>42</td><td>40</td><td>0</td><td>4</td></tr>
+        <tr><td>融合激活 GEMM（CUTLASS/AMD/OpenCL/Triton×18）</td><td>72</td><td>72</td><td>0</td><td>2</td></tr>
+        <tr><td><strong>总计</strong></td><td><strong>841</strong></td><td>—</td><td>34（全在 PTX）</td><td><strong>111</strong></td></tr>
+      </tbody>
+    </table>
+    <p>PTX 上同步/指令前置条件/索引类缺陷更常见；AMD 上算术与索引为主；Trainium 的高层 NKI.ISA 隐藏原生指令与编译器插入同步，暴露子集更小。案例包括：vLLM 融合 GEMM 上 32 lane 重 init 活 mbarrier；TensorRT-LLM TMEM 象限与 MLA merge 竞态；CUTLASS SM100 缺 async-proxy fence；AITER / FlyDSL / HipKittens 的 LDS 竞态与 swizzle；nki-library conv3d 反传走错 2D 路径等（Table 4）。</p>
+  </section>
+
+  <section class="card" id="related">
+    <h2>7. 与仓库笔记的关系</h2>
+    <ul>
+      <li><a href="LePallas_论文分析.html">LePallas</a>：同批出现的另一条「Lean 辅助、面向生产核」线，但目标是 TPU Pallas / Mosaic MLIR，拆成执行安全与相对 JAX 的等价+精度门；Revolta 是汇编级、跨 GPU/Trainium ISA。</li>
+      <li><a href="../TensorLean_论文分析.html">TensorLean</a>：也在 Lean/PTX 上做生产核端到端证明（含浮点容差界）。Revolta 强调多 ISA 共享 IR、位级/近似提升与更快规范化路径；TensorLean 强调全输入符号化 shape、HB 图上四性质与归纳舍入界。二者相关工作互相引用。</li>
+      <li><a href="CorrectButUnsafe_论文分析.html">Correct but Unsafe</a>：动态 sanitizer 实证「录取核仍可能不安全」。Revolta 走形式化/静态图检查；互补关系是：动态 oracle 适合大规模筛候选，Revolta 适合对锁定实现做跨调度保证（在其核类内）。</li>
+      <li><a href="KernelTolerance_论文分析.html">KernelTolerance</a>：容差过 ≠ 模型行为不变。Revolta 的 ε 仍是核级数学容差；接 agent 流水线时仍需模型级验收。</li>
+      <li>同目录 KernelArmor / SentryWard / LASSI-Verify：分别偏契约安全证明、warp 特化异步、经验三层门；Revolta 的差异化是<strong>多 ISA 汇编前端 + 共享图与提升</strong>。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="deploy">
+    <h2>8. 落地可行性</h2>
+    <p><strong>适合什么。</strong>已有 PTX/AMD/NKI 汇编或能降到该层的 DSL/编译产物；核属于「launch 定地址与同步」的一类（GEMM、attention、norm、激活、卷积等，论文称覆盖 22 个生产库中的此类）。想把验证放进生成/训练回路时，§7.3 显示可复用替换后融合 GEMM 可到约 10–20 秒量级（相对直接 Lean 的上千秒），更接近「候选收敛后的快速反馈」而非每步必跑。</p>
+    <ul>
+      <li><strong>局限（论文自述）。</strong>事件图须静态：数据依赖循环上界、间接访存、原子、非确定性指令不支持；良性同值竞态也会被拒；默认只仿真一个执行块（CTA0 / 一个 workgroup / 一个 core）；理想实数省略 IEEE 舍入；精度降低量化与跨转换舍入传播是未来工作；Trainium 假设编译器插入序；部分 Blackwell tcgen05 细节在附录中标为 out of scope。</li>
+      <li><strong>对 AI 生成算子流水线。</strong>作者把验证明确写成 agent 循环的瓶颈。可部署姿势：① agent 产出后先差分测试；② 对进入候选集的核跑 Revolta（图检查抓同步洞，提升抓位级/近似语义）；③ 仍过不了或 Unknown 的交给人工/Lean；④ 模型级评测仍不可省（见 KernelTolerance）。</li>
+      <li><strong>可得性。</strong>正文称解析 crate 将独立发布；论文未给出可 <code>pip install</code> 的发行包名与公开仓库 URL（论文未给出）。工程上需自建前端忠实度审查与规格 Ψ/ε。</li>
+    </ul>
+    <div class="callout">坦率判断：多 ISA 共享 IR 的工程价值很高，且 28 个上游接受修复说明它真能打到生产库。但「固定 launch + 单 block + 理想实数」意味着它更像强静态审计器，而不是 TensorLean 那种「符号化全部合法 shape」的证明器，也不是 CorrectButUnsafe 那种对录取核的大规模动态普查。接流水线时要按核类筛支持面，并把 Unknown 当未知而非通过。</div>
+  </section>
+
+  <section class="card" id="numbers">
+    <h2>9. 数字速查</h2>
+    <table>
+      <thead><tr><th>条目</th><th>数字</th><th>口径</th></tr></thead>
+      <tbody>
+        <tr><td>规模</td><td>841 核；发现问题 111；上游接受修复 28</td><td>摘要 / §7.2；脚注 22 merged + 6 accepted</td></tr>
+        <tr><td>按 ISA</td><td>PTX 67/590；AMD 38/137；Trainium 4/42；融合 findings 2/72</td><td>Table 3</td></tr>
+        <tr><td>Accepted（库核）</td><td>PTX 523；AMD 99；Trainium 40；融合 72/72</td><td>Table 3</td></tr>
+        <tr><td>良性竞态</td><td>34，全在 PTX</td><td>§7.2</td></tr>
+        <tr><td>近似提升</td><td>独立激活 3.9e5–4e6×；融合 GEMM 57.4–149×（1045–1444s → 9.72–21.2s）</td><td>§7.3 / Table 5</td></tr>
+        <tr><td>GEMM 扩展</td><td>K=256：12–14s；K=8192：453–558s；内存至约 33–37 GiB</td><td>§7.5</td></tr>
+        <tr><td>实现</td><td>41,929 Rust + 63 Lean；解析 crate 另 31,843</td><td>§6</td></tr>
+        <tr><td>环境</td><td>16 核 / 64 GB；Claude Opus 5.5 写 Lean</td><td>§7.1</td></tr>
+      </tbody>
+    </table>
+    <p>本笔记根据 <a href="https://arxiv.org/abs/2612.14258">arXiv:2612.14258v1</a> 原文整理，数字均来自论文，未另行复现实验。</p>
+  </section>
+
+  <footer>AI 编译器跟踪笔记 · Revolta · 2026-12-11 · 原文：arXiv:2612.14258v1 · 不含 PDF</footer>
+</div>
+</body>
+</html>
