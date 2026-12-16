@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>KernelFuser 论文分析 | 用 LLM Agent 做带门禁的 Kernel 融合</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.LG · 2026-12-14</span>
+      <span class="badge">arXiv:2612.21258v1</span>
+      <span class="badge">Kernel 融合 · LLM Agent</span>
+      <span class="badge ok">Ohio State × Meta</span>
+      <span class="badge warn">训练门禁强，但端到端增益形状相关</span>
+    </div>
+    <h1>KernelFuser：让 Agent 写融合核，用固定门禁按形状放行</h1>
+    <p class="subtitle">在前向/反向图上规划融合，生成 Helion/Triton/TLX 核；只有保住参数更新、且快过最快未融合实现时，才在对应 shape 上启用。</p>
+    <p class="meta">
+      <strong>论文</strong>：Wenbin Wang*、Junqing Zhou*、Ethan Che、Jason Ansel、Max Leung、Jia Liu†、Menglu Yu†.
+      <em>KernelFuser: Automating Kernel Fusion with LLM Agents</em>.
+      <a href="https://arxiv.org/abs/2612.21258">arXiv:2612.21258</a>
+      · <a href="https://arxiv.org/pdf/2612.21258">PDF</a>。<br />
+      <strong>单位</strong>：The Ohio State University；Meta。共同一作标 *；通信作者 Jia Liu、Menglu Yu（†）。v1 提交于 2026-12-14。<br />
+      部分 ranking 核开源：<a href="https://github.com/facebookresearch/ads_model_kernel_library">facebookresearch/ads_model_kernel_library</a>；开放模型相关代码页：<a href="https://wenbinwang12.github.io/KernelFuser/">wenbinwang12.github.io/KernelFuser</a>。<br />
+      本文是阅读笔记，不是译文；数字均取自原文，未另行复现。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#takeaway">一句话结论</a></li>
+      <li><a href="#problem">问题与动机</a></li>
+      <li><a href="#method">系统：四组件 + 代价模型</a></li>
+      <li><a href="#gates">两道固定门禁</a></li>
+      <li><a href="#results">实验与关键数字</a></li>
+      <li><a href="#related">与仓库笔记的关系</a></li>
+      <li><a href="#limits">局限</a></li>
+      <li><a href="#deploy">落地可行性</a></li>
+      <li><a href="#numbers">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="takeaway">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">KernelFuser 把「在 GEMM/attention 锚点周围做 prologue/epilogue/多 GEMM 链/纯访存链融合」交给 LLM agent，但<strong>不让 agent 改判定规则</strong>：正确性门要求输出、梯度与每个可训练参数更新都落在事先固定的容差内；性能门要求在该 shape 上快过最快未融合实现（含 <code>torch.compile</code> 与厂商库）超过噪声地板。工业 ranking 模型在 B200 上，五颗投产核合计把训练 QPS 相对 eager 抬高超过 10%；开放权重 LLM 上，H200 融合 attention 核在 216 个配置里放行 142 个，四卡上的融合 decode 步在 360 个配置里放行 229 个。</p>
+    <div class="kpi">
+      <div><div class="n">&gt;1.10×</div><div class="k">B200 ranking 训练 QPS<br>五颗投产核合计 vs eager（表 1）</div></div>
+      <div><div class="n">142 / 216</div><div class="k">H200 融合 attention 放行配置<br>（§5.5）</div></div>
+      <div><div class="n">229 / 360</div><div class="k">四 GPU 上融合 decode 放行<br>（表 2 合计）</div></div>
+      <div><div class="n">560 / 576</div><div class="k">代价模型对性能门判决预测<br>（摘要 / §5.6 归一化普查）</div></div>
+    </div>
+    <div class="callout warn">摘要里还有「A800 上 57/78 个 valid decode 配置」的口径；正文表 2 写的是 A800 decode 57/90。笔记主数字以表 2 与 §5 正文为准，并标明出处。</div>
+  </section>
+
+  <section class="card" id="problem">
+    <h2>2. 问题：融合要进锚点，但 agent 有两个坑</h2>
+    <p>Transformer 与越来越多推荐模型的算力主要在 GEMM 与 attention；中间的归一化、残差、激活等算子访存受限，却把张量在 HBM 上写了又读。作者用 PyTorch profiler 看 Qwen3-4B 在 H200、<code>torch.compile</code> 默认模式下「MLP 末到下一 attention」的一段：17 个核里 11 个是 Triton 归一化/残差/激活/RoPE，占核时间 23%，而投影仍是独立 cuBLAS（图 2）。</p>
+    <p>编译器可以把纯访存链融掉，但 GEMM/attention 往往直接调厂商库；库核是预编译的，只能做少数固定融合（如 bias）。要把邻居算子塞进锚点，生产系统仍靠手写融合核，且随模型与 GPU 代际重复劳动。</p>
+    <p>LLM agent 已能写 CUDA/Triton，但直接交给融合有两类风险（§1）：</p>
+    <ul>
+      <li><strong>训练语义</strong>：融合要配套反向核。多数生成器与基准只查前向输出；反向错了会悄悄改参数更新。生成核还可能钻过测试漏洞。</li>
+      <li><strong>形状相关的性能</strong>：融合省掉的访存时间 <code>f</code> 与锚点变慢的相对开销 <code>c</code> 都随 shape 变。例如 attention 的 key 归一化在 prologue 里会对每个 query block 重复做（图 4）。还要打过最快未融合路径（含厂商库），而不是只打过「自己的锚点 + 分离核」。</li>
+    </ul>
+    <div class="callout navy">作者把四种融合类型画成：prologue、epilogue、多 GEMM 链、纯访存链（图 3）。锚点是接收被合并算子的 GEMM 或 attention。</div>
+  </section>
+
+  <section class="card" id="method">
+    <h2>3. 系统：四组件 + 跨模型代价模型</h2>
+    <p>输入是 PyTorch module、一组输入 shape、目标 GPU、训练或推理模式。输出是「同函数、在准入 shape 上跑融合核」的模块。流水线四步（图 1 / Algorithm 1）：</p>
+    <div class="grid-2">
+      <div class="tile">
+        <h4>① Model Parser</h4>
+        <p>TorchDynamo 抓前向、AOTAutograd 抓反向（具体 shape）；profiler 把每个未融合核时间映射到图节点，给出候选的 <code>tG</code>、<code>tB</code> 与节省份额 <code>f=(tB−tG)/tB</code>。</p>
+      </div>
+      <div class="tile">
+        <h4>② Fusion Explorer</h4>
+        <p>从锚点上下游枚举合法计划；训练时推导反向公式，把归一化统计等做成前向额外输出。大计划失败则退避到子链（图 5a）。</p>
+      </div>
+      <div class="tile">
+        <h4>③ Kernel Synthesizer</h4>
+        <p>Generator agent 用 Helion / Triton / TLX 写前向与反向（各包进 <code>torch.autograd.Function</code>）；Supervisor 跑固定测试并把失败退回。静态检查拒绝「自称融合却调库 GEMM 或连环 launch」。</p>
+      </div>
+      <div class="tile">
+        <h4>④ Kernel Assembler</h4>
+        <p>按 shape 过正确性门与性能门；重叠区域保留实测节省更大者；运行时按 shape/dtype 分派，其余走原路径。判决写入 evidence ledger，通过核进 Kernel Repository。</p>
+      </div>
+    </div>
+    <div class="fig">
+      <svg viewBox="0 0 900 160" role="img" aria-label="KernelFuser 四组件示意">
+        <rect x="10" y="40" width="180" height="80" rx="6" fill="#ffedd5" stroke="#c2410c"/>
+        <text x="100" y="75" text-anchor="middle" font-family="Segoe UI,sans-serif" font-size="13" font-weight="700">Parser</text>
+        <text x="100" y="95" text-anchor="middle" font-family="Segoe UI,sans-serif" font-size="11" fill="#57534e">图 + profile</text>
+        <rect x="230" y="40" width="180" height="80" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="320" y="75" text-anchor="middle" font-family="Segoe UI,sans-serif" font-size="13" font-weight="700">Explorer</text>
+        <text x="320" y="95" text-anchor="middle" font-family="Segoe UI,sans-serif" font-size="11" fill="#57534e">代价模型排序</text>
+        <rect x="450" y="40" width="200" height="80" rx="6" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="550" y="75" text-anchor="middle" font-family="Segoe UI,sans-serif" font-size="13" font-weight="700">Synthesizer</text>
+        <text x="550" y="95" text-anchor="middle" font-family="Segoe UI,sans-serif" font-size="11" fill="#57534e">agent 写/测/调</text>
+        <rect x="690" y="40" width="200" height="80" rx="6" fill="#fff7ed" stroke="#9a3412"/>
+        <text x="790" y="75" text-anchor="middle" font-family="Segoe UI,sans-serif" font-size="13" font-weight="700">Assembler</text>
+        <text x="790" y="95" text-anchor="middle" font-family="Segoe UI,sans-serif" font-size="11" fill="#57534e">按 shape 门禁</text>
+        <path d="M190 80 H230" stroke="#57534e" stroke-width="1.5" marker-end="url(#a)"/>
+        <path d="M410 80 H450" stroke="#57534e" stroke-width="1.5"/>
+        <path d="M650 80 H690" stroke="#57534e" stroke-width="1.5"/>
+        <defs><marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 1 L10 5 L0 9 z" fill="#57534e"/></marker></defs>
+      </svg>
+    </div>
+    <p class="figcap">示意：根据论文图 1 重画的四组件顺序；不是原文插图。</p>
+    <h3>代价模型（§3.3）</h3>
+    <p>融合开销定义为 <code>c = tF/tG − 1</code>。相对未融合基线，加速恒等式为 <code>tB/tF = 1/((1−f)(1+c))</code>，当且仅当 <code>f &gt; c/(1+c)</code> 时融合更快。相对任意未融合实现时间 <code>tU</code>，加速不超过 headroom <code>tU/tG</code>。</p>
+    <p><code>f</code> 与 headroom 在未融合 profile 上可测；未知的是 <code>c</code>。代价模型取 ledger 里<strong>同融合类型、同后端、其他模型架构</strong>的中位开销 <code>ĉ</code>，预测 <code>tF ≈ tG(1+ĉ)</code>，再与最快未融合实现比较。计划按「可节省时间」<code>np · f · tB</code> 排序；远低于盈亏线的计划延后。</p>
+    <p>实现上基于 PyTorch 2.5–2.15、Triton 3.1–3.9；测试、容差、计时与门禁代码在合成前固定，agent 不能改，且有篡改检查（§4）。</p>
+  </section>
+
+  <section class="card" id="gates">
+    <h2>4. 两道固定门禁</h2>
+    <ul>
+      <li><strong>正确性门</strong>：对比融合与未融合程序的输出、梯度；整模型还查 loss 与每个可训练参数的实际更新。容差事先固定。另有相对 FP32 参考的整模型相对 ℓ2 误差规则（相对 eager/编译路径较大误差不超过 1.5×，且绝对不超过 0.05；§5.3）。</li>
+      <li><strong>性能门</strong>：同一 harness 里把融合核与编译 PyTorch、厂商库、无融合锚点交错计时（CUDA graph、随机顺序）；只有加速超过 <code>1+ε</code> 才在该 shape 放行。ε 来自「未融合对自己」的自比：H100/H200 取 0.004，A800 取 0.01（§5.1）。</li>
+    </ul>
+    <div class="callout teal">作者强调：判决是 shape 属性，不是「核永远赢」。Assembler 在运行时按 shape 启用融合，其它 shape 仍走原路径——这是可部署性的关键设计（§6）。</div>
+  </section>
+
+  <section class="card" id="results">
+    <h2>5. 实验与关键数字</h2>
+    <h3>5.1 工业 ranking 模型（B200，§5.2 / 表 1）</h3>
+    <p>生成 8 个融合核（Triton 3、Helion 1、TLX 4），覆盖四种融合类型，直接在 jagged 用户历史上操作。全部通过正确性门；其中 5 个进入生产训练，合计相对 eager 训练 QPS <strong>&gt;1.10×</strong>。示例：Concat-LayerNorm 前向/反向核加速 2.9×/4.0×；GDPA megakernel 1.7×/1.2×；Two-GEMM Chain 1.7×/1.4×；GEMM-Transpose-GEMM 2.0×/2.2×。代价模型按「能省多少端到端时间」排序，而不是按单核加速倍数。</p>
+
+    <h3>5.2 开放权重 LLM decode / training（表 2）</h3>
+    <p>18 个模型 × A100/A800/H100/H200。Decode 步把每层压成约五个融合核（QKV+归一化/RoPE+写 KV、attention、输出投影+残差、gate/up+激活、down+残差）；最大计划把两层 norm 塞进 GEMM prologue，但因循环内 prologue 更贵而退避掉。</p>
+    <table>
+      <thead>
+        <tr><th>GPU</th><th>Decode 放行 / 测量</th><th>AdamW 训练放行</th><th>Muon 训练放行</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>A100</td><td>52 / 90</td><td>3 / 18</td><td>0 / 18</td></tr>
+        <tr><td>A800</td><td>57 / 90</td><td>2 / 18</td><td>0 / 18</td></tr>
+        <tr><td>H100</td><td>59 / 90</td><td>2 / 18</td><td>1 / 18</td></tr>
+        <tr><td>H200</td><td>61 / 90</td><td>4 / 18</td><td>1 / 18</td></tr>
+        <tr><td>合计</td><td>229 / 360</td><td>11 / 72</td><td>2 / 72</td></tr>
+      </tbody>
+    </table>
+    <p>单模型几何平均部署加速可达 A100 1.27×、A800 1.40×、H100/H200 1.37×（表 2，拒绝记 1.000×）。大模型与 MoE（如 Qwen3.5-9B、Qwen3.8-27B、两个 MoE）大量配置不放行。训练侧收益更小：融合 LM-head loss 在 36 个头配置中放行 31 个（1.01–1.08×），但整步 AdamW 只放行 11/72（且均 ≤1B），Muon 仅 2/72。</p>
+
+    <h3>5.3 核级 → 模块 → 端到端（图 6，A800）</h3>
+    <p>同一融合在不同粒度表现不同：decode 在有效 shape 上几乎全放行，prefill/training 多数落在噪声内。H200 上四个 Qwen3 模型整段 prefill 带优化 attention 仍在最快未融合的 0.98–1.02×（16 配置，§5.4）。</p>
+
+    <h3>5.4 Attention 普查与代价模型（§5.5–5.6）</h3>
+    <p>九个 Qwen3/Gemma-3 模型，batch∈{1,8,32}、序列 128–512、有/无因果：H200 放行 142/216（1.01–1.18×）；batch 8/32 为 116/144，单序列仅 26/72。A800 放行 80/216；长序列可掉到 0.69–0.80×（图 7a）。</p>
+    <p>归一化普查（每 GPU 144 配置）上，相对最快未融合，代价模型在 A100/H100/H200 分别错 3/3/0 个；相对同锚点更难，错 10/22/16。跨四 GPU 共 576 判决，正确 560（摘要与结论）。跨 GPU prior 比跨架构 prior 更差。</p>
+
+    <h3>5.5 调优与正确性门单独验证（§5.7–5.8）</h3>
+    <p>融合 attention 两步调优（更大 query tile + 退到仅 query 融合）把相对调优未融合路径从约 0.3× 抬到约 1.0×，最终相对初始核几何平均约 2.86×（H100）/ 3.13×（H200）（表 4）。13 个 checkpoint 的融合 SwiGLU 前向+反向通过 BF16 检查（atol=rtol=2×10<sup>−2</sup>）；OLMoE 与 Qwen3-30B-A3B 整步参数更新与未融合一致或差 ≤1.6×10<sup>−5</sup>；最长多步检查约 110 optimizer step。</p>
+  </section>
+
+  <section class="card" id="related">
+    <h2>6. 与仓库笔记的关系</h2>
+    <ul>
+      <li>相对 <a href="CompoundingKernel_论文分析.html">CompoundingKernel</a>、<a href="KernelOPT_论文分析.html">KernelOPT</a>、<a href="DRTriton_论文分析.html">DRTriton</a>、<a href="uCUTLASS-SOL_论文分析.html">µCUTLASS-SOL</a> 等「单核生成/搜索」工作，KernelFuser 的主线是<strong>图级融合规划 + 前向/反向成对生成 + 按 shape 双门禁</strong>，不是刷 KernelBench 单题。</li>
+      <li>相对 <a href="KernelTolerance_论文分析.html">KernelTolerance</a>、<a href="LASSI-Verify_论文分析.html">LASSI-Verify</a>、<a href="KernelArmor_论文分析.html">KernelArmor</a>：它把「参数更新必须对齐」写进不可改的正确性门，而不是只做算子级 <code>allclose</code>。</li>
+      <li>相对 megakernel 笔记（Mirage、MPK 等）：GDPA megakernel 是融合产物之一，但系统目标是门禁化部署，不是统一 megakernel 运行时。</li>
+      <li>相关工作章节点名 KernelBench/TritonBench、KernelFalcon、并发 CAKE 等；与本仓库 CAKE 笔记同属「agent 写核」，但判定基准是最快未融合路径（含厂商库），不是基准榜分。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="limits">
+    <h2>7. 局限（原文 §6）</h2>
+    <ul>
+      <li>融合收益上限是锚点 headroom；作者的 Triton attention/GEMM 锚点在长序列输给 SDPA/cuBLAS，故长序列 attention 融合常被拒。</li>
+      <li>端到端训练 &gt;10% 只在一个专有 ranking 模型上报告，形状与绝对时间未公开；开放模型 decode 增益来自单一厂商四款 GPU。</li>
+      <li>代价模型主要在一种融合类型、三/四款 GPU 的普查上评估；A800 上同 GPU prior 有时不如简单序列长度阈值。</li>
+      <li>正确性门以单步为主，最长多步约 110；合成非确定性，跨重复运行的方差论文未给出。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="deploy">
+    <h2>8. 落地可行性</h2>
+    <p><strong>适用场景</strong>：需要在生产 PyTorch 训练/推理里，对特定模块、特定 shape 安全换上融合核；尤其 decode（小 GEMM、归一化占比高）与 jagged 推荐特征管线。</p>
+    <p><strong>工程成本</strong>：依赖 PyTorch Dynamo/AOTAutograd、Triton/TLX/Helion、可替换 LLM、GPU 计时 harness、ledger/仓库。每个判决需要写核 + 多 shape 计时；靠最大优先退避、合成迭代上限、屋顶线停调和代价模型控预算。新 GPU 冷启动缺少可复用核，但 ledger 里的开销 prior 可跨架构迁移。</p>
+    <p><strong>风险</strong>：性能门对计时 harness 敏感（作者报告分离跑基线可漂到 24%）；正确性容差必须覆盖 eager vs compile 自身漂移（Qwen3-8B BF16 prefill 相对 ℓ2 差 1.4–1.8%，top-1 可差 3.1%）。不要把「核级赢」直接读成「整步赢」——图 6 已经拆开。</p>
+    <div class="callout">坦率评估：门禁设计比多数「agent 写核」论文更接近生产，尤其是参数更新检查与按 shape 回退。但开放模型上大模型/MoE/prefill/训练收益有限；要对标 cuBLAS/SDPA 级锚点，作者自己也把「融进 CUTLASS 级锚点」写成下一步。适合作为内部融合流水线原型，不宜把表 2 的几何平均当成全模型普适加速。</div>
+  </section>
+
+  <section class="card" id="numbers">
+    <h2>9. 数字速查</h2>
+    <table>
+      <thead>
+        <tr><th>条目</th><th>数字</th><th>出处</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Ranking 训练 QPS</td><td>&gt;1.10× vs eager</td><td>表 1；五颗投产核，B200</td></tr>
+        <tr><td>Concat-LayerNorm</td><td>Fwd 2.9× / Bwd 4.0×</td><td>表 1</td></tr>
+        <tr><td>Decode 放行</td><td>229 / 360</td><td>表 2 四 GPU 合计</td></tr>
+        <tr><td>Decode 峰值几何平均</td><td>A800 1.40×；H100/H200 1.37×</td><td>表 2（拒记 1×）</td></tr>
+        <tr><td>AdamW / Muon 整步</td><td>11/72 · 2/72</td><td>表 2</td></tr>
+        <tr><td>H200 融合 attention</td><td>142 / 216，1.01–1.18×</td><td>§5.5</td></tr>
+        <tr><td>噪声地板 ε</td><td>0.004（H100/H200）；0.01（A800）</td><td>§5.1</td></tr>
+        <tr><td>代价模型</td><td>560 / 576 判决正确</td><td>摘要 / 结论；§5.6</td></tr>
+        <tr><td>调优相对初始核</td><td>H100 2.86×；H200 3.13×（几何平均）</td><td>表 4</td></tr>
+        <tr><td>Qwen3-4B profile</td><td>11/17 Triton 核，占核时间 23%</td><td>图 2 / §2</td></tr>
+      </tbody>
+    </table>
+    <p>本笔记根据 <a href="https://arxiv.org/abs/2612.21258">arXiv:2612.21258v1</a>（2026-12-14）原文整理，数字均来自论文，未另行复现实验。</p>
+  </section>
+
+  <footer>AI 编译器跟踪笔记 · KernelFuser · arXiv:2612.21258</footer>
+</div>
+</body>
+</html>
