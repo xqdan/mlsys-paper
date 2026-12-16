@@ -1,0 +1,445 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>InferGen 论文分析 | 把任意 PyTorch 模型编译成增量推理</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.DC · 2026-12-11</span>
+      <span class="badge">arXiv:2612.18018v1</span>
+      <span class="badge">LLM 推理 · 编译器</span>
+      <span class="badge ok">也归入 cs.LG、cs.PL</span>
+      <span class="badge warn">正文与 arXiv 页均无代码仓库</span>
+    </div>
+    <h1>InferGen：把训练用的 PyTorch forward 编译成增量推理</h1>
+    <p class="subtitle">No More Engine Support Required: Turning Any PyTorch Model into Fast LLM Inference</p>
+    <p class="meta">
+      <strong>作者：</strong>Ting Sun（通讯）、Yixuan Qiu、Yanru Li、Quzhe Huang、Miaolei Zhang、Guangrong He、Xupeng Miao、ChonLam Lao<br />
+      <strong>单位：</strong>Wizard Intelligence Learning Lab；Yixuan Qiu 同时属于上海财经大学；Xupeng Miao，北京大学；ChonLam Lao，清华大学。通讯 sunting@wizardquant.com<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2612.18018" target="_blank" rel="noopener">arXiv:2612.18018</a>
+      · <a href="https://arxiv.org/html/2612.18018" target="_blank" rel="noopener">HTML</a>
+      · <a href="https://arxiv.org/pdf/2612.18018" target="_blank" rel="noopener">PDF</a><br />
+      本文是阅读笔记，不是译文。图是根据论文结构重画的示意，不是原文插图。柱顶比值取自 Figure 6–11 的标注，和正文给出的汇总分列。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：ad hoc inference</a></li>
+      <li><a href="#s3">从 forward 推出增量执行</a></li>
+      <li><a href="#s4">状态、KV 与 recurrent state</a></li>
+      <li><a href="#s5">降到四个运行时</a></li>
+      <li><a href="#s6">实验设置</a></li>
+      <li><a href="#s7">端到端数字怎么读</a></li>
+      <li><a href="#s8">消融、跨引擎、编译时间</a></li>
+      <li><a href="#s9">落地：难度、收益、风险</a></li>
+      <li><a href="#s10">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">InferGen 读入未修改的 PyTorch 训练 forward、一个样例输入和一份时间轴约定，按算子语义推出逐步增量执行和整模型状态契约，再降到 vLLM、SGLang、HuggingFace Transformers，或自带的 native 执行器。采样和停止仍由调用方或引擎负责。</p>
+    <div class="kpi">
+      <div><div class="n">&lt; 30 秒</div><div class="k">InferGen-vLLM 冷编译九个模型，Table 5 为 3.8–26.2 秒</div></div>
+      <div><div class="n">789.1×</div><div class="k">InferGen-native 相对 batch=1 的编译整段前缀重算，峰值</div></div>
+      <div><div class="n">1.00×</div><div class="k">六个已有 vLLM 实现的模型，18 个负载对的几何平均</div></div>
+      <div><div class="n">1.09–1.18×</div><div class="k">LFM2-2.6B 相对它自己的原生 SGLang，仅两个负载</div></div>
+    </div>
+    <div class="callout warn">这四个数不能连乘，也不能换成同一个分母。789.1× 的分子是会在显存里动态组 batch 的 InferGen-native，分母是 batch=1 的 <code>torch.compile</code> 整段前缀重算，对象是三个没有原生 vLLM 支持的模型，峰值落在哪一格论文没有点名。同一组实验里，InferGen-vLLM 相对同一重算基线的峰值是 337.4×（NanoGPT #85，GovReport）。1.00× 的分母是手写原生 vLLM，硬件是 RTX 5090 主实验。1.09–1.18× 的分母是原生 SGLang，模型只有混合架构 LFM2-2.6B，负载只有 ShareGPT（1.18×）和 GovReport（1.09×）。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：模型定义有了，高效推理实现还没有</h2>
+    <p>训练框架让人把模型写成整段序列上的 forward，自动微分和分布式由框架提供。推理引擎面对的是另一套执行：多个请求并发生成，结束时间不同，状态要跨步保留。所以接入一个新架构，要同时交出增量计算和状态管理，再接到已有的 kernel、分页显存、连续批处理和分布式执行上。</p>
+    <p>论文把“定义和权重已经可用，但没有现成的高效推理实现，却仍要按需跑起来”称为 ad hoc inference。它出现在模型生命周期的三处：预训练阶段要靠生成式基准比较架构变体；verl、SkyRL 这类强化学习后训练要在推理引擎上采样 rollout，再回去更新权重，只有训练实现不够；正式发布则依赖引擎侧提前投入的 Day-0 支持，没有这笔投入的模型就得等。</p>
+    <h3>引擎为什么跟不上</h3>
+    <ul>
+      <li>新架构不断出现。vLLM、SGLang 的工程资源优先给主要发布，实验性或用户少的结构会缺支持。社区曾为 Differential Transformer 提需求，循环 Transformer 则出现第三方 fork。</li>
+      <li>旧架构也会被拿掉。vLLM 有模型弃用政策，Ouro 就从引擎里移除过。需求还在，支持可以先消失。</li>
+      <li>编码代理把探索加快了。autoresearch 可以一夜改模型和训练代码、大约做 100 次实验。很多候选结构活不长，手写并验证一套推理实现很难摊薄。</li>
+    </ul>
+    <p>论文统计了 vLLM 里 10 个模型的 13 个首次支持 PR（Figure 1，只计运行时代码的增删，不含测试、文档和构建文件）。改动量从 700–2,900 行，到 DeepSeek V4 与 V4.1-Flash 的 13,000 行以上。其中 75% 落在模型接线、状态管理和引擎粘合上，在自定义 kernel（图中的 Compute）之外。两张子图的纵轴刻度不同，不能把柱高直接横比。verl 和 SkyRL 里，训练实现和推理实现仍然是分开的。</p>
+    <h3>直接拿训练 forward 去生成会有多慢</h3>
+    <p>自回归生成若每步都对增长中的整段前缀重跑训练 forward，计算会重复。Table 1 把这件事量化了：RTX 5090、BF16、<code>batch=1</code>、8 条 GovReport 提示、每条 128 个输出 token，<code>torch.compile</code> 打开，三轮中位数。提示从 512 加长到 8,192 时，Qwen3-8B 的吞吐从 20.11 降到 0.90 token/s，差 22.3 倍；LFM2-2.6B 从 55.88 降到 3.73 token/s，差 15.0 倍。表里“相对 512”一列把这两个长提示写成 0.04× 和 0.07×，是四舍五入后的吞吐比，和 22.3、15.0 是同一组测量的两种写法。</p>
+    <table>
+      <thead><tr><th>模型</th><th>提示长度</th><th>延迟</th><th>吞吐</th><th>相对 512</th></tr></thead>
+      <tbody>
+        <tr><td>Qwen3-8B</td><td>512</td><td>50.9 s</td><td>20.11 tok/s</td><td>1.0×</td></tr>
+        <tr><td>Qwen3-8B</td><td>2,048</td><td>194.0 s</td><td>5.28 tok/s</td><td>0.26×</td></tr>
+        <tr><td>Qwen3-8B</td><td>8,192</td><td>1,136.9 s</td><td>0.90 tok/s</td><td>0.04×</td></tr>
+        <tr><td>LFM2-2.6B</td><td>512</td><td>18.3 s</td><td>55.88 tok/s</td><td>1.0×</td></tr>
+        <tr><td>LFM2-2.6B</td><td>2,048</td><td>62.5 s</td><td>16.39 tok/s</td><td>0.29×</td></tr>
+        <tr><td>LFM2-2.6B</td><td>8,192</td><td>274.8 s</td><td>3.73 tok/s</td><td>0.07×</td></tr>
+      </tbody>
+    </table>
+    <div class="callout navy">Table 1 里没有 InferGen。22.3× 和 15.0× 是“重算自己随提示变长而变慢”的倍数。后面 Figure 8 的 65.5×、65.5 所在的增量执行，以及摘要里的 789.1×，分子里都已经换成了增量程序，分母和负载长度也不同。</div>
+    <p>已有工具各自停在缺口的一侧。通用 ML 编译器优化单次 forward，不去掉跨生成步的重复计算。兼容后端和流式库仍要推理专用接口或预先注册的模块。Tempo 一类时间编译器要求开发者显式写出时间依赖。InferGen 要补的是：从训练 forward 自动得到增量计算、状态保留期限，以及引擎能直接用的布局。</p>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 做法：把整段 forward 收成一步</h2>
+    <p>输入是评估模式的模型、一个样例输入，以及一份输入约定：时间轴在哪一根，长度可以取哪些值。权重和配置固定时，每追加一个 token，新位置的输出要在规则和 guard 之内与源 forward 一致。捕获走 <code>torch.export</code> 的 ATen 算子，带上形状、dtype 和 guard，再沿数据依赖传播逻辑时间坐标。跨 token 的算子处向回追溯，切出一块与模块边界无关的 region。</p>
+    <div class="fig">
+      <svg viewBox="0 0 860 168" role="img" aria-label="InferGen 三阶段">
+        <rect x="8" y="36" width="150" height="78" rx="6" fill="#ffedd5" stroke="#c2410c"/>
+        <text x="83" y="66" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">训练 forward</text>
+        <text x="83" y="86" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11" fill="#57534e">样例 + 时间轴约定</text>
+        <rect x="190" y="28" width="150" height="94" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="265" y="58" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">增量综合 §5</text>
+        <text x="265" y="78" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11" fill="#57534e">读需求、前缀稳定</text>
+        <text x="265" y="96" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11" fill="#57534e">可分则压成定长状态</text>
+        <rect x="372" y="28" width="160" height="94" rx="6" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="452" y="58" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">状态契约 §6</text>
+        <text x="452" y="78" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11" fill="#57534e">保留上界、生产者共享</text>
+        <text x="452" y="96" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11" fill="#57534e">联合恢复、写时复制</text>
+        <rect x="564" y="28" width="280" height="94" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="704" y="54" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">执行后端 §7</text>
+        <text x="704" y="76" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11" fill="#57534e">native：历史库 + carry + COW</text>
+        <text x="704" y="96" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11" fill="#57534e">vLLM / SGLang / Transformers</text>
+        <path d="M158 75 H190 M340 75 H372 M532 75 H564" stroke="#1c1917" stroke-width="1.4" fill="none"/>
+      </svg>
+    </div>
+    <p class="figcap">示意：三阶段对应第 3.3 节的三个挑战。前端分析两条后端共用，布局按运行时分别发出。</p>
+    <p>记源 forward 为 <em>F<sub>e</sub></em>，已提交前缀长度为 <em>t</em>。增量程序要满足 <em>y<sub>t</sub> = F<sub>e</sub>(x<sub>1:t</sub>)[t]</em>，持久状态分成两类：历史库存放边界张量上已证明前缀稳定的切片；循环携带（carry）和综合出的摘要（summary）存放与 <em>t</em> 无关的定长聚合。只切出当前 token 会丢掉跨 token 依赖；每步重算 <em>F<sub>e</sub></em> 则重复旧工作。</p>
+    <h3>向后读需求</h3>
+    <p>目标是只算最新一行输出。逐点算子保持需求下标，广播映射到被广播的操作数，归约把被归约的轴展开，矩阵乘把输出切片 <em>[I, J]</em> 映回左矩阵的行 <em>I</em> 和右矩阵的列 <em>J</em>。全文注意力因此收成：当前 query 行对历史 <em>K<sub>1:t</sub></em>、<em>V<sub>1:t</sub></em> 做一次 softmax，mask 和缩放吸在这一行里。窗口宽度 <em>w</em> 时，KV 只读 <em>[max(1, t−w+1), t]</em>。区分“逐 token 投影”和“跨 token 耦合”靠算子语义，不靠层名。</p>
+    <h3>前缀稳定性</h3>
+    <p>需求只说明要读什么，不说明旧行还是否有效。位置 <em>i</em> 前缀稳定，是指前缀再长一个 token 时，该位置的值不变。逐 token 投影和特征轴上的归一化保持稳定行。注意力不按层类型假定稳定：InferGen 要从 mask 子图证明，未来的 key 会撞上吸收元（softmax 前的 −∞，以及与有限 <em>V</em> 相乘前的 0 权重），从而旧 query 行保持不变，前提是旧 KV 本身稳定。用整段前缀统计量做归一化会挪动所有旧行，下游 KV 就不能缓存。需求往大估，稳定性往小证。只有证过的稳定张量才跨步保留。</p>
+    <p>窗口把下标收成后缀时，相对距离 <em>t−j</em> 还在，绝对位置编码会错位。位置表达式证不了平移不变，就保留原来的逻辑坐标，并在复用时加 guard。</p>
+    <h3>把历史压成定长状态</h3>
+    <p>因果收缩 <em>o<sub>t</sub> = Σ κ(q<sub>t</sub>, k<sub>j</sub>) v<sub>j</sub></em> 若能把标量权重分解成固定秩的 query 因子乘历史因子，就发出零初始化累加器：历史因子只在当前步更新，输出用当前 query 因子去读这些累加器。线性注意力走这条重写：向后追到可用边界，把符号分成依赖当前 query、依赖历史位置或常量，合并相同的历史因子，再用 SymPy 检查重构式减源式能否化成 0。带归一化的核多一个分母累加器。分解失败、不稳定或超出预算，就退回按需求读历史。</p>
+    <p>论文给的矩阵例子：权重 <em>1 + q<sub>t</sub><sup>T</sup>k<sub>j</sub></em> 推出两个摘要，<em>z<sub>t</sub> = z<sub>t−1</sub> + v<sub>t</sub></em> 和 <em>M<sub>t</sub> = M<sub>t−1</sub> + k<sub>t</sub>v<sub>t</sub><sup>T</sup></em>，输出 <em>o<sub>t</sub> = z<sub>t</sub> + M<sub>t</sub><sup>T</sup>q<sub>t</sub></em>。状态元素数是 <em>m + dm</em>，与序列长度无关。一般 softmax 注意力不可分，继续留在 KV 历史上。</p>
+    <p>源程序里已有的扫描，例如 cumsum、SSM，或 Ouro 这类循环深度模型里的张量循环，则直接抽出定形状、定 dtype 的循环携带和初值，把按循环下标的读换成当前行参数。每条规则要满足四条义务：需求充分、region 等价、前缀稳定性保守，以及摘要的更新不变。</p>
+    <table>
+      <thead><tr><th>源计算</th><th>每步做什么</th><th>留下的状态</th><th>何时适用</th></tr></thead>
+      <tbody>
+        <tr><td>逐 token 算子，或保持 token 的重索引</td><td>只算当前行</td><td>无</td><td>没有跨 token 读；逻辑坐标映射有效</td></tr>
+        <tr><td>因果卷积、滑动窗口</td><td>新输出所要的窗口</td><td>末尾 <em>w</em> 行历史</td><td>窗口界有效；边界输入前缀稳定</td></tr>
+        <tr><td>前缀扫描、显式张量递推</td><td>更新累加器或循环体</td><td>定长 carry</td><td>形状和 dtype 固定；初值与更新和源一致</td></tr>
+        <tr><td>可分的因果收缩</td><td>更新摘要并重构输出</td><td>定长摘要累加器</td><td>query/历史分解成立，SymPy 通过，输入稳定</td></tr>
+        <tr><td>一般因果历史 region</td><td>只为新行做按需求的子图</td><td>被读到的边界切片</td><td>向后读范围完整；复用的边界前缀稳定</td></tr>
+      </tbody>
+    </table>
+    <p>合成在一次拓扑遍历里把局部算子、扫描、摘要和历史 region 拼起来。中间张量，例如分数矩阵、mask、softmax，先挂起，直到某个收缩回溯到已经可用的边界，因此运行例子里的两支注意力共用同一个 KV 生产者。guard 失败或输出缺失就拒绝综合，改报 Replay，不发出一个错误的步。</p>
+    <p>在精确算术、guard 有效、四条义务成立时，一步既给出新位置的正确输出，也让状态与加长后的前缀一致。prefill 或分块 prefill 的多 token 块与逐 token 折叠一致：块扫描加上旧 carry，块注意力读旧 KV 并遮住块内的未来 token。native 的 <code>append</code> 原子提交，异常时回滚。BF16 和 FP16 下，代数重写和融合 kernel 会带来通常的浮点非结合性；离散的 mask、坐标和状态归属语义仍保持。</p>
+    <div class="callout teal">native 接口在论文第 4.2 节写成：<code>synthesize_forward(model, example, max_length=L)</code> 返回有状态执行器；<code>reset</code> 清空前缀；<code>append</code> 做 prefill 或 decode；<code>snapshot</code> 与 <code>restore</code> 管理完整执行状态。安全增量失败时返回 Replay。引擎模式下，prefill、decode 和调度由引擎驱动生成出的 model class。</div>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 做法：KV、窗口和 recurrent state 怎么管</h2>
+    <p>一步程序只说明状态如何更新。引擎还要知道行要留多久、哪些消费者可以共用存储、另一个请求从哪里接着算。这些从状态描述推导，和缓存替换策略分开：InferGen 不写死淘汰启发式，只把保留上界、生产者共享和可恢复前缀集合交给引擎的前缀缓存，以及 Jenga、Marconi 这类异构状态管理器。一个前缀只有在所有页和检查点都还在时才登记，任一被逐出就失效。</p>
+    <h3>按生产者定保留期限</h3>
+    <p>历史库按（源生产者，逻辑坐标系）分组。对已提交长度 <em>t</em>，只读最新行的消费者要 <em>min(1, t)</em> 行，窗口 <em>w</em> 要 <em>min(w, t)</em> 行，全文要 <em>t</em> 行。读同一生产者、坐标系兼容的消费者取并集，用最宽的后缀盖住所有人。共享键是产生出来的张量节点，不是同一份权重：两支投影即使权重相同，输入不同就仍然分开。</p>
+    <p>运行例子把滑动窗口注意力、全文注意力和 value 的 cumsum 接在同一组 QKV 投影上。两支注意力往同一个 KV 库各追加一次，再按自己的范围切片。拿掉全文注意力后，库立刻丢掉比 <em>w</em> 更老的行。cumsum 的累加器 <em>c</em> 还在时，联合前缀恢复就只能落在存过的检查点上，即使 KV 本身可以截断。只读最新行的操作数用零步长视图，不物化历史。</p>
+    <p>两种省法正交。按需求的保留把 LFM2 短卷积这类局部窗口从 <em>O(t)</em> 收成 <em>O(w)</em>。生产者共享去掉 Gemma3n 跨层 KV 这类重复物理副本，在固定显存预算下提高能同时服务的请求数。</p>
+    <h3>联合可恢复前缀</h3>
+    <p>不同状态丢历史的方式不一样。论文的例子：旧请求走到 token 8，新请求与它共享前缀 6。稳定的 KV 可以截到 6 行，但累加器 <em>c[8]</em> 已经加进了 token 7 和 8，改一个长度计数器回不去。只恢复 KV 会让分支失去同步。运行时改为同时恢复快照 4 的 KV 和 <em>c[4]</em>，再执行第 5、6 步。</p>
+    <p>每个状态按表示、保留和更新律得到“不额外做模型计算就能直接到达的前缀长度集合”，再对所有状态取交集。拓扑一改，这个交集自动更新：加一个 carry，可恢复集合收成离散快照；拿掉它，截断就回来。Table 3 的三类是：</p>
+    <table>
+      <thead><tr><th>状态种类</th><th>能直接恢复的位置</th><th>要到达前缀 t 时</th></tr></thead>
+      <tbody>
+        <tr><td>完整的稳定历史</td><td>已提交长度内的任意更短前缀</td><td>截到 t；若 t 处没有存输出，则截到 t−1 再走一步</td></tr>
+        <tr><td>carry、摘要，或有界窗口</td><td>只在存过的快照上</td><td>恢复更早的匹配快照再向前走，或者整段 prefill</td></tr>
+        <tr><td>闭块稳定历史</td><td>约定允许的块边界</td><td>恢复一个合法块边界，再执行剩下的块</td></tr>
+      </tbody>
+    </table>
+    <p>命中还要求 token、权重、位置和配置一致。精确命中且存了输出，就直接返回状态和输出。混合程序取交集里小于 t 的最新合法快照，再重放后缀。返回目标输出而不计算，还要求输出本身被存过。</p>
+    <h3>写时复制</h3>
+    <p>每次恢复或分叉都深拷贝大历史库，会吃掉 prefill 省下的时间。快照拿的是已提交历史块和 carry 的不可变句柄，引用计数。分叉时只增加只读块的计数，零拷贝；只有改写 carry 或尾部块时才分配私有副本；异常时把计数恢复回去。引擎侧沿用引擎自己的引用计数和写时复制，让并发请求对齐到同一条已提交前缀。</p>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 做法：降到 native、vLLM、SGLang 和 Transformers</h2>
+    <p>native 直接解释步调度，状态放在按生产者索引的历史库、carry 和写时复制快照上。服务负载还要连续批处理、分页显存、CUDA graph、分块 prefill、优化 kernel 和集合通信。引擎下降发出三样东西：后端 model class、显式状态组件、权重加载器。要解决的三件事是安全地替换组件、把逻辑状态绑到请求，以及分布式执行接口。不要求为每个模型写 decoder。</p>
+    <h3>哪些 region 可以换成引擎 kernel</h3>
+    <p>跨 token 的 region 落成两类组件。扫描和摘要抽出初值、carry 的形状与 dtype、转移体，成为递推组件。历史 region 把输出行需求向后传，把矩阵乘和逐点算子之前的切片提升成独立组件，只算被请求的 query 行，坐标和 mask 保留。</p>
+    <p>有状态区域（SDPA 注意力、短卷积、递推 kernel）和无状态区域（RMSNorm、RoPE、融合 SwiGLU MLP、MoE 层）都可以替换，但三条都要成立：计算等价，包括规范化后的算子角色、常量、参数绑定、位置、缩放、窗口和 softcap；活边界保留，外部还有人读未修改的输入时，拒绝 norm 加残差这种原地融合；prefill 与 decode 的状态一致，任意前缀之后适配器留下的状态相同。发出的 forward 按源顺序把替换过的和通用的组件接到词表投影上。</p>
+    <h3>分页、原始投影和写后读</h3>
+    <p>逻辑地址按（生产者，请求，token 位置）标识，再用 block table 和 slot 映射到物理地址。页大小 <em>b</em>、零起点位置 <em>τ = t−1</em> 时，块号是 <em>⌊τ/b⌋</em>，页内偏移是 <em>τ mod b</em>。同一生产者的消费者在后端支持时共享物理页。完整历史可以回退游标或切片；carry 用精确检查点；共享前缀前要检查页是否还在。</p>
+    <p>短卷积和 LFM2、Smear 这类局部混合器要读历史混合之前的原始投影，这些中间量不在最终 KV 里。下降把所需的原始投影和 KV 放进同一页，拷贝和前缀共享才不会丢依赖。当前 batch 的投影还没散落到页上时，消费者若先读页，会读到旧值。后端先算当前原始投影，再按 batch 映射转发：论文举例，slot 37 对到 batch 行 0，就直接转发第 0 行，然后按组件顺序把 KV 和原始投影散落下去。这个 slot 号是机制示例，不是测量结果。</p>
+    <h3>分布式只落实给定方案</h3>
+    <p>给定并行配置后，InferGen 推导接口和权重映射，集合通信交给引擎，不搜索切分方案。流水并行把切分点上所有活值收进阶段签名，包括相互独立的残差流。张量并行里，QKV 按头配置绑到合并后的列并行分片，输出投影绑到行并行分片，权重加载器复用同一张分片表。专家并行以 Qwen3-30B-A3B 为例：softmax 加 top-k 的路由和 SwiGLU 专家在形状、头数和状态布局核对通过后，映射到引擎的专家划分和分发。</p>
+    <p>实现基于 PyTorch FX、ATen 和 SymPy，另有与等式匹配的、已证明递推的模板。标准 ATen 搭出来的新架构不需要新规则，也不按架构名分发。不透明的自定义原语要补一份 PyTorch 分解或登记一条规则；在已有边界上绑一个优化 kernel，只需要参考模式和映射。块内双向依赖用闭块契约，在块边界恢复。循环捕获要求 carry 的形状和 dtype 固定。</p>
+    <p>正确性扫描和后面的吞吐实验不是同一套软件版本。这里是纯 ATen、FP32，扫过 HuggingFace Transformers 5.22.2 的全部 186 个家族：3 个非因果模型被拒绝；183 个因果家族里，149 个推出增量计划；31 个 Replay，其中 24 个 recurrent、7 个动态控制流；另有 3 个走块或重算。149 + 31 + 3 = 183。推出的计划与全序列 forward 逐步对比 logits，相对误差在 10<sup>−4</sup> 以内，中位数 1.19×10<sup>−7</sup>。作者写明用编码代理协助实现和测试，系统设计以及对代码和结果的核对由作者完成。</p>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 实验设置：先把分母分开</h2>
+    <p>第 8 节覆盖九个模型、三种负载、三代 GPU、三个服务引擎。主实验的硬件是 32 GB RTX 5090，精度 BF16，递推状态用源 dtype。软件是 PyTorch 2.14、Transformers 5.20、vLLM 0.32。两条 vLLM 路径共用 CUDA graph、分块 prefill、前缀缓存，批内 token 上限 8,192，序列上限 128，显存预算 90%。提示预先分词且各系统相同，贪心解码，遇 EOS 停止，上下文上限 16,384。清缓存并热身一次后，取三轮输出吞吐的中位数。吞吐定义为输出 token 数除以墙钟时间，不含加载、分词和编译。因此“编译不到 30 秒”不在这些吞吐倍数里面。</p>
+    <table>
+      <thead><tr><th>负载</th><th>规模</th><th>输出长度上限</th><th>论文给的角色</th></tr></thead>
+      <tbody>
+        <tr><td>ShareGPT</td><td>256 条对话提示</td><td>512 token</td><td>对话，解码偏重</td></tr>
+        <tr><td>HumanEval</td><td>164 条代码提示</td><td>256 token</td><td>代码</td></tr>
+        <tr><td>GovReport</td><td>64 篇长文档</td><td>256 token</td><td>长文档，prefill 偏重</td></tr>
+      </tbody>
+    </table>
+    <table>
+      <thead><tr><th>模型</th><th>结构</th><th>TP</th><th>主实验基线</th></tr></thead>
+      <tbody>
+        <tr><td>Qwen3-8B</td><td>稠密注意力</td><td>1</td><td>原生 vLLM</td></tr>
+        <tr><td>Qwen3-30B-A3B</td><td>MoE</td><td>4</td><td>原生 vLLM</td></tr>
+        <tr><td>Qwen3.5-4B</td><td>门控 delta 线性注意力 + 全文注意力，文本</td><td>1</td><td>原生 vLLM</td></tr>
+        <tr><td>Zamba2-2.7B</td><td>SSM + 注意力</td><td>1</td><td>原生 vLLM</td></tr>
+        <tr><td>LFM2-2.6B</td><td>短卷积 + 注意力</td><td>1</td><td>原生 vLLM</td></tr>
+        <tr><td>Gemma3n-E2B</td><td>跨层 KV 共享，文本</td><td>1</td><td>原生 vLLM</td></tr>
+        <tr><td>Ouro-2.6B</td><td>循环 Transformer，4 次循环</td><td>1</td><td>编译重算；作者手写的 SDPA 解码器</td></tr>
+        <tr><td>NanoGPT #41</td><td>Smear、value embedding、门控窗口</td><td>1</td><td>编译重算；从源码整理的手写解码器</td></tr>
+        <tr><td>NanoGPT #85</td><td>MUDD + 可动态组合的注意力</td><td>1</td><td>同上。与 #41 相隔 44 次 Modded-NanoGPT 迭代，只有训练记录</td></tr>
+      </tbody>
+    </table>
+    <p>重算基线是 <code>torch.compile</code> 的 SDPA，只取最终位置的 logits。手写解码器也编译过，并且是串行的。重算和这些研究用解码器都没有连续批处理，<code>batch=1</code>。InferGen-native 在 GPU 显存内动态组 batch。Figure 8(a–b) 才是两边都锁在 <code>batch=1</code> 的延迟对比。Qwen3.5-4B 和 Gemma3n-E2B 的表注都写着 text，主实验没有报告图像或音频。</p>
+    <div class="callout warn">后面每出现一个倍数，都要先看它属于哪一张图。Figure 6 是“已支持模型、InferGen-vLLM / 原生 vLLM”。Figure 7 是“未支持模型、四条柱：重算、手写、native、InferGen-vLLM”。Figure 8 是机制消融，输出长度固定 128。Figure 9–10 是状态管理，模型分别是 Qwen3-8B、Gemma3n-E2B、LFM2-2.6B。Figure 11(a–b) 换了显存预算和提示条数。Figure 11(c–d) 才出现 SGLang 和 Transformers，而且只有两个模型、两个负载。</div>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 端到端结果：1.00×、337.4× 和 789.1×</h2>
+    <h3>六个已有引擎支持的模型</h3>
+    <p>Figure 6 在 RTX 5090 上比较 InferGen-vLLM 和原生 vLLM，六个模型乘三种负载，共 18 对。整套的几何平均吞吐是 1.00×，柱顶比值的跨度是 0.97×–1.05×。正文另说每个模型落在手写原生 vLLM 的 2% 以内，并单独给出四路张量并行的 Qwen3-30B-A3B 为 1.02×。2% 是按模型汇总后的说法；0.97×–1.05× 是 18 根柱的跨度，单根柱可以超出 2%，例如 ShareGPT 上的 Qwen3-30B-A3B 是 1.05×。论文把持平归因于：无状态算子和有状态转移分开之后，两边都绑到 vLLM 自己的融合 kernel、分页状态池和 CUDA graph 上。</p>
+    <table>
+      <thead><tr><th>模型</th><th>ShareGPT</th><th>HumanEval</th><th>GovReport</th></tr></thead>
+      <tbody>
+        <tr><td>Qwen3-8B</td><td>0.99×</td><td>1.00×</td><td>1.01×</td></tr>
+        <tr><td>Qwen3-30B-A3B（TP=4）</td><td>1.05×</td><td>1.00×</td><td>1.00×</td></tr>
+        <tr><td>Qwen3.5-4B</td><td>1.03×</td><td>0.97×</td><td>0.98×</td></tr>
+        <tr><td>Zamba2-2.7B</td><td>1.04×</td><td>1.00×</td><td>0.97×</td></tr>
+        <tr><td>LFM2-2.6B</td><td>0.97×</td><td>0.99×</td><td>0.98×</td></tr>
+        <tr><td>Gemma3n-E2B</td><td>1.03×</td><td>0.98×</td><td>1.03×</td></tr>
+      </tbody>
+    </table>
+    <p>表中每个数都是 Figure 6 柱顶的 InferGen-vLLM / 原生 vLLM。设置就是第 6 节的主实验：90% 显存、三种负载、中位输出吞吐。正文没有逐格列出这 18 个数，1.02× 是正文给的模型级数字，不是表里某一格。</p>
+    <h3>三个没有原生支持的模型</h3>
+    <p>Figure 7 仍在 RTX 5090 上，柱从左到右是编译重算、手写串行解码器、InferGen-native、InferGen-vLLM。柱顶徽章只标注 InferGen-vLLM 相对重算的倍数，且都至少 5×。正文给出的区间是 5.2×–337.4×，最大的差距出现在长文档 GovReport。</p>
+    <table>
+      <thead><tr><th>模型</th><th>ShareGPT</th><th>HumanEval</th><th>GovReport</th></tr></thead>
+      <tbody>
+        <tr><td>Ouro-2.6B</td><td>50.5×</td><td>56.4×</td><td>21.4×</td></tr>
+        <tr><td>NanoGPT #41</td><td>9.1×</td><td>5.2×</td><td>98.9×</td></tr>
+        <tr><td>NanoGPT #85</td><td>11.6×</td><td>7.0×</td><td>337.4×</td></tr>
+      </tbody>
+    </table>
+    <p>这九个徽章的分子是 InferGen-vLLM，分母是 <code>batch=1</code> 的 <code>torch.compile</code> 重算。5.2× 是 NanoGPT #41 的 HumanEval，337.4× 是 NanoGPT #85 的 GovReport。重算没有连续批处理，InferGen-vLLM 有。论文把加速主要写成“去掉了二次的整段前缀重算”，同时写明降进 vLLM 还带来了连续批处理和分页显存。论文没有把 337.4× 拆成“纯增量”和“组 batch”两份。</p>
+    <p>相对编译过的手写串行解码器，InferGen-vLLM 在 Ouro-2.6B 上最高 29.6×，在 NanoGPT #85 的全部三种负载上是 3.5×–6.1×。29.6× 没有标到具体负载。长上下文 GovReport 上方向会反过来：Ouro 有 96 份循环 KV（4 次循环 × 24 层），NanoGPT #41 的门控窗口历史池也按序列膨胀，vLLM 的活跃 batch 被卡住，InferGen-vLLM 分别降到串行手写解码器的 0.82× 和 0.65×。两个 NanoGPT 都是论文所写的 124M 参数，vLLM 的调度和块管理相对每步 GPU 计算变得显眼。</p>
+    <div class="callout warn">789.1× 和 78.0× 都是 InferGen-native，不是徽章上的 InferGen-vLLM。正文说：在上述两类情形里，native 在显存内组 batch、不走服务引擎的编排，相对手写解码器在每个负载上都更快，最高 78.0×；相对重算最高 789.1×。论文没有指出 789.1× 或 78.0× 落在哪一个模型–负载格子。图上 native 的柱往往高于 vLLM 的柱，但没有逐格标出这两个峰值。把摘要里的 789.1× 说成“vLLM 上相对重算 789 倍”，或把它和 1.00× 相乘，都对不上原文。</div>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 消融、跨卡、跨引擎和编译时间</h2>
+    <p>第 8.3 节一次关掉一个机制，输出长度固定 128 个 token，代表模型是稠密的 Qwen3-8B 和混合的 LFM2-2.6B，状态实验另用 Gemma3n-E2B。这些倍数都不是 Figure 6 的端到端吞吐比。</p>
+    <h3>增量执行，以及要不要绑引擎 kernel</h3>
+    <p>Figure 8(a–b)：<code>batch=1</code>、8 条 GovReport、128 个输出 token，重算对增量执行。重算延迟随提示从 512 到 8,192 超线性上升，增量解码几乎持平。总延迟最多降到重算的 1/65.5（Qwen3-8B）和 1/44.8（LFM2-2.6B）。图上按提示长度标出的加速是：Qwen3-8B 为 4.7×、16.3×、65.5×；LFM2-2.6B 为 4.4×、13.7×、44.8×。这是延迟比，两边都不组 batch，和 Table 1 的“重算吞吐自己掉了 22.3 倍”不是同一个比。</p>
+    <p>Figure 8(c–d) 把同一条增量程序放进 vLLM 的 eager 模式。关掉引擎 kernel 映射时，走源模型的 DynamicCache，只能把对齐的一批放在一起，扩到 batch 16 也几乎不降延迟。打开映射后，状态和计算绑到 vLLM 的分页与融合 kernel：batch 16 的总延迟降为 1/7.52（Qwen3-8B）和 1/9.17（LFM2-2.6B），其中 decode 为 14.7×–17.5×；batch 1 是 1.34×–1.35×。设置是 16 条长度为 2,048 的提示，没有前缀缓存。14.7×–17.5× 只覆盖 decode，7.52× 和 9.17× 覆盖这张图的总延迟。</p>
+    <h3>前缀恢复和写时复制</h3>
+    <p>Figure 9 的对象是 native Qwen3-8B，预算 8 GiB：32 场交错的三轮 ShareGPT（96 次请求），以及 64 个 2,048 token 的请求。精确检查点命中 0/96。推导出的恢复用向后截断复用了 92/96，prefill 重算时间降为 1/1.70，重算 token 数降为 1/1.95。1.70× 是时间，1.95× 是 token 数。图上 50% 重叠标成 1.67×，75% 重叠标成 2.60×；正文说无共享时开销可忽略，75% 重叠的 prefill 节省最高 2.60×。</p>
+    <p>分页写时复制把拷贝量降到原来的 1/40 至 1/1,225。图上 ShareGPT 为 40×、0.21 GB，两档受控重叠都是 1,225×、0.02 GB。在统一的、未开 graph 的 decode 执行器上，分页 COW 的 decode 与深拷贝相差 2.3% 以内（ShareGPT 上 164.2 s 对 160.6 s），并在 50%–75% 共享时降低端到端延迟。164.2 对 160.6 是这段 native、非 graph 的 decode 时间，不是 Figure 6 的 tok/s。LFM2-2.6B 上，编译器把全部 22 个短卷积状态标成按长度有界，所有负载里非法的向后截断为 0 次。</p>
+    <h3>共享页和有界窗口</h3>
+    <p>Figure 10(a–b)：Gemma3n-E2B，32 条 2,048 token 的提示，128 个输出 token，BF16，独立 KV 页对共享 KV 页。256 MiB 预算下，峰值并发从 3 到 6（图上 2.00×），吞吐从 225 到 364 tok/s（1.62×）。1 GiB 时并发从 19 到 29（1.53×），吞吐从 756 到 763 tok/s（1.01×）。正文的解释是：预算宽松后执行从显存受限转到计算受限，共享几乎不再提高吞吐。</p>
+    <p>Figure 10(c)：LFM2-2.6B 的保留缓存，推导出的 <em>O(w)</em>（Auto）对全文历史（Full）。短卷积状态恒为 0.34 MiB，对照全文历史的 1.4 GiB；总保留缓存缩小 6.4×–6.5×。图在前缀 512、2,048、8,192 上把两侧标成 16.3 对 104、64.3 对 416、256.3 对 1,664 MiB，徽章为 6.4×、6.5×、6.5×，并注明卷积状态比全文历史小 256×–4,096×。这些是 MiB 级的状态占用，不是吞吐。</p>
+    <h3>换 GPU、换引擎</h3>
+    <p>Figure 11(a–b) 的设置与主实验不同：64 条 GovReport、TP=1、显存预算 8 GiB，GPU 为 RTX 5090、A100 80 GB、H200，模型只有 Qwen3-8B 和 LFM2-2.6B。InferGen-vLLM 相对原生 vLLM：Qwen3-8B 为 1.01×、1.00×、1.00×；LFM2-2.6B 为 0.98×、1.04×、1.01×。正文的 0.98×–1.04× 就是这六根柱的跨度。它不包含 Qwen3-30B-A3B，也不是 90% 显存下 18 对的那个 1.00×。</p>
+    <p>Figure 11(c–d) 回到 RTX 5090，比的是同一份编译计划相对各引擎自己的原生实现。图例只有 ShareGPT 和 GovReport，没有 HumanEval。Qwen3-8B 相对 vLLM、SGLang、Transformers 都在 1% 以内：vLLM 0.99× / 1.01×，SGLang 1.01× / 1.00×，Transformers 0.99× / 1.01×（前一个是 ShareGPT，后一个是 GovReport）。</p>
+    <table>
+      <thead><tr><th>LFM2-2.6B 相对该引擎原生实现</th><th>ShareGPT</th><th>GovReport</th></tr></thead>
+      <tbody>
+        <tr><td>vLLM</td><td>0.97×</td><td>0.98×</td></tr>
+        <tr><td>SGLang</td><td>1.18×</td><td>1.09×</td></tr>
+        <tr><td>HuggingFace Transformers</td><td>0.97×</td><td>0.93×</td></tr>
+      </tbody>
+    </table>
+    <p>摘要和正文的 1.09×–1.18× 就是 SGLang 这一行。0.93×–0.98× 是同一模型相对原生 vLLM 和 Transformers 的四格，最低的 0.93× 在 Transformers 的 GovReport。论文给出的原因是：发出的计划融合了 gate 与 up 投影，并在完整 CUDA graph 和 radix 缓存下直接绑到 SGLang 的因果卷积 kernel。所以 LFM2 相对 SGLang 的增益，换成分母“原生 vLLM”或“原生 Transformers”就不成立。</p>
+    <h3>冷编译</h3>
+    <p>Table 5：空缓存、三轮中位数、<code>batch=1</code>、长度 16，不含模型加载。InferGen-vLLM 的 Total 含 0.00–0.12 秒前端准备。捕获在所有模型上都少于 4 秒。Qwen3.5-4B 的时间主要在递推分析（Plan 10.8 秒）。Ouro-2.6B 的时间主要在发出 96 个展开的循环注意力位点（Emit 19.9 秒）。九个模型的 InferGen-vLLM 总时间是 3.8–26.2 秒，对应摘要和结论里的“不到 30 秒”。产物缓存在磁盘上，相对 Figure 1 里数千行引擎代码，这笔时间只付一次。</p>
+    <table>
+      <thead><tr><th>模型</th><th>native 总时间</th><th>捕获</th><th>计划</th><th>发出</th><th>InferGen-vLLM 总时间</th></tr></thead>
+      <tbody>
+        <tr><td>Qwen3-8B</td><td>6.7 s</td><td>2.6 s</td><td>2.5 s</td><td>2.4 s</td><td>7.5 s</td></tr>
+        <tr><td>Qwen3-30B-A3B</td><td>40.8 s，Replay</td><td>2.4 s</td><td>3.0 s</td><td>9.6 s</td><td>15.1 s</td></tr>
+        <tr><td>Qwen3.5-4B</td><td>12.7 s</td><td>0.9 s</td><td>10.8 s</td><td>2.7 s</td><td>14.4 s</td></tr>
+        <tr><td>Zamba2-2.7B</td><td>6.3 s</td><td>1.5 s</td><td>4.6 s</td><td>6.8 s</td><td>12.9 s</td></tr>
+        <tr><td>LFM2-2.6B</td><td>4.6 s</td><td>2.1 s</td><td>2.3 s</td><td>0.9 s</td><td>5.4 s</td></tr>
+        <tr><td>Gemma3n-E2B</td><td>13.7 s</td><td>3.7 s</td><td>5.9 s</td><td>1.0 s</td><td>10.6 s</td></tr>
+        <tr><td>Ouro-2.6B</td><td>21.4 s</td><td>2.7 s</td><td>3.6 s</td><td>19.9 s</td><td>26.2 s</td></tr>
+        <tr><td>NanoGPT #41</td><td>3.0 s</td><td>2.8 s</td><td>0.5 s</td><td>0.3 s</td><td>3.8 s</td></tr>
+        <tr><td>NanoGPT #85</td><td>4.8 s</td><td>3.1 s</td><td>1.1 s</td><td>0.2 s</td><td>4.5 s</td></tr>
+      </tbody>
+    </table>
+    <p>native 在九个模型里推出了八个的增量计划。唯一的 Replay 是 Qwen3-30B-A3B：稀疏 MoE 路由让静态捕获失败，native 冷编译 40.8 秒，不在“不到 30 秒”里。vLLM 路径把逐 token 的 MoE 块映射到融合 MoE，KV 状态仍按通用规则推导，所以 15.1 秒那一格是增量计划。</p>
+  </section>
+
+  <section class="card" id="s9">
+    <h2>9. 落地：难度、收益、风险、适用面</h2>
+    <h3>接进 vLLM 和 SGLang 要动什么</h3>
+    <p>论文已经带了 Transformers、vLLM、SGLang 三条下降后端，加上 native。接入形态是生成 model class、显式状态组件和权重加载器，复用该引擎的批处理、分页、CUDA graph、kernel 和集合通信。原模型实现不用改。标准 ATen 图不新增规则，也不按架构名分派。</p>
+    <p>还要人手的边界，论文写了三条。不透明的 CUDA 或 Triton 原语要有一份可追踪的 PyTorch 分解，或显式的依赖与转移规则。把热区域绑到已有优化 kernel 上，需要一个参考模式和映射，并且通过第 5 节的三条替换条件。分布式给定 TP、PP 或 EP 方案后再推导接口，不自动搜索并行计划。实践路径是先从参考 PyTorch forward 推出增量计划，再把热区域绑到优化 kernel。对不上引擎适配器、也不是通用 Triton 原语的新跨 token 算子（融合门控短卷积、环窗口注意力）走通用 ATen：长上下文的加速还在，短提示上落后于融合 kernel。</p>
+    <div class="grid-2">
+      <div class="tile">
+        <h4>测到的收益</h4>
+        <p>六个已支持拓扑上，自动下降相对手写 vLLM 的几何平均是 1.00×，含 MoE、线性注意力、SSM、短卷积和跨层 KV。三个未支持架构不用手写 model integration 就进了带连续批处理的 vLLM。同一份计划在 Qwen3-8B 上贴住三个引擎（1% 以内），在 LFM2 上相对原生 SGLang 为 1.09×–1.18×。冷编译 3.8–26.2 秒，对照的是 Figure 1 里数百到一万三千行以上的运行时改动。</p>
+      </div>
+      <div class="tile">
+        <h4>测到的风险</h4>
+        <p>安全增量失败就 Replay，不发错误步。Ouro 的 96 份 KV 和 NanoGPT #41 的窗口历史在 GovReport 上把 InferGen-vLLM 压到串行手写解码器的 0.82× 和 0.65×。124M 参数的 NanoGPT 上，引擎调度开销相对每步计算变显眼，native 在这组里更快。BF16/FP16 有非结合性。native FP8 受 PyTorch meta-kernel 支持限制。前缀不稳定的算子被拒绝缓存。</p>
+      </div>
+    </div>
+    <h3>哪些模型测过，哪些结构会退回</h3>
+    <ul>
+      <li><strong>MoE。</strong> Qwen3-30B-A3B 在 vLLM 主实验里是 TP=4，Figure 6 三格为 1.05×、1.00×、1.00×，正文的模型级数字是 1.02×。专家并行只落实给定方案，路由须是匹配的 softmax 加 top-k，专家是 SwiGLU。native 路径因稀疏路由无法静态捕获而 Replay，冷编译 40.8 秒。MoE 的“能用”在论文里指 vLLM 下降，不是 native 捕获。</li>
+      <li><strong>混合注意力与混合状态。</strong> Qwen3.5-4B（门控 delta 线性注意力 + 全文注意力）、Zamba2-2.7B（SSM + 注意力）、LFM2-2.6B（短卷积 + 注意力）、Gemma3n-E2B（跨层 KV 共享）都在 1.00× 那一套里。可分的线性注意力压成定长摘要；softmax 全文注意力留在 KV 上；短卷积留窗口；carry 与窗口不能靠改长度计数器回滚，联合恢复取交集。Qwen3.5 和 Gemma3n 的评测标注为文本。</li>
+      <li><strong>循环与训练代码里的新拓扑。</strong> Ouro-2.6B 的 4 次循环被展开，vLLM 路径能编译（26.2 秒），长文档上显存会限制 batch。NanoGPT #41 和 #85 从训练记录直接编译，没有新规则或新适配器。#85 的“可动态组合注意力”仍然进了增量计划。</li>
+      <li><strong>多模态。</strong> 论文没有报告图像、音频或动态分辨率输入的吞吐。限制写明：prefix-LM 或动态分辨率多模态模型里的双向 encoder 破坏前缀稳定性，缓存会被拒绝；双向块最多做块边界恢复。表 4 里两个带多模态血统的模型只测了文本塔。</li>
+      <li><strong>动态控制流。</strong> token 依赖的早退、变形状的循环携带无法静态捕获，触发 Replay。Transformers 5.22.2 的扫描里，7 个动态控制流家族和 24 个 recurrent 家族走 Replay，另有 3 个走块或重算，3 个非因果模型直接拒绝。这和 NanoGPT #85 不同：后者的组合方式仍能被 <code>torch.export</code> 收成静态图。</li>
+      <li><strong>整段耦合与非因果生成。</strong> 双向扩散语言模型（论文举 LLaDA）、跨序列统计（例如逐张量动态激活量化）都不做跨步缓存。非因果生成在范围外。块内双向依赖用闭块契约，只在块边界恢复。</li>
+    </ul>
+    <h3>有没有开源代码</h3>
+    <p>没有。arXiv 摘要页（2026-12-11 提交的 v1，无 comments）没有代码、项目或工件链接。正文也没有给出 InferGen 的仓库地址。参考文献里的 GitHub 链接属于 DeepInfer、vllm-rlt、modded-nanogpt、autoresearch、vLLM 的 issue 与 PR、TokenSpeed、Kernel Design Agents、Strata、dllm-plugin 等其他项目。论文只说编译产物可以缓存在磁盘上，以及实现和测试得到编码代理协助。因此“能否直接接入”在原文范围内只能根据上述编译与下降接口判断，没有可克隆的官方实现可供核对。</p>
+    <div class="callout teal">若要把这篇用起来，原文支持的判断是：目标模型能被 <code>torch.export</code> 收成 ATen、生成是因果且前缀稳定、热算子能对上引擎里已有 kernel 时，vLLM 或 SGLang 的下降有测量过的持平或小幅超出；要的是图像塔、早退、变长循环或 native 路径上的稀疏 MoE 时，原文给出的结果是 Replay、闭块恢复，或根本不在评测里。</div>
+  </section>
+
+  <section class="card" id="s10">
+    <h2>10. 数字速查</h2>
+    <table>
+      <thead><tr><th>数字</th><th>分子 / 分母</th><th>模型、硬件、负载</th><th>出处</th></tr></thead>
+      <tbody>
+        <tr><td>700–2,900 行；DeepSeek V4 / V4.1-Flash &gt; 13,000 行；75% 在 kernel 之外</td><td>vLLM 首次支持 PR 的运行时增删行</td><td>10 个模型、13 个 PR；不含测试、文档、构建文件</td><td>Figure 1，§3.2</td></tr>
+        <tr><td>22.3×；15.0×</td><td>同一套整段前缀重算，提示 512 的吞吐 / 提示 8,192 的吞吐</td><td>Qwen3-8B；LFM2-2.6B。RTX 5090，BF16，batch=1，8×GovReport×128 输出，torch.compile</td><td>Table 1。不是 InferGen 加速比</td></tr>
+        <tr><td>1.00×（跨度 0.97×–1.05×）；每模型 2% 以内；MoE 1.02×</td><td>InferGen-vLLM / 原生 vLLM，输出吞吐几何平均</td><td>六个已支持模型 × 三种负载。RTX 5090，90% 显存，vLLM 0.32。30B 为 TP=4</td><td>Figure 6，§8.2。逐格见第 7 节</td></tr>
+        <tr><td>5.2×–337.4×</td><td>InferGen-vLLM / batch=1 的 torch.compile 重算</td><td>Ouro、NanoGPT #41、#85。最小格 #41 HumanEval 5.2×；最大格 #85 GovReport 337.4×</td><td>Figure 7 徽章，§8.2</td></tr>
+        <tr><td>最高 29.6×；3.5×–6.1×；0.82×；0.65×</td><td>InferGen-vLLM / 编译过的串行手写解码器</td><td>29.6× 是 Ouro 的峰值，未点名负载。3.5×–6.1× 是 #85 的全部负载。0.82×、0.65× 是 GovReport 上的 Ouro 与 #41</td><td>§8.2</td></tr>
+        <tr><td>最高 78.0×；最高 789.1×</td><td>动态组 batch 的 InferGen-native / 手写解码器；同一 native / batch=1 重算</td><td>三个未支持模型。论文只给峰值，没有点名格子</td><td>§8.2，摘要里的 789.1× 即此</td></tr>
+        <tr><td>最高 65.5×；44.8×</td><td>batch=1 重算的总延迟 / 增量执行的总延迟</td><td>Qwen3-8B；LFM2-2.6B。8 条 GovReport，128 输出，提示 512→8,192。图上还有 4.7×/16.3× 与 4.4×/13.7×</td><td>Figure 8(a–b)</td></tr>
+        <tr><td>7.52×；9.17×；decode 14.7×–17.5×；batch 1 为 1.34×–1.35×</td><td>vLLM eager、kernel 映射关 / 开，的延迟</td><td>Qwen3-8B 与 LFM2-2.6B。16 条长度 2,048 的提示，无前缀缓存，输出 128</td><td>Figure 8(c–d)</td></tr>
+        <tr><td>0/96 精确命中；92/96 复用；1.70× 时间与 1.95× token；75% 重叠 2.60×</td><td>推导恢复相对精确检查点或无复用的 prefill</td><td>native Qwen3-8B，8 GiB。32 场三轮 ShareGPT；另有 64 个 2,048-token 请求。图上 50% 为 1.67×</td><td>Figure 9(a)</td></tr>
+        <tr><td>拷贝降为 1/40–1/1,225；decode 164.2 s 对 160.6 s（2.3%）</td><td>分页 COW 相对深拷贝</td><td>同一 Figure 9，未开 graph 的 native decode。图上 0.21 GB 与 0.02 GB</td><td>Figure 9(b)</td></tr>
+        <tr><td>并发 2.00×、吞吐 1.62×；并发 1.53×、吞吐 1.01×</td><td>共享 KV 页 / 独立 KV 页</td><td>Gemma3n-E2B，32×2,048 提示，128 输出，BF16。256 MiB：3→6 请求、225→364 tok/s。1 GiB：19→29、756→763 tok/s</td><td>Figure 10(a–b)</td></tr>
+        <tr><td>短卷积 0.34 MiB 对 1.4 GiB；总缓存 6.4×–6.5×</td><td>O(w) 保留 / 全文历史，状态体积</td><td>LFM2-2.6B。图上前缀 512 / 2,048 / 8,192 为 16.3 对 104、64.3 对 416、256.3 对 1,664 MiB</td><td>Figure 10(c)，§8.3</td></tr>
+        <tr><td>0.98×–1.04×</td><td>InferGen-vLLM / 原生 vLLM</td><td>Qwen3-8B 与 LFM2，64 条 GovReport，TP=1，8 GiB。5090 / A100 80 GB / H200 的六格见第 8 节</td><td>Figure 11(a–b)</td></tr>
+        <tr><td>Qwen3-8B 各引擎 1% 以内；LFM2 对 SGLang 1.09×–1.18×；对 vLLM 与 Transformers 0.93×–0.98×</td><td>同一编译计划 / 该引擎自己的原生实现</td><td>仅 RTX 5090，仅 ShareGPT 与 GovReport。1.18× 是 LFM2–SGLang–ShareGPT，1.09× 是 LFM2–SGLang–GovReport，0.93× 是 LFM2–Transformers–GovReport</td><td>Figure 11(c–d)，§8.4</td></tr>
+        <tr><td>3.8–26.2 秒；native MoE 40.8 秒且 Replay</td><td>冷编译墙钟，不含加载</td><td>九个模型，batch=1，长度 16，空缓存，三轮中位数。Ouro 的 vLLM 路径 26.2 秒为最慢的引擎路径</td><td>Table 5，§8.5</td></tr>
+        <tr><td>149/183 推出计划；31 个 Replay；相对误差 10<sup>−4</sup>，中位 1.19×10<sup>−7</sup></td><td>增量计划的 logits / 全序列 forward</td><td>Transformers 5.22.2，186 个家族，纯 ATen，FP32。与吞吐实验的 Transformers 5.20 不是同一套</td><td>§7.4</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>
+    阅读笔记依据 arXiv:2612.18018v1（2026-12-11 提交）。摘要中的 789.1×、1.00×、1.09×–1.18× 与“不到 30 秒”分别对应第 8.2 节的 native 峰值、Figure 6 的几何平均、Figure 11(d) 的 LFM2–SGLang 两格，以及 Table 5 的 InferGen-vLLM 列。
+  </footer>
+</div>
+</body>
+</html>
