@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Downshift 论文分析 | 按负载在线改 KV 精度</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; font-family: "Segoe UI", sans-serif; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.DC · 2026-12-11</span>
+      <span class="badge">arXiv:2612.18060v1</span>
+      <span class="badge">LLM 推理 · 动态 KV 精度</span>
+      <span class="badge ok">做在 vLLM 0.26.11 上</span>
+      <span class="badge warn">默认输出不是 INT8 逐 token 相同</span>
+    </div>
+    <h1>Downshift：突发时把正在跑的请求降到更低的 KV 精度</h1>
+    <p class="subtitle">Workload-Adaptive LLM Serving with Dynamic KV Precision</p>
+    <p class="meta">
+      <strong>作者：</strong>Tianle Zhou、Yang Zhang、Tianyu Wu、Zhuohan Wang、William Nixon、Zhaoyuan Su、Juncheng Yang。机构写的是哈佛大学、加州大学圣迭戈分校、芝加哥大学、Snowflake AI Research。HTML 把共同贡献的星号放在 Snowflake AI Research 这一行上，没有逐人点名。<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2612.18060" target="_blank" rel="noopener">arXiv:2612.18060</a>
+      · <a href="https://arxiv.org/html/2612.18060" target="_blank" rel="noopener">HTML</a>
+      · <a href="https://arxiv.org/pdf/2612.18060" target="_blank" rel="noopener">PDF</a><br />
+      分类还有 cs.LG。本文是阅读笔记，不是译文。图是根据论文结构重画的示意，不是原文插图。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：精度钉死，突发只能抢占</a></li>
+      <li><a href="#s3">嵌套 INT8，按丢弃阶段分块</a></li>
+      <li><a href="#s4">同一张图里读三种精度</a></li>
+      <li><a href="#s5">可选的延迟验证</a></li>
+      <li><a href="#s6">实验怎么做的</a></li>
+      <li><a href="#s7">结果怎么读</a></li>
+      <li><a href="#s8">落地可行性</a></li>
+      <li><a href="#s9">局限</a></li>
+      <li><a href="#s10">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">服务引擎在启动时选定一种 KV 数据类型，解码核和 CUDA Graph 都按它特化。突发把池撑满时，只能抢占正在解码的请求。Downshift 把 KV 精度做成运行时可改的属性：每页先按嵌套 INT8 量化，降精度是丢掉已经存好的低位并把空出来的块还给分配器；混合精度核靠每页描述符读剩余比特，不重新捕获 CUDA Graph。压力过去后，新写的页再升一档。需要和 INT8 基线逐 token 相同的部署，可以打开延迟验证，把低精度解出的 token 先扣住。</p>
+    <div class="kpi">
+      <div><div class="n">10.4% / 22.8% / 93.8%</div><div class="k">RTX PRO 6000 上 15 组的平均 SLO 未达标率：Downshift / FP8 / BF16</div></div>
+      <div><div class="n">1% 对 27%</div><div class="k">Qwen3-8B agent 负载，对同样主机预算的 FP8 卸载</div></div>
+      <div><div class="n">99.6%</div><div class="k">可吸收突发上，延迟验证保持 INT8 输出并达标的请求比例</div></div>
+      <div><div class="n">0.15 ms</div><div class="k">图 4：Qwen3-8B 服务里每次降精度的 p50，原地归还空块</div></div>
+    </div>
+    <div class="callout warn">摘要写「相对静态 FP8 / BF16，SLO 未达标率降低 54% 和 89%」，并点名 RTX PRO 6000、H100、H200。算术对得上正文第 4.2 节、写在「其他 GPU」之前的那组平均：未达标率从 22.8% 和 93.8% 收到 10.4%，(22.8−10.4)/22.8 ≈ 54%，(93.8−10.4)/93.8 ≈ 89%。这是 5 个模型 × 3 种负载、每格等权，不是按请求加权，也没有把 H100 / H200 的格子并进去。H100 只有轨迹负载的未达标率（表 4），没有并进这个 10.4%。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：容量和每 token 时延各卡一头</h2>
+    <p>vLLM 和 SGLang 把许多请求放在同一张 GPU 上，每步对整批做一次解码，并把每个请求的 key / value 留在显存里。推理和 agent 负载的输出长度在准入时不知道，KV 随生成线性涨。池在解码中途满了，引擎就抢占：丢掉或换出这份 KV，请求在缓存恢复之前不再出 token。重算一条 32K token 的 Qwen3-8B 请求，在 RTX PRO 6000 上要停 2.8 秒，大约 60 个解码步（图 9）。按 token 驱逐能让请求继续跑，但后面的 token 看不到被丢掉的上下文。</p>
+    <p>过载本身多半不深。他们用 BurstGPT 最忙的 73 个小时、把输出长度换成 MLPerf DeepSeek-R1 的参考长度之后，165 次过载里 96% 的峰值不超过 FP8 池的 1.6 倍，99% 不超过 2.0 倍（第 2.1 节，附录 D 给出计数：158 次在 1.6 倍内，164 次在 2.0 倍内）。循环模型更陡：Ouro-1.4B 为每一圈层保留一份 KV，每 token 的 KV 是同样 24 层主体的 Qwen1.5-1.8B 的四倍。</p>
+    <h3>固定一种精度，总会碰到其中一条界</h3>
+    <p>高精度缓存先把显存用完。低精度缓存腾出空位之后，批会一直长大，直到一步解码顶到 TPOT 预算；再省比特只降质量，不再多接请求。准入门也绕不开：按当前步时放行，后面请求变长仍会超预算；预先留空，又会挡住当时还能服务的请求。图 1 在 Qwen3-8B、一张 RTX PRO 6000 上把两条界画出来。内存界是池能放下的请求数，计算界是 100 ms TPOT 内一步能服务的请求数。两条估计界大约在每个值 6.4 bit 处相交。附录 C 用同一条轨迹的逐窗中位数，Azure code 是 5.9 bit，BurstGPT 是 6.0 bit，窗与窗之间大约在 5 到 8 bit 之间移动。H200 上 Qwen3-8B、三倍基础速率时，脊点掉到 4.4 bit，主要因为权重 GEMM 的每请求时间从 RTX 上的 0.14–0.17 ms 降到 0.013 ms。</p>
+    <p>引擎今天做不到在线改精度。一种模型一种 KV 数据类型，内存按整块回收。把运行中的 INT8 重量化成 INT4，要先分配目的块才能释放源块，池满的时候第一步分配就会失败。重启引擎或重新捕获 CUDA Graph，他们测到要 27–30 秒，整批都停。</p>
+    <div class="callout">降精度仍会改 token。把已经降过精度的 Qwen3-8B 请求用 INT8 KV 重算，大约 1% 的 token 会变。发出去的 token 收不回来，后面每一步都条件在它上面。要和配置精度的输出一致，必须先扣住低精度 token，核对之后再放行。</div>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 嵌套 INT8：降精度是丢比特，不是重量化</h2>
+    <p>每一页完成之后量化一次，用 KIVI 的不对称分组。key 在一页 32 个 token 上按通道共享 scale 和零点；value 每个 token 对每 32 个通道有自己的 scale 和零点。scale 和零点用 FP16。无符号 8 bit 码是</p>
+    <p><code>c8 = clamp(rint(16 · (x − z) / s + 7.5), 0, 255)</code></p>
+    <p>高 4 位对 key 和 value 都已经是合法的 4 bit 码。value 还可以只用最高 2 位。第一次降精度留下 key 和 value 的高 4 位（INT4）。再往下，K4V2 留下 4 bit 的 key 和 value 的高 2 位。key 与 value 元素数相等时，平均每个元素 3 bit。例子是把 <code>10110110</code> 收成 <code>1011</code>，核不需要重量化。</p>
+    <p>物理上分成三层平面。BASE 放要留下的 key / value 前缀和 scale、零点；VMID 放 value 接下来的 2 bit；REFINE 放 key 和 value 的低 4 位。INT8 用三层，INT4 留 BASE 和 VMID，K4V2 只留 BASE。平面按 256 字节单元装进 KV 块。若保留的数据和丢掉的数据共处一块，这块要等压缩搬移之后才能回收（图 4b）。Downshift 按离线标定的丢弃顺序，把同一丢弃阶段的字节放进同一块。降精度把块倒空，分配器直接收回，不拷贝。图 4 的图注：Qwen3-8B 服务里，每次降精度的 p50 是 0.15 ms。第 4.3 节另有一个长度扫描：降精度在 1K 到 32K 上给请求带来的停顿都小于 1 ms；从一条 32K 请求上原地腾出 1.2 GB 大约用 4 ms，而且不需要额外空闲显存。</p>
+    <div class="fig">
+      <svg viewBox="0 0 920 230" role="img" aria-label="三种精度共用嵌套平面">
+        <rect x="16" y="20" width="280" height="190" rx="6" fill="#fff7ed" stroke="#fdba74"/>
+        <text x="156" y="46" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700" fill="#9a3412">INT8：三层都在</text>
+        <rect x="36" y="64" width="240" height="36" rx="4" fill="#ffedd5" stroke="#c2410c"/>
+        <text x="156" y="87" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13">BASE · 前缀 + scale</text>
+        <rect x="36" y="108" width="240" height="36" rx="4" fill="#fde68a" stroke="#d97706"/>
+        <text x="156" y="131" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13">VMID · value 中间 2 bit</text>
+        <rect x="36" y="152" width="240" height="36" rx="4" fill="#fef3c7" stroke="#d97706"/>
+        <text x="156" y="175" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13">REFINE · 低 4 bit</text>
+        <rect x="320" y="20" width="280" height="190" rx="6" fill="#f0fdfa" stroke="#5eead4"/>
+        <text x="460" y="46" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700" fill="#115e59">INT4：丢掉 REFINE</text>
+        <rect x="340" y="64" width="240" height="36" rx="4" fill="#ccfbf1" stroke="#0f766e"/>
+        <text x="460" y="87" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13">BASE 整块保留</text>
+        <rect x="340" y="108" width="240" height="36" rx="4" fill="#ccfbf1" stroke="#0f766e"/>
+        <text x="460" y="131" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13">VMID 整块保留</text>
+        <rect x="340" y="152" width="240" height="36" rx="4" fill="#f5f5f4" stroke="#a8a29e" stroke-dasharray="4 3"/>
+        <text x="460" y="175" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" fill="#57534e">REFINE 块归还空闲池</text>
+        <rect x="624" y="20" width="280" height="190" rx="6" fill="#f0f4f8" stroke="#93c5fd"/>
+        <text x="764" y="46" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700" fill="#1e3a5f">K4V2：只留 BASE</text>
+        <rect x="644" y="64" width="240" height="36" rx="4" fill="#dbeafe" stroke="#1e3a5f"/>
+        <text x="764" y="87" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13">key 4 bit + value 2 bit</text>
+        <rect x="644" y="108" width="240" height="36" rx="4" fill="#f5f5f4" stroke="#a8a29e" stroke-dasharray="4 3"/>
+        <text x="764" y="131" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" fill="#57534e">VMID 块归还</text>
+        <rect x="644" y="152" width="240" height="36" rx="4" fill="#f5f5f4" stroke="#a8a29e" stroke-dasharray="4 3"/>
+        <text x="764" y="175" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" fill="#57534e">REFINE 块归还</text>
+      </svg>
+    </div>
+    <p class="figcap">示意：同一套 8 bit 码的三层平面。降精度归还的是整块，不是页内压缩后再搬家。</p>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 同一张已捕获的图，读三种精度</h2>
+    <p>一批里的页可以处在不同精度。核通过三张常驻设备的表找到 BASE、VMID、REFINE，表项是 256 字节为单位的偏移，丢掉的平面写成 −1。每页每层 12 字节描述符。精度在一页一层内统一，所以分支按页而不是按线程，warp 不会在精度上分叉。丢掉的平面用量化格的中点填上，没有 REFINE 的页就按 INT4 读。GQA 下一页 KV 只加载一次，给同组的 query 头共用。Prefill 走另一条路：反量化之后跑 FlashAttention-2。</p>
+    <p>表的设备地址固定。降精度改主机侧表项，在图捕获之外做一次非阻塞拷贝：降到 INT4 改 REFINE 表，降到 K4V2 改 VMID 表。下一步已捕获的核从同一地址读到新偏移。请求按自己的长度切分 thread block，所以 batch 从 1 到 128，同一请求的注意力输出按位相同。延迟验证依赖这一点，因为它在另一个 batch 里重算。H200 上，这个核读 INT4 和 K4V2 页比 FlashAttention-3 读 FP8 页少花 14–27% 的时间，INT8 页落在 FA3 FP8 的 10% 以内。</p>
+    <h3>三条钩子，把引擎留在脊点附近</h3>
+    <p>调度器仍是 vLLM 的。内存钩子在一次分配失败时计算缺多少块，再从别的正在解码的请求上降精度。能降的请求要同时满足：正在解码、不是这次分配失败的那条、还没到最深一档、最近 64 步内没有被恢复。先找一条就能补上缺口的；没有就按能腾出的块从多到少降，直到补上。全部合格请求加起来也不够，就一条都不降，交给 vLLM 按原样抢占。</p>
+    <p>延迟钩子在池还没满时就降。平滑后的解码步时间超过 100 ms 预算的 60% 时启动，先降到 INT4，仍然慢再降到 K4V2。解码重新变快之后，新写的页一档一档升回去，升比降等得更久。准入门用自己的滑动平均：超过 95 ms 就关门，等到平均掉到 90 ms、或者没有请求在跑，再放行。等待和被抢占的请求都留在队列里。</p>
+    <p>会跨轮复用上下文时，可以加主机层：前缀缓存驱逐已结束或已抢占请求的页时，按该页当前精度拷进锁页主机缓冲。正在跑的请求的页不换出。命中时按原精度拷回，这次恢复不去降别的请求、也不抢占。延迟验证和主机层不同时开。</p>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 延迟验证：发出去的 token 与 INT8 基线相同</h2>
+    <p>每写完一页，侧流把 VMID 和 REFINE 镜像到锁页主机内存。解码步若读到没有 REFINE 的页，产出的 token 仍喂回模型，但对客户端暂扣。暂扣期间，停止符、EOS 和长度上限都要等验证之后才生效。</p>
+    <p>一段 span 在四件事里最先发生的那件结束：top-1 与 top-2 的 logit 间隔低于 0.5 nat、写到页边界、遇到停止、内存压力下降。一段最多 32 个 token。检查点上，调度器把请求滚回这段的起点，下一步当作 teacher-forced 的多行请求，和普通解码行放在同一批里，用同一张 FULL CUDA Graph 和同一个解码核，不重新 prefill。</p>
+    <p>验证在 KV 池外留 1 GiB HBM。验证前一步，异步把镜像的低位平面拷进这块缓冲，描述符暂时指向它，核就读到 INT8。默认还会把这条请求升回 INT8：从空闲池拿块，不够就通过控制器去降别的请求。拿不到块就用缓冲里的副本，请求保持降精度。接受 span 里与 INT8 argmax 一致的最长前缀；第一处不一致就换成 INT8 的 token，丢掉后缀。采样时，Gumbel 噪声只依赖请求种子、位置和词表下标，验证遍可以复现 INT8 引擎会抽到的那个 token，比较对象不再是 argmax。</p>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 实验怎么做的</h2>
+    <p>每组实验一张 GPU。主平台是 RTX PRO 6000 Blackwell Max-Q（96 GB GDDR7，300 W，PCIe 5.0）。主结果在 H100（80 GB HBM3）和 H200（141 GB HBM3e）上重跑。实现基于 vLLM 0.26.11。脚注写：部分实现由 AI 编程代理写出，作者设计系统、审代码，并用本文实验验证。基线里 MorphServe、KVTuner、Kitty、R-KV 是按各文算法移植到 vLLM 0.26.0。</p>
+    <table>
+      <thead>
+        <tr><th>模型</th><th>注意力</th><th>层数</th><th class="num">BF16 KiB/token</th><th class="num">INT8 KiB/token</th><th class="num">池 GiB</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Qwen3-8B（主模型，FP8 权重）</td><td>GQA-8</td><td>36</td><td class="num">144</td><td class="num">81</td><td class="num">75.2</td></tr>
+        <tr><td>Qwen3-4B</td><td>GQA-8</td><td>36</td><td class="num">144</td><td class="num">81</td><td class="num">13.4</td></tr>
+        <tr><td>R1-Distill-Llama-8B</td><td>GQA-8</td><td>32</td><td class="num">128</td><td class="num">72</td><td class="num">14.5</td></tr>
+        <tr><td>Qwen1.5-1.8B</td><td>MHA-16</td><td>24</td><td class="num">192</td><td class="num">108</td><td class="num">39.5</td></tr>
+        <tr><td>Ouro-1.4B（循环）</td><td>MHA-16</td><td>96</td><td class="num">768</td><td class="num">432</td><td class="num">36.3</td></tr>
+      </tbody>
+    </table>
+    <p>表 1。KiB 是全部层、每个 token。FP8 KV 是 BF16 的一半；Downshift 的 INT8 含量化 scale，所以 Qwen3-8B 的 INT8 是 81 KiB，而 FP8 会是 72 KiB。池的大小是 RTX PRO 6000 上代码和对话负载用的 KV 池。其余模型的池按库存 FP8 的 KV 需求来定，用来造出真实的内存压力。</p>
+    <div class="grid-2">
+      <div class="tile">
+        <h4>两种轨迹</h4>
+        <p>Azure 代码补全和 BurstGPT 只保留到达时刻。请求换成 MLPerf DeepSeek-R1 的提示，贪心解码。Qwen3-8B 最长 8,192 token，其余模型 4,096。Qwen1.5-1.8B 不是推理模型，改用 LongWriter 提示和参考输出长度。同一段轨迹做成三级台阶，每级 1,000 秒，从库存 FP8 开始抢占的速率放到 1.2 倍。每级前 300 秒不计入分数。</p>
+      </div>
+      <div class="tile">
+        <h4>Agent 负载</h4>
+        <p>FreeInference 一周的 agent 会话（2026-08-30 至 2026-09-05）。子代理算在会话里。一轮返回并过完记录的工具时间，才发下一轮，所以前缀缓存能复用。回放记录的提示长度、输出长度和前缀结构。会话启动速率设在库存 FP8 开始抢占处，部分模型还有更深一档。跑 36 分钟，前 4 分钟不计入。</p>
+      </div>
+    </div>
+    <p>SLO 是 TTFT ≤ 2 秒且平均 TPOT ≤ 100 ms。100 ms 是 MLPerf 给 Llama-3.1-8B 的 server 上限。排队、包括被准入门拦住的请求，首 token 超过 2 秒或根本没来，都算未达标。质量主指标是相对 BF16 KV 的下一 token KL，在四条长 Qwen3-8B 推理轨迹的 35,568 个位置上用 teacher forcing 计算，并减去 BF16 自己两次运行的 KL。Downshift 和 MorphServe 按运行中各精度状态所占 KV 份额加权。</p>
+    <p>对照分三组，KV 内存相同。库存 vLLM：BF16、FP8、INT8，以及 TurboQuant 的 4 bit 和 K8V4，压力靠抢占后重算。Agent 负载另有 FP8 加 vLLM 的 CPU offload，主机缓冲 64 GiB。运行时改精度的是 MorphServe，它把整层换成量化权重，空出的内存变成 KV 块。固定压缩是 KVTuner（离线按层选精度）、Kitty（2 bit，显著 key 通道留 4 bit）、R-KV（推理请求最多留 1,024 token）。Downshift-acc-pref 是打开延迟验证的配置。</p>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 结果怎么读</h2>
+    <h3>15 组平均，和逐格表不是同一个数</h3>
+    <p>第 4.2 节：15 个模型×负载组合上，Downshift 的 SLO 未达标都少于 FP8，相对 BF16 的 KL 也都更低。等权平均未达标率是 10.4%、22.8%、93.8%。附录表 3 把 15 格的未达标率和 KL（×10<sup>−3</sup>）列全了。把表 3 的 Downshift 列加总再除以 15，得到 10.38%，和 10.4% 一致；FP8 列是 22.79%。BF16 的 93.8% 只出现在这段正文里，表 3 没有 BF16 列。</p>
+    <p>表 3 里 Qwen3-8B 的三格（覆盖全部三个负载台阶；图 6 的 Azure code 去掉了最高一档，因为那一档没有任何系统让 90% 的请求达标）：</p>
+    <table>
+      <thead>
+        <tr><th>Qwen3-8B，RTX PRO 6000</th><th class="num">Downshift 未达标</th><th class="num">FP8 未达标</th><th class="num">Downshift KL ×10<sup>−3</sup></th><th class="num">FP8 KL ×10<sup>−3</sup></th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Azure code</td><td class="num">27.1%</td><td class="num">55.2%</td><td class="num">1.58</td><td class="num">3.24</td></tr>
+        <tr><td>BurstGPT</td><td class="num">33.8%</td><td class="num">66.2%</td><td class="num">1.52</td><td class="num">3.24</td></tr>
+        <tr><td>Agentic（带主机层）</td><td class="num">1.0%</td><td class="num">28.6%</td><td class="num">0.92</td><td class="num">4.20</td></tr>
+      </tbody>
+    </table>
+    <p>摘要里的「27% 降到 1%」对的是 FP8 卸载，不是表 3 的 28.6%。表 2(c) 在同一张卡、Qwen3-8B 的 agent 负载上：FP8+offload 达标 73.0%（未达标 27%），Downshift 达标 99.0%。去掉主机层，Downshift 仍是 86.8%，对 Ouro-1.4B 是 87.1% 对 69.4%；加上主机层变成 99.0% 和 94.8%，正文说达标率上升 8 到 12 个点。主机层按页的当前精度换出，多数时候已经降过，所以搬到主机的字节比卸载少。</p>
+    <p>另外两句不要和 15 格平均混用。Azure code 上、两个较低负载台阶：Downshift 未达标 7.5%，FP8 29%，MorphServe 33%。五级更细的台阶（1.15–1.38 req/s，图 7，积压跨台阶带过去）：两段轨迹、五档速率平均，Downshift 达标的请求数是 FP8 的 2.0 倍，相对 BF16 和 INT8 最高到 11 倍，并且一次也不抢占。领先最大的一点是 1.27 req/s：FP8 没有请求达标，Downshift 在 Azure code 上仍有 91% 达标。表 2(a) 把这五级合在一起，达标率是 Azure code 57.7% 对 FP8 的 30.5%，BurstGPT 43.8% 对 18.3%。</p>
+    <h3>不是每一格都领先固定低精度</h3>
+    <p>TurboQuant 4 bit 在 Qwen1.5-1.8B 和 Ouro-1.4B 的 Azure code 上未达标更少：表 3 是 1.9% 对 3.7%，以及 10.0% 对 10.4%。同一格式在 agent 负载上未达标 28.7% 和 65.4%，正文概括成 29% 到 65%。Qwen1.5-1.8B 的 Azure code 上，Downshift 未达标 3.7%，FP8 是 4.2%，正文说池够大、FP8 很少抢占时两者相当。帕累托说法的范围是测了未达标和 KL 的 20 组：表 3 的 15 组，加上表 5 的 5 组 Hopper agent。其中没有任何对照同时拥有更少的未达标和更低的 KL。H100 上四个较小模型的 KL 借的是 RTX 的数，图 14 的图注写明这些面板不算进第 4.2 节的帕累托陈述。H100 的轨迹负载没有 Downshift-acc-pref。</p>
+    <p>H100 上，五个模型 × 两段轨迹，Downshift 的未达标都少于 FP8。Qwen3-8B 是 Azure code 2.2% 对 39.9%，BurstGPT 0.4% 对 21.6%；正文四舍五入写成 2% 对 40%、0% 对 22%。H200、Qwen3-8B、agent、不开主机层（图 8、表 5）：未达标 0.9%，对 FP8 58.5%、对 FP8+offload 51.4%。正文写成达标 99%，对卸载 49%、对 FP8 42%。同一张表里，H200 上 Qwen1.5-1.8B 是 0.2% 对卸载的 11.6%，和正文一致。H200 的主机层只开在 Qwen3-4B、Qwen1.5-1.8B 和 Ouro-1.4B 上，而且是同负载的另一次运行。H100 没有跑 FP8+offload。</p>
+    <h3>降精度为什么比抢占便宜</h3>
+    <p>图 9 在 RTX PRO 6000、Qwen3-8B、旁边还有 128 条请求继续解码时，收回一条请求的 KV。抢占在 1 ms 内释放块，但请求要等重算：1K 停 98 ms，32K 停 2.8 秒。卸载到主机的停顿在各长度上都大约 145 ms，约三个解码步。拷贝式重量化要 1.3–7.6 ms，不让请求停住，但必须先分配 INT4 块：腾出 1.2 GB 要先有 1.5 GB 空闲。降精度原地腾出同样的 1.2 GB，约 4 ms，不需要这块空闲。H200 上把 Qwen3-8B 的 Azure code 放到三倍基础速率，卸载让抢占次数变成重算路径的 28 倍，每条被影响到的请求平均被抢占 113 次。</p>
+    <h3>质量和延迟验证</h3>
+    <p>无负载、每条请求固定一种格式时，Downshift 的每一档一直到 K4V2，在四个推理模型、404 道 MLPerf DS-R1 题上，都和 BF16 分不开：配对 95% 区间都含 0，区间大约宽 3 到 4 个点，更小的损失分辨不出来（表 6）。有负载时，六对 Qwen3-8B 服务运行里，Downshift 相对 FP8 的精确匹配差在 −1.4 到 +0.3 个点，其中五对的 95% 区间含 0。唯一不含 0 的是五级台阶的 Azure code：−1.4 个点（McNemar p = 0.006，4,691 对）。这一对里，Downshift 仍落在「带同样准入门的 FP8」和「自己的 INT8 基线」的噪声里。两次 FP8 运行已经在 11% 到 17% 的答案上不一致，输出文本完全相同的请求最多 18%。被降过精度的请求相对 FP8 改答案的比例是 17.0–18.7%，相对 INT8 基线是 19.2–19.5%；只把 FP8 换成不降精度的 INT8，也会改 18.8%。</p>
+    <p>图 10 把 Azure code 做成三段循环：6 分钟突发 1.39 req/s，18 分钟轻载 0.57 req/s。Downshift-acc-pref 让 99.6% 的请求达标，输出与 INT8 相同。BF16 和库存 INT8 在第一段突发之后垮掉，因为池满了只能抢占。另有直接的精确性测试：打开 vLLM 的 batch-invariant 核、在随机步注入降精度，300 条请求上 Downshift-acc-pref 与不中断的 INT8 引擎按位相同，覆盖贪心以及温度 0.6 和 1.0。压力一直不退时，没有轻载阶段可用来验证，论文建议关掉延迟验证。</p>
+    <h3>消融：增益来自在线降精度</h3>
+    <p>表 2(a) 把准入门加到 FP8 上，Azure code 达标率只从 30.5% 到 32.9%，抢占从 10,087 次降到 3,508 次，没有消失。关掉降精度、只留 INT8 基线，达标率是 17.9% 和 12.2%，比 FP8 更差，因为同样 batch 下解码步比 FP8 长 15% 到 21%，门把新请求留在队列里，TTFT 超标。固定 INT4 / K4V2 达标 31.9% / 48.6%（Azure）和 22.5% / 30.3%（BurstGPT），一次不抢占，但这两行没有前缀缓存命中：实验里前缀缓存只共享仍带全部 INT8 比特的页。Downshift 复用 72–81% 的提示 token，因为它把共享前缀页留在 INT8。论文写明这两行不能单独当成「在线改精度」的收益。</p>
+    <p>表 2(b) 把池帽在 70%，只用内存钩子：中间负载台阶抢占 483 次，达标 65.2%。加上延迟钩子，抢占降到 199 次，达标升到 89.2%，全程降精度次数从 9,405 降到 1,066。图 11：按离线损伤剖面决定层的降序，在降 9、18、27 层时，叠在 INT4 之上的额外 KL 比随机顺序少 37–79%。图 12 把 TTFT 和 TPOT 界一起缩放。放到两倍界，别的方法达标的请求仍不超过 Downshift 在原界上的数量。Agent 负载上，界收到一半，Downshift 仍有 91% 的请求留在界内。两条轨迹在界收紧 10–20% 时达标掉下去，因为准入门按 100 ms 定在 95 ms，不随 SLO 移动。</p>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 落地可行性</h2>
+    <p>原型做在 vLLM 0.26.11 里面，不是引擎外面的一个精度开关。要接住的是四块：嵌套三平面的页布局和按丢弃阶段分块的分配器；一张靠描述符读 INT8 / INT4 / K4V2 的解码核，降精度只改表、不重捕 CUDA Graph；调度器上的内存、延迟和准入三条钩子；可选的主机镜像和 1 GiB 验证缓冲。论文没有给出仓库，也没有说这些改动已经合进上游 vLLM。SGLang 在正文里只作为「同样会把许多请求放在一张卡上」的例子出现，没有 SGLang 实现，也没有多卡实验。</p>
+    <div class="grid-2">
+      <div class="tile">
+        <h4>什么时候值得开</h4>
+        <p>KV 会在解码中途突发超出池，而且过载多半不超过大约两倍。推理长度和 agent 多轮是文中的两类。最深一档大约能在同样内存里放下 FP8 两倍的 token；需求长期停在这之上，所有请求都会掉到最深一档，然后回到 vLLM 的抢占。</p>
+      </div>
+      <div class="tile">
+        <h4>默认配置改输出</h4>
+        <p>大约 1% 的降精度 token 和 INT8 基线不同。最终答案的精确匹配大多落在 FP8 的运行噪声里，但逐 token 并不相同。要可复现的 INT8 输出，打开延迟验证，并接受它占用突发之后的空闲算力。它和主机层互斥。</p>
+      </div>
+    </div>
+    <ul>
+      <li><strong>核必须按位稳定。</strong> 延迟验证在另一个 batch 里重算。论文把切分做成只依赖请求自己的长度，batch 1 到 128 输出按位相同。接到别的注意力后端，要先核对这一点。</li>
+      <li><strong>INT8 基线比 FP8 贵。</strong> 同样 batch 下步时延长 15–21%。收益来自突发时降精度，不是来自把静态缓存从 FP8 换成 INT8。表 2 里「只开 INT8」比 FP8 达标更少。</li>
+      <li><strong>前缀缓存只共享完整 INT8 页。</strong> 共享页被降掉低位之后，后来的请求就失去这段命中。固定 INT4 / K4V2 在消融里甚至完全没有命中。</li>
+      <li><strong>单卡、最大 8B。</strong> 没有张量并行，没有 PD 分离。H200 的 141 GB 是实验卡的 HBM 容量，不是模型大小。图 1 的并发峰值是「一分钟窗口里至少 90% 的到达同时满足两个时延目标」下的运行请求数，图里的绝对并发正文没有逐点列出；附录只给出计算界大约 470 个请求，以及池满时一条请求平均约 2,900 个 KV token。</li>
+    </ul>
+    <div class="callout navy">和同目录笔记的分工。<code>Hopper4bitKV_论文分析.html</code> 和 <code>BitDecoding_论文分析.html</code> 做的是固定低比特 KV 的解码核，让 4 bit 或更低的格式在 Hopper / Tensor Core 上比未融合的反量化更快。Downshift 的核要在同一张已捕获的图里同时读 8 / 4 / 3 bit 的页，并且降精度必须在一步之内把整块还给分配器。它不替换这两篇的静态核。<code>StateTier_论文分析.html</code> 管的是混合模型的循环状态：运行态保持 fp32，休眠副本才是 int8。Downshift 动的是注意力 KV 的整数精度，而且正在解码的请求也会被降精度。</div>
+    <div class="callout teal">论文自己把 ElasticKV 划开：ElasticKV 在块不够时，用一次拷贝把 FP16 KV 截成 8 bit，作者自己的测量没有打过静态 FP8。Downshift 从 INT8 出发，在内存或延迟压力下于 INT8、INT4、K4V2 之间移动，并且原地释放比特平面。表 2 里只在分配失败时降精度，达标是 65% 而不是 89%；图 9 里拷贝式回收要先有 1.5 GB 才能腾出 1.2 GB。</div>
+  </section>
+
+  <section class="card" id="s9">
+    <h2>9. 局限</h2>
+    <ul>
+      <li><strong>54% 和 89% 是 15 格等权平均的相对降幅。</strong> 平台句子写了三张卡，数字对得上的是 RTX PRO 6000。Qwen3-8B 的轨迹格是 27% 和 34% 量级，被 agent 的 1% 和几个小模型拉低了平均。五级台阶的「2.0 倍达标请求」是另一组负载，不要和 54% 相减。</li>
+      <li><strong>「一次也不抢占」只覆盖图 7 的五级台阶。</strong> 表 2(c) 的 agent 负载上，带主机层的 Downshift 仍有 13 次（Qwen3-8B）和 5 次（Ouro）抢占。</li>
+      <li><strong>持续过载会退回抢占。</strong> 最深一档大约是 FP8 两倍 token。BurstGPT 忙时里 99% 的过载不超过两倍，但长期过载的部署仍要加卡或收紧准入。过载深度是按秒需求、用替换过的输出长度算的，不是线上服务日志。</li>
+      <li><strong>默认模式不保逐 token。</strong> 约 1% 的降精度 token 会变。最终答案大多和 FP8 分不开，两次 FP8 自己也会改 11–17% 的答案。延迟验证的 99.6% 来自「突发 6 分钟、轻载 18 分钟」的人造循环，不是三条生产轨迹的原样回放。</li>
+      <li><strong>KL 的加权方式。</strong> 运行中精度会变的系统，按各状态所占 KV 份额加权。35,568 个位置来自四条 Qwen3-8B 轨迹。图 6 的逐点坐标正文没有列表，逐格数字在表 3 和表 5。</li>
+      <li><strong>单卡、8B 以下，vLLM 一个版本。</strong> 移植的基线在 0.26.0，主系统在 0.26.11。代码仓库论文未给出。Olmo-3-7B-Think 只出现在第 2.2 节的驱逐对照里：KV-Compress 式驱逐的准确率平均比 Downshift 低 29 个点，它不在五模型主表里。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s10">
+    <h2>10. 数字速查</h2>
+    <table>
+      <thead><tr><th>项目</th><th>数字</th><th>口径</th></tr></thead>
+      <tbody>
+        <tr><td>摘要降幅</td><td>相对 FP8 少 54% 未达标，相对 BF16 少 89%</td><td>对得上 10.4 / 22.8 / 93.8，RTX 上 15 格等权。不是三卡合并，也不是按请求加权</td></tr>
+        <tr><td>Agent，Qwen3-8B</td><td>未达标 1% 对 FP8 卸载的 27%</td><td>表 2：达标 99.0% 对 73.0%，同一 64 GiB 主机预算。表 3 的 FP8（无卸载列）是 28.6%</td></tr>
+        <tr><td>五级台阶</td><td>达标请求数为 FP8 的 2.0 倍；1.27 req/s 时 91% 对 0%</td><td>Qwen3-8B，RTX，图 7。表 2(a) 合并后是 57.7% / 43.8% 对 FP8 的 30.5% / 18.3%。全程 0 次抢占</td></tr>
+        <tr><td>H100 / H200</td><td>H100：Qwen3-8B 2.2% 对 39.9%，0.4% 对 21.6%。H200 agent：0.9% 对 FP8 58.5%、对卸载 51.4%</td><td>表 4、表 5。H200 的 Qwen3-8B 不开主机层。正文把后者说成达标 99% / 49% / 42%</td></tr>
+        <tr><td>脊点</td><td>图 1 约 6.4 bit；逐窗中位 5.9 / 6.0；H200 三倍速率 4.4 bit</td><td>Qwen3-8B。小模型在 RTX 上步时 p90 低于 60 ms，脊点落在 2.8–3.3 bit，计算界没碰到</td></tr>
+        <tr><td>过载深度</td><td>165 次里 96% ≤1.6×，99% ≤2.0×</td><td>BurstGPT 最忙 73 小时，输出长度换成 MLPerf 参考长度，每小时 FP8 池按均值需求的 60% 反推</td></tr>
+        <tr><td>回收代价</td><td>降精度 p50 0.15 ms；32K 重算停 2.8 s；卸载约 145 ms；拷贝要先有 1.5 GB 才腾出 1.2 GB</td><td>图 4 与图 9，Qwen3-8B，RTX PRO 6000。图 9 旁边还有 128 条请求在解码</td></tr>
+        <tr><td>核</td><td>INT4 / K4V2 比 FA3 FP8 少 14–27% 时间；INT8 在 10% 内</td><td>H200。每页每层描述符 12 字节。重捕图或重启要 27–30 s</td></tr>
+        <tr><td>延迟验证</td><td>99.6% 达标且输出等于 INT8；300 条按位相同</td><td>图 10 的 6+18 分钟循环。按位测试用 batch-invariant 核，温度 0 / 0.6 / 1.0。与主机层互斥。验证缓冲 1 GiB</td></tr>
+        <tr><td>准确率</td><td>无负载各档与 BF16 分不开；有负载相对 FP8 为 −1.4 到 +0.3 点</td><td>表 6：404 题，区间约 ±3–4 点。表 7：唯一显著的是五级 Azure，−1.4 点</td></tr>
+        <tr><td>代码</td><td>论文未给出仓库</td><td>vLLM 0.26.11，单卡，最大模型 8B。SGLang 未实现</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>
+    阅读笔记依据 arXiv:2612.18060v1（2026-12-11 提交，cs.DC，同时列在 cs.LG）的 HTML 全文。未达标率与 KL 来自第 4.2 节和附录表 3–5；消融来自表 2；回收时延来自图 4 与图 9；脊点和过载深度来自附录 C、D。图 1、图 6 的逐点坐标正文没有列表。代码仓库保持为「论文未给出」。
+  </footer>
+</div>
+</body>
+</html>
