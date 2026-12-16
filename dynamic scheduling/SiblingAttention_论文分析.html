@@ -1,0 +1,502 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SiblingAttention 论文分析 | 同 SM 内用 Tensor Core 跑 prefill、CUDA Core 跑 decode</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.AR · 2026-12-03</span>
+      <span class="badge">arXiv:2612.05716v1</span>
+      <span class="badge">GPU 动态调度 · SM 内 prefill / decode</span>
+      <span class="badge ok">中科院计算所 × 中科大</span>
+      <span class="badge warn">核级最高 2.07×，端到端对串行约 6%</span>
+    </div>
+    <h1>SiblingAttention：同一 SM 内让 prefill 走 Tensor Core、decode 走 CUDA Core</h1>
+    <p class="subtitle">SiblingAttention: Efficient Prefill-Decode Attention Parallelism via Tensor-Vector Specialization</p>
+    <p class="meta">
+      <strong>作者：</strong>Jianxing Xu、Yuanbo Wen（通讯）、Yihan Wang、Jun Bi、Jianuo Xin、Xiyue Yu、Zidong Du、Qi Guo（通讯）。Xu 以中国科学技术大学博士生身份完成，同时在中国科学院计算技术研究所；单位为中科大、处理器芯片全国重点实验室（计算所）、中国科学院大学。<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2612.05716" target="_blank" rel="noopener">arXiv:2612.05716</a>
+      · <a href="https://arxiv.org/pdf/2612.05716" target="_blank" rel="noopener">PDF</a>
+      · <a href="https://arxiv.org/html/2612.05716" target="_blank" rel="noopener">HTML</a>
+      · 提交 2026-12-03，v1；arXiv 页面同时标 cs.AR 与 cs.LG。许可为 arXiv 非独占分发许可。未见会议版本，正文也没有给出代码仓库。<br />
+      本文是阅读笔记，不是译文。图是根据论文结构重画的示意，不是原文插图。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：attention 仍在抢 Tensor Core</a></li>
+      <li><a href="#s3">背景：hybrid batch 盖不住 attention</a></li>
+      <li><a href="#s4">现有方案的缺口</a></li>
+      <li><a href="#s5">机制：warpgroup 分工与 tile 调度</a></li>
+      <li><a href="#s6">实验设置</a></li>
+      <li><a href="#s7">结果解读</a></li>
+      <li><a href="#s8">开销与局限</a></li>
+      <li><a href="#s9">落地可行性</a></li>
+      <li><a href="#s10">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">SiblingAttention 在每个 SM 上常驻一个 CTA，把 warpgroup 分成两拨：prefill 的 QK<sup>⊤</sup> 和 PV 走 Tensor Core，decode 整段走 CUDA Core。POD-Attention 已经能把两种 attention 放进同一个 SM，两边却都要 Tensor Core，并发测下来接近串行。这篇把「谁占哪类计算单元」写成调度，再用 softmax 让路、不对称的寄存器和共享内存、以及 prefill 做完后去领 decode tile，把同 SM 的空转补上。</p>
+    <div class="kpi">
+      <div><div class="n">2.07×</div><div class="k">H20 上相对 POD 的几何平均上沿（§8.1）。摘要写 up to 2.07× mean</div></div>
+      <div><div class="n">95.3% / 96.3%</div><div class="k">平均并行效率，Llama-3-8B / GPT-OSS-20B。POD 为 78.9% / 85.6%（§8.2，图 8）</div></div>
+      <div><div class="n">+15.4%</div><div class="k">端到端吞吐相对 POD 的上沿；P95 TTFT 最多降 27.7%（§8.5，表 3）</div></div>
+      <div><div class="n">+5.7%</div><div class="k">端到端吞吐相对 FlashAttention-3 的最大一格（表 3，Llama-3-8B / Mooncake）</div></div>
+    </div>
+    <div class="callout warn">2.07× 是 H20 上若干配置组几何平均的上沿（区间 1.82×–2.07×），对照是 POD-Attention，不是单点峰值，也不是相对 FlashAttention-3。端到端只替换 hybrid batch 的 attention。相对 FlashAttention-3，吞吐几何平均 +3.7%；相对 FlashInfer 为 +3.2%（§8.5）。15.4% 的分母是 POD，而 POD 在表 3 的四条轨迹上吞吐都低于 FlashAttention-3。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：同 SM 并发之后，Tensor Core 仍是单车道</h2>
+    <p>一次服务迭代里，prefill 吃进一段 prompt，decode 每个请求只带一个 query。线性层可以把两边的 token 拼成一个 batch。Attention 必须守住每条请求自己的序列边界，所以 hybrid batch 并不会自动变成一次 attention（§1、§2.1）。现有 kernel 又通常按阶段分开写，hybrid batch 里两种 attention 仍是一前一后。</p>
+    <p>POD-Attention 把 CTA 分成 prefill 和 decode 两种，再用 SM-aware 调度让它们落在同一个 SM 上。论文在 H20 上按式 (1) 测它的并行加速 <code>S<sub>pd</sub> = (t<sub>p</sub> + t<sub>d</sub>) / t<sub>pd</sub></code>。1× 是串行，两边耗时相等且完全重叠时才接近 2×。图 1 的几何平均只有 1.09×；70% 的配置低于 1.1×；有的格子低于 1×，也就是比分开跑更慢（§2.2）。</p>
+    <p>原因在计算单元，不在「有没有把两个 CTA 放在一起」。单独跑时，prefill 和 decode 的 Tensor Core 利用率到 81.3% 和 68.8%（图 2，Llama-3-8B，一个 <code>C = 1024</code> 的 prefill chunk，decode batch 64，上下文从 1K 扫到 16K）。加在一起超过一块 Tensor Core 的容量，同 SM 时只能排队。decode 的有效吞吐最多 13.9 TFLOPS，prefill 最多 70.9 TFLOPS。decode 的 query 太短，填不满 Tensor Core 的矩阵形状，利用率高，算出来的数少。</p>
+    <div class="fig">
+      <svg viewBox="0 0 760 210" role="img" aria-label="POD 同 SM 争用 Tensor Core，Sibling 按单元分工">
+        <text x="16" y="22" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">POD-Attention</text>
+        <rect x="16" y="36" width="150" height="52" rx="6" fill="#ffedd5" stroke="#c2410c"/>
+        <text x="91" y="58" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">prefill CTA</text>
+        <text x="91" y="76" text-anchor="middle" font-size="12" fill="#57534e">GEMM → Tensor</text>
+        <rect x="184" y="36" width="150" height="52" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="259" y="58" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">decode CTA</text>
+        <text x="259" y="76" text-anchor="middle" font-size="12" fill="#57534e">GEMM → Tensor</text>
+        <rect x="70" y="112" width="210" height="40" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="175" y="137" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13">同一块 Tensor Core，排队</text>
+        <text x="175" y="176" text-anchor="middle" font-size="12" fill="#57534e">CUDA Core 大量空着</text>
+        <text x="400" y="22" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">SiblingAttention</text>
+        <rect x="390" y="36" width="340" height="36" rx="6" fill="#f5f0e6" stroke="#a8a29e"/>
+        <text x="560" y="59" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13">一个 persistent CTA / SM</text>
+        <rect x="390" y="86" width="160" height="52" rx="6" fill="#ffedd5" stroke="#c2410c"/>
+        <text x="470" y="108" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">prefill warpgroup</text>
+        <text x="470" y="126" text-anchor="middle" font-size="12" fill="#57534e">WGMMA · Tensor Core</text>
+        <rect x="570" y="86" width="160" height="52" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="650" y="108" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">decode warpgroup</text>
+        <text x="650" y="126" text-anchor="middle" font-size="12" fill="#57534e">HFMA2 · CUDA Core</text>
+        <text x="560" y="168" text-anchor="middle" font-size="12" fill="#57534e">softmax 仍共享 CUDA Core，靠让路错开</text>
+        <text x="560" y="190" text-anchor="middle" font-size="12" fill="#57534e">prefill 做完可改领 decode tile</text>
+      </svg>
+      <p class="figcap">按图 3 重画。左边是两个 CTA 共占一个 SM，GEMM 都进 Tensor Core。右边把分工收进同一个常驻 CTA 的 warpgroup。</p>
+    </div>
+    <p>存储把 occupancy 再卡住。POD 的 CTA 特化发生在同一个 kernel 里：共享内存按 CTA 在启动时定死，寄存器也是静态分配，都得按更肥的 prefill 来。表 1（H20，Llama-3-8B，每个 CTA 128 线程，也就是一个 warpgroup）里，prefill 要 96 KiB 共享内存、约 248 个寄存器，分配是 96 KiB / 256；decode 只要 65 KiB、约 160 个寄存器，分配仍是 96 KiB / 256。多出来的额度使一个 SM 只能同时住下一个 prefill CTA 和一个 decode CTA。</p>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 背景：hybrid batch 解决的是迭代，不是 SM 里的 attention</h2>
+    <p>Hybrid batching 把 prefill 和 decode 放进同一次迭代。Chunked prefill 再把长 prefill 切成块，避免一次 prefill 把正在进行的 decode 堵死（§2.1，引用 Orca 与 Sarathi）。文中的典型形状是：一个 <code>C</code> token 的 prefill chunk，加上若干 decode 请求，每个 decode 请求贡献一个 query。</p>
+    <p>线性层、归一化按 token 批处理就够了。Attention 要因果、要按请求分开。于是服务系统在 hybrid batch 里仍把两种 attention kernel 串起来（§2.1）。作者沿 POD-Attention 的方法，在 vLLM、H20、Llama-3-8B 上做了一次时间分解：prefill chunk <code>C = 1024</code>，64 个 decode 请求，看处理最后一块 prefill 的那次迭代。上下文 16K 时，prefill attention 和 decode attention 合起来占这次迭代的 47%。这是「attention 值得单独做」的依据。它是这一个配置、这一次迭代的比例，不是整条服务轨迹的时间占比。</p>
+    <p>式 (1) 还有一个直接后果：两阶段单独跑的时间差得远时，就算完美重叠，<code>S<sub>pd</sub></code> 也到不了 2。所以后文另外定义并行效率 <code>max(t<sub>p</sub>, t<sub>d</sub>) / t<sub>pd</sub></code>（式 2）。100% 表示联合执行的时间和较慢的那一相一样长，较短的那一相被完全盖住。</p>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 现有方案的缺口</h2>
+    <div class="grid-3">
+      <div class="tile"><h4>阶段拆到不同卡</h4><p>Splitwise、DistServe 把 prefill 和 decode 放到不同设备（§9）。资源边界在机间。这篇的实验没有和这条线比，调度对象也不是 KV 迁移。</p></div>
+      <div class="tile"><h4>同卡、按 SM 切开</h4><p>DuetServe 在卡内动态划分 SM，把两阶段隔开；ConfluxServe 用不同的 SM 分区去重叠不同序列并行度的 attention（§9）。边界是 SM，一个 SM 仍只跑一种阶段。</p></div>
+      <div class="tile"><h4>同 SM、两相都上 Tensor Core</h4><p>POD-Attention 已经做到 CTA 共驻。缺口是 GEMM 映射和对称的片上分配：并发有了，并行加速几何平均 1.09×（图 1）。</p></div>
+    </div>
+    <p>相关工作还点了两条更近的 kernel 事实，方便把「新」字放对位置。FlashInfer 会按 query tile 的行数改映射：单行走向量单元，更大的 tile 走 Tensor Core，它也支持在部分 GPU 上用 FP16 累加 QK<sup>⊤</sup>（§9）。那是「一个 kernel 选一种单元」。SiblingAttention 要的是两种映射同时住在一个 SM 里。FlashAttention-3 在同一次 prefill 里重叠 GEMM 和 softmax，仍是一条请求内部的流水，不涉及另一批 decode。</p>
+    <div class="callout navy">和 <a href="Bullet_论文分析.html">Bullet</a> 的差别要单独说。Bullet 把 prefill 和 decode 留在同一块 GPU、同一块显存，用 stream 级 SM 掩码把 SM 切成两份，边界按 SLO 在层组之间移动。一个 SM 在稳定时段只属于一个阶段。SiblingAttention 的论文没有引用 Bullet。它自己的对照是 DuetServe / ConfluxServe 这一类「按 SM 隔开」，然后把优化收进 SM 内部：常驻 CTA 里的 warpgroup 同时占用 Tensor Core 和 CUDA Core。两篇都叫同卡 prefill/decode 调度，配额的对象不同。Bullet 决定哪些 SM 给谁；这篇默认 hybrid batch 已经组好，只决定这个 SM 里的 attention 怎么把两种单元同时用上。</div>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 机制：持久 CTA 里的分工、让路和尾部领 tile</h2>
+    <p>设计选择写在 §3：prefill/decode 的特化从 CTA 降到 warpgroup。每个 SM 一个 persistent CTA。CTA 把该 SM 的寄存器和共享内存收成一个池，再分给各个 warpgroup。每个计算 warpgroup 配一个 TMA warp，从共享内存送入 tile。角色在开始时是 prefill 或 decode；prefill 做完之后可以改领 decode tile。下面四件事里，前两件是静态分工，后两件才是运行中的调度。</p>
+
+    <h3>5.1 计算映射：谁可以发 Tensor Core 指令</h3>
+    <p>Prefill 沿 FlashAttention-3。一个 warpgroup 拿一块 Q，沿 K、V tile 循环。QK<sup>⊤</sup> 和 PV 用 Hopper 的 WGMMA，打在 Tensor Core 上。中间的 online softmax（行归约、指数、输出缩放）仍在向量单元。多个 prefill warpgroup 处理不同的 Q tile，K/V 由指定的一个 TMA warp 装进共享内存后共用，少搬一次（§4.1）。</p>
+    <p>Decode 通常每个请求只有一个 query。把它垫成 Tensor Core 的矩阵形状，就是图 2 里「利用率不低、有效 TFLOPS 很低」的来源。SiblingAttention 因此让 decode warpgroup 整段留在 CUDA Core 上：K/V 的位置分给各个 warp，warp 内的 lane 沿 head 维做向量乘加（文中的例子是 HFMA2），再做跨 lane 归约；分数经过 online softmax，用来加权 V；warp 之间的部分和必要时经共享内存合并（§4.1）。Tensor Core 因此留给 prefill 的 GEMM。</p>
+    <p>这是一份静态的发射许可，不是每条指令再选单元。Warpgroup 的角色决定它会不会发 WGMMA。FlashInfer 那种「按行数二选一」在这里变成「两拨人同时选不同的一边」。</p>
+
+    <h3>5.2 Decode softmax 让路：共享的是 CUDA Core</h3>
+    <p>Tensor Core 不再被两边争，CUDA Core 仍会被两边碰到。Prefill 的 softmax 卡在两次 GEMM 中间。Decode 若在这时占着向量单元，prefill 的 softmax 变慢，后面的 PV 就发不出去，Tensor Core 空等（图 4a）。</p>
+    <p>让路只做在这个边界上（§4.2）。Prefill warpgroup 用共享内存里的旗标表示自己正在做 softmax。Decode warpgroup 进入自己的 softmax 之前看一眼：prefill 的 softmax 还在，就用 <code>nanosleep</code> 先让开，回头再做。Prefill 一侧只是普通的共享内存写，decode 一侧只在 softmax 边界上做条件检查。图 4b 的意图是让 prefill 更早进入 PV，PV 再和恢复后的 decode 向量计算重叠。</p>
+    <div class="fig">
+      <svg viewBox="0 0 760 168" role="img" aria-label="decode softmax 让路前后的时间线">
+        <text x="16" y="22" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">不让路</text>
+        <text x="78" y="48" font-size="12" fill="#57534e">Tensor</text>
+        <rect x="130" y="32" width="90" height="24" fill="#ffedd5" stroke="#c2410c"/>
+        <text x="175" y="49" text-anchor="middle" font-size="11">QKᵀ</text>
+        <rect x="230" y="32" width="110" height="24" fill="#f5f5f4" stroke="#a8a29e"/>
+        <text x="285" y="49" text-anchor="middle" font-size="11">空等</text>
+        <rect x="350" y="32" width="90" height="24" fill="#ffedd5" stroke="#c2410c"/>
+        <text x="395" y="49" text-anchor="middle" font-size="11">PV</text>
+        <text x="78" y="86" font-size="12" fill="#57534e">CUDA</text>
+        <rect x="130" y="70" width="80" height="24" fill="#ccfbf1" stroke="#0f766e"/>
+        <text x="170" y="87" text-anchor="middle" font-size="11">decode</text>
+        <rect x="220" y="70" width="120" height="24" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="280" y="87" text-anchor="middle" font-size="11">decode softmax</text>
+        <rect x="350" y="70" width="100" height="24" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="400" y="87" text-anchor="middle" font-size="11">prefill softmax</text>
+        <text x="16" y="124" font-size="12" fill="#57534e">让路后</text>
+        <rect x="130" y="108" width="90" height="24" fill="#ffedd5" stroke="#c2410c"/>
+        <text x="175" y="125" text-anchor="middle" font-size="11">QKᵀ</text>
+        <rect x="230" y="108" width="70" height="24" fill="#f5f5f4" stroke="#a8a29e"/>
+        <text x="265" y="125" text-anchor="middle" font-size="11">短空档</text>
+        <rect x="310" y="108" width="90" height="24" fill="#ffedd5" stroke="#c2410c"/>
+        <text x="355" y="125" text-anchor="middle" font-size="11">PV</text>
+        <rect x="130" y="140" width="70" height="22" fill="#ccfbf1" stroke="#0f766e"/>
+        <text x="165" y="155" text-anchor="middle" font-size="11">decode</text>
+        <rect x="210" y="140" width="90" height="22" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="255" y="155" text-anchor="middle" font-size="11">prefill softmax</text>
+        <rect x="310" y="140" width="120" height="22" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="370" y="155" text-anchor="middle" font-size="11">decode softmax 恢复</text>
+        <text x="520" y="100" font-size="12" fill="#57534e">旗标在共享内存。</text>
+        <text x="520" y="120" font-size="12" fill="#57534e">让路点只有 decode</text>
+        <text x="520" y="140" font-size="12" fill="#57534e">softmax 的入口。</text>
+      </svg>
+      <p class="figcap">按图 4 重画，长度不代表实测时间。让路的目的是把 prefill 的 PV 提前，让 Tensor Core 少等 CUDA Core 上的 softmax。</p>
+    </div>
+
+    <h3>5.3 片上资源：先瘦身，再按角色分</h3>
+    <p>多个 warpgroup 要住进同一个 CTA，寄存器和共享内存会先加爆。§5 用两步把额度变成不对称的。</p>
+    <ul>
+      <li><strong>累加改 FP16。</strong>Prefill 的分数 S 和输出 O 是寄存器大户。FlashAttention-3 把 GEMM 累加留在 FP32。这里 prefill 的 attention GEMM 用 FP16 累加，S 和 O 的寄存器大约减半。指数和行和仍用 FP32。精度账在 §8.6，最大 RMSE 为 9.18×10<sup>−4</sup>。</li>
+      <li><strong>Q 的共享内存让给 V。</strong>Q tile 先从共享内存 <code>sQ</code> 进寄存器 <code>rQ</code>，后面的 WGMMA 用寄存器作操作数。<code>sQ</code> 空出来后复用为 <code>sV</code>。合占从大约 <code>size(sQ)+size(sV)</code> 变成 <code>max(size(sQ), size(sV))</code>。<code>rQ</code> 多出来的寄存器，靠上面的 FP16 累加去抵。</li>
+    </ul>
+    <p>分配时机也换了。POD 是每个 CTA 同一份额度。SiblingAttention 的 persistent CTA 先拿一整块共享内存，在 kernel 初始化时按 warpgroup 的需求切开（§5.2）。寄存器则用 Hopper 的 <code>setmaxnreg</code> 做 warpgroup 级重分：TMA warp 把寄存器让出来，计算 warpgroup 按角色拿走。论文没有给出 Sibling 最终每个 warpgroup 的寄存器数和共享内存字节数，表 1 只描述 POD。</p>
+    <p>脚注说明了角色切换的方向：prefill 的共享内存和寄存器都多于 decode，所以 prefill warpgroup 可以拿着现有额度改去做 decode。反过来可能很贵。调度器只实现了便宜的那一个方向。</p>
+
+    <h3>5.4 自适应领 tile：只有 decode 队列是动态的</h3>
+    <p>一次请求只 prefill 一轮，decode 会走很多步。Hybrid batch 常常是少量 prefill、大量 decode（§6）。角色若写死，prefill warpgroup 先结束，decode warpgroup 还在清尾巴。Decode 又是访存密集的，尾巴上同时做更多 tile，才能露出更多 memory-level parallelism。</p>
+    <p>机制是一个放在全局内存里的原子计数器（§6.1）。Decode attention 被切成互不依赖的 work tile。Warpgroup 进入 decode 调度环时，原子地取走并加一，得到下一块未领取的 tile，不用把剩余 tile 再做一次全局重分。</p>
+    <p>Prefill warpgroup 把自己分到的 prefill tile 做完，就切换成 decode：改用向量映射，旁边的 TMA warp 改去装 decode 的输入，然后进入同一个原子环（§6.2）。切换只发生在 tile 边界，不打断正在算的 tile，也不再启动新的 CTA。图 5 用一个 3-warpgroup 的 CTA 示意：静态角色下 WG2 独自清完全部 decode tile；切换之后 WG0、WG1 把还没人领的 D3、D4、D6、D7 拿走，尾巴变短。图上没有时间数字。</p>
+    <div class="fig">
+      <svg viewBox="0 0 760 176" role="img" aria-label="静态角色与 prefill 结束后领 decode tile">
+        <text x="16" y="20" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">静态角色</text>
+        <text x="16" y="48" font-size="12">WG0</text>
+        <rect x="70" y="32" width="80" height="24" fill="#ffedd5" stroke="#c2410c"/>
+        <text x="110" y="49" text-anchor="middle" font-size="11">P0</text>
+        <rect x="160" y="32" width="200" height="24" fill="#f5f5f4" stroke="#a8a29e" stroke-dasharray="4 3"/>
+        <text x="260" y="49" text-anchor="middle" font-size="11" fill="#57534e">空闲</text>
+        <text x="16" y="84" font-size="12">WG1</text>
+        <rect x="70" y="68" width="80" height="24" fill="#ffedd5" stroke="#c2410c"/>
+        <text x="110" y="85" text-anchor="middle" font-size="11">P1</text>
+        <rect x="160" y="68" width="200" height="24" fill="#f5f5f4" stroke="#a8a29e" stroke-dasharray="4 3"/>
+        <text x="260" y="85" text-anchor="middle" font-size="11" fill="#57534e">空闲</text>
+        <text x="16" y="120" font-size="12">WG2</text>
+        <rect x="70" y="104" width="360" height="24" fill="#ccfbf1" stroke="#0f766e"/>
+        <text x="250" y="121" text-anchor="middle" font-size="11">D0 … D7，独自清尾巴</text>
+        <text x="470" y="48" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">切换之后</text>
+        <rect x="470" y="68" width="70" height="24" fill="#ffedd5" stroke="#c2410c"/>
+        <text x="505" y="85" text-anchor="middle" font-size="11">P0</text>
+        <rect x="548" y="68" width="90" height="24" fill="#ccfbf1" stroke="#0f766e"/>
+        <text x="593" y="85" text-anchor="middle" font-size="11">原子领 D*</text>
+        <rect x="470" y="104" width="70" height="24" fill="#ffedd5" stroke="#c2410c"/>
+        <text x="505" y="121" text-anchor="middle" font-size="11">P1</text>
+        <rect x="548" y="104" width="90" height="24" fill="#ccfbf1" stroke="#0f766e"/>
+        <text x="593" y="121" text-anchor="middle" font-size="11">原子领 D*</text>
+        <text x="470" y="156" font-size="12" fill="#57534e">P 是分到的 tile。D 才进全局原子计数。</text>
+      </svg>
+      <p class="figcap">按图 5 重画。Prefill tile 在文中是 assigned。动态队列只覆盖 decode。切换方向是 prefill → decode。</p>
+    </div>
+    <div class="callout teal">调度上真正会在运行中改的，是 decode 尾巴由谁来领。单元映射、共享内存切分、以及 prefill tile 分给哪个 warpgroup，都在 kernel 起来时定好。这和「每个迭代在主机上重选一套重叠策略」不是同一层。消融也支持这个读法：在 decode 偏重的设置里，让路加领 tile 相对只有张量–向量映射的版本，几何平均只再快 5.9% 和 7.6%（§8.4）。相对 POD 的那一截 2.07×，论文没有把它拆成「映射 / 存储 / FP16 累加 / 调度」四笔。</div>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 实验设置</h2>
+    <p>实现约 19,000 行 Python，用 NVIDIA CuTe DSL（文中引用 CUTLASS 文档 4.3.5）。作者先写可以单独跑的 warpgroup 级 prefill / decode 设备函数，再合成带并行协调、不对称片上分配和自适应领 tile 的 persistent CTA，并作为 attention backend 接进 vLLM V1。论文没有写 vLLM 的版本号，也没有给仓库地址。</p>
+    <p>机器是两张 Hopper、同一代 SM90，算力和带宽差一截（§7.1）：H20 96GB SXM5，显存带宽约 4.0 TB/s；H100 80GB PCIe，约 2.0 TB/s。H20 的 Tensor Core 吞吐「显著更低」，正文没有给 TFLOPS。作者把 H20 当作主平台，理由是带宽更高，以及它在推理服务里用得多。后文 H100 上的缩小，指的是这张 PCIe 卡，不是 H100 SXM。</p>
+    <h3>注意力形状</h3>
+    <p>延迟实验用 FP16 输入，形状取 Llama-3-8B 和 GPT-OSS-20B（表 2）。精度实验再加 Llama-2-7B 和 Qwen3-1.7B，只报 RMSE，不报延迟。</p>
+    <table>
+      <thead><tr><th>模型</th><th>Head 维</th><th>Q heads</th><th>KV heads</th><th>GQA 比</th></tr></thead>
+      <tbody>
+        <tr><td>Llama-3-8B</td><td>128</td><td>32</td><td>8</td><td>4</td></tr>
+        <tr><td>GPT-OSS-20B</td><td>64</td><td>64</td><td>8</td><td>8</td></tr>
+        <tr><td>Llama-2-7B</td><td>128</td><td>32</td><td>32</td><td>1</td></tr>
+        <tr><td>Qwen3-1.7B</td><td>128</td><td>16</td><td>8</td><td>2</td></tr>
+      </tbody>
+    </table>
+    <p>每个 hybrid batch 是一个 <code>C</code> token 的 prefill chunk、<code>N</code> 个 decode 请求、共享上下文长度 <code>L</code>，测的是因果 attention。主延迟实验固定 <code>C = 1024</code>，两套扫法：（1）<code>N = 64</code>，<code>L</code> 从 1K 到 16K；（2）<code>L = 16384</code>，<code>N</code> 从 8 到 128。两张卡都跑。</p>
+    <p>并行加速和效率只在 H20 上、固定 <code>N = 64</code>、扫上下文。<code>t<sub>p</sub></code> 和 <code>t<sub>d</sub></code> 是同一实现里把 prefill 分量、decode 分量单独跑出来的时间（§7.2）。利用率用 Nsight Compute。有效算术吞吐是该相的有用运算量除以联合执行时间，所以图 9 的 TFLOPS 和图 2 单独跑的 TFLOPS 不是同一个分母。</p>
+    <p>消融改成 decode 偏重：<code>C = 128</code>，<code>N = 128</code>，<code>L</code> 从 1K 到 16K，只在 H20。三个变体共用同一套计算映射和存储优化：TV（静态角色）、TV+Yield（加让路）、TV+Yield+Sched（再加领 tile，即完整实现）。</p>
+    <p>端到端是单张 H20、vLLM V1、Llama-3-8B 与 GPT-OSS-20B。每迭代 token budget 1024，KV cache 页 64 token。轨迹两条，都按 1× 速度重放：vAttention 仓库里的 arXiv Summarization（POD-Attention 也用过），以及 Mooncake 的 Tool and Agent。纯 prefill、纯 decode 的 batch 固定用 FlashAttention-3；只有 hybrid batch 的 attention backend 在 Sibling、POD、FlashInfer、FlashAttention-3 之间换。指标是输出 token 吞吐、P95 TTFT、P95 TPOT。</p>
+    <p>基线三条（§7.3）：FlashAttention-3，串行、通用；FlashInfer，为服务分开优化的 prefill / decode kernel；POD-Attention，用的是 FlashInfer 里的那份实现。精度对照也是 FlashAttention-3。输入是随机 FP16 的 Q、K、V，分布为 N(0, 1) + N(0, 100)·Bernoulli(10<sup>−3</sup>)，用来塞进偶尔的大离群值。固定 <code>C = 1024</code>、<code>N = 64</code>，扫上下文，只在 H20。</p>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 结果解读</h2>
+    <h3>核级延迟：H20 上拉开，H100 PCIe 上收窄</h3>
+    <p>§8.1 说 SiblingAttention 在几乎所有测过的 hybrid batch 上都快于三条基线。跨 GPU、模型形状和两套扫法，相对 FlashAttention-3 的几何平均落在 1.18×–3.03×，相对 FlashInfer 落在 1.39×–2.28×。论文没有点名 3.03× 属于哪一组，图 6 的柱高也没有在正文里逐根标出，这里不补毫秒数。</p>
+    <p>相对 POD，几何平均在 H20 上是 1.82×–2.07×，在 H100 PCIe 上是 1.04×–1.38×。摘要的 “up to 2.07× mean speedup” 对得上 H20 这一档的上沿。上下文变长时，两边的计算量和访存量都大约线性涨，加速比比较稳。Decode batch 变大后，attention 更偏访存：H20 带宽够，延迟在一宽段 batch 上几乎持平；H100 PCIe 带宽只有一半，batch 一大，并行带来的好处变小，延迟上升。Llama-3-8B 的 GQA 比更小、head 维更大，比 GPT-OSS-20B 更吃带宽，所以带宽紧的 H100 上，GPT-OSS 的加速更明显。正文没有把 1.04×–1.38× 再按模型拆开。</p>
+
+    <h3>并行效率：2× 不是这些形状的上限</h3>
+    <p>图 7、图 8 只在 H20、<code>N = 64</code>、扫上下文。Llama-3-8B 与 GPT-OSS-20B 上，Sibling 的并行加速几何平均是 1.69× 和 1.49×，POD 是 1.11× 和 1.09×。平均并行效率是 95.3% 和 96.3%，POD 是 78.9% 和 85.6%。这里的 1.09× 是 GPT-OSS、固定 batch 64 的几何平均；图 1 的 1.09× 是两模型、batch 和上下文一起扫的几何平均。两个 1.09× 不要当成同一次测量。</p>
+    <p>GPT-OSS-20B、上下文 16K 这一格把式 (1) 和式 (2) 的差别说清楚了：两阶段单独跑的时间只允许最大并行加速 1.45×，Sibling 做到 1.44×，效率 99.5%。阶段不平衡时，速度上不去 2×，不表示重叠失败。摘要里的 near-optimal parallelism efficiency 指的是这一类效率，不是 2× 的加速。</p>
+
+    <h3>单元利用率：decode 从 Tensor Core 上拿下来之后</h3>
+    <p>图 9，H20，联合执行期间。Sibling 的 Tensor Core 利用率最高到 97.7%，向量单元利用率最高到 44.6%；POD 分别是 89.6% 和 8.4%。有效吞吐的峰值：prefill 131.3 TFLOPS、decode 11.1 TFLOPS，POD 为 67.2 和 5.6。分母是联合时间。POD 在联合运行里向量单元几乎没用上；decode 即便占着 Tensor Core，短 query 也垫不满。Sibling 把 Tensor Core 的争用拿掉之后，两边的有效吞吐一起上去。44.6% 的向量利用率说明 CUDA Core 没有被打满，让路和访存都还留着空档。论文没有给空档的分解。</p>
+
+    <h3>消融：让路和领 tile 是个位数，而且要看 prefill 有多重</h3>
+    <p>图 10 的设置是 <code>C = 128</code>、<code>N = 128</code>，prefill 很轻。完整实现相对 TV 的几何平均增益是 5.9%（Llama-3-8B）和 7.6%（GPT-OSS-20B）。其中让路相对 TV 只有 1.5% 和 2.8%。作者把这归到 prefill 工作量小。补了一组更重的 prefill：Llama-3-8B，<code>C = 1024</code>、<code>N = 8</code>、<code>L = 16384</code>，让路把吞吐提高 7.7%，Tensor Core activity 从持续峰值的 20.5% 提到 22.0%。方向对，绝对变化仍小。这组 “activity” 和图 9 的 utilization 用词不同，不要当成同一条曲线上的两个点。</p>
+    <p>在让路之上再打开领 tile，几何平均再加 4.3% 和 4.7%。上下文 2K 时，固定布局的 profiling 显示 DRAM 吞吐从持续峰值的 86.3% 到 90.8%、以及从 66.8% 到 72.7%，分别对应这两种模型形状（句子顺序是先 Llama-3-8B 后 GPT-OSS-20B）。尾巴上多几个 decode warpgroup，带宽利用率上去，这是领 tile 的直接证据。它解释不了相对 POD 的 2 倍左右：那一截发生在 TV 之前，而 TV 已经包含张量–向量映射和存储优化，其中还有 FP16 累加。</p>
+
+    <h3>端到端：大头是「POD 变慢了」，对串行基线只有几个百分点</h3>
+    <p>表 3 的 Change 列全部相对 FlashAttention-3。四条轨迹上 Sibling 的吞吐最高，P95 TTFT 和 P95 TPOT 也最低。相对 POD，吞吐提高 7.2%–15.4%，这四格的几何平均是 10.9%；P95 TTFT 降 13.1%–27.7%；P95 TPOT 降 6.8%–12.8%。相对 FlashAttention-3 的吞吐几何平均是 +3.7%，相对 FlashInfer 是 +3.2%。</p>
+    <table>
+      <thead><tr><th>轨迹</th><th>后端</th><th>吞吐 tok/s</th><th>相对 FA-3</th><th>P95 TTFT</th><th>相对 FA-3</th><th>P95 TPOT</th><th>相对 FA-3</th></tr></thead>
+      <tbody>
+        <tr><td rowspan="4">Llama-3-8B / arXiv</td><td>FlashAttention-3</td><td>170.85</td><td>0</td><td>33.12 s</td><td>0</td><td>59.25 ms</td><td>0</td></tr>
+        <tr><td>FlashInfer</td><td>173.72</td><td>+1.7%</td><td>31.32 s</td><td>−5.4%</td><td>56.86 ms</td><td>−4.0%</td></tr>
+        <tr><td>POD-Attention</td><td>163.09</td><td>−4.5%</td><td>39.25 s</td><td>+18.5%</td><td>62.12 ms</td><td>+4.8%</td></tr>
+        <tr><td>SiblingAttention</td><td>179.46</td><td>+5.0%</td><td>28.86 s</td><td>−12.9%</td><td>54.68 ms</td><td>−7.7%</td></tr>
+        <tr><td rowspan="4">Llama-3-8B / Mooncake</td><td>FlashAttention-3</td><td>147.17</td><td>0</td><td>52.92 s</td><td>0</td><td>131.77 ms</td><td>0</td></tr>
+        <tr><td>FlashInfer</td><td>150.64</td><td>+2.4%</td><td>51.42 s</td><td>−2.8%</td><td>118.87 ms</td><td>−9.8%</td></tr>
+        <tr><td>POD-Attention</td><td>134.80</td><td>−8.4%</td><td>59.10 s</td><td>+11.7%</td><td>133.21 ms</td><td>+1.1%</td></tr>
+        <tr><td>SiblingAttention</td><td>155.52</td><td>+5.7%</td><td>49.23 s</td><td>−7.0%</td><td>116.10 ms</td><td>−11.9%</td></tr>
+        <tr><td rowspan="4">GPT-OSS-20B / arXiv</td><td>FlashAttention-3</td><td>265.89</td><td>0</td><td>11.09 s</td><td>0</td><td>36.59 ms</td><td>0</td></tr>
+        <tr><td>FlashInfer</td><td>261.75</td><td>−1.6%</td><td>11.20 s</td><td>+1.0%</td><td>36.48 ms</td><td>−0.3%</td></tr>
+        <tr><td>POD-Attention</td><td>251.99</td><td>−5.2%</td><td>13.97 s</td><td>+26.0%</td><td>38.61 ms</td><td>+5.5%</td></tr>
+        <tr><td>SiblingAttention</td><td>270.01</td><td>+1.5%</td><td>10.10 s</td><td>−9.0%</td><td>35.57 ms</td><td>−2.8%</td></tr>
+        <tr><td rowspan="4">GPT-OSS-20B / Mooncake</td><td>FlashAttention-3</td><td>238.41</td><td>0</td><td>31.33 s</td><td>0</td><td>78.56 ms</td><td>0</td></tr>
+        <tr><td>FlashInfer</td><td>237.14</td><td>−0.5%</td><td>31.44 s</td><td>+0.4%</td><td>76.92 ms</td><td>−2.1%</td></tr>
+        <tr><td>POD-Attention</td><td>220.29</td><td>−7.6%</td><td>34.78 s</td><td>+11.0%</td><td>80.12 ms</td><td>+2.0%</td></tr>
+        <tr><td>SiblingAttention</td><td>244.93</td><td>+2.7%</td><td>30.23 s</td><td>−3.5%</td><td>74.69 ms</td><td>−4.9%</td></tr>
+      </tbody>
+    </table>
+    <p>15.4% 和 27.7% 可以从绝对数对上：Mooncake、Llama-3-8B 的吞吐 155.52 / 134.80 − 1 = 15.4%；arXiv、GPT-OSS-20B 的 P95 TTFT 从 13.97 s 到 10.10 s，降幅 27.7%。区间的另一头是 GPT-OSS arXiv 的吞吐约 7.2%，以及 GPT-OSS Mooncake 的 TTFT 约 13.1%。§8.5 的区间和表 3 一致。</p>
+    <p>端到端小于核级，论文自己的解释是：只加速了 hybrid batch attention，别的计算以及非 hybrid 的 attention 没动。P95 TTFT 的改善大于吞吐，因为 hybrid batch 变快会缩短 prefill，排队也会松一点。这个机制是推断式的叙述，表 3 没有单独列出排队时间。</p>
+    <div class="callout warn">读服务数字时先看 POD 那一行。四条轨迹上 POD 的吞吐是 −4.5%、−8.4%、−5.2%、−7.6%，P95 TTFT 全部变差，最差一格 +26.0%。同 SM 把两种 GEMM 叠在 Tensor Core 上，服务侧可以是净损失。Sibling 相对这条净损失看起来有 15%，相对已经串行、但是算得动的 FlashAttention-3，吞吐只有 +1.5% 到 +5.7%。验收线若写成「端到端 2 倍」或「端到端 15%」，都和表 3 对不上。</div>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 开销与局限</h2>
+    <h3>精度是存储优化的代价，没有任务指标</h3>
+    <p>图 11：四种形状下，prefill 和 decode 的 RMSE 都随上下文变长，因为 FP16 累加的舍入在更多 KV tile 上堆积。1K 到 16K 全部在 10<sup>−4</sup> 量级，最大 9.18×10<sup>−4</sup>，对照 FlashAttention-3。作者说这和 FlashAttention-3 报告过的、同一输入分布下现有 FP16 attention 的误差同量级，但对照实现并不相同。没有困惑度，没有下游任务。指数和行和仍是 FP32，所以这不是把整个 softmax 降到 FP16。</p>
+    <p>Blackwell 的 tensor memory 可以把 prefill GEMM 的累加器放到寄存器堆外面。作者认为那样有机会在不牺牲 warpgroup 共驻的前提下回到 FP32，留给以后。这篇的 FP16 累加是为了 Hopper 寄存器不够。</p>
+    <h3>论文没能量化的开销</h3>
+    <ul>
+      <li><strong>让路、原子计数、角色切换都没有单独的时间。</strong>消融给出的是整次 attention 的相对变化，不是 <code>nanosleep</code> 的次数，也不是原子争用。反向切换「可能很贵」同样没有测量。</li>
+      <li><strong>最终住进一个 SM 的 warpgroup 个数没有写。</strong>图 5 的 3 个 warpgroup 是示意。表 1 是 POD 的额度。Sibling 瘦身之后能多住下几个，正文没有数字。</li>
+      <li><strong>图 1 说明 POD 有时慢于串行。</strong>印出的格子里，GPT-OSS-20B、decode batch 32、上下文 8K 是 0.95；同一行还有 0.97 和 0.98。几何平均仍被拉到 1.09×，是因为多数格子在 1.05–1.22。低于 1× 的格子是少数，但是真实的负结果。</li>
+      <li><strong>核级倍数含着精度差异。</strong>§5.1 明确 prefill GEMM 累加是 FP16，FlashAttention-3 的设计是 FP32。§7.2 只说延迟实验用 FP16 输入。三个消融变体共用这套存储优化，所以 5.9% / 7.6% 内部公平；2.07× 相对 POD 的合账里，FP16 GEMM 更快和重叠更快没有拆开。</li>
+    </ul>
+    <h3>范围</h3>
+    <ul>
+      <li>只有 Hopper，而且依赖 WGMMA、warpgroup、<code>setmaxnreg</code>、TMA、<code>nanosleep</code>。H100 的结果是 80GB PCIe。没有 Blackwell 实测，没有 AMD。</li>
+      <li>端到端是单卡、两个模型、两条 1× 重放的轨迹。没有张量并行，没有专家并行，没有和 SM 分区系统（DuetServe、ConfluxServe，以及本仓库里的 Bullet）做同台比较。</li>
+      <li>主延迟的 chunk 固定 1024，消融固定 128。Chunk 大小本身会不会改变「谁先做完」，没有扫。</li>
+      <li>47% 只属于「Llama-3-8B、H20、C=1024、64 个 decode、16K、最后一块 prefill 的那次迭代」。用它估计端到端上限会偏。</li>
+      <li>结论里的下一步是：把一部分 prefill softmax 卸到 Tensor Core（他们自己的 FlashAttention-T），或像 FlashAttention-4 那样有条件地跳过输出缩放，以减少对向量单元的占用；decode 尾巴上还可以把空闲的 Tensor Core 用起来。这些都还没做。也就是说，今天的分工把 Tensor Core 完全让给 prefill，尾巴阶段这份让法可能过死。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s9">
+    <h2>9. 落地可行性：GPU / AI 芯片软件栈能借什么</h2>
+    <p>这一节只保留调度。Megakernel 融合、KV 布局、量化、投机解码、通用编译器和集合通信库，只有碰到「谁占用哪类单元」时才提一句。</p>
+    <h3>同 SM 共驻要先有一份单元许可</h3>
+    <p>POD 的测量把这件事量化了：两个 CTA 已经在同一个 SM 上，GEMM 却都发往 Tensor Core，并行加速的几何平均是 1.09×（图 1），服务侧四条轨迹全部慢于 FlashAttention-3（表 3）。软件栈若只提供「这两个 kernel 可以同时上卡」或「这两个 CTA 可以共占 SM」，而没有「这一组线程不得发 Tensor Core 指令」，就会复现 POD。Sibling 的静态部分就是这份许可：prefill warpgroup 发 WGMMA，decode warpgroup 只发 HFMA2 一类的向量乘加。</p>
+    <p>自研核上对应的接口很小。持久化的一组 worker 在创建时声明自己的发射域：Cube / Tensor，或者 Vector。运行时按这个声明做准入，而不是等指令冲突了再串行化。FlashInfer 已经会按 query 行数在两种映射里选一个（§9）；缺的是两个映射的同时准入。</p>
+    <h3>额度必须能按 worker 不对称，而且切换方向受额度约束</h3>
+    <p>表 1 是反例：启动参数只有一份共享内存大小、一份寄存器上限，decode 被抬到 prefill 的额度，SM 只能住 1+1 个 CTA。Sibling 依赖两件 Hopper 能力：CTA 级共享内存池在初始化时再切开；<code>setmaxnreg</code> 在 warpgroup 之间搬寄存器，TMA warp 可以让出寄存器。芯片软件栈里，这是持久组建立时的配额，不是第二次 kernel 启动。</p>
+    <p>配额还决定了动态调度的方向。Prefill 更肥，所以它做完后能改跑 decode；decode 那份较小的额度装不回 prefill。一个只支持「全组同一寄存器数」的运行时，做不了这种单向尾部加入。反向切换的代价论文没测，栈上也不该先做成任意时刻的角色对调。</p>
+    <h3>共享单元上的优先级，做成边界让路就够</h3>
+    <p>剩下的冲突集中在 prefill softmax：它挡住下一次 Tensor Core GEMM。实现是共享内存旗标加 <code>nanosleep</code>，只在 decode softmax 入口检查。这不是抢占式调度。NPU 上 Cube 和 Vector 若共用一条 softmax 管道，值得留的是同一条边：Vector 上的非关键 softmax 让给「解开 Cube 的那次 softmax」。补实验里，让路把 Tensor Core activity 从 20.5% 提到 22.0%（Llama-3-8B，<code>C = 1024</code>、<code>N = 8</code>、<code>L = 16384</code>）。机制成立，收益在 prefill 轻的时候只有 1.5%–2.8% 的几何平均（图 10）。不要为它做一套通用的抢占。</p>
+    <h3>动态队列只覆盖访存密集的那一相</h3>
+    <p>Prefill 的 Q tile 是分好的，多个 warpgroup 共用一份 K/V。Decode tile 才进入全局原子计数。Hybrid batch 的不平衡是结构性的：prefill 先结束的概率高。栈上可以做成「肥 worker 在 tile 边界加入瘦相的工作队列」，队列用一次原子取号，不重新分发。上下文 2K 的 DRAM 吞吐变化（86.3%→90.8%，66.8%→72.7%，相对持续峰值）是这条队列的带宽证据，几何平均再增益 4.3% 和 4.7%。它是尾巴优化。主路径的并行来自单元分工和共驻，不来自这个计数器。</p>
+    <h3>和仓库里已有调度笔记怎么叠</h3>
+    <p>叠的时候先分清决策对象。下表只使用各笔记里已经写明的机制，不把它们的倍数拿来和 2.07× 比。</p>
+    <table>
+      <thead><tr><th>笔记</th><th>调度对象</th><th>和 Sibling 的关系</th></tr></thead>
+      <tbody>
+        <tr><td><a href="Bullet_论文分析.html">Bullet</a></td><td>主机按 SLO 用 stream 掩码切 SM。一个 SM 在稳定时段属于一个阶段</td><td>同一块卡上的上一层。若 Bullet 把 prefill attention 和 decode attention 分到不同 SM，Sibling 的同 SM 重叠没有对象。能叠的方式是：SM 分区决定哪些 SM 跑纯 prefill、纯 decode、或 hybrid attention；只有最后一类 SM 里的 attention 用 Sibling。论文没有做这个组合，相关工作里的对应物是 DuetServe / ConfluxServe</td></tr>
+        <tr><td><a href="DynaFlow_论文分析.html">DynaFlow</a></td><td>主机 Python，按迭代决定子图拆批、重叠、或换成融合核</td><td>可以放在外面：这一轮要不要调用 Sibling 这颗 attention 核。H20 与 H100 PCIe 的差距（相对 POD 的几何平均 1.82×–2.07× 对 1.04×–1.38×）说明该不该调用和带宽有关。论文自己没有这个选择器</td></tr>
+        <tr><td><a href="NanoFlow_论文分析.html">NanoFlow</a></td><td>把 batch 切成 nano-batch，让 GEMM、decode attention、集合通信同时占卡</td><td>重叠的是不同算子。Sibling 重叠的是同一次 attention 里的两个阶段。nano-batch 里的那颗 attention 若本身是 hybrid batch，两层才碰上。未测</td></tr>
+        <tr><td><a href="Comet_论文分析.html">Comet</a></td><td>MoE 融合核内，按 tile 把通信和专家计算分给不同 thread block</td><td>同是「核内 tile 归谁」。Comet 的依赖是专家的 token 搬运，Sibling 的依赖是 attention 的两种单元。原子领 tile 这一手法相近，问题不同</td></tr>
+        <tr><td><a href="OverlapAdvisor_论文分析.html">OverlapAdvisor</a></td><td>启动时在已有的专家并行重叠策略里选一个</td><td>它说明固定一种重叠会错过别的形状。Sibling 在两张 Hopper 上的核级差距是同一类现象，只是发生在 attention 核内部</td></tr>
+        <tr><td><a href="VDCores_论文分析.html">VDCores</a></td><td>设备端按依赖和资源空闲发射 μop，跨过 kernel 边界重排 TMA 与计算</td><td>Sibling 不跨 attention kernel。Prefill 的 WGMMA 和 decode 的向量乘加是共驻时就绑定的，不是就绪了再选单元。只有 decode 尾巴是一条工作队列</td></tr>
+        <tr><td><a href="TISA_论文分析.html">TISA</a></td><td>加速器核内，tile 在 tensor、vector、DMA 之间按真实依赖重排</td><td>硬件版的「两单元之间不要插死同步」。Sibling 用软件旗标和 <code>nanosleep</code>，因为 GPU 没有那条发射队列。在 TISA 一类核上，让路可以变成向量端口的优先级，原子计数可以变成瘦相的就绪队列。FP16 累加是 Hopper 寄存器堆的存储手段，有累加器 SRAM 的核不必照搬</td></tr>
+        <tr><td><a href="../llm inference/TokenWeave_论文分析.html">TokenWeave</a></td><td>张量并行里把 AllReduce 加 RMSNorm 收进很少的 SM，再按 wave 切 token</td><td>它先划走一小段 SM。Sibling 写的是每个 SM 一个 persistent CTA。多卡张量并行时，attention 的 CTA 网格不能再假设占满全卡。论文是单卡，没有测通信核占 SM 之后的共驻</td></tr>
+      </tbody>
+    </table>
+    <div class="callout teal">比较可行的落地顺序：先在 Hopper 上把「decode attention 不发 WGMMA」做成和 prefill GEMM 共驻的持久 CTA，用单独跑的 <code>t<sub>p</sub></code>、<code>t<sub>d</sub></code> 算式 (2) 的效率，确认向量单元真的接住了 decode。让路和原子领 tile 是后面的个位数（图 10）。验收同时看相对 FlashAttention-3 / FlashInfer 的端到端，不要只看相对 POD 的 15.4%。带宽明显低于 H20 的卡（文中的 H100 PCIe 是 2.0 TB/s）应允许退回串行 kernel。和 Bullet 一类 SM 分区叠加时，分区的对象改成「纯阶段 SM」和「hybrid attention SM」，不要在 hybrid attention 内部再把两阶段拆到不同 SM。</div>
+    <h3>代码与可复现性</h3>
+    <p>约 19,000 行 CuTe DSL Python，接进 vLLM V1 的 hybrid batch attention。论文、arXiv 页面都没有仓库链接；检索也没有找到作者放出的实现。arXiv 许可是非独占分发，不是代码许可。CUTLASS / CuTe DSL 版本以文中引用的文档 4.3.5 为准。没有这份代码，warpgroup 个数、寄存器配额和 <code>nanosleep</code> 的阈值都无法从正文补全。</p>
+  </section>
+
+  <section class="card" id="s10">
+    <h2>10. 数字速查</h2>
+    <table>
+      <thead><tr><th>项目</th><th>数字</th><th>对照与出处</th></tr></thead>
+      <tbody>
+        <tr><td>POD 并行加速</td><td>几何平均 1.09×；70% 的配置 &lt; 1.1×；部分 &lt; 1×</td><td>图 1，§2.2。H20，一个 C=1024 的 chunk，扫 decode batch 与上下文，Llama-3-8B 与 GPT-OSS-20B。1× 为串行</td></tr>
+        <tr><td>图 1 低于 1 的印出格子</td><td>0.97、0.95、0.98</td><td>GPT-OSS-20B，decode batch 32，上下文 4K / 8K / 16K。同行 1K、2K 为 1.11、1.01</td></tr>
+        <tr><td>单独跑的 Tensor Core</td><td>利用率 81.3% / 68.8%；有效吞吐最多 70.9 / 13.9 TFLOPS</td><td>图 2，prefill / decode。Llama-3-8B，C=1024，decode batch 64，扫上下文。分母是各自单独执行</td></tr>
+        <tr><td>POD 的片上分配</td><td>prefill 96 KiB / ∼248 regs，分配 96 / 256；decode 65 KiB / ∼160 regs，分配仍 96 / 256</td><td>表 1，H20，Llama-3-8B。每个 CTA 128 线程。一个 SM 只能 1 个 prefill CTA + 1 个 decode CTA</td></tr>
+        <tr><td>最后一块 prefill 的 attention 占比</td><td>47%</td><td>§2.1。vLLM，H20，Llama-3-8B，C=1024，64 decode，上下文 16K。prefill 与 decode attention 合计，不是整段服务</td></tr>
+        <tr><td>带宽</td><td>H20 4.0 TB/s，H100 80GB PCIe 2.0 TB/s</td><td>§7.1。Tensor Core 吞吐只写 H20「显著更低」，无数字</td></tr>
+        <tr><td>相对 FA-3 / FlashInfer 的核级几何平均</td><td>1.18×–3.03×；1.39×–2.28×</td><td>§8.1。跨两张卡、两种形状、两套扫法。3.03× 未点名属于哪一组。图 6 无逐柱毫秒数</td></tr>
+        <tr><td>相对 POD 的核级几何平均</td><td>H20 1.82×–2.07×；H100 PCIe 1.04×–1.38×</td><td>§8.1。摘要 up to 2.07× mean 指 H20 上沿</td></tr>
+        <tr><td>并行加速几何平均</td><td>Sibling 1.69× / 1.49×；POD 1.11× / 1.09×</td><td>§8.2，图 7。Llama-3-8B / GPT-OSS-20B。H20，N=64，扫上下文</td></tr>
+        <tr><td>平均并行效率</td><td>95.3% / 96.3%，POD 为 78.9% / 85.6%</td><td>§8.2，图 8。同一设置。式 (2)</td></tr>
+        <tr><td>单格效率</td><td>最大并行加速 1.45×，实际 1.44×，效率 99.5%</td><td>§8.2。GPT-OSS-20B，上下文 16K</td></tr>
+        <tr><td>联合执行的利用率与有效吞吐</td><td>Tensor 最高 97.7% 对 89.6%；向量最高 44.6% 对 8.4%。峰值 131.3 / 11.1 TFLOPS 对 67.2 / 5.6</td><td>图 9，§8.3。Sibling 对 POD。分母是联合时间，不要和图 2 的 70.9 / 13.9 直接比</td></tr>
+        <tr><td>消融，相对 TV</td><td>完整实现 +5.9% / +7.6%；让路 +1.5% / +2.8%；领 tile 在让路之上再 +4.3% / +4.7%</td><td>图 10，§8.4。C=128，N=128，H20。两个百分数对应 Llama-3-8B / GPT-OSS-20B</td></tr>
+        <tr><td>让路的补充实验</td><td>吞吐 +7.7%；Tensor activity 20.5% → 22.0%（持续峰值）</td><td>§8.4。Llama-3-8B，C=1024，N=8，L=16384。用词是 activity，不是图 9 的 utilization</td></tr>
+        <tr><td>领 tile 的带宽</td><td>DRAM 吞吐 86.3%→90.8%，66.8%→72.7%（持续峰值）</td><td>§8.4。上下文 2K，两种形状，按正文顺序对应 Llama-3-8B 与 GPT-OSS-20B</td></tr>
+        <tr><td>端到端相对 POD</td><td>吞吐 +7.2%–15.4%，几何平均 +10.9%；P95 TTFT −13.1%–27.7%；P95 TPOT −6.8%–12.8%</td><td>§8.5。由绝对数可复核：15.4% 是 155.52/134.80，27.7% 是 (13.97−10.10)/13.97</td></tr>
+        <tr><td>端到端相对串行</td><td>吞吐几何平均：对 FA-3 +3.7%，对 FlashInfer +3.2%。单格对 FA-3 为 +5.0% / +5.7% / +1.5% / +2.7%</td><td>§8.5，表 3。Change 列的分母是 FA-3</td></tr>
+        <tr><td>POD 的端到端</td><td>吞吐 −4.5%、−8.4%、−5.2%、−7.6%；TTFT 最差 +26.0%</td><td>表 3，相对 FA-3。四条轨迹全部更慢</td></tr>
+        <tr><td>RMSE</td><td>最大 9.18×10<sup>−4</sup>，全程 10<sup>−4</sup> 量级</td><td>图 11，§8.6。相对 FA-3。四种形状，C=1024，N=64，H20</td></tr>
+        <tr><td>实现</td><td>约 19,000 行 Python，CuTe DSL</td><td>§7.1。接入 vLLM V1。无公开仓库，无 vLLM 版本号</td></tr>
+      </tbody>
+    </table>
+    <p>图 1 的其余格子按印出顺序转写如下，便于核对「1.09× 几何平均」从哪来。列是上下文 1K、2K、4K、8K、16K。左表 Llama-3-8B，右表 GPT-OSS-20B。行是 decode batch。</p>
+    <div class="grid-2">
+      <table>
+        <thead><tr><th>batch</th><th>1K</th><th>2K</th><th>4K</th><th>8K</th><th>16K</th></tr></thead>
+        <tbody>
+          <tr><td>8</td><td>1.20</td><td>1.12</td><td>1.11</td><td>1.10</td><td>1.09</td></tr>
+          <tr><td>16</td><td>1.09</td><td>1.05</td><td>1.07</td><td>1.06</td><td>1.05</td></tr>
+          <tr><td>32</td><td>1.22</td><td>1.10</td><td>1.07</td><td>1.06</td><td>1.06</td></tr>
+          <tr><td>64</td><td>1.22</td><td>1.13</td><td>1.09</td><td>1.07</td><td>1.06</td></tr>
+          <tr><td>128</td><td>1.19</td><td>1.11</td><td>1.09</td><td>1.08</td><td>1.07</td></tr>
+        </tbody>
+      </table>
+      <table>
+        <thead><tr><th>batch</th><th>1K</th><th>2K</th><th>4K</th><th>8K</th><th>16K</th></tr></thead>
+        <tbody>
+          <tr><td>8</td><td>1.19</td><td>1.10</td><td>1.07</td><td>1.07</td><td>1.06</td></tr>
+          <tr><td>16</td><td>1.14</td><td>1.06</td><td>1.06</td><td>1.04</td><td>1.04</td></tr>
+          <tr><td>32</td><td>1.11</td><td>1.01</td><td>0.97</td><td>0.95</td><td>0.98</td></tr>
+          <tr><td>64</td><td>1.18</td><td>1.11</td><td>1.07</td><td>1.07</td><td>1.06</td></tr>
+          <tr><td>128</td><td>1.17</td><td>1.11</td><td>1.10</td><td>1.08</td><td>1.08</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>这两张表是图 1 的转写，不是论文编号表。色标上沿印的是 1.20，数据里有 1.22。</p>
+  </section>
+
+  <footer>
+    阅读笔记的数字依据 arXiv:2612.05716v1（提交 2026-12-03，PDF 生成时间 2026-12-04 03:17 UTC，13 页，页眉分类 cs.AR）。未见会议版本。图 6 的柱没有逐根标数，笔记不补延迟毫秒。同目录：
+    <a href="Bullet_论文分析.html">Bullet</a> ·
+    <a href="DynaFlow_论文分析.html">DynaFlow</a> ·
+    <a href="NanoFlow_论文分析.html">NanoFlow</a> ·
+    <a href="Comet_论文分析.html">Comet</a> ·
+    <a href="TISA_论文分析.html">TISA</a> ·
+    <a href="VDCores_论文分析.html">VDCores</a> ·
+    <a href="OverlapAdvisor_论文分析.html">OverlapAdvisor</a> ·
+    <a href="../llm inference/TokenWeave_论文分析.html">TokenWeave</a>
+  </footer>
+</div>
+</body>
+</html>
