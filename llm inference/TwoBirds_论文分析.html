@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Two Birds / Prism 论文分析 | 一次轻量 prefill 同时做两段路由</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.DC · 2026-12-09</span>
+      <span class="badge">arXiv:2612.14893v1</span>
+      <span class="badge">LLM 推理 · PD 分离路由</span>
+      <span class="badge ok">天津大学 × 天津财经大学</span>
+      <span class="badge ok">网关在 SGLang 上，Rust</span>
+      <span class="badge warn">8× A100，8B / 14B</span>
+    </div>
+    <h1>Two Birds / Prism：一次 160M 的 prefill，分出两段路由</h1>
+    <p class="subtitle">Two Birds, One Pass: Unified Prefill and Decode Routing for PD-Disaggregated LLM Serving</p>
+    <p class="meta">
+      <strong>作者：</strong>Tiancheng Zhang、Yunfeng Zhao（通讯，yfzhao97@tju.edu.cn）、Xiaofei Wang，天津大学智能与计算学部；Cheng Zhang，天津财经大学数字经济与管理学院。<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2612.14893" target="_blank" rel="noopener">arXiv:2612.14893</a>
+      · <a href="https://arxiv.org/html/2612.14893" target="_blank" rel="noopener">HTML</a>
+      · <a href="https://arxiv.org/pdf/2612.14893" target="_blank" rel="noopener">PDF</a><br />
+      系统名是 Prism。本文是阅读笔记，不是译文。图是根据论文结构重画的示意，不是原文插图。论文未给出代码仓库。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：两段路由各看一种状态</a></li>
+      <li><a href="#s3">一次前向，两个信号</a></li>
+      <li><a href="#s4">语义质心选 prefiller</a></li>
+      <li><a href="#s5">预测长度选 decoder</a></li>
+      <li><a href="#s6">实验怎么做的</a></li>
+      <li><a href="#s7">结果怎么读</a></li>
+      <li><a href="#s8">落地可行性</a></li>
+      <li><a href="#s9">局限：这些降幅依赖什么假设</a></li>
+      <li><a href="#s10">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">PD 分离之后，每个请求要先选一个 prefiller，再选一个 decoder。Prefill 要在前缀复用和负载之间取舍，显式前缀索引会随前缀种类变大。Decode 在放置时还不知道输出多长，按请求个数轮转会把 KV 堆斜。Prism 在集群入口放一个 160M 的 Vicuna，只做一次 prefill：全部 token 的隐藏状态平均后得到语义向量，用来更新每个 prefiller 的质心；最后一个 token 的隐藏状态送进一个小预测头，得到输出长度。语义路由用固定大小的状态代替前缀树，长度路由按预测的 KV 需求和剩余生成量放置，实例内部再用带老化的最短剩余长度调度。高负载下，端到端 P99 相对 SGLang、vLLM、Preble-PD 最多降 73.5%、94.7%、95.7%。</p>
+    <div class="kpi">
+      <div><div class="n">95.7%</div><div class="k">最高 ToolBench 到达率、Qwen3-14B 上，E2E P99 相对 Preble-PD 的降幅</div></div>
+      <div><div class="n">4.5 KB</div><div class="k">30 万请求时的路由状态。SGLang / vLLM / Preble-PD 是 18.3 / 14.6 / 17.6 MB</div></div>
+      <div><div class="n">6.7 ms</div><div class="k">160M 前向。SPR + 预测头 + 解码路由合计约 0.3 ms。约占平均 E2E 的 0.3%</div></div>
+      <div><div class="n">MAE 105</div><div class="k">ToolBench 上的输出长度误差。50 token 以内的比例是 65.7%</div></div>
+    </div>
+    <div class="callout warn">95.7% 是高负载端点上、相对 Preble-PD 的 P99，不是全程的典型延迟，也不是相对 SGLang。同一段写明：Qwen3-14B 的 ToolBench 最高到达率上，相对 SGLang / vLLM / Preble-PD 是 73.5% / 94.7% / 95.7%；Llama-3.1-8B 是 70.5% / 94.3% / 86.7%。低到达率下各系统接近。APPS 上相对 SGLang 的 P99 降幅最高 17.3%。Goodput 里的 21.2× 来自基线在饱和点崩溃。提示长度在表 1 里最长 1,674 token，不是十万 token 以上的长上下文。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：前缀索引和未知输出长度各卡一头</h2>
+    <p>PD 分离把算得满的 prefill 和受内存约束的 decode 放到两个实例池。每个请求因此有两次集群级决定：选哪个 prefiller，再选哪个 decoder。Prefill 的 TTFT 取决于前缀能复用多少、队列有多长、路由本身有多慢。Decode 的 TPOT 取决于这台 decoder 还剩多少 KV，以及队列里还要生成多少 token。论文把端到端延迟写成 TTFT 加上 (输出长度 − 1) × TPOT，目标是在线平均延迟最小，并要求所选 decoder 当时放得下这份 KV。放不下时请求等待、抢占或换出。这是容量随时间变化的并行机调度，在线解不了，于是拆成两个轻量策略。</p>
+    <div class="grid-2">
+      <div class="tile"><h4>Prefill：复用会把流量堆到少数实例</h4><p>ToolBench 和 NarrativeQA 上，最热的 20% 前缀占了 61% 的请求。8× A100、Llama-3.1-8B、ToolBench 以 40 req/s 泊松回放时，SGLang 的缓存感知路由让最忙的 prefiller 长时间维持在最闲那个的大约 4 倍负载。vLLM 生产栈没有显式的负载控制。SGLang 用固定的请求数阈值在「缓存亲和」和「负载均衡」之间切换。Preble 估计重算和生成成本，对象是单体副本，不是两池独立路由。前缀索引的状态和查找随前缀种类增长。</p></div>
+      <div class="tile"><h4>Decode：请求个数不等于未来的生成量</h4><p>输出长度在放置时未知，而且跨请求、跨模型差得很宽。图 1(b) 是一天生产流量里三个 LLM 的输出长度，在 800 token 处截断，正文没有给出这张图的分位数。轮转把请求数摊平，KV 占用仍然斜。S<sup>3</sup>、PO-IT、Ranking 主要排的是同一台 decoder 内部的顺序，用来减轻队头阻塞，不决定请求去哪一台。短请求优先若加上抢占，长请求会被饿死，已经算过的 KV 也会被扔掉。</p></div>
+    </div>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 一次前向，两个信号</h2>
+    <p>入口模型是 Vicuna-160M。它只跑 prefill，不生成。最后一层隐藏状态 H<sub>i</sub> 的形状是提示长度 × 隐藏维。语义路由用所有 token 的平均。长度预测只用最后一个 token，因为解码从这里接着往下写。同一次前向的开销被两段决定摊掉，不必为长度再调一个辅助模型。</p>
+    <div class="fig">
+      <svg viewBox="0 0 860 168" role="img" aria-label="一次 prefill 分出语义路由和长度路由">
+        <rect x="16" y="48" width="200" height="72" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="116" y="80" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">Vicuna-160M</text>
+        <text x="116" y="102" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">只做 prefill</text>
+        <rect x="300" y="24" width="240" height="56" rx="6" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="420" y="48" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">平均池化 + PCA</text>
+        <text x="420" y="68" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">32 维向量 → prefiller 质心</text>
+        <rect x="300" y="96" width="240" height="56" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="420" y="120" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">末 token + 两层 MLP</text>
+        <text x="420" y="140" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">预测输出长度 → decoder</text>
+        <path d="M216 84 H300" stroke="#1c1917" marker-end="url(#tb1)"/>
+        <path d="M540 52 H640" stroke="#1c1917" marker-end="url(#tb1)"/>
+        <path d="M540 124 H640" stroke="#1c1917" marker-end="url(#tb1)"/>
+        <rect x="640" y="28" width="196" height="48" rx="6" fill="#faf7f2" stroke="#a8a29e"/>
+        <text x="738" y="58" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13">Prefill 池</text>
+        <rect x="640" y="100" width="196" height="48" rx="6" fill="#faf7f2" stroke="#a8a29e"/>
+        <text x="738" y="130" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13">Decode 池</text>
+        <defs><marker id="tb1" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0 0 L6 3 L0 6 Z" fill="#1c1917"/></marker></defs>
+      </svg>
+      <p class="figcap">按图 2 重画。真正的前缀匹配和 KV 复用仍由后端引擎做。入口模型只提供路由信号，不替代服务模型的 prefill。</p>
+    </div>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 语义质心选 prefiller</h2>
+    <p>每个健康的 prefiller 维护一个低维质心和一份近期负载。请求侧先对最后一层隐藏状态做平均，再用离线拟合的 PCA 投到 d′ 维。实验里 d′ = 32。PCA 的投影在服务期间固定。负载分布漂移时，论文说可以离线重拟合，开销可忽略；更新之后质心用原来的预热过程在新空间里重新初始化。在线漂移实验，论文未给出。</p>
+    <p>请求向量 v 和质心 c<sub>m</sub> 的平方距离越小，说明这台 prefiller 最近服务过语义接近的请求，可复用前缀被放在一起的机会更大。论文写明：语义接近本身不保证前缀命中，命中仍由引擎的前缀匹配决定。负载惩罚是 η ×（该实例近期提示 token 量 / 健康实例的平均）。得分是距离加惩罚，取得分最小的实例。实验用 η = 0.01。负载用滑动窗口，窗口 S = 1,000 个请求，不读后端的执行遥测。质心用指数滑动平均更新，α = 0.05，让它跟着近期语义走，而不是被全部历史钉死。还没有请求的实例先做预热，用最初几条请求的向量建立质心。</p>
+    <p>状态是每个 prefiller 一个质心加一个负载，再加至多 Π 条窗口记录，规模 O(M d′ + Π)，不随已处理请求数增长。前缀树的状态随见过的前缀种类增长。</p>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 预测长度选 decoder，实例内再老化</h2>
+    <h3>长度头故意偏保守</h3>
+    <p>预测头是两层 MLP，在对数空间回归，输出长度是 exp(MLP(z)) − 1，z 是最后一个 token 的隐藏状态。训练用 15K 条提示：ToolBench G1 的 10K 和 ShareGPT 的 5K。教师是 Llama-3.1-8B 和 Qwen3-14B，温度取 0.0、0.3、0.5、0.7。每条提示的监督目标是这些模型和温度里观察到的最大输出长度。低估会把 KV 预留做小，带来排队或抢占；高估主要是装得松，分页 KV 还能再分配。所以目标取最大，而不是取平均。</p>
+    <h3>实例之间：先滤容量，再比剩余工作</h3>
+    <p>预测需求是提示长度加上预测输出长度，单位是 KV token。Decoder 的可用容量由收集器上报，实验里每 500 ms 一次。放得下的实例里，选预测剩余输出 token 之和最小的那台。一台都放不下时，选当前剩余容量最大的。容量和剩余工作在分发后按预测值更新。异构容量是模型里的一等输入：弹性扩缩和共置会让各台 decoder 的 KV 上限不同。实验把四台 decoder 配成 4:2:2:1。容量相同时的对照，论文未给出。</p>
+    <h3>实例内部：A-SRLF</h3>
+    <p>队头阻塞来自一条长请求挡住后面的短请求。最短作业优先会饿死长请求，也会抢占一条已经跑了很久的请求、丢掉它的 KV。A-SRLF 的排序键是预测剩余长度减去 β 乘等待时间。β 的单位是每秒多少 token，实验取 5。等待足够久的请求会超过任何新来的短请求，等待上界大约是剩余长度除以 β。抢占时，受害者是预测剩余最长、并且已生成比例还低于 γ 的正在跑的请求。γ = 0.7：已经走过预测长度七成的请求不再被赶走。每条请求最多被抢占 K = 4 次。</p>
+    <div class="callout">排序用的是预测剩余长度，不是真实剩余长度。第 5.5 节用真实长度换掉预测头，当作上界。那个差距在他们的负载上不大，见下一节的消融。</div>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 实验怎么做的</h2>
+    <p>一台机器，8× NVIDIA A100-SXM4-80GB。四张做 prefill，四张做 decode。Prism 建在 SGLang v0.5.15.post1 上，网关用 Rust，基于 sgl-model-gateway v0.3.2。跨 GPU 的 KV 用 Mooncake 传输引擎 v0.3.11.post1 的 RDMA。路由状态放在 Redis v7.0.15。Worker 状态每 500 ms 收集一次。到达过程是泊松，速率往上扫，直到有系统接近过载。</p>
+    <p>端到端基线是 Preble-PD、vLLM v0.25.1、SGLang v0.5.15.post1，各自带自己的路由，部署、硬件和负载相同。Preble-PD 是作者把 Preble 改到 PD 分离上的版本，部署配置和 vLLM 基线相同。Prefill 路由还单独比了 vLLM Production Stack v0.1.11。长度预测比了 MAPS、PO-IT 和 S<sup>3</sup>。</p>
+    <table>
+      <thead><tr><th>负载</th><th>请求数</th><th>提示 token</th><th>输出 token</th></tr></thead>
+      <tbody>
+        <tr><td>ToolBench G1</td><td>302,394</td><td>335–1,674</td><td>10–680</td></tr>
+        <tr><td>APPS</td><td>1,000</td><td>49–1,271</td><td>9–1,294</td></tr>
+      </tbody>
+    </table>
+    <p>ToolBench 把检索到的工具文档放在系统提示里，同一工具的请求共享前缀。APPS 按先前工作的做法，在题目前面拼上共享的代码示例。ShareGPT 被作者认为共享上下文有限，没有当作主负载；它只参与长度头的训练集。模型是 Llama-3.1-8B 和 Qwen3-14B。四张 GPU 做 prefill、四张做 decode。论文没有写服务模型的张量并行或专家并行。</p>
+    <p>前缀命中率是缓存 token 除以提示 token，由引擎报告。负载倾斜是最忙 prefiller 的累计提示 token 除以平均值。Goodput 是同时满足 TTFT ≤ 2,000 ms 和 TPOT ≤ 100 ms 的完成请求数每秒。这个 TPOT 门槛比许多交互编码的 ITL 松，读的时候不要和别的论文的 25 ms 档直接比。</p>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 结果怎么读</h2>
+    <h3>命中率守住，倾斜和状态掉下去</h3>
+    <p>ToolBench、固定 20 req/s，轨迹从 5K 放到 30 万请求。命中率离 SGLang 不超过 0.21 个百分点，离 vLLM 不超过 1.31 个百分点；5K 和 10K 上与 Preble-PD 持平，更大规模上更高。负载倾斜在 1.024 到 1.239，接近 1。相对 SGLang、vLLM、Preble-PD，倾斜最多降 24.2%、50.5%、19.6%。vLLM 最高，因为它的前缀路由没有显式负载项。</p>
+    <p>语义距离和共享前缀长度在 ToolBench 上同向：距离更近的请求，共享前缀更长。这是代理信号，命中仍由引擎计算。路由状态在 5K 到 30 万请求之间保持 4.5 KB；SGLang、vLLM、Preble-PD 涨到 18.3 MB、14.6 MB、17.6 MB。Prism 的路由延迟大约 22 μs，SGLang 涨到 569.9 μs。Preble-PD 随规模变重，正文没有给出它的延迟上限。</p>
+    <p>128 个 prefiller 是轨迹驱动的模拟器，每个 worker 分到 4,000 个请求，比的是状态大小和每次决定的代价，不是端到端延迟。M = 128 时 SGLang 约 1.5 GB，Preble-PD 约 622 MB，SPR 是 20 KB。路由代价最多降到原来的 1/7.2。vLLM 没有放进这个模拟，因为哈希表的代价作者认为不重做实现就模不准。</p>
+
+    <h3>长度误差小于三个对照，仍然是百 token 量级</h3>
+    <table>
+      <thead><tr><th>负载</th><th>方法</th><th>MAE</th><th>误差 ≤ 50</th><th>误差 ≤ 100</th></tr></thead>
+      <tbody>
+        <tr><td>ToolBench</td><td>LPH</td><td>105</td><td>65.7%</td><td>74.5%</td></tr>
+        <tr><td>ToolBench</td><td>S<sup>3</sup> / MAPS / PO-IT</td><td>182 / 217 / 321</td><td>63.4% / 52.6% / 42.6%</td><td>69.2% / 61.7% / 55.6%</td></tr>
+        <tr><td>APPS</td><td>LPH</td><td>62</td><td>58.6%</td><td>82.3%</td></tr>
+        <tr><td>APPS</td><td>S<sup>3</sup> / MAPS / PO-IT</td><td>99 / 90 / 104</td><td>32.0% / 48.3% / 46.9%</td><td>64.8% / 76.2% / 64.1%</td></tr>
+      </tbody>
+    </table>
+    <p>ToolBench 的输出范围是 10–680。MAE 105 对短输出是大误差。Acc-100 比 S<sup>3</sup> 高 5.3 个百分点，比 PO-IT 高 18.9 个百分点。APPS 上 LPH 的 MAE 和两档准确率都是四个里最好的。</p>
+
+    <h3>端到端降幅集中在高负载</h3>
+    <p>低到达率下 Prism 和其他系统接近。接近饱和时，基线先塌。ToolBench 的最高到达率上，Llama-3.1-8B 的 E2E P99 相对 SGLang、vLLM、Preble-PD 降 70.5%、94.3%、86.7%；Qwen3-14B 降 73.5%、94.7%、95.7%。四个高负载端点上，E2E 平均延迟的降幅是 39.8%、83.4%、85.6%。论文没有列出这四个端点各是哪一个到达率。APPS 上，高负载 P99 相对三者最高降 17.3%、64.3%、51.9%。Preble-PD 在低速率可以有竞争力，接近饱和时上升很陡，尤其是 Qwen3-14B 的 ToolBench。</p>
+    <p>Qwen3-14B、ToolBench、90 req/s：TTFT P99 相对三者降 88.0%、97.4%、98.0%。同一负载上 TPOT P99 离 SGLang 在 1.2% 以内，比 vLLM 和 Preble-PD 低 85.4% 和 87.9%。Qwen3-14B、APPS、25 req/s：TTFT P99 降 81.7%、93.2%、91.0%；TPOT P99 比 SGLang 高 16.4%，仍比 vLLM 和 Preble-PD 低 86.5% 和 58.6%，端到端仍然更低。TTFT 的降幅扛起了这一格的 E2E，TPOT 并不是每一格都更好。</p>
+    <p>Goodput 在低速率几乎一样，因为提供的负载还在容量内。Llama-3.1-8B、ToolBench、140 req/s：相对 SGLang、vLLM、Preble-PD 是 1.62×、5.18×、1.84×。Qwen3-14B、APPS、25 req/s：1.52×、21.2×、1.80×。21.2× 的分母是饱和点上已经崩溃的 vLLM goodput。</p>
+
+    <h3>拆开之后，解码器放置是最大的一块</h3>
+    <p>消融在 Llama-3.1-8B 上，每次只换一个部件。去掉负载惩罚后，高速率下延迟明显上升：只看语义会把请求堆到质心接近的 prefiller。把解码器间路由换成轮转，伤害最大；ToolBench、140 req/s 上 E2E P99 从 5.7 秒升到将近 18 秒。A-SRLF 相对 SJF 和 FCFS 的尾延迟更低。用真实长度换掉预测头，提升有限，差距在各负载上保持很小。论文据此认为现有预测已经够路由用。</p>
+    <p>灵敏度在 ToolBench、Qwen3-14B 上。η 从 0 到 1，prefill 倾斜从 2.13 降到 1.02，TTFT P99 从 7.81 秒降到 2.97 秒。η 再加大会牺牲前缀复用，正文没有给出该扫点上的命中率数字。β = 100 时 E2E P99 最低，是 8.62 秒，平均 E2E 略升，因为短请求不再那么优先。主实验用的是 η = 0.01、β = 5，不是这张灵敏度图上的端点。</p>
+    <p>开销在 ToolBench、Llama-3.1-8B 上，到达率从 120 到 140 req/s，总开销维持在大约 7 ms，约占平均 E2E 的 0.3%。其中 160M 前向 6.7 ms，SPR 0.151 ms，长度头 0.061 ms，解码路由 0.086 ms。160M 跑在哪张设备上、请求是否在入口被打成 batch，论文未给出。</p>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 落地可行性</h2>
+    <p>网关已经做在 SGLang 的 sgl-model-gateway 上，语言是 Rust。引擎侧要接的是：decoder 上报剩余 KV 容量和预测剩余工作；调度器按 A-SRLF 排序，并执行 γ 保护和最多 K 次抢占。前缀匹配不用改，命中仍是 radix 缓存自己的事。状态收集周期 500 ms，Redis 只存路由状态。KV 传输沿用 Mooncake，Prism 不改传输协议。</p>
+    <div class="grid-2">
+      <div class="tile">
+        <h4>什么流量吃得到这段路由</h4>
+        <p>前缀又热又斜、输出长度差得开、而且会把某一池打满的工具调用和带共享示例的代码题。ToolBench 上命中率守在 SGLang 的 0.21 个百分点以内，倾斜掉到 1.02–1.24。共享很少的闲聊，作者自己把 ShareGPT 排除在主负载之外。提示长到十万 token 时，160M 的一次 prefill 是否仍是 6.7 ms，论文未测。</p>
+      </div>
+      <div class="tile">
+        <h4>vLLM 生产栈要换的是路由，不是注意力</h4>
+        <p>实验里的 vLLM 0.25.1 和 Production Stack 0.1.11 是基线。要搬过去，是用质心得分替换前缀哈希路由，在网关前加一次 160M prefill 和长度头，再让 vLLM 调度器按预测剩余长度抢占。Preble-PD 已经说明：把单体副本的策略原样放到两池上，不是这篇的做法。论文没有把 Prism 网关接到 vLLM 上重跑。</p>
+      </div>
+    </div>
+    <p>依赖和风险集中在这几处。</p>
+    <ul>
+      <li><strong>语义是代理。</strong> 平均池化会被提示后半的独特内容拉走。ToolBench 的共享部分在系统提示里，所以质心容易靠近。前缀共享发生在提示中间、两边文本差很大时，命中率是否还在 0.21 个百分点以内，论文未给出。</li>
+      <li><strong>长度误差是百 token。</strong> ToolBench 上只有 65.7% 的请求误差在 50 token 以内。消融说换成真实长度提升有限，这是 8B、这两份负载上的观察。输出可以到数万 token 的代理轨迹上，同一预测头没有测过。训练目标是两个教师、四种温度里的最大值，换服务模型就要重标。</li>
+      <li><strong>入口模型的设备时间没有单列。</strong> 若 6.7 ms 的前向在同一设备上串行，140 req/s 对应大约 0.94 秒的设备时间。论文测量的是单请求附加延迟在 120–140 req/s 之间保持约 7 ms，没有给出 160M 跑在哪张卡、请求是否在入口被打成 batch、以及再高一档 QPS 的排队。和服务 GPU 挤在一起时会不会再吃 TTFT，论文未给出。</li>
+      <li><strong>500 ms 的状态滞后。</strong> 突发若快于收集周期，容量过滤看的是旧快照。误放比例，论文未给出。</li>
+      <li><strong>A-SRLF 会抢占。</strong> K = 4、γ = 0.7 是实验值。和 SGLang 的 chunked prefill、radix 缓存、CUDA Graph 捕获的解码步怎么交互，论文未讨论。抢占重算的 token 数没有单独列表。</li>
+      <li><strong>4:2:2:1 是配置出来的异构。</strong> 四台容量相同的时候，长度感知放置还剩多少，论文未给出。单机 8 卡、无张量并行、无专家并行。M = 128 只模拟了路由状态，没有服务延迟。</li>
+    </ul>
+    <div class="callout navy">和同目录已有笔记的分工：<code>AMPD_论文分析.html</code> 决定增量 prefill 留在 decode 还是送回 prefill，并用 ILP 配池的大小。<code>DepthPivot_论文分析.html</code> 把同一次提示按层切到两池。Prism 不搬计算，只选实例；假设标准的 P 池和 D 池，请求整段交给选中的实例。<code>ExpertPlex_论文分析.html</code> 共享专家、拆开注意力，是另一种分离。同一次提交的 <code>UnifiedKV_论文分析.html</code> 在 NVLink 域里把冷 KV 留在 prefill HBM，对象是 135K–512K 的稀疏 MoE。Prism 的提示最长一千多 token。入口路由和跨阶段 KV 池在架构上可以前后相接，两篇都没有一起测。</div>
+    <div class="callout teal">论文第 II 节把近邻划开了。SGLang、vLLM 生产栈、Preble 维护显式前缀索引。S<sup>3</sup>、PO-IT、Ranking 预测长度是为了同一实例内的顺序。MAPS 也在分离式服务里做内存感知调度，但要设备侧参与。Prism 的长度和语义都来自入口的一次 prefill，实例内的 A-SRLF 另加老化、完成度保护和抢占次数上限。</div>
+  </section>
+
+  <section class="card" id="s9">
+    <h2>9. 局限：这些降幅依赖什么假设</h2>
+    <ul>
+      <li><strong>95.7% 和 21.2× 都是饱和点的形状。</strong> 前者是 Qwen3-14B ToolBench 最高到达率上相对 Preble-PD 的 P99。后者是 APPS、25 req/s 上相对已经崩溃的 vLLM goodput。相对 SGLang 的 goodput 是 1.62× 和 1.52×。四个高负载端点的平均延迟降幅是 39.8% / 83.4% / 85.6%，端点列表未给出。</li>
+      <li><strong>有一格 TPOT 更差。</strong> Qwen3-14B、APPS、25 req/s 的 TPOT P99 比 SGLang 高 16.4%，E2E 仍赢在 TTFT。把 Prism 读成「TTFT 和 TPOT 同时全面更好」会漏掉这一格。</li>
+      <li><strong>模型是 8B 和 14B，提示在 2K 以内。</strong> 没有 MoE，没有长上下文，没有多节点。PD 分离在这个规模上的队列行为，和百 K 提示、专家并行的集群不是同一件事。</li>
+      <li><strong>主实验的 η 和 β 不是灵敏度曲线的最优点。</strong> η = 1 把倾斜收到 1.02、TTFT P99 收到 2.97 秒，但复用的代价没有数字。β = 100 的 P99 是 8.62 秒，平均延迟略升。线上若直接抄端点，和论文主表不是同一配置。</li>
+      <li><strong>命中率的证据是 ToolBench 这一份斜前缀。</strong> 0.21 个百分点不能外推到前缀种类完全不同的流量。PCA 重拟合之后质心要重新预热，在线怎么切，论文未给出。</li>
+      <li><strong>模拟器的 20 KB 和 7.2× 不是服务吞吐。</strong> 物理集群停在 4 个 prefiller、4 个 decoder。</li>
+      <li><strong>代码仓库未给出。</strong> 能核对的版本是 SGLang 0.5.15.post1、sgl-model-gateway 0.3.2、Mooncake 0.3.11.post1、Redis 7.0.15、vLLM 基线 0.25.1。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s10">
+    <h2>10. 数字速查</h2>
+    <table>
+      <thead><tr><th>项目</th><th>数字</th><th>口径</th></tr></thead>
+      <tbody>
+        <tr><td>E2E P99，ToolBench 最高速率</td><td>Llama 70.5% / 94.3% / 86.7%；Qwen 73.5% / 94.7% / 95.7%</td><td>相对 SGLang / vLLM / Preble-PD。摘要的 95.7% 是最后一格</td></tr>
+        <tr><td>E2E 平均，四个高负载端点</td><td>39.8% / 83.4% / 85.6%</td><td>同样三个基线。端点未逐个列出。APPS 的 P99 最高降 17.3% / 64.3% / 51.9%</td></tr>
+        <tr><td>TTFT / TPOT</td><td>Qwen ToolBench 90 req/s：TTFT P99 −88.0% / −97.4% / −98.0%</td><td>TPOT P99 离 SGLang 1.2% 以内。APPS 25 req/s 的 TPOT P99 比 SGLang 高 16.4%</td></tr>
+        <tr><td>Goodput</td><td>1.62× / 5.18× / 1.84×；1.52× / 21.2× / 1.80×</td><td>Llama ToolBench 140 req/s；Qwen APPS 25 req/s。SLO：TTFT ≤ 2 s，TPOT ≤ 100 ms</td></tr>
+        <tr><td>命中与倾斜</td><td>命中率差距 ≤ 0.21 pp（SGLang）、≤ 1.31 pp（vLLM）</td><td>ToolBench，20 req/s，5K–300K。倾斜 1.024–1.239，最多降 24.2% / 50.5% / 19.6%</td></tr>
+        <tr><td>路由状态</td><td>4.5 KB 对 18.3 / 14.6 / 17.6 MB</td><td>30 万请求。延迟约 22 μs，SGLang 至 569.9 μs。M=128 模拟：20 KB 对 1.5 GB / 622 MB，代价最多 ÷7.2</td></tr>
+        <tr><td>长度</td><td>ToolBench MAE 105，Acc-50 65.7%，Acc-100 74.5%</td><td>APPS：62、58.6%、82.3%。对照见第 7 节的表</td></tr>
+        <tr><td>消融</td><td>轮转使 P99 从 5.7 s 到将近 18 s</td><td>Llama，ToolBench，140 req/s。真实长度替换的提升有限，未给单独秒数</td></tr>
+        <tr><td>灵敏度</td><td>η：0→1 时倾斜 2.13→1.02，TTFT P99 7.81 s→2.97 s</td><td>β=100 时 P99 8.62 s。主实验是 η=0.01，β=5，γ=0.7，K=4，α=0.05，d′=32，S=1000</td></tr>
+        <tr><td>开销</td><td>约 7 ms，其中前向 6.7 ms</td><td>120–140 req/s，约占平均 E2E 的 0.3%。SPR / LPH / LDR 为 0.151 / 0.061 / 0.086 ms。设备未给出</td></tr>
+        <tr><td>动机图</td><td>前 20% 前缀占 61% 请求；最忙 prefiller 约 4×</td><td>后者是 40 req/s、Llama-3.1-8B、SGLang 缓存感知路由。输出长度图在 800 token 截断，分位数未给出</td></tr>
+        <tr><td>代码</td><td>论文未给出仓库</td><td>SGLang 0.5.15.post1，网关 0.3.2，Mooncake 0.3.11.post1，Redis 7.0.15。vLLM 只作基线</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>
+    阅读笔记依据 arXiv:2612.14893v1（2026-12-09，cs.DC）。延迟降幅来自摘要和第 V-D 节；路由状态来自第 V-B 节；长度误差来自表 II；消融和开销来自第 V-E、V-F 节。四个高负载端点的到达率、160M 的设备、等容量 decoder 的对照、长上下文负载，论文未给出。
+  </footer>
+</div>
+</body>
+</html>
