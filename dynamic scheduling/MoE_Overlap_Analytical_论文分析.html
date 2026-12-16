@@ -1,0 +1,557 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>解析资源管理 论文分析 | 按 wave 在启动前决定 MoE 通信 CTA</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.DC · 2026-09-07</span>
+      <span class="badge">arXiv:2609.07536v1</span>
+      <span class="badge">动态调度 · MoE CTA 划分</span>
+      <span class="badge ok">Chalmers / Gothenburg × Linnaeus</span>
+      <span class="badge warn">单机 4×A100；只改 GEMM2+GatherRS</span>
+    </div>
+    <h1>解析资源管理：每次启动前按 wave 决定通信 CTA 数</h1>
+    <p class="subtitle">Analytical Resource Management for Fine-grained MoE Computation-Communication Overlap</p>
+    <p class="meta">
+      <strong>作者：</strong>Hongyu Liu（Chalmers University of Technology 与 University of Gothenburg）、Minyu Cui（Linnaeus University，Växjö）、Miquel Pericàs（Chalmers 与 Gothenburg）<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2609.07536" target="_blank" rel="noopener">arXiv:2609.07536</a>
+      · <a href="https://arxiv.org/pdf/2609.07536" target="_blank" rel="noopener">PDF</a>（笔记依据 v1，2026-09-07 提交，11 页）<br />
+      原文没有短名，题名即上面的英文原题。未检索到会议版本。<br />
+      本文是阅读笔记，不是译文。图是根据论文结构重画的示意，不是原文插图。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：固定划分跟不上这一发 kernel</a></li>
+      <li><a href="#s3">背景：一条依赖流水，两类 CTA</a></li>
+      <li><a href="#s4">现有方案的缺口</a></li>
+      <li><a href="#s5">机制：按 wave 在启动前定 C</a></li>
+      <li><a href="#s6">实验怎么做的</a></li>
+      <li><a href="#s7">结果怎么读</a></li>
+      <li><a href="#s8">开销与局限</a></li>
+      <li><a href="#s9">落地可行性</a></li>
+      <li><a href="#s10">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">公开的 COMET A100 实现把 GatherRS 的通信 CTA 数固定成 3。本篇在每次 GEMM2+GatherRS 启动前，用当次路由后的 tile 数、kernel 的 occupancy 和 SM 驻留约束，按 wave 量化的完工时间选出通信 CTA 数。不跑候选 kernel，不查每形状的赢家表，也不为新的划分重新编译。四张 A100 上，相对这条固定划分，算子几何平均 2.528×，完整 post-router MoE 层 1.771×，完整模型 prefill 1.185×。</p>
+    <div class="kpi">
+      <div><div class="n">2.528×</div><div class="k">GEMM2+GatherRS 相对 COMET 的几何平均，最大 4.218×。摘要、§IV-F</div></div>
+      <div><div class="n">1.771×</div><div class="k">完整 post-router MoE 层，最大 2.584×。同一对照、同一出处</div></div>
+      <div><div class="n">1.185×</div><div class="k">完整模型 prefill，最大 1.439×。最大点是 Granite、S=8192、TP=2/EP=2</div></div>
+      <div><div class="n">3.22%</div><div class="k">15 个 real-p90 上相对实测 oracle 的平均 regret；求解器平均 0.157 μs。表 IV、§IV-B</div></div>
+    </div>
+    <div class="callout warn">2.528× 的对手是 FLUX 里公开 COMET A100 路径的固定 <code>C=3</code>（§II-C），不是 <a href="Comet_论文分析.html">Comet 笔记</a>里 Hopper 上按输入长度离线 profile 出来的 <em>n</em><sub>c</sub>。硬件、模型和测量边界都不同。Comet 笔记里的单层 1.96×、端到端 1.71× 不能和这里的三个倍数比大小。短序列上 Megatron core-TE 仍然更快，见第 7 节。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：固定划分跟不上这一发 kernel</h2>
+    <p>专家放不下单卡，token 要送到专家所在的 GPU，算完再送回来。本篇引用 COMET：代表性模型和框架里，跨设备通信可以占到端到端的 47%（§I，文献 [1]）。这 47% 是前作的测量，不是本篇在 A100 上重新测的。Comet 笔记把该数落在 8×H800、Megatron-LM、图 1(a) 的平均。</p>
+    <p>细粒度重叠让通信不必等整次 GEMM 结束。计算 CTA 和通信 CTA 分开，长延迟的通信指令不进计算 CTA。两类 CTA 抢的是同一批 SM 的驻留名额。普通 kernel 里，一个 CTA 一旦驻留，线程、寄存器和共享内存要占到它做完。驻留不下的 CTA 只能等下一波。执行因此是一波一波的，不是把一个资源比例平滑地放大。</p>
+    <p>通信 CTA 太少，已经算完的 split 排不成队，尾巴留在关键路径上。通信 CTA 太多，专家 GEMM 的并行度下降，计算变成瓶颈。目标是整条依赖流水的完工时间，单独把通信吞吐或计算吞吐拉满都不够。论文写：失衡的划分可能产生反压，也可能比不重叠更差（§I）。这是问题陈述。本篇没有在同一套 kernel 里报告「某个坏的 <code>C</code> 慢于关闭重叠」。</p>
+    <p>没有一个 <code>C</code> 对所有形状都对。token 数、矩阵尺寸、路由后的专家 tile 数、split 粒度，让计算量和通信量以不同速率变化。性能在 wave 边界上跳变。固定划分跟不上。把每个形状的候选都 profile 一遍能找到好的划分，但部署成本高，也回答不了没见过的形状。论文的问题因此收成一句：启动前，只凭形状、依赖和 kernel 的资源需求，能不能直接算出计算 CTA 和通信 CTA 的划分（§I）。</p>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 背景：一条依赖流水，两类 CTA</h2>
+    <p>本篇只动路由器之后的路径，而且只动最后一跳。逻辑上是三步（§II-A）：</p>
+    <ol>
+      <li>AllGather+GEMM1。AllGather 收齐参与的输入段，数据一到就做分组 GEMM1 的 gate 与 up 投影。</li>
+      <li>激活。把两路投影合成每个专家的中间表示。</li>
+      <li>GEMM2+GatherRS。分组 GEMM2 投回隐藏维。GatherRS 聚合 top-<em>k</em> 专家贡献，做 ReduceScatter，写下本 rank 的 token 输出。</li>
+    </ol>
+    <div class="fig">
+      <svg viewBox="0 0 760 168" role="img" aria-label="三条测量边界，优化只作用在最后一跳">
+        <rect x="16" y="28" width="168" height="64" rx="6" fill="#faf7f2" stroke="#a8a29e"/>
+        <text x="100" y="54" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">AllGather+GEMM1</text>
+        <text x="100" y="74" text-anchor="middle" font-size="11" fill="#57534e">本篇不改</text>
+        <rect x="208" y="28" width="120" height="64" rx="6" fill="#faf7f2" stroke="#a8a29e"/>
+        <text x="268" y="54" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">激活</text>
+        <text x="268" y="74" text-anchor="middle" font-size="11" fill="#57534e">本篇不改</text>
+        <rect x="352" y="22" width="200" height="76" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="452" y="50" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">GEMM2+GatherRS</text>
+        <text x="452" y="70" text-anchor="middle" font-size="11" fill="#9a3412">只改通信 CTA 数 C</text>
+        <text x="452" y="86" text-anchor="middle" font-size="11" fill="#57534e">边界一：这个算子</text>
+        <path d="M184 60 H208" stroke="#1c1917" stroke-width="1.4" marker-end="url(#a)"/>
+        <path d="M328 60 H352" stroke="#1c1917" stroke-width="1.4" marker-end="url(#a)"/>
+        <rect x="16" y="118" width="250" height="36" rx="4" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="141" y="141" text-anchor="middle" font-size="12">边界二：从 GEMM1 到写回，整层</text>
+        <rect x="280" y="118" width="464" height="36" rx="4" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="512" y="141" text-anchor="middle" font-size="12">边界三：整模型 prefill，含注意力、路由、KV、LM head</text>
+        <defs><marker id="a" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0 0 L6 3 L0 6 Z" fill="#1c1917"/></marker></defs>
+      </svg>
+      <p class="figcap">图 1 的三条边界。资源决定只作用在 GEMM2+GatherRS。层和整模型的加速，是这一跳的时间节省穿过未改部分之后剩下的部分。</p>
+    </div>
+    <p>CTA 是一个 thread block，调度到一个 SM 上，自己不被拆到多个 SM。一个 SM 在资源够时可以同时驻留多个 CTA。细粒度路径里，计算 CTA 反复领取分组 GEMM2 的 tile。一个 split 里的 tile 都做完，这一段才就绪，计算侧发布数据和就绪信号。通信 CTA 消费就绪段：聚合、规约、写回。同一批通信 CTA 按顺序服务多个 split。仅仅让两类 CTA 同时驻留，不保证两边进度匹配（§II-B，图 2）。</p>
+    <p>实现范围是 FLUX 代码库里公开的 COMET A100 路径。计算 kernel、通信 kernel、tile 与 split 的就绪协议、数据流都保持原样。这条路径的通信 CTA 数固定为 <code>C=3</code>，可以手改，但不会按本次调用做解析选择（§II-C）。</p>
+    <p>在 TP=2/EP=2 的评测矩阵上，基线单独 GEMM2+GatherRS 的延迟，相对完整 post-router MoE 层延迟的几何平均是 78.2%。Granite、Qwen、DeepSeek-V2-Lite 分别是 85.3%、75.6%、74.2%（§III-A）。这一跳是层里的大头。AllGather+GEMM1 已经按 AllGather 的就绪增量启动计算，论文认为它没有同样的固定 CTA 划分瓶颈，所以激活和 GEMM1 都不动。</p>
+    <div class="callout teal">调度变量只有一个整数 <code>C</code>：这一发 kernel 启动多少个通信 CTA。给定 <code>C</code>，通信要占的 SM 预留 <code>R(C)</code> 和剩下的计算槽 <code>P(C)</code> 一起被定下来。输入、路由、GEMM tile、算术量和通信量都不变（§II-C）。</div>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 现有方案的缺口</h2>
+    <p>论文把相关工作分成三层：分布式 MoE 系统决定任务放哪、怎么切、何时开始；细粒度重叠系统把依赖流水建出来；资源管理系统在并发任务之间分执行容量。本篇的位置在第三层，而且假定第二层的流水已经固定（§V）。</p>
+    <table>
+      <thead><tr><th>方案</th><th>调度落在哪</th><th>论文写明的缺口</th></tr></thead>
+      <tbody>
+        <tr><td>公开 COMET A100</td><td>GEMM2+GatherRS 的通信 CTA 固定为 3</td><td>token 数、维度、split 数、GEMM2 tile 数一变，固定配额会偏。这是实验基线（§II-C、§III-A）</td></tr>
+        <tr><td>按形状 profile、查赢家表</td><td>部署前测候选划分，运行时查表</td><td>有调参成本，对没见过的形状没有原则。本篇的选择器不查这张表（§I、§III-D）</td></tr>
+        <tr><td>Tutel、PipeMoE、ScheMoE、FasterMoE</td><td>并行策略、流水深度、任务图、专家影子</td><td>决定任务在哪跑、怎么切、何时开始。不推导细粒度算子内部的驻留 CTA 比例（§V）</td></tr>
+        <tr><td>COMET、FLUX、TileLink、FlashOverlap、FlashDMoE</td><td>tile 或 split 级就绪、thread block 分工、持久 kernel</td><td>把「可以重叠」做成了执行机制。重叠建立之后，两类 CTA 各占多少，仍要另算（§V）</td></tr>
+        <tr><td>NanoFlow、Lagom</td><td>剖析加干扰表，或测量引导的迭代搜索</td><td>说明资源争用重要。本篇要的是启动前的解析解，不按形状搜索（§V）</td></tr>
+        <tr><td>DeepEP V2、Stream-K</td><td>按流量给通信配 SM 和 QP；GEMM tile 不均造成的 wave 损失</td><td>分别处理通信配额和离散 wave。本篇把非抢占驻留、wave 量化和 split 依赖放进同一次选择（§V）</td></tr>
+      </tbody>
+    </table>
+    <div class="callout navy">和 <a href="Comet_论文分析.html">Comet 笔记</a>对着读，缺口就具体了。那篇里，融合 kernel 的划分点 <em>n</em><sub>c</sub> 在部署前按输入长度和 TP/EP profile，运行时选一个预编译形态；Hopper、layer 1、thread block 总数 132 时，正文写出的迁移是 18→26、26→46。选中之后这一次 kernel 的配额不再改。本篇实验打的不是那张 Hopper 表，而是 A100 公开路径上写死的 <code>C=3</code>。解析选择器的设计目标，是既不沿用这个常数，也不维护一张每形状的实测赢家表。</div>
+    <p>仓库里的 <a href="OverlapAdvisor_论文分析.html">OverlapAdvisor</a> 本篇没有引用。它在进程启动时、在多条已有的专家并行重叠策略之间选一条。本篇假定策略已经是 COMET 的 GEMM2+GatherRS，只选这一条流水里的 <code>C</code>。两篇不在同一个决策上。</p>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 机制：按 wave 在启动前定 C</h2>
+    <p>选择器插在常规 kernel dispatch 和真正的 launch 之间，跑在 CPU 上（§III-D、§III-E，算法 1）。Dispatch 仍先选定 GEMM2 计算 kernel。选择器再读这个 kernel 在主机侧的 tile 形状和每个 SM 最多驻留的 block 数。GPU 的 SM 数在算子初始化时缓存。只有 dispatch 换了一个 GEMM2 kernel，才重新查询 tile 和 occupancy。</p>
+
+    <h3>5.1 预留是 C 的函数，不是第二个旋钮</h3>
+    <p>表 I 的符号里，<code>G</code> 是这个算子能用的 SM 数，评测的 A100 上是 108。<code>o</code><sub>comm</sub>、<code>o</code><sub>comp</sub> 分别是一个 SM 上最多驻留的通信 CTA、计算 CTA。</p>
+    <p>要让 <code>C</code> 个通信 CTA 都能驻留并推动流水，最小预留是 <code>R(C) = ⌈C / o<sub>comm</sub>⌉</code>（式 2）。再小，不能保证它们同时驻留，就绪 split 会多一次排队。再大，通信并行度不加，计算容量继续被吃掉。所以 <code>R(C)</code> 由 <code>C</code> 决定，不单独调。</p>
+    <p>当前 GatherRS kernel 的寄存器用量把 A100 上的通信 occupancy 限制成每个 SM 一个通信 CTA，于是 <code>o<sub>comm</sub> = 1</code>，<code>R(C) = C</code>（式 3）。选中的 128×128 GEMM2 kernel，按线程、寄存器和动态共享内存，每个 SM 最多两个计算 CTA，<code>o<sub>comp</sub> = 2</code>。剩下的计算槽是 <code>P(C) = 2(G − C) = 2(108 − C)</code>（式 4、式 5）。多一个通信 CTA，多一个通信工人，同时拿走一个计算 SM，也就是两个计算槽。这就是依赖和驻留绑在一起的约束。</p>
+    <div class="fig">
+      <svg viewBox="0 0 760 196" role="img" aria-label="启动前选择器与 A100 上的驻留划分">
+        <rect x="16" y="16" width="210" height="118" rx="6" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="121" y="38" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">当次输入</text>
+        <text x="121" y="60" text-anchor="middle" font-size="12">M, N, K, L, D, {M<tspan baseline-shift="sub" font-size="9">e</tspan>}</text>
+        <text x="121" y="80" text-anchor="middle" font-size="12">tile 形状与 occupancy</text>
+        <text x="121" y="100" text-anchor="middle" font-size="12">G = 108 个 SM</text>
+        <text x="121" y="120" text-anchor="middle" font-size="11" fill="#57534e">图 3 还标了 65536 寄存器、164 KB 共享内存 / SM</text>
+        <rect x="250" y="28" width="200" height="94" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="350" y="52" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">CPU 上枚举 C = 1…16</text>
+        <text x="350" y="74" text-anchor="middle" font-size="12">算 W、wave、A<tspan baseline-shift="sub" font-size="9">s</tspan>、F<tspan baseline-shift="sub" font-size="9">s</tspan></text>
+        <text x="350" y="96" text-anchor="middle" font-size="12">取 T(C) 最小的 C*</text>
+        <rect x="474" y="16" width="270" height="118" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="609" y="38" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">这一发的驻留</text>
+        <text x="609" y="60" text-anchor="middle" font-size="12">R = C* 个 SM，各 1 个通信 CTA</text>
+        <text x="609" y="80" text-anchor="middle" font-size="12">其余 SM 各 2 个计算 CTA</text>
+        <text x="609" y="100" text-anchor="middle" font-size="12">P = 2(108 − C*)</text>
+        <text x="609" y="120" text-anchor="middle" font-size="11" fill="#57534e">用户显式配置优先于解析结果</text>
+        <path d="M226 74 H250" stroke="#1c1917" stroke-width="1.4" marker-end="url(#b)"/>
+        <path d="M450 74 H474" stroke="#1c1917" stroke-width="1.4" marker-end="url(#b)"/>
+        <text x="380" y="168" text-anchor="middle" font-size="12" fill="#57534e">图 3 的控制路径。预留和计算槽都由 C* 导出，launch 使用同一组数。</text>
+        <defs><marker id="b" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0 0 L6 3 L0 6 Z" fill="#1c1917"/></marker></defs>
+      </svg>
+      <p class="figcap">图 3。65536 寄存器和 164 KB 共享内存是图上标出的 A100 SM 容量，用来说明驻留从哪来。真正写进公式的是 <code>o<sub>comm</sub>=1</code>、<code>o<sub>comp</sub>=2</code>、<code>G=108</code>。</p>
+    </div>
+
+    <h3>5.2 两边的工作量都按 tile 向上取整</h3>
+    <p>计算侧。专家 <em>e</em> 沿 token 有 <code>⌈M<sub>e</sub> / T<sub>M</sub><sup>comp</sup>⌉</code> 个 tile。一个 split 的输出宽度是 <code>⌈N / L⌉</code>，再除以计算 tile 的 <em>N</em> 维。一个 split 的计算 tile 数是（式 6）：</p>
+    <p><code>W<sub>comp</sub> = g · (∑<sub>e</sub> ⌈M<sub>e</sub> / T<sub>M</sub><sup>comp</sup>⌉) · ⌈⌈N/L⌉ / T<sub>N</sub><sup>comp</sup>⌉</code></p>
+    <p><code>M<sub>e</sub></code> 只决定路由器已经给出的 GEMM tile。选择器不改专家分配，也不按专家热度重排工作。给定 <code>C</code>，一个 split 的计算 wave 数是 <code>V<sub>comp</sub>(C) = ⌈W<sub>comp</sub> / P(C)⌉</code>（式 7）。</p>
+    <p>通信侧。每个 rank 最终大约拥有 <code>⌈M / D⌉</code> 个原始 token。<code>M</code> 是 top-<em>k</em> 展开前的全局 token 数，prefill 里 <code>M = BS</code>。当前 GatherRS 的通信 tile 是 <code>T<sub>M</sub><sup>comm</sup> × T<sub>N</sub><sup>comm</sup> = 128 × 1024</code>。一个 split、一个 rank 的通信 tile 数是（式 8）：</p>
+    <p><code>W<sub>comm</sub> = ⌈⌈M/D⌉ / 128⌉ · ⌈⌈N/L⌉ / 1024⌉</code></p>
+    <p>通信 wave 数 <code>V<sub>comm</sub>(C) = ⌈W<sub>comm</sub> / C⌉</code>（式 9）。路由改变的是 <code>W<sub>comp</sub></code> 里的专家边界取整。<code>W<sub>comm</sub></code> 只看原始 token、rank 数、隐藏维和 split 数，不看专家直方图。这是后面「均匀路由和真实轨迹的加速差不多」的模型原因。</p>
+    <p><code>g</code> 是分组 GEMM2 的输入组数。它留在式 6 里，实验章节没有给数值。笔记不补。</p>
+    <div class="callout">两个式子都有向上取整。同一个 wave 平台里再加一个 CTA，预测完工时间可以不变。跨过通信 wave 边界会突然变好，同时跨过计算 wave 边界会突然变差（§III-C）。所以不能拿一个连续的「通信占比」去配 <code>C</code>。</div>
+
+    <h3>5.3 依赖递推，时间单位是一个计算 wave</h3>
+    <p>Wave 数只说每边要几轮，不说哪一轮可以开始。持久 GEMM visitor 把每个 split 的专家问题接成一条全局 tile 序列。有 <code>P(C)</code> 个计算槽时，计算 CTA <em>b</em> 领取全局 tile <code>b, b+P(C), b+2P(C), …</code>。因此后面 split 的某些 tile，可以在前面 split 还没全部完成时就已经在算。模型用这条全局序列推导每个 split 的发布时间，不把 split 当成彼此隔离的阶段（§III-C）。</p>
+    <p>时间单位是一个计算 CTA wave。split <code>s</code>（从 0 到 <code>L−1</code>）的就绪时间是 <code>A<sub>s</sub>(C) = ⌈(s+1) W<sub>comp</sub> / P(C)⌉</code>（式 10）。通信处理一个 split 要 <code>q(C) = ρ · V<sub>comm</sub>(C)</code>（式 11）。<code>ρ</code> 是一个通信 wave 相对一个计算 wave 的服务时间比。通信要等本 split 发布，也要等同一批通信 CTA 做完上一个 split：</p>
+    <p><code>F<sub>−1</sub> = 0</code>，<code>F<sub>s</sub> = max(A<sub>s</sub>, F<sub>s−1</sub>) + q(C)</code>（式 12）。<code>A<sub>s</sub> &gt; F<sub>s−1</sub></code> 时通信等计算，否则就绪的 split 等通信。算子的预测延迟是最后一个 split 的完工时间 <code>T(C) = F<sub>L−1</sub>(C)</code>（式 13）。各 <code>C</code> 共有的启动和元数据开销不参与比较，比的是相对的 <code>T(C)</code>，单位是计算 wave。</p>
+    <div class="fig">
+      <svg viewBox="0 0 760 168" role="img" aria-label="split 的发布时间和通信队列">
+        <text x="70" y="28" font-size="12" fill="#57534e">计算发布</text>
+        <rect x="140" y="14" width="90" height="28" rx="4" fill="#ffedd5" stroke="#c2410c"/>
+        <text x="185" y="33" text-anchor="middle" font-size="12">A0</text>
+        <rect x="280" y="14" width="110" height="28" rx="4" fill="#ffedd5" stroke="#c2410c"/>
+        <text x="335" y="33" text-anchor="middle" font-size="12">A1</text>
+        <rect x="450" y="14" width="130" height="28" rx="4" fill="#ffedd5" stroke="#c2410c"/>
+        <text x="515" y="33" text-anchor="middle" font-size="12">A2</text>
+        <text x="70" y="92" font-size="12" fill="#57534e">通信服务</text>
+        <rect x="160" y="74" width="100" height="28" rx="4" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="210" y="93" text-anchor="middle" font-size="12">q</text>
+        <rect x="300" y="74" width="100" height="28" rx="4" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="350" y="93" text-anchor="middle" font-size="12">q</text>
+        <rect x="470" y="74" width="100" height="28" rx="4" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="520" y="93" text-anchor="middle" font-size="12">q</text>
+        <path d="M185 42 V62 H210" fill="none" stroke="#1c1917" stroke-width="1.2"/>
+        <path d="M335 42 V62 H350" fill="none" stroke="#1c1917" stroke-width="1.2"/>
+        <path d="M515 42 V62 H520" fill="none" stroke="#1c1917" stroke-width="1.2"/>
+        <text x="380" y="132" text-anchor="middle" font-size="12">F<tspan baseline-shift="sub" font-size="9">s</tspan> = max(本 split 已发布, 上一 split 已发完) + q</text>
+        <text x="380" y="154" text-anchor="middle" font-size="12" fill="#57534e">同一批通信 CTA 串行服务各 split。T(C) 是最后一段的 F。</text>
+      </svg>
+      <p class="figcap">式 12 的示意，不是原文插图。条的长度不按某个实验形状的比例画。q 对每个 split 相同，因为 W<sub>comm</sub> 不随专家路由变。</p>
+    </div>
+    <p><code>ρ</code> 来自一次参考测量，再按形状缩放。测量点固定 <code>C=16</code>，让通信 CTA 能持续拿到就绪工作，从而把通信服务和「等 split 就绪」分开。计算完成 25 个累计 wave 用了 497.36 μs，通信连续服务两个 split 用了 400.19 μs，于是</p>
+    <p><code>ρ<sub>ref</sub> = (400.19 / 2) / (497.36 / 25) ≈ 10.05</code>（式 14）。</p>
+    <p>运行时（式 15、式 16）：</p>
+    <p><code>ρ = ρ<sub>ref</sub> · (K<sub>ref</sub> / K) · (T<sub>M,ref</sub><sup>comp</sup> T<sub>N,ref</sub><sup>comp</sup>) / (T<sub>M</sub><sup>comp</sup> T<sub>N</sub><sup>comp</sup>) · (D / D<sub>ref</sub>)</code></p>
+    <p>其中 <code>K<sub>ref</sub> = 352</code>，参考计算 tile 是 128×128，<code>D<sub>ref</sub> = 4</code>。归约维 <em>K</em> 更大或计算 tile 更大，一个计算 wave 更重，通信 wave 相对变短；rank 更多，环上通信的相对成本更高。论文没有点名这 497.36 μs 和 400.19 μs 来自哪一个模型。能确定的只有 <code>C=16</code> 和这三个参考常数。</p>
+
+    <h3>5.4 算法 1：最多 16 个候选，平局看最后一波的空槽</h3>
+    <p>当前 A100 kernel 族的合法集合是 <code>C ∈ {1, …, 16}</code>（式 17）。上界来自一次性的 kernel 族饱和刻画，不是 A100 的硬件上限。§IV-B 用一次扩展扫描做了检查：在一个通信密集的边界负载上扫到 <code>C=32</code>，没有域外的改进。这个负载没有命名，扫描也只有这一个。</p>
+    <p>算法 1 对每个 <code>C</code> 算完全部 split 的 <code>F<sub>s</sub></code>，取 <code>T(C)</code> 最小的那个。多个 <code>C</code> 的 wave 量化 <code>T(C)</code> 相同时，用最后一波计算里的空槽数打破平局：<code>Δ<sub>comp</sub>(C) = V<sub>comp</sub>(C)·P(C) − W<sub>comp</sub></code>（式 18），选空槽更少的，不再拟合系数。循环最多 16 个解析候选。复杂度是 <code>O(E + L|C|)</code>：<em>E</em> 来自把路由计数收成 tile 数，<em>L</em> 和 <code>|C|</code> 在当前实现里都小。Granite 用 1 个 pipeline split，另外两个模型用 2 个（§IV-A1）。</p>
+    <p>路由计数优先用执行路径上已经在主机侧的专家分段。若计数只在设备上，系统用总分配量和专家数做一个归一化负载估计，不为了调度单独做一次设备到主机的拷贝或同步（式 19 附近，§III-E）。这条回退的误差，论文没有报告。算子和层的实验重放同一份分配张量，主机侧拿得到计数。完整模型 prefill 用的是前向里逐层的自然路由，论文没有写它走的是主机计数还是这条估计。</p>
+
+    <h3>5.5 和 Comet 查表的差别，以及正确性边界</h3>
+    <table>
+      <thead><tr><th></th><th>Comet 笔记里的划分</th><th>本篇</th></tr></thead>
+      <tbody>
+        <tr><td>何时决定</td><td>部署前 profile，运行时按 metadata 选预编译 kernel</td><td>每次 GEMM2+GatherRS launch 之前，CPU 上算完再启动</td></tr>
+        <tr><td>自变量</td><td>图 8 展示的是输入长度 <em>M</em> 和 TP/EP。专家直方图变了要不要重选，原文没写</td><td>当次的 <code>{M<sub>e</sub>}</code> 进入 <code>W<sub>comp</sub></code>。通信量公式不看专家直方图</td></tr>
+        <tr><td>实验基线</td><td>笔记依据的是 H800 上的 Comet 论文，不是本篇的对照</td><td>A100 公开路径固定 <code>C=3</code>。加速比相对这个常数</td></tr>
+        <tr><td>选中之后</td><td>这一次 kernel 的 <em>n</em><sub>p</sub>/<em>n</em><sub>c</sub> 保持不变</td><td>这一次 launch 的 <code>C</code> 也不再改。动态发生在两次 launch 之间</td></tr>
+        <tr><td>机器常数</td><td>Hopper，总数 132；写出的 <em>n</em><sub>c</sub> 有 18、26、46</td><td>A100，<code>G=108</code>，<code>o<sub>comm</sub>=1</code>，<code>o<sub>comp</sub>=2</code>，<code>C</code> 最大 16</td></tr>
+      </tbody>
+    </table>
+    <p>基线和本篇共用同一颗 GEMM2 kernel、同一颗 GatherRS kernel、同一套就绪协议。张量、权重、路由、tile、通信量、激活和输出都不变，变的只有 <code>C</code> 以及由此得到的 <code>R(C)</code>、<code>P(C)</code>。用户显式配置优先级最高。关掉解析选择，就回到上游的固定配置和热路径（§III-E）。测到的差异因此来自同一份工作的重新配平。</p>
+    <p>正文没有列出任何一次实验选出的 <code>C*</code>，也没有列出它相对 3 改了几个 CTA。加速比不能反推 <code>C</code>。</p>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 实验怎么做的</h2>
+    <p>同一台机器上的四张 NVIDIA A100-SXM4-40GB，NVLink 互联，单机。精度 BF16。三种并行度都满足 TP×EP = 4：TP=4/EP=1、TP=2/EP=2、TP=1/EP=4。软件是 PyTorch 2.7.1、CUDA 12.6、NCCL 2.26.2、CUTLASS 提交 <code>df8a550</code>、COMET A100 V2 提交 <code>19831ca</code>（§IV-A1）。致谢写计算在 Chalmers 的 Alvis 上完成。论文没有给出解析选择器的独立仓库；<code>19831ca</code> 是评测所用的 COMET A100 版本，笔记不把它当成选择器已经上游合入的证据。</p>
+    <p>Batch <code>B=4</code>，序列长度 <code>S ∈ {1024, 2048, 4096, 8192, 16384}</code>。prefill 里 <code>M = BS</code>。三个模型（表 III）：</p>
+    <table>
+      <thead><tr><th>模型</th><th>隐藏维 H</th><th>专家 FFN F</th><th>路由专家</th><th>top-k</th><th>pipeline split</th></tr></thead>
+      <tbody>
+        <tr><td>Granite-3.1-1B-A400M</td><td>1024</td><td>512</td><td>32</td><td>8</td><td>1</td></tr>
+        <tr><td>Qwen1.5-MoE-A2.7B</td><td>2048</td><td>1408</td><td>60</td><td>4</td><td>2</td></tr>
+        <tr><td>DeepSeek-V2-Lite</td><td>2048</td><td>1408</td><td>64</td><td>6</td><td>2</td></tr>
+      </tbody>
+    </table>
+    <p>算子和层的实验有三种路由。均匀路由假定专家等概率。真实轨迹用各模型自己的路由器在 LMSYS-Chat-1M 上产生。对每个模型和序列长度，取实际分配张量里最接近 <code>R<sub>expert</sub> = max<sub>e</sub> L<sub>e</sub> / (Mk/E)</code> 的经验 p50 和 p90 的那一份。COMET 和本篇重放同一张量。论文没有列出这些 <code>R<sub>expert</sub></code> 的数值。三个模型、三种路由、五个长度，每个 TP/EP 是 45 个配置（§IV-A2）。三种并行度都测了。完整模型 prefill 不用这三份重放，而用前向过程里逐层的自然路由，所以不能把 45 再套到 prefill 上。</p>
+    <p>20 次热身之后，算子和层每个策略采 60 个 ABBA 交错样本；完整模型和多后端每个后端采 20 个。报告的是最大 rank 延迟的中位数，95% 置信区间来自 20000 次按块分层的 bootstrap（§IV-A3）。主基线是 §II 的公开 COMET A100 路径，本篇只改 <code>C</code> 和驻留划分。完整模型 prefill 另外比了 Megatron core-TE 和 FastMoE TP+NCCL。Megatron core-TE 用 Transformer Engine 的 GroupedLinear，外加 NCCL 的 AllGather 和 ReduceScatter。FastMoE TP+NCCL 用它的张量并行专家路径和同样的 NCCL 集合。详细逐点放在 TP=2/EP=2，另外两种并行度收在图 8（§IV-A4）。</p>
+    <p>正确性：COMET 与本篇通过四 rank 的 allclose，完整模型输出相同。相对 Hugging Face 参考，三个模型都保持最后 token 的 top-1；Qwen 和 DeepSeek-V2-Lite 另外通过逐元素 allclose。Granite 的逐元素 allclose，论文没有写（§IV-A3）。</p>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 结果怎么读</h2>
+    <p>三个倍数要分开读。算子加速是资源决定的直接效果。层加速更小，因为 AllGather+GEMM1 和激活没动（§IV-D）。prefill 还要穿过注意力、归一化、路由器、GPU 上的 KV cache 更新和最后一个 token 的 LM head（§II-A、§IV-E）。TP=2/EP=2 上，基线算子占层延迟的几何平均是 78.2%（§III-A），所以层不会跟上算子的倍数。全文相对 COMET 的几何平均是算子 2.528×、层 1.771×、prefill 1.185×，对应最大 4.218×、2.584×、1.439×（§IV-F）。算子和层的最大值没有点名配置。图 7 在 TP=2/EP=2 上印出的算子最大是 3.86、层最大是 2.58，因此 4.218× 不在这张逐点表里。不把 2.58 和 2.584 当成同一个点。</p>
+    <p>收益来自重新配平，不来自少算 FLOP 或少传数据（§I、§IV-C）。均匀路由和真实轨迹的汇总接近，论文把它归到专家边界取整改变了计算 tile 数，而预测器仍然有效（§IV-C）。这和式 8 一致：通信量不看 <code>{M<sub>e</sub>}</code>。</p>
+
+    <h3>7.1 预测器：遗憾是所选 C 的实测延迟，不是 wave 模型对毫秒的误差</h3>
+    <p>对每个模型的 real-p90、TP=4/EP=1、五个序列长度，把 <code>C=1…16</code> 都跑一遍，取中位延迟最低的作为实测 oracle。regret = <code>(T<sub>predicted</sub> − T<sub>oracle</sub>) / T<sub>oracle</sub></code>（§IV-B）。15 个负载的平均是 3.22%，最大是 10.21%（表 IV）。</p>
+    <table>
+      <thead><tr><th>评测矩阵</th><th>平均 regret</th><th>最大 regret</th></tr></thead>
+      <tbody>
+        <tr><td>Granite，real-p90，五个形状</td><td>0.91%</td><td>4.13%</td></tr>
+        <tr><td>Qwen，real-p90，五个形状</td><td>7.14%</td><td>10.21%</td></tr>
+        <tr><td>DeepSeek-V2-Lite，real-p90，五个形状</td><td>1.60%</td><td>6.36%</td></tr>
+        <tr><td>全部 15 个负载</td><td>3.22%</td><td>10.21%</td></tr>
+      </tbody>
+    </table>
+    <p>模型内部的 <code>T(C)</code> 以计算 wave 为单位，不输出毫秒（§III-C）。它和以毫秒计的 oracle 不能直接相除。3.22% 应按选择器遗憾来读：解析规则选中的那个 <code>C</code>，其实测中位延迟比扫出来的最好 <code>C</code> 平均高 3.22%。论文没有写符号 <code>T<sub>predicted</sub></code> 的测量步骤，这个读法是根据单位推的。Qwen 明显更差，最大 10.21% 就出在它的五个形状里。遗憾只覆盖这 15 个 real-p90、TP=4/EP=1 的点，没有覆盖另外两种并行度，也没有覆盖均匀路由和 p50。独立求解器的平均开销是 0.157 μs。§I 把核心解析决定写成大约 0.16 μs。之后所有性能测量都包含路由计数提取、元数据处理和算子 dispatch，0.157 μs 不是从那些中位数里扣掉的一项。</p>
+
+    <h3>7.2 算子和层：TP=2/EP=2 的逐点</h3>
+    <p>图 4、图 5 的柱没有逐点印出毫秒，下面只记正文给出的绝对时间和图 7 印出的加速。图 7 的行序按三个模型各占 uniform、p50、p90 三行来读。这样排，与 §IV-C、§IV-D 的五长度几何平均以及正文举例在四舍五入内对齐。印数是两位小数，几何平均用正文的更高精度，不从印数重算后再当成论文数字。</p>
+    <p>算子上，五个长度的几何平均，均匀 / p50 / p90 依次是：Granite 2.951×、3.034×、3.086×；Qwen 2.856×、2.813×、2.905×；DeepSeek-V2-Lite 2.870×、2.948×、2.945×。每个点的 95% 置信区间都在 1× 以上（§IV-C）。正文给出的两个绝对时间：Granite、real-p50、<code>S=2048</code>，从 2.8824 ms 到 0.8564 ms，3.366×；TP=2/EP=2 上最好的一点是 Qwen、real-p90、<code>S=16384</code>，从 22.0088 ms 到 5.7067 ms，3.857×。图 7 对应位置印的是 3.37 和 3.86。</p>
+    <table>
+      <thead><tr><th>模型</th><th>路由</th><th>1024</th><th>2048</th><th>4096</th><th>8192</th><th>16384</th><th>五长度几何平均（正文）</th></tr></thead>
+      <tbody>
+        <tr><td>Granite</td><td>uniform</td><td>2.17</td><td>3.49</td><td>2.96</td><td>2.92</td><td>3.42</td><td>2.951×</td></tr>
+        <tr><td>Granite</td><td>p50</td><td>2.27</td><td>3.37</td><td>3.15</td><td>3.15</td><td>3.40</td><td>3.034×</td></tr>
+        <tr><td>Granite</td><td>p90</td><td>1.95</td><td>3.17</td><td>3.61</td><td>3.47</td><td>3.62</td><td>3.086×</td></tr>
+        <tr><td>Qwen</td><td>uniform</td><td>2.05</td><td>3.29</td><td>2.66</td><td>3.19</td><td>3.32</td><td>2.856×</td></tr>
+        <tr><td>Qwen</td><td>p50</td><td>2.22</td><td>3.08</td><td>2.67</td><td>2.89</td><td>3.34</td><td>2.813×</td></tr>
+        <tr><td>Qwen</td><td>p90</td><td>2.10</td><td>2.61</td><td>2.98</td><td>3.27</td><td>3.86</td><td>2.905×</td></tr>
+        <tr><td>DeepSeek-V2-Lite</td><td>uniform</td><td>2.32</td><td>3.06</td><td>2.58</td><td>3.27</td><td>3.25</td><td>2.870×</td></tr>
+        <tr><td>DeepSeek-V2-Lite</td><td>p50</td><td>2.31</td><td>3.13</td><td>2.59</td><td>3.46</td><td>3.44</td><td>2.948×</td></tr>
+        <tr><td>DeepSeek-V2-Lite</td><td>p90</td><td>2.05</td><td>2.87</td><td>2.97</td><td>3.54</td><td>3.59</td><td>2.945×</td></tr>
+      </tbody>
+    </table>
+    <p>层上，同样三列几何平均是：Granite 2.241×、2.271×、2.290×；Qwen 1.918×、1.875×、1.897×；DeepSeek-V2-Lite 1.929×、1.939×、1.950×。举例：Granite、real-p90、<code>S=4096</code>，从 6.0426 ms 到 2.7754 ms，2.177×；DeepSeek-V2-Lite、real-p90、<code>S=2048</code>，从 5.6394 ms 到 2.8993 ms，1.945×。在所有 <code>B=4</code>、<code>S≥1024</code> 的评测点上，层的 95% 置信区间保持在 1× 以上（§IV-D）。图 7 的层加速：</p>
+    <table>
+      <thead><tr><th>模型</th><th>路由</th><th>1024</th><th>2048</th><th>4096</th><th>8192</th><th>16384</th><th>五长度几何平均（正文）</th></tr></thead>
+      <tbody>
+        <tr><td>Granite</td><td>uniform</td><td>1.78</td><td>2.53</td><td>2.13</td><td>2.28</td><td>2.58</td><td>2.241×</td></tr>
+        <tr><td>Granite</td><td>p50</td><td>1.96</td><td>2.29</td><td>2.09</td><td>2.49</td><td>2.57</td><td>2.271×</td></tr>
+        <tr><td>Granite</td><td>p90</td><td>1.83</td><td>2.43</td><td>2.18</td><td>2.57</td><td>2.53</td><td>2.290×</td></tr>
+        <tr><td>Qwen</td><td>uniform</td><td>1.54</td><td>2.07</td><td>1.83</td><td>2.03</td><td>2.19</td><td>1.918×</td></tr>
+        <tr><td>Qwen</td><td>p50</td><td>1.56</td><td>1.76</td><td>1.78</td><td>2.17</td><td>2.19</td><td>1.875×</td></tr>
+        <tr><td>Qwen</td><td>p90</td><td>1.59</td><td>1.83</td><td>1.81</td><td>2.17</td><td>2.16</td><td>1.897×</td></tr>
+        <tr><td>DeepSeek-V2-Lite</td><td>uniform</td><td>1.61</td><td>2.03</td><td>1.83</td><td>2.12</td><td>2.10</td><td>1.929×</td></tr>
+        <tr><td>DeepSeek-V2-Lite</td><td>p50</td><td>1.66</td><td>1.79</td><td>2.06</td><td>2.11</td><td>2.11</td><td>1.939×</td></tr>
+        <tr><td>DeepSeek-V2-Lite</td><td>p90</td><td>1.59</td><td>1.95</td><td>2.05</td><td>2.13</td><td>2.09</td><td>1.950×</td></tr>
+      </tbody>
+    </table>
+
+    <h3>7.3 Prefill：长序列才稳定领先，短序列让给 Megatron</h3>
+    <p>表 V 是 TP=2/EP=2 上相对 COMET 的全部成对结果。Granite、Qwen 五个长度的几何平均是 1.336×、1.211×。DeepSeek-V2-Lite 有四个放得下的长度，几何平均 1.232×。最好的一点是 Granite、<code>S=8192</code>，从 539.44 ms 到 374.76 ms，1.439×（§IV-E）。</p>
+    <table>
+      <thead><tr><th>模型</th><th>S</th><th>COMET (ms)</th><th>本篇 (ms)</th><th>加速</th></tr></thead>
+      <tbody>
+        <tr><td>Granite</td><td>1024</td><td>128.78</td><td>111.59</td><td>1.154×</td></tr>
+        <tr><td>Granite</td><td>2048</td><td>185.19</td><td>141.11</td><td>1.312×</td></tr>
+        <tr><td>Granite</td><td>4096</td><td>292.25</td><td>209.49</td><td>1.395×</td></tr>
+        <tr><td>Granite</td><td>8192</td><td>539.44</td><td>374.76</td><td>1.439×</td></tr>
+        <tr><td>Granite</td><td>16384</td><td>1130.41</td><td>807.37</td><td>1.400×</td></tr>
+        <tr><td>Qwen</td><td>1024</td><td>178.32</td><td>158.68</td><td>1.124×</td></tr>
+        <tr><td>Qwen</td><td>2048</td><td>276.08</td><td>227.05</td><td>1.216×</td></tr>
+        <tr><td>Qwen</td><td>4096</td><td>471.08</td><td>380.32</td><td>1.239×</td></tr>
+        <tr><td>Qwen</td><td>8192</td><td>911.45</td><td>724.61</td><td>1.258×</td></tr>
+        <tr><td>Qwen</td><td>16384</td><td>1982.85</td><td>1618.15</td><td>1.225×</td></tr>
+        <tr><td>DeepSeek-V2-Lite</td><td>1024</td><td>211.28</td><td>182.21</td><td>1.160×</td></tr>
+        <tr><td>DeepSeek-V2-Lite</td><td>2048</td><td>350.85</td><td>276.77</td><td>1.268×</td></tr>
+        <tr><td>DeepSeek-V2-Lite</td><td>4096</td><td>648.49</td><td>511.66</td><td>1.267×</td></tr>
+        <tr><td>DeepSeek-V2-Lite</td><td>8192</td><td>1404.36</td><td>1134.45</td><td>1.238×</td></tr>
+      </tbody>
+    </table>
+    <p>表 VI 是本篇相对三个后端的几何平均。DeepSeek-V2-Lite 用四个放得下的长度，另外两个模型用五个。这些平均不表示最短输入上也最快。</p>
+    <table>
+      <thead><tr><th>模型</th><th>相对 COMET</th><th>相对 Megatron core-TE</th><th>相对 FastMoE TP+NCCL</th></tr></thead>
+      <tbody>
+        <tr><td>Granite</td><td>1.336×</td><td>1.064×</td><td>1.151×</td></tr>
+        <tr><td>Qwen</td><td>1.211×</td><td>1.002×</td><td>1.125×</td></tr>
+        <tr><td>DeepSeek-V2-Lite</td><td>1.232×</td><td>1.026×</td><td>1.176×</td></tr>
+      </tbody>
+    </table>
+    <p><code>S=1024</code> 时，三个模型上都是 Megatron core-TE 最短。Qwen、<code>S=2048</code>，Megatron 的 206.78 ms 也短于本篇的 227.05 ms。交叉发生在 tile wave 变多之后：Granite 和 Qwen 从 <code>S=4096</code> 起由本篇领先，DeepSeek-V2-Lite 从 <code>S=2048</code> 起领先。所有放得下的 TP=2/EP=2 点，只要 <code>S≥4096</code>，四个实现里本篇最快（§IV-E）。Qwen 相对 Megatron 的几何平均只有 1.002×，短序列的亏损把长序列的收益几乎抹平。这和设计目标一致：token tile 足够形成多轮计算 wave 和通信 wave 时，固定划分的代价才露出来；短负载更容易被 launch、集合通信和未改的稠密算子主导。</p>
+    <p>图 7(c) 印出的是「基线延迟 / 本篇延迟」。小于 1 表示本篇更慢。DeepSeek-V2-Lite、<code>B=4</code>、<code>S=16384</code> 的完整模型 prefill 超出 40 GB A100 的显存，记为 OOM，不缩小 batch 或序列，也不改 KV cache 的边界。同一形状的算子和层不保留整模型状态，仍然可测，留在前两级结果里。这些数字属于上面定义的 prefill 边界，不属于在线服务或 decode 吞吐（§IV-E）。</p>
+    <table>
+      <thead><tr><th>模型</th><th>对照</th><th>1024</th><th>2048</th><th>4096</th><th>8192</th><th>16384</th></tr></thead>
+      <tbody>
+        <tr><td>Granite</td><td>COMET</td><td>1.15</td><td>1.31</td><td>1.40</td><td>1.44</td><td>1.40</td></tr>
+        <tr><td>Granite</td><td>Megatron core-TE</td><td>0.73</td><td>0.89</td><td>1.15</td><td>1.35</td><td>1.36</td></tr>
+        <tr><td>Granite</td><td>FastMoE TP+NCCL</td><td>0.81</td><td>1.04</td><td>1.26</td><td>1.37</td><td>1.39</td></tr>
+        <tr><td>Qwen</td><td>COMET</td><td>1.12</td><td>1.22</td><td>1.24</td><td>1.26</td><td>1.23</td></tr>
+        <tr><td>Qwen</td><td>Megatron core-TE</td><td>0.80</td><td>0.91</td><td>1.05</td><td>1.15</td><td>1.15</td></tr>
+        <tr><td>Qwen</td><td>FastMoE TP+NCCL</td><td>0.95</td><td>1.11</td><td>1.19</td><td>1.21</td><td>1.20</td></tr>
+        <tr><td>DeepSeek-V2-Lite</td><td>COMET</td><td>1.16</td><td>1.27</td><td>1.27</td><td>1.24</td><td>OOM</td></tr>
+        <tr><td>DeepSeek-V2-Lite</td><td>Megatron core-TE</td><td>0.82</td><td>1.01</td><td>1.14</td><td>1.17</td><td>OOM</td></tr>
+        <tr><td>DeepSeek-V2-Lite</td><td>FastMoE TP+NCCL</td><td>1.04</td><td>1.20</td><td>1.24</td><td>1.23</td><td>OOM</td></tr>
+      </tbody>
+    </table>
+    <p>相对 COMET 的这一行与表 V 的四舍五入一致，例如 Granite 8192 的 1.44 对应 1.439×。DeepSeek-V2-Lite 在 <code>S=2048</code> 相对 Megatron 印出的是 1.01，正文的「从 2048 起领先」在这一格上只是刚过 1。另外两种 TP/EP 在这一张表里没有逐点。</p>
+
+    <h3>7.4 三种并行度</h3>
+    <p>图 8 汇总相对 COMET 的加速。每个配置在三个测量层级上的逐点最小值都大于 1×。观察到的最低加速是 1.058×，来自 Qwen 的完整模型 prefill、TP=4/EP=1、<code>S=1024</code>。三个层级上几何平均最大的都是 TP=2/EP=2，其次 TP=1/EP=4，再次 TP=4/EP=1（§IV-F）。图 8 的柱和须没有印出具体读数，笔记不估每种并行度自己的几何平均。全文跨配置的三个几何平均就是第 1 节的 2.528×、1.771×、1.185×。</p>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 开销与局限</h2>
+    <ul>
+      <li><strong>求解器很短，周围的主机工作另算。</strong> 独立求解器平均 0.157 μs（§IV-B）。性能数字里还含路由计数提取、元数据和 dispatch。论文没有把这三部分单独计时。正文举例的算子延迟是 0.8564 ms 和 22.0088 ms（§IV-C），0.157 μs 相对这两次测量加不进关键路径。这两次不是全部算子延迟的上下界。短序列 prefill 上，未分开的主机工作是否还看得到，没有单独的消融。</li>
+      <li><strong>遗憾的覆盖面窄，Qwen 更差。</strong> 3.22% / 10.21% 只来自 15 个 real-p90、TP=4/EP=1 的形状（表 IV）。Qwen 的平均是 7.14%。没有报告选中的 <code>C</code> 与 oracle 的 <code>C</code> 相同的次数。</li>
+      <li><strong>ρ 和 C 的上界是一次性标定。</strong> <code>ρ<sub>ref</sub>≈10.05</code> 测自 <code>C=16</code> 的 25 个计算 wave / 497.36 μs 和 2 个通信 split / 400.19 μs，再按 <em>K</em>、tile 面积和 rank 数缩放。参考形状没有点名模型，只给了 <code>K<sub>ref</sub>=352</code>、128×128、<code>D<sub>ref</sub>=4</code>。<code>C≤16</code> 来自 kernel 族的一次饱和刻画；<code>C=32</code> 的检查只有一个未命名的通信密集负载。</li>
+      <li><strong>设备侧路由计数的回退没有量化。</strong> 主机侧没有 <code>{M<sub>e</sub>}</code> 时，用总分配量和专家数做归一化估计（§III-E）。估计误差没有报告。prefill 是否走到这条路径，也没写。</li>
+      <li><strong>模型假设绑在这套 kernel 上。</strong> <code>o<sub>comm</sub>=1</code> 是当前 GatherRS 的寄存器限制。<code>o<sub>comp</sub>=2</code> 是 128×128 GEMM2。通信 tile 固定 128×1024。CTA 非抢占，预留必须是空间上的 SM 名额。换 kernel 或换到能抢占 CTA 的硬件，式 2 到式 5 要重导。论文把适用范围写成：单机 A100/NVLink 的这一 kernel 族（§III-E）。</li>
+      <li><strong>只动一跳，而且是 prefill。</strong> GEMM1 和激活不动。decode、多机、更新的 GPU 都在未来工作里（§VI）。DeepSeek-V2-Lite、<code>B=4</code>、<code>S=16384</code> 的 prefill 在 40 GB A100 上 OOM，至少 TP=2/EP=2 是这样。另外两种并行度在这个形状上是否 OOM，论文没写。</li>
+      <li><strong>没有组件消融。</strong> 路由计数、ρ 的缩放、空槽平局、相对固定 <code>C=3</code> 的贡献，是绑在一起报的。也没有把解析选择和「同一套 A100 kernel 上的离线赢家表」对打。表 IV 的 oracle 是准确度，不是部署基线。</li>
+      <li><strong>两个最大加速没有坐标。</strong> 4.218× 和 2.584× 只在摘要、§IV-F 和结论里作为跨配置最大值出现。图 8 的柱高没有印数。1.439× 有坐标：Granite、TP=2/EP=2、<code>S=8192</code>、表 V。</li>
+      <li><strong>正确性对 Granite 停在 top-1。</strong> 三个模型都保持最后 token 的 top-1。逐元素 allclose 只写了 Qwen 和 DeepSeek-V2-Lite。调度本身不改算术量；浮点归约顺序是否随 <code>C</code> 变化，论文没有单独讨论。</li>
+      <li><strong>分组 GEMM 的组数 <code>g</code> 没有实验值。</strong> 它在式 6 里。不从加速比反推。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s9">
+    <h2>9. 落地可行性：GPU / AI 芯片软件栈能借什么</h2>
+    <p>可迁走的是启动前的一道资源决定：依赖流水已经固定之后，用当次 tile 数和驻留约束选通信工人的个数。CUTLASS 提交、NCCL 版本和 128×1024 的通信 tile 是这套 A100 实现的参数，不是策略本身。</p>
+
+    <h3>放在哪一层</h3>
+    <p>选择器位于 kernel 已经选定之后、launch 之前。它读的是这块 kernel 的 tile 和 occupancy，输出的是通信网格 <code>C*</code>、预留 <code>R(C*)</code> 和计算容量 <code>P(C*)</code>，并且 launch 使用同一组数（图 3、算法 1）。用户配置可以盖过它，关掉之后热路径回到固定划分。这个开关适合留在运行时里：解析失败或标定过期时，有一条已知的退路。</p>
+    <p>下面这些笔记的加速比基线不同，不与 2.528× 并列。对照的是调度对象。</p>
+    <table>
+      <thead><tr><th>笔记</th><th>调度决定什么</th><th>和本篇的关系</th></tr></thead>
+      <tbody>
+        <tr><td>本篇</td><td>每次 GEMM2+GatherRS launch 前，选通信 CTA 数 <code>C</code></td><td>决策在主机，频率是这一发 kernel。核内的 tile 协议沿用 COMET</td></tr>
+        <tr><td><a href="Comet_论文分析.html">Comet</a></td><td>共享张量切哪一维、GroupGEMM 先发哪些 tile、通信 block 占多少。划分来自离线 profile</td><td>本篇接在它的 A100 公开实现上，替换的是固定 <code>C=3</code>。Comet 论文里的查表，是本篇声明要避开的那一类方法</td></tr>
+        <tr><td><a href="DynaFlow_论文分析.html">DynaFlow</a></td><td>主机侧 Python 决定子图怎么拆微批、怎么重叠、何时换成融合核</td><td>外层。它可以决定要不要调用这颗融合核。本篇假定核和就绪协议已经选定</td></tr>
+        <tr><td><a href="OverlapAdvisor_论文分析.html">OverlapAdvisor</a></td><td>服务进程启动时，在多条已有的专家并行重叠策略里选一条</td><td>选的是策略名字。本篇论文没有引用它。两者可以叠成「先选流水，再在流水内定 <code>C</code>」，但没有人测过这个组合</td></tr>
+        <tr><td><a href="NanoFlow_论文分析.html">NanoFlow</a></td><td>把一次迭代拆成 nano-batch，用搜索决定数量、顺序和资源份额，搜索里有内核干扰表</td><td>论文 §V 把它列为剖析式资源搜索。本篇用解析 wave 模型替换按形状的搜索，范围只限于一个依赖算子</td></tr>
+        <tr><td><a href="../llm%20inference/TokenWeave_论文分析.html">TokenWeave</a></td><td>张量并行 AllReduce 与 RMSNorm 重叠。通信核少占 SM，token 按 wave 切成两路</td><td>同样把 wave 边界当成离散代价。TokenWeave 要避免把一次 GEMM 切出额外的 wave；本篇要在两条 wave 序列的完工时间里选 <code>C</code>。对象是 TP 的 AllReduce，通信尽量少占计算 SM</td></tr>
+        <tr><td><a href="Bullet_论文分析.html">Bullet</a></td><td>同一 GPU 上按延迟模型移动 prefill 与 decode 的 SM 边界</td><td>也是主机侧切 SM，而且会重切。切的是两个服务阶段，用的是 stream 级掩码。本篇的划分在一个算子内部，一次 launch 内不再改</td></tr>
+        <tr><td><a href="TISA_论文分析.html">TISA</a></td><td>加速器核内，按 tile 的依赖和单元空闲，把指令发给 tensor、vector 或 DMA</td><td>设备端、跨单元、逐 tile。本篇不在核内重排</td></tr>
+        <tr><td><a href="VDCores_论文分析.html">VDCores</a></td><td>设备端解释器在依赖和资源都就绪时发射 μop</td><td>发射时刻在设备上，可以跨算子边界。本篇的 <code>C</code> 在 launch 时定死</td></tr>
+      </tbody>
+    </table>
+
+    <h3>值得留下的三件事</h3>
+    <div class="grid-3">
+      <div class="tile"><h4>1. 只调一个整数</h4><p>通信并行度定了，最小预留和剩余计算槽跟着定。预留再加大不会提高通信并行，只会减少计算槽（式 2）。软件栈里不要把 <code>C</code> 和 <code>R</code> 做成两个独立旋钮。</p></div>
+      <div class="tile"><h4>2. 用 wave 和依赖递推比完工时间</h4><p>计算 wave 和通信 wave 都向上取整，再按 split 的发布时间和通信队列串起来（式 10–13）。平台内部加 CTA 可以没有收益。连续的算力/带宽比覆盖不了这个台阶。</p></div>
+      <div class="tile"><h4>3. 标定一次服务时间比</h4><p><code>ρ</code> 在一个能让通信吃饱的 <code>C</code> 上测，再按归约维、tile 面积和 rank 数缩放。这是 kernel 族的常数，不是每个形状一张赢家表。形状一变，重算的是 tile 数和 wave 数。</p></div>
+    </div>
+
+    <h3>换一块芯片时要重导的量</h3>
+    <ul>
+      <li>论文自己的移植条件写在 §III-E：计算 CTA 和通信 CTA 抢同一块驻留资源，中间有可描述的就绪 DAG，两边的工作都能写成 tile wave。换平台时要重导 <code>o<sub>comp</sub></code>、<code>o<sub>comm</sub></code>、tile 工作量、依赖递推、合法的 <code>C</code> 范围和服务时间比。</li>
+      <li><code>o<sub>comm</sub>=1</code>、<code>o<sub>comp</sub>=2</code>、<code>G=108</code>、<code>C<sub>max</sub>=16</code>、<code>ρ<sub>ref</sub>≈10.05</code>、<code>K<sub>ref</sub>=352</code>、通信 tile 128×1024，都是这套 A100 kernel 的实例。不能当成默认参数。</li>
+      <li>若芯片的通信走独立 DMA，不占用计算核的驻留名额，式 5 里「一个通信 CTA 换走两个计算槽」就不成立。依赖递推还能留，预留模型要改成那条 DMA 队列的宽度和完成信号。</li>
+      <li>若 CTA 或 warp 可以廉价抢占，驻留不再是「占住直到做完」。Wave 数不再由一次空间划分锁死，启动前选定的 <code>C</code> 只是初始配额。</li>
+      <li>集合通信若只能一次发完整块 All-to-All，split 级就绪就退回到粗流水。本篇不替换 NCCL 的算法；它假定 GatherRS 已经能按就绪段消费。接口要求是「部分结果可以开始传」，库换成哪一种不改变这一点。</li>
+    </ul>
+
+    <h3>接到现有栈时先不要做的</h3>
+    <ul>
+      <li>不要把 2.528× 写进容量规划。它是四张 40 GB A100、三个小 MoE、相对固定 <code>C=3</code> 的算子几何平均。整模型 prefill 的全文几何平均是 1.185×，而且 <code>S=1024</code> 时 Megatron core-TE 更快。</li>
+      <li>不要在 decode 或多机上套这组 <code>ρ</code>。未来工作的第一句就是更新架构、多机互联，以及 decode 和其他细粒度算子（§VI）。</li>
+      <li>不要在没有主机侧 <code>{M<sub>e</sub>}</code> 时假装精度不变。归一化估计的误差没有数。</li>
+      <li>外层若已有 DynaFlow 或 OverlapAdvisor，它们决定调用哪条流水。流水内的 <code>C</code> 仍要用本机的 occupancy 和重新测的 <code>ρ</code>，不能从论文抄 3 或 16。</li>
+    </ul>
+    <div class="callout navy">对芯片软件栈，这篇是 fusion kernel 外面的一个整数求解器。输入是当次路由 tile、已选定 kernel 的 occupancy、SM 数和 split 依赖；输出是通信 CTA 数。Comet 提供流水和 tile 顺序，本篇提供这条 A100 流水上「不要把通信 CTA 写死」的算法。0.157 μs 和 <code>C≤16</code> 只说明这个求解器在当前 kernel 族上放得进 launch 路径。换芯片先重测 <code>ρ</code> 和 occupancy，再谈加速比。</div>
+  </section>
+
+  <section class="card" id="s10">
+    <h2>10. 数字速查</h2>
+    <table>
+      <thead><tr><th>项目</th><th>数字</th><th>对照与出处</th></tr></thead>
+      <tbody>
+        <tr><td>引用的通信占比</td><td>至多 47%</td><td>§I 引用 COMET。不是本篇在 A100 上的测量。Comet 笔记将其落在 8×H800、图 1(a)</td></tr>
+        <tr><td>公开 A100 路径</td><td>固定 <code>C=3</code></td><td>§II-C。可手改，不按调用解析选择。实验主基线</td></tr>
+        <tr><td>算子占层延迟</td><td>几何平均 78.2%；Granite 85.3%，Qwen 75.6%，DeepSeek-V2-Lite 74.2%</td><td>§III-A。TP=2/EP=2。基线算子延迟 / 完整 post-router 层延迟</td></tr>
+        <tr><td>A100 驻留</td><td><code>G=108</code>，<code>o<sub>comm</sub>=1</code>，<code>o<sub>comp</sub>=2</code>，<code>P(C)=2(108−C)</code></td><td>式 3–5，表 I。图 3 另标 65536 寄存器、164 KB 共享内存 / SM</td></tr>
+        <tr><td>通信 tile</td><td>128×1024</td><td>§III-C。计算 kernel 为 128×128</td></tr>
+        <tr><td>服务时间比</td><td><code>ρ<sub>ref</sub>≈10.05</code>；25 wave / 497.36 μs，2 split / 400.19 μs</td><td>式 14。测于 <code>C=16</code>。<code>K<sub>ref</sub>=352</code>，参考 tile 128×128，<code>D<sub>ref</sub>=4</code>（式 16）</td></tr>
+        <tr><td>候选范围</td><td><code>C=1…16</code></td><td>式 17。上界是一次性 kernel 族刻画。一个未命名负载扫到 32 没有更好结果（§IV-B）</td></tr>
+        <tr><td>求解器开销</td><td>平均 0.157 μs；§I 写作约 0.16 μs</td><td>§IV-B 的独立测量。性能数字另含计数提取、元数据和 dispatch</td></tr>
+        <tr><td>regret</td><td>平均 3.22%，最大 10.21%</td><td>表 IV。15 个 real-p90、TP=4/EP=1。Qwen 平均 7.14%、最大 10.21%；Granite 0.91% / 4.13%；DeepSeek-V2-Lite 1.60% / 6.36%。oracle 为 <code>C=1…16</code> 的最低中位延迟</td></tr>
+        <tr><td>算子，全文</td><td>几何平均 2.528×，最大 4.218×</td><td>相对 COMET。摘要、§IV-F。最大点未点名配置</td></tr>
+        <tr><td>层，全文</td><td>几何平均 1.771×，最大 2.584×</td><td>同上。最大点未点名。图 7 在 TP=2/EP=2 上印出的最大是 2.58</td></tr>
+        <tr><td>prefill，全文</td><td>几何平均 1.185×，最大 1.439×</td><td>相对 COMET。1.439× 是 Granite、TP=2/EP=2、<code>S=8192</code>，539.44→374.76 ms（表 V）</td></tr>
+        <tr><td>TP=2/EP=2 算子几何平均</td><td>Granite 2.951 / 3.034 / 3.086；Qwen 2.856 / 2.813 / 2.905；DeepSeek-V2-Lite 2.870 / 2.948 / 2.945</td><td>均匀 / p50 / p90，五个长度。§IV-C。逐点见第 7.2 节，图 7</td></tr>
+        <tr><td>算子绝对时间</td><td>2.8824→0.8564 ms（3.366×）；22.0088→5.7067 ms（3.857×）</td><td>Granite real-p50 <code>S=2048</code>；Qwen real-p90 <code>S=16384</code>。后者是 TP=2/EP=2 的最好算子点。§IV-C</td></tr>
+        <tr><td>TP=2/EP=2 层几何平均</td><td>Granite 2.241 / 2.271 / 2.290；Qwen 1.918 / 1.875 / 1.897；DeepSeek-V2-Lite 1.929 / 1.939 / 1.950</td><td>均匀 / p50 / p90。§IV-D。举例：6.0426→2.7754 ms（2.177×）；5.6394→2.8993 ms（1.945×）</td></tr>
+        <tr><td>TP=2/EP=2 prefill 相对 COMET</td><td>1.336×、1.211×、1.232×</td><td>Granite、Qwen、DeepSeek-V2-Lite。表 V、表 VI。逐毫秒见第 7.3 节</td></tr>
+        <tr><td>prefill 相对另外两个后端</td><td>Granite 1.064× / 1.151×；Qwen 1.002× / 1.125×；DeepSeek-V2-Lite 1.026× / 1.176×</td><td>表 VI。顺序是 Megatron core-TE、FastMoE TP+NCCL。几何平均</td></tr>
+        <tr><td>短序列</td><td><code>S=1024</code> 三个模型都是 Megatron 最短；Qwen <code>S=2048</code> 为 206.78 ms 对 227.05 ms</td><td>§IV-E。图 7(c) 在这些格子上小于 1。<code>S≥4096</code> 的可运行 TP=2/EP=2 点上本篇最快</td></tr>
+        <tr><td>最低加速</td><td>1.058×</td><td>Qwen prefill，TP=4/EP=1，<code>S=1024</code>，相对 COMET。§IV-F。三种并行度的逐点最小值都大于 1×</td></tr>
+        <tr><td>并行度排序</td><td>TP=2/EP=2，然后 TP=1/EP=4，然后 TP=4/EP=1</td><td>§IV-F。每个测量层级的几何平均都是这个顺序。图 8 柱高未印</td></tr>
+        <tr><td>OOM</td><td>DeepSeek-V2-Lite，<code>B=4</code>，<code>S=16384</code>，完整模型 prefill，40 GB A100</td><td>§IV-E。保留 OOM。同形状的算子和层仍计入前两级</td></tr>
+        <tr><td>测量</td><td>热身 20；算子/层 60 次 ABBA；模型与多后端 20 次；20000 次 bootstrap</td><td>§IV-A3。中位数取最大 rank 延迟。算子每个点、层每个 <code>B=4,S≥1024</code> 点的 95% 置信区间高于 1×</td></tr>
+        <tr><td>软件</td><td>PyTorch 2.7.1，CUDA 12.6，NCCL 2.26.2，CUTLASS <code>df8a550</code>，COMET A100 V2 <code>19831ca</code></td><td>§IV-A1。四张 A100-SXM4-40GB，NVLink，BF16</td></tr>
+      </tbody>
+    </table>
+    <p>图 4、图 5、图 6、图 8 上没有逐点印出的柱高，表中不补。图 7 的两位小数已收进第 7 节，不在这里再抄一遍。</p>
+  </section>
+
+  <footer>
+    阅读笔记依据 arXiv:2609.07536v1（PDF 首页标注 cs.DC，2026-09-07；共 11 页）。未检索到会议版本。数字来自摘要、§I–§VI、表 I–VI、式 2–18，以及图 3、图 7 上印出的标注。图 4–6、图 8 没有印出的柱高不补。原文没有短名。同目录与相关笔记：
+    <a href="Comet_论文分析.html">Comet</a>
+    · <a href="DynaFlow_论文分析.html">DynaFlow</a>
+    · <a href="NanoFlow_论文分析.html">NanoFlow</a>
+    · <a href="OverlapAdvisor_论文分析.html">OverlapAdvisor</a>
+    · <a href="Bullet_论文分析.html">Bullet</a>
+    · <a href="TISA_论文分析.html">TISA</a>
+    · <a href="VDCores_论文分析.html">VDCores</a>
+    · <a href="../llm%20inference/TokenWeave_论文分析.html">TokenWeave</a>
+  </footer>
+</div>
+</body>
+</html>
