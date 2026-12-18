@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PD Next 论文分析 | 高 HBM 上把 Prefill 与 Decode 重新合到一起</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.DC · 2026-12-16</span>
+      <span class="badge">arXiv:2612.26609v1</span>
+      <span class="badge">MoE 服务 · P/D 与 AFD</span>
+      <span class="badge ok">SGLang 实机 · 8 卡 NVLink</span>
+      <span class="badge warn">单节点，SKU 未点名</span>
+    </div>
+    <h1>PD Next：高 HBM 上把专家和 KV 重新放回同一张账</h1>
+    <p class="subtitle">Reconciling Prefill and Decode for High-Goodput Sparse-Attention MoE Serving</p>
+    <p class="meta">
+      <strong>作者：</strong>Hao Yin、Yichen Wang、Hanrui Zhang、Fangyong Jin、Junping Zhao（通讯）；Rank Computing<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2612.26609" target="_blank" rel="noopener">arXiv:2612.26609</a>
+      · <a href="https://arxiv.org/html/2612.26609v1" target="_blank" rel="noopener">HTML</a><br />
+      本文是阅读笔记，不是译文。图是根据论文结构重画的示意，不是原文插图。论文未公布 GPU 型号，下文只写它给出的平台特征。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：KV 容量，不是 FLOPs</a></li>
+      <li><a href="#s3">三种架构各自撞墙</a></li>
+      <li><a href="#s4">容量反转与 Roofline</a></li>
+      <li><a href="#s5">两个机制</a></li>
+      <li><a href="#s6">实验怎么做的</a></li>
+      <li><a href="#s7">GLM-5.3 结果怎么读</a></li>
+      <li><a href="#s8">1.6T DeepSeek-V4-Pro</a></li>
+      <li><a href="#s9">消融</a></li>
+      <li><a href="#s10">落到 SGLang / vLLM</a></li>
+      <li><a href="#s11">局限</a></li>
+      <li><a href="#s12">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">在高 HBM、低精度的 8 卡节点上，PD Next 只保留一份 MoE 权重，把 P、D、F 三侧空出来的显存收成一个全局 KV 池，并在 CUDA Graph 边界上抢占专家，让 Decode 继续跑未改过的厂商 MoE 库。KV 受限的 744B GLM-5.3 和权重受限的 1.6T DeepSeek-V4-Pro 都在交互式 SLA 下提高了合规输出吞吐。</p>
+    <div class="kpi">
+      <div><div class="n">1.73×</div><div class="k">AgentX 900 s，相对最强 cache-aware 1P1D；对 DP8 最高 3.63×</div></div>
+      <div><div class="n">1.85× / 1.80×</div><div class="k">纯 HBM 128K 稳态 / 冷突发，相对各自对照里的 1P1D DP4+CA</div></div>
+      <div><div class="n">5.77×</div><div class="k">DeepSeek-V4-Pro，20 ms 档 C=112，相对 DP8+EP8 的 C=16</div></div>
+      <div><div class="n">23.68M</div><div class="k">GLM-5.3 统一主 KV 池 token 数；其中 58.5% 从 4 张 F 卡收回</div></div>
+    </div>
+    <div class="callout warn">摘要里的倍数分母不一样。GLM 的 1.73× 对的是过 SLA 的最强 1P1D，3.63× 对的是 DP8。DeepSeek 的 5.77× 对的是 DP8+EP8 在 C=16 的输出；33 ms 档的 5.20× 对的是同一基线在 C=24，6.74× 才对回 C=16。读摘要时要把并发点和对照点写在倍数旁边。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：长会话把瓶颈从算力换成了 KV 容量</h2>
+    <p>前沿 MoE 的总参数远快于激活计算。论文举的例子是 GLM-5.3 的 744B/40B（18.6×）、MiniMax-M4 的 2.74T/66B（41.5×）、Kimi-K3 的 2.8T/104B（26.9×）。同时，生产流量在变成多轮编程和工具调用。SemiAnalysis AgentX 的会话平均 145 轮、219K 上下文（中位数 142K）、每轮 1,077 个输出 token，前缀复用超过 95%（块命中中位数 99.1%）。住在显存里的历史 KV，而不是峰值 FLOPs，决定还能再塞进多少并发会话。</p>
+    <p>高前缀命中把日常追加 prefill 压得很短，工具调用之后用户可以接受数秒级 TTFT。交互体验更吃的是稳定 TPOT，以及不把历史 KV 赶出去。论文把服务目标收成两档：严格档 P90 TTFT ≤ 10 s、P90 TPOT ≤ 20 ms（每用户 ≥ 50 tok/s）；标准档同样的 TTFT，TPOT ≤ 33 ms（≥ 30 tok/s）。</p>
+    <p>GLM-5.3 NVFP4、FP8 KV 在这台 8 卡上的运行例子是：78 层（3 层稠密 + 75 层 MoE），E=256，每 token 激活 8 个专家，H=6144，I=2048，权重 0.5625 B/参数。路由专家合计 W<sub>F</sub>=407.7 GB，单专家 21.23 MB。KV 是 44.93 KB/token，即每 2<sup>20</sup> 个 token 约 47.1 GB。EAGLE-3 用 3 步草稿、4 个验证位置，实测接受率约 3.55。草稿在 D 卡本地跑，进 F 卡 MoE 的是验证步。</p>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 三种现有架构各自撞上一面墙</h2>
+    <div class="grid-3">
+      <div class="tile"><h4>P/D 拆分</h4><p>DistServe、Splitwise、Mooncake 一类把 Prefill 和 Decode 拆开，专家权重要再放一份，KV 池也被切开。宽 Expert Parallel 还要大批量才划算，故障半径变大。论文引用的机架级部署仍偏向紧凑的 4 卡 P/D 副本。</p></div>
+      <div class="tile"><h4>同卡混跑</h4><p>Sarathi 式 colocation 和 MPS / Green Contexts 省下一份 MoE，但 Prefill 会堵住 Decode，Attention 的并行布局还绑在一起。SM 配额跟不上专家路由偏斜，HBM 和 L2 带宽也不隔离。先前 PDMux / Green Contexts 比共享专家的 AFD 最多慢到 1.66×。</p></div>
+      <div class="tile"><h4>不池化的 AFD</h4><p>ExpertPlex 把 Attention 和 FFN 拆开，在 FP8、专家能填满 FFN 显存的卡上成立。到了高 HBM 的 FP4，F 卡上空着的显存超过省下来的那份权重，Decode KV 反而比 1P1D 更小。自定义常驻内核还把 P 和 D 焊死，换不了 TensorRT-LLM。</p></div>
+    </div>
+    <p>论文把 GLM-5.3 NVFP4 在这台 8 卡上的显存份额画成容量反转：Local-KV AFD 在 4 张 F 卡上搁置约 32% 的节点原始 HBM（净值约 27%），大于省下的约 18% MoE 权重。2 张 D 卡只剩约 20% 给 KV，低于 1P1D 里 4 张 D 卡的约 25%。PD Next 把约 71% 的节点 HBM 收成非权重空间：约 46% 是 23.68M token（370,025 页）的净主 KV 池，约 25% 是固定预留（D 侧热缓冲、Indexer/Draft 虚拟地址池、CUDA/NCCL graph、激活和 staging）。</p>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 容量反转定律和 MoE Roofline</h2>
+    <p>第 2 节的公式按无量纲比来写，换模型和换硬件不用重拟合。记节点有 N 张卡，每张显存 M<sub>gpu</sub>，架构的角色是 (N<sub>P</sub>, N<sub>D</sub>, N<sub>F</sub>)。路由专家放 c<sub>F</sub> 份，非 MoE 权重是 W<sub>non</sub>，KV 复制因子是 r<sub>kv</sub>。有效主 KV 决定无逐出并发上限 S<sub>cap</sub>。一轮 TTFT 近似等于未命中 prefill token 数除以有效 Prefill 速率，再加上 P 侧排队。</p>
+    <h3>4.1 什么时候 F 卡上的空闲显存变成亏本</h3>
+    <p>相对一份专家、零搁置的理想统一池，某个架构少掉的会话数拆成三项：多出来的权重大小、被搁置或被切碎或被复制的 KV、以及固定预留之差，都除以单会话的 KV 字节。不池化 AFD（c<sub>F</sub>=1，F 卡剩余显存搁置）和 1P1D（c<sub>F</sub>=2）在注意力权重与碎片开销对齐时，搁置超过“多买的那一份专家”的条件是</p>
+    <p><code>N<sub>F</sub> · M<sub>gpu</sub> / W<sub>F</sub> &gt; 2 + M<sub>res,F</sub> / W<sub>F</sub></code></p>
+    <p>预留大约是专家权重的 0.30 时，阈值大约是 2.3。旧一代 FP8 上专家能填满 FFN 显存，这个比 ≲ 1.5，不等式不成立，ExpertPlex 那种摆法合理。GLM-5.3 NVFP4、N<sub>F</sub>=4、W<sub>F</sub>=407.7 GB 时，这个比明显超过 2.3。按 150K 上下文、每会话 6.90 GB 算，4F 搁置大约丢掉 90 个会话当量，2D 净主 KV 只剩 8.39M token；1P1D 的 4D 净主 KV 还有约 8.85M–9.40M token。原生 1P1D 为多出来的静态权重多付 470.9 GB（其中非 MoE/MTP 副本 +63.2 GB），并发上限约 24；TP8 把 7/8 的 HBM 付给 KV 复制，上限约 20。</p>
+    <p>权重已经大到不等式不再反转时（1.6T DeepSeek-V4-Pro，路由专家是 GLM-5.3 的 2.14 倍，N<sub>F</sub> M<sub>gpu</sub>/W<sub>F</sub> &lt; 2.30），不池化 AFD 仍把 Prefill 切成 N<sub>P</sub> 个互不相通的本地池。为了保住前缀命中，请求被粘在某个 P rank 上，排队落在“FCFS 队头阻塞”和“短请求优先把长请求饿死”之间。统一池让任意 P 或 D rank 都能读到同一份前缀。</p>
+    <div class="callout navy">适用边界写在附录表里：每百万 token 要 14.5–49.5 GB KV 的稀疏模型落在 PD Next 要打的区间；DeepSeek-V4.1-Flash 只有 0.93 GB/1M，论文明确把它标在目标区外面。</div>
+
+    <h3>4.2 Decode 很闲，闲的是带宽账不是算力账</h3>
+    <p>Decode 批 B = S · v，v=4 是验证宽度，接受输出按 v<sub>acc</sub>/v 折算。每张 F 卡上的本地专家数 E<sub>loc</sub>=E/N<sub>F</sub>。生产区间 BS≥8 时，路由用保总量的 Gamma–Poisson：形状 θ=0.192，在 Layer-3 轨迹上活跃专家的 RMSE 是 1.95，并当作各 MoE 层的一阶代理。每个 SwiGLU 专家每 token 6HI FLOPs，另加约 4% 的激活流量。</p>
+    <p>用额定 NVFP4 Tensor Core 吞吐去拟合单层时间，得到固定开销 τ<sub>0</sub>=17.18 μs，有效 HBM 带宽到峰值的 79%，脊点约 2.2×10<sup>3</sup> FLOPs/B。活跃专家的 MAPE 是 2.20%，附录公式的 MAPE 是 5.95%。B=512 时经验上 64 个本地专家里约 40 个活跃，算术强度只有脊点的约 4%，计算占比低于 3.5%（S≤24 时低于 1.3%），权重和激活占层时间的 85.9%。即便如此，B 从 8 加到 512，FFN 吞吐仍提高 18.8×，因为活跃专家数是凹的，每 token 的权重字节随批量下降。</p>
+    <p>S=128 的满载 2P2D4F 上，理想单层 MoE 加 all-to-all 占 57–62 ms 步的 28%–36%（16.1–22 ms）。算上 78 层的 CUDA Graph 发射、prologue/epilogue 和 4 rank 的 P2P 尾同步后，纯 4F、D512 的全模型 graph P50 是 28.20 ms，占 57–63.6 ms 步的 44%–49%，FFN 仍有超过一半的空档。稳态热 prefill（命中 98.47%）再占 WA 约 7.5%、WB 约 11.5%–12.0%。测到的 FFN 占空比在 WA 是 52%–57%，WB 是 56%–61%。把 Turn-0 的 128K prefill 摊到 15 轮后，WA 的 Prefill 占空比升到约 35%，总占空比仍约 79%–84%，低于 1。</p>
+    <p>一旦超过 S<sub>cap</sub>，LRU 颠簸把命中率从 h<sub>0</sub> 打到 h′，Prefill 计算按 Φ=(1−h′)/(1−h<sub>0</sub>) 放大（无冷突发时）。原生 1P1D 从 98.06% 掉到 85.3% 就是 7.58×，TTFT 到 33.3 s；TP8 从 98.48% 掉到 5.4% 是 62.2×，直接破共存条件。统一池要守住的就是这个高命中稳态。</p>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 两个机制：全局 KV 池，和 Graph 边界上的专家共享</h2>
+    <p>设计选择是共享 F、隔离 A。专家权重大（GLM-5.3 上 407.7 GB，2T–3T 模型到 1–2 TB 以上），Decode 在整模型 graph 开销之后仍有超过一半的 FFN 空档，而且 Grouped GEMM 能在 tile 边界让出。Attention 的变长核、稀疏 indexer、P/D 并行度都不同，留在专用卡上。8 卡拓扑是 2P DP2 + 2D DP2 + 4F。前 3 层稠密和 MTP 在 P、D 上各放一份，L3–L77 的 MoE 只放在 4F。</p>
+    <div class="fig">
+      <svg viewBox="0 0 760 168" role="img" aria-label="2P2D4F 与统一 KV 池">
+        <rect x="16" y="28" width="150" height="96" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="91" y="58" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">2P</text>
+        <text x="91" y="80" text-anchor="middle" font-size="12" fill="#57534e">Attention · DP2</text>
+        <text x="91" y="98" text-anchor="middle" font-size="12" fill="#57534e">池的 18.5%</text>
+        <rect x="186" y="28" width="150" height="96" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="261" y="58" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">2D</text>
+        <text x="261" y="80" text-anchor="middle" font-size="12" fill="#57534e">Attention · 热缓冲</text>
+        <text x="261" y="98" text-anchor="middle" font-size="12" fill="#57534e">池的 23.0%</text>
+        <rect x="356" y="28" width="170" height="96" rx="6" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="441" y="58" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">4F</text>
+        <text x="441" y="80" text-anchor="middle" font-size="12" fill="#57534e">一份 MoE · L3–L77</text>
+        <text x="441" y="98" text-anchor="middle" font-size="12" fill="#57534e">池的 58.5%</text>
+        <rect x="546" y="28" width="198" height="96" rx="6" fill="#ffedd5" stroke="#c2410c"/>
+        <text x="645" y="58" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">统一页目录</text>
+        <text x="645" y="80" text-anchor="middle" font-size="12" fill="#57534e">23.68M token</text>
+        <text x="645" y="98" text-anchor="middle" font-size="12" fill="#57534e">370,025 × 64</text>
+        <defs><marker id="a" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0 0 L6 3 L0 6 Z" fill="#1c1917"/></marker></defs>
+      </svg>
+      <p class="figcap">节点内 NVLink 上的一张逻辑页表。新页先放进所属 D 卡的主 KV 分片（2D 合计约 85K 页），再轮转到 F 和 P。跨节点网卡在这套实验里不用。</p>
+    </div>
+
+    <h3>5.1 全局统一 KV 池和稀疏访问</h3>
+    <p>审计后的权重合计 659.5 GB，相对 1P1D 的 1,130.4 GB 少 470.9 GB。P 与 D 在 TP1 上装同一份非路由权重和 BF16 MTP。扣掉运行时、NCCL、2P staging，以及 2D 上的 Indexer/Draft VMM、每张 D 卡 2<sup>20</sup> token 的 LRU 热缓冲（按全局 S<sub>max</sub>=128、K<sub>top</sub>=2048、γ=4 备）和 attention scratchpad 之后，剩下的 HBM 就是 23.68M token 的主池。</p>
+    <ul>
+      <li>目录是共享内存表，把 (session, page) 映到 (gpu, slot)，页长 64 token。查找按论文的记账是 O(1)。</li>
+      <li>Prefill 预先占页，用 CUDA event 把第 ℓ+1 层的命中预取叠在第 ℓ 层 Attention 上，新 KV 直接写入全局页，然后发 KV_READY。Decode 增量追加，轮次结束时原子提交。</li>
+      <li>Decode 先查本地热缓冲，未命中才走 NVLink 稀疏 gather。历史主 KV 不可变，热缓冲淘汰只是丢掉一份只读副本。全局上，不活跃前缀走 LRU，正在 Decode 的页钉住，池满则新请求排队。</li>
+      <li>GLM-5.3 有周期性的 Full-Indexer 锚层，要重算 Top-K；Share-Indexer 跟随层复用锚点下标并提前预取。锚层把远端 gather 暴露出来，论文测到单层约 50–200 μs。远端溢出 35%–67.6% 时，Decode 步开销是 +4.1% 到 +8.8%；数据留在本地时低于 2%。</li>
+    </ul>
+    <p>单节点 23.68M token 装得下时，纯 HBM 运行，不挂主机 KV。多租户工作集超出之后，可选一个独占的主机 DRAM L2：4 个 NUMA、1,000 GiB、净 22.18M 个不重复 token，和 HBM 合起来 45.9M，不做 DP 分片。全双工 DMA、双流 staging 和水线滞回把不活跃页换出，并在 Prefill 之前把前缀拉回。这条路径不在 Decode 关键路径上，论文报的是零 stop-the-world。高 HBM 节点的主机内存和 GPU 显存大约 1:1，包容式卸载（把 Decode 读路径放到 CPU，如 HiSparse）容量天花板仍是 max(主机, 设备)，还会带来 PCIe 上的 TPOT 悬崖。独占寻址把天花板加成两者之和，前提是它不进入 Decode 关键路径。</p>
+
+    <h3>5.2 在 CUDA Graph 边界抢占，不改 Decode 内核</h3>
+    <p>ExpertPlex 把两个相位焊进一个 Adaptive Persistent Kernel，预emption 是反应式的，也换不了厂商库。GLM-5.3 Layer-3、CUDA Graph 打开时，未修改的 TRT-LLM-Gen 在 BS=1..512 上是 25.38–162.67 μs，相对 DeepGEMM 快 1.03×–1.48×，相对 CuTeDSL v1 快 1.28×–1.81×，相对 CUTLASS 快 1.49×–2.05×。同一套 2P2D4F 的纯 Decode 边界上，它比论文自己的常驻 DeepGEMM APK 少 31.8–53.2 μs；混跑加 lookahead 后是 1.30×–1.32×，Prefill 影响 ≤ +0.2%。</p>
+    <p>两个相位各一张 CUDA Graph。Prefill 在 tile 边界让出。DecodeGraph 只在未修改的 TRT-LLM MoE 外面套一个设备侧 prologue 和 epilogue，所以任何能被 CUDA Graph 捕获的 MoE 库都能接进来；TRT-LLM-Gen 是当前最快的实例，不是接口锁死。</p>
+    <ul>
+      <li>门 1 <code>notify_decode_intent</code> 打在核心 Attention 之后、o_proj 之前，GLM-5.3 上给 60–80 μs 的提前量，用来在激活到达前把 Prefill 的 CTA 排空。2D 的 DP2 尾部对齐后，门 1 广播到全部 4 个 F rank。</li>
+      <li>门 2 <code>INPUT_READY</code> 在激活落到 F 之后放行 MoE。暴露的 Decode 等待是 max(R − L<sub>LA</sub>, 0) 再加 1–2 μs 的 prologue；提前量盖过排空时间时，等待落到约 0 μs。</li>
+      <li>忙态切换用设备侧 <code>cudaStreamGraphTailLaunch</code>，不回主机。空闲的 F 卡用轻量 host doorbell 唤醒。最后一组 CTA 统一排空，对称 Dekker 的 CAS 加 <code>membar_sys</code> 用来避免排空死锁、丢唤醒和旧游标重放。Prefill Attention 的跨 rank 层屏障保证 4 张 F 卡都做完第 ℓ 层，才入队第 ℓ+1 层。</li>
+      <li>双微批 Prefill（P1/P2）配单批 Decode。P 在等 F 时仍有事做，F 上 Decode Attention 的空隙被 Prefill 填上。2P 用 DP2 而不是 CP，因为双微批已经把 Prefill 算力藏住，不必再付 CP 通信。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 实验怎么做的</h2>
+    <p>全部端到端实验在一台 8 卡企业级高 HBM 服务器上，带原生 FP4/FP8 Tensor Core、节点内 NVLink 交换、GPU 显存与可用主机内存约 1:1，以及用于跨节点微基准的 RDMA 网卡。论文没有写出 GPU 商品名。实现和评测都在 SGLang 上。PD Next 和主要基线调用同一套 TRT-LLM Attention 与 NVFP4 MoE 核；原生 1P1D 用 FlashMLA，HiSparse 及其纯 HBM 对照 Cfg-H0 用 flashmla_kv。归一化倍数来自未四舍五入的吞吐。</p>
+    <table>
+      <thead><tr><th>套件</th><th>负载</th><th>内存层级</th></tr></thead>
+      <tbody>
+        <tr><td>AgentX 900 s</td><td>官方最短合规回放窗口。窗口内输入均值 108K–128K，尖峰 prompt 743K–755K。完整画像可到 1,800–3,600 s</td><td>除 HiSparse 外挂 1,000 GiB 主机 L2。HiSparse 用 568+573=1,141 GiB，对基线更宽裕</td></tr>
+        <tr><td>纯 HBM 128K</td><td>128K 前缀、15 轮，每轮约 2K 追加 + 1K 输出，上下文走到 150K–180K。WA 无冷请求；WB 有 5%×32K 冷突发。轮间思考 3.8 s，业务窗从 Turn 3 到首个会话结束</td><td>PD Next 不挂主机 KV。若干 1P1D 基线带 600 GB 到 1.17 TB 主机缓存</td></tr>
+        <tr><td>DeepSeek-V4-Pro</td><td>同一台机器、官方 900 s AgentX、纯 HBM（L2=0）、EAGLE-3 接受率核到 3.55、<code>--swa-full-tokens-ratio 0.015</code></td><td>在线统一池 135.9M–142.7M token</td></tr>
+      </tbody>
+    </table>
+    <p>精度审计在主池预饱和到约 99% HBM 之后才跑，请求会连续打到跨卡稀疏访问、物理页回收、主机 L2 换入换出、热缓冲淘汰和 4F 抢占。GLM-5.3、真实 EAGLE-3、T=1.0、top-p=0.95，对照是未修改的 DP8：</p>
+    <table>
+      <thead><tr><th>基准</th><th>DP8</th><th>PD Next</th><th>差值与检验</th></tr></thead>
+      <tbody>
+        <tr><td>NIAH 128K/512K/900K × 3（9）</td><td>100%</td><td>100%</td><td>+0.00 pp，p=1.000</td></tr>
+        <tr><td>GSM8K 全测试 1,319，C=64</td><td>96.97%</td><td>96.29%</td><td>−0.68 pp，95% CI [−2.06, +0.70]，Fisher p=0.388。PD Next 多 3 条格式无效</td></tr>
+        <tr><td>AIME25 30×4，开思考，C=32</td><td>96.67%</td><td>99.17%</td><td>+2.50 pp，bootstrap CI [−1.67, +6.67]，配对 t p=0.264。两边 pass@4 都是 30/30</td></tr>
+        <tr><td>LongBench-v2 分层 80 条，32K–512K</td><td>65%（52/80）</td><td>65%（52/80）</td><td>McNemar p=1.000，CI [−8.75, +10.00]。官方严格正则 60% 对 55%</td></tr>
+      </tbody>
+    </table>
+    <p>LongBench 窗口内 323 个 10 秒遥测样本的全局主 HBM 占用在 98.41%–99.90%（均值 99.45%），跨 P/F 借入页峰值 284,662，占已分配页的 77.1%–78.0%。14.24M 新 prompt token 对应至少 14.16M token（221,264 页）的物理换出/重载下界。14 条不一致回答手工看过，没有 KV 损坏或页错配。四项检验的 p 都 ≥ 0.264。DeepSeek 一侧是贪心解码（T=0）：5-shot GSM8K 1,255/1,319=95.15% 对 1,257/1,319=95.30%（−0.15 pp，逐条一致 97.42%，McNemar p=0.864）；64K–512K NIAH 24/24。把 256K/512K 的 NIAH 压到 4F 借入页上，4/4 精确召回，6,088/6,152 页（98.96%，1.56M token）物理上住在 4F。</p>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. GLM-5.3：1.73× 和 5.46× 分别在比什么</h2>
+    <h3>AgentX，八种架构</h3>
+    <p>1P1D 用 4P+4D，因为 2 卡 Prefill 放不下 407.7 GB 专家、非 MoE 权重和 755K token 的激活/KV。PD Next 在统一 SLA（P90 TTFT ≤ 10 s、TPOT ≤ 20 ms、零失败/OOM）下开到 C=120：9.13 s、15.64 ms、实测命中 93.53% / 理论 95.55%，输出吞吐是最强基线的 1.73×。C=112 是 8.36 s、15.60 ms、94.32%/95.66%，输出 1.70×，同时是总吞吐和计价收益的峰值。相对各基线自己的 SLA 最高点：</p>
+    <table>
+      <thead><tr><th>基线（过 SLA 的最高并发）</th><th>PD Next 的输出倍数</th></tr></thead>
+      <tbody>
+        <tr><td>1P1D DP4+CA，C=60，7.17 s / 10.23 ms</td><td>1.70×–1.73×（并发 1.87×–2.00×）</td></tr>
+        <tr><td>同后端纯 HBM 1P1D flashmla_kv，C=52，0.86×</td><td>1.98×–2.01×</td></tr>
+        <tr><td>加固 Local-KV AFD，C=28，0.59×，3.85 s / 11.34 ms</td><td>2.90×–2.94×。拓扑和 4F 引擎对齐，差在没有统一池</td></tr>
+        <tr><td>原生 1P1D C=24、HiSparse C=28、TP8 C=20、DP8 C=24</td><td>2.99×–3.63×。3.63× 对的是 DP8 的 0.48×</td></tr>
+      </tbody>
+    </table>
+    <p>最强 1P1D 的墙是 DP=4 把 4D 上约 8.85M token 切成四个不能互借的 2.21M 桶。743K–755K 的长尾落进同一个 Decode rank，C=64 时该 rank 的 token 占用到 1.00，命中率仍有 96.24%，P90 TTFT 已被反压推到 10.62 s。就算假想 4D 可以互借，4P+4D 仍为权重副本付出 470.9 GB（约 10.5M token），4D 只剩约 8.85M，对比统一池的 23.68M。加固 Local-KV 的 2D 只有 8.39M 本地 token，C=28 之后 TPOT 从 11.34 ms 升到 C=32 的 30.10 ms（P99 88.14 ms）。同后端上，D 侧 CPU HiSparse 把合规输出打掉 40.9%（C=52、10.08 ms 对 C=28、17.70 ms）。原生 1P1D 把 1,000 GiB 主机 L2 复制四份，只剩 5.49M 个不重复 token。</p>
+    <p>计价收益按理论命中而不是实测命中加权，避免奖励 cache miss 重算。C=112 相对 DP4+CA 的 C=60，在 GLM-5（1:5:20）、DeepSeek-V3.2（1:10:15）、Claude Sonnet 4/4.5（1:10:50）、GPT-5（1:10:80）四套价格上是 1.41×–1.51×。把两边的理论命中都锁到 96.72% 之后仍有 1.35×–1.44×。</p>
+
+    <h3>纯 HBM 的 128K 扫描</h3>
+    <p>归一化锚点是 WA 上 1P1D DP4+CA 的 S=60。PD Next 不挂主机缓存。WA 在 S=128 达到 1.85×：1.87 s、19.08 ms（距 20 ms 还有 0.92 ms）、命中 98.47%。相对 DP4+CA 是 1.85×（并发 2.13×），相对 DP8（S=56，0.81×）是 2.28×，相对加固 Local-KV（S=48，0.72×，600 GB）是 2.56×，相对 1P1D+HiSparse（S=24，0.34×）是 5.46×。WB 在 S=128 是锚点的 1.70×（3.48 s、19.12 ms、热命中 98.46%），相对 WB 自己的 DP4+CA 峰值是 1.80×。重复内部跑的输出吞吐方差 &lt; 0.2%。TP8 在 S=16–20 有 1–2 次瞬时超时。</p>
+    <p>各基线的失效点可以对上第 2 节的式子。TP8 过了 S=20 就耗尽 HBM，命中掉到 5.4%，S=32 的 TTFT 到 85–87 s。DP8 命中维持 98.5%，但 WA 在 S=60、WB 在 S=52 跨过 20 ms，S=128 时到 37–46 ms。DP4+CA 在 WA、WB 和 AgentX 上都是 60 通过、64 失败。加固 Local-KV 在 S=56 撞上 2D HBM（Turn 12 利用率 0.99/0.99，只剩 386/627 个空页），尽管 2P 全轮命中还有 91.5%，超过一半的潜在池子搁在 4F 上。同内核对照里，打开 D 侧 HiSparse 把 S=48 的 TPOT 从 11.94 ms 抬到 26.20 ms（+14.26 ms / +119.4%），goodput 从 0.72× 降到 0.45×（−38.4%）。</p>
+    <div class="callout warn">10 ms 档上，单节点 2P2D4F 只到 S=8，是 TP8 在该档峰值的 0.32×；S=16 已经 10.56 ms。论文把高 goodput 的 10 ms 外推到 Decode 更富的超节点（例如 2P6D8F），这是用单节点算子和 NVLink 参数做的分析，不是多节点实测。S<sub>slot</sub>=128 来自预先分配的热缓冲和 CUDA Graph 捕获，所以 33 ms 档的领先是保守的。</div>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 1.6T DeepSeek-V4-Pro：1P1D 在这 8 卡上开不了机</h2>
+    <p>DeepSeek-V4-Pro NVFP4：1.6T 参数、61 层 MoE、E=384、每 token 6 个专家、30 层 C4 + 31 层 C128 + SWA128、1M 上下文、FP8 KV、256-token 页。混合稀疏 KV 比 GLM-5.3 每 token 紧凑约 5×–9×，所以这是权重墙，不是 GLM 那种 KV 墙。四条架构、P90 TTFT ≤ 10 s、零饥饿：</p>
+    <ul>
+      <li><strong>1P1D 4P4D。</strong> 权重复制吃掉每卡物理 HBM 的 86.9%（可分配的 87.9%）。默认 <code>--mem-fraction-static=0.85</code> 启动即 OOM。推到 0.90 / 0.92，4D 合计也只有 3.25M / 6.75M token，是 PD Next 在线池的约 1/42 到 1/21。0.90 时单个 rank 放不下一份 1M 上下文。</li>
+      <li><strong>DP8+EP8。</strong> 权重放得下，分片 KV 107.8M。C=16 的 P50 是 9.61 ms、P90 TPOT 17.94 ms，这是它唯一的 20 ms 通过点，也是归一化的 1.00×。C=24 升到 30.85 ms（33 ms 天花板，输出 1.30×）。C=32–48 到 38.73–46.72 ms，两档 AgentX 都失败。</li>
+      <li><strong>Local-KV AFD。</strong> 4F 上只有一份专家，P90 TPOT 在 C=112 之前仍低于 20 ms。但 2P 每卡 28.0M，比统一在线池小 4.85×–5.1×，2D 共 61.1M，4F 不入池。粘性路由在 C=112 之后触发分池逐出，命中比理论低 1.27–1.43 pp。FCFS 零饥饿，但不到 1% 的超长冷 prompt 把排队撑破：C=64 是相对 DP8 C=16 的 3.15×，TTFT 7.42 s；C=80 连 33 ms 都过不了（TTFT 14.38 s）。SGLang 的短请求优先在 C=112 杀掉 73 个请求（24.6% 的预热树受损，TTFT P99 86.98 s），C=128 杀掉 134 个。零饥饿的 Local-KV 因此在两档 SLA 上都停在 C=64。</li>
+    </ul>
+    <p>PD Next 把 C4+C128+SWA（SWA 全 token 上限 1.5%）放进 8 卡 VMM 池：在线 135.9M–142.7M，原始 161.1M，其中 34.8M 从 4F 收回。尾状态 IPC 约 18.4 MiB/请求，P 到 D 零拷贝。命中从 C=64 的 96.22% 到 C=160 的 95.13%，比理论低 0.37–0.59 pp，全扫描零失败。C=64 上，统一池的稀疏读放大只多 1.37 ms/token 的 P50（14.12→15.49 ms；P90 +1.16 ms / +7.4%），P90 TTFT 已从 Local-KV 的 7.42 s 降到 3.56 s（−52%）。</p>
+    <table>
+      <thead><tr><th>档位</th><th>PD Next 工作点</th><th>相对谁</th></tr></thead>
+      <tbody>
+        <tr><td>20 ms，输出峰值</td><td>C=112：4.98 s、19.50 ms、命中 95.02%、0 失败</td><td>5.77× 输出、5.86× DeepSeek 原生计价，对 DP8+EP8 的 C=16（并发 7.0×）；1.83× 输出（1.68× 计价）对零饥饿 Local-KV 的 C=64</td></tr>
+        <tr><td>33 ms，输出峰值</td><td>C=128</td><td>5.20× 对 DP8 C=24；6.74× 对 DP8 C=16；2.14× 对 Local-KV C=64</td></tr>
+        <tr><td>33 ms，最高合规并发</td><td>C=160：9.79 s、21.52 ms、命中 95.13%</td><td>5.14× 对 DP8 C=24；6.67× 输出、6.97× 计价对 DP8 C=16；2.12× 输出（2.00× 计价）对 Local-KV C=64</td></tr>
+        <tr><td>再往上</td><td>C=192：13.60 s、22.72 ms，零失败但破 10 s TTFT</td><td>2P 的 TTFT 饱和</td></tr>
+      </tbody>
+    </table>
+    <p>C=128 的调度消融：即使只用普通 FCFS，统一池已经 6.14× 对 DP8 C=16、约 1.95× 对 Local-KV C=64，33 ms 通过、20 ms 不过（TTFT 7.70 s，命中 94.66%）。再加上与 rank 无关的跨 P 分发，输出再 +5.1%（6.14×→6.45×），P90 TTFT −30%（7.70→5.39 s），仍然零饥饿。这个自由度是切开的本地池没有的。</p>
+    <p>高并发 Decode 会贴在约 20–23 ms 的平台上，从 C=112 到 192。B≥192 时 E=384 的路由接近打满活跃专家（弱偏斜极限下 ≥95.1%）。4F 上大 2.14× 的权重把不可约的 HBM 读底抬高约 4.9 ms/token（相对 GLM-5.3 专家打满时约 4.6→9.5 ms/token），再加上更重的非 MoE 路径（4 流残差、SWA/C4/C128，H=7168）。专家一旦饱和，每 token 的权重大小不再随批量下降，剩下的只是注意力的平方根增长和 all-to-all 的对数增长。</p>
+  </section>
+
+  <section class="card" id="s9">
+    <h2>9. 消融：哪一块在付钱</h2>
+    <p>WB、S=128 的单变量消融用单独的插桩构建（四条臂预热和清缓存对齐，0 失败，P90 TPOT 20.39–20.88 ms，基线是未插桩 WB 峰值的 0.93×）。插桩臂都超过 20 ms，只适合比相对代价。去掉双微批 P/F 重叠伤害最大：输出 goodput −12.3%，平均 TTFT +96.3%，P90 TTFT +91.7%。去掉异步预取：goodput −3.4%，平均 TTFT +15.7%（P90 反而 −37.8%，因为更慢的 prefill 改变了 5% 冷突发落在 Turn-3 窗里的位置）。去掉 Decode KV 复用：goodput −2.6%，平均 TTFT +29.6%，因为要重算上一轮输出。</p>
+    <p>Lookahead 从 0 扫到 80 μs，等待按接近 1:1 被藏掉，最多藏 68.6 μs（BS=64 时 323.5→254.9 μs；BS=512 时 346.0→277.5 μs）。混跑 Prefill 相对独自运行在 −1.9% 到 +0.4%。生产批量 128–512、提前量 60 μs 时，TRT+Lookahead 比 APK+P 快 1.30×–1.32×（234.8/259.0/305.2 对 304.2/341.5/399.6 μs）；其中 46%–56% 来自 TRT 核本身，44%–54% 来自等待被藏。BS=1 时 TRT 最小 4-token 桶反而慢于单行 APK（113.7 对 90.9 μs）。单层微基准收回 68.6–94.5 μs/层；按 75 层、v<sub>acc</sub>≈3.54 线性相加，投影 TPOT 余量约 1.45–2.00 ms/token。论文把这个外推标成尚未做的全 78 层 L<sub>LA</sub>=0 消融。</p>
+    <p>Green Contexts 的对照是单卡 Layer-3 重放，不是另写一套服务引擎：同一条 GLM-5.3 偏斜路由、TRT-LLM Decode 对 DeepGEMM Prefill、18 个点全部 CUDA Graph、每个切分穷举 584–1,200 个 tactic、主机发射气泡为零。这是 Green Contexts 的乐观包络。100% 波次重叠时，静态切分（Prefill 重 78/22、67/33，均衡 50/50，Decode 重 28/72、22/78）把 Decode P50 抬高 +12.5%–+32.3%，Decode 重和均衡切分的 Prefill 吞吐掉到满 SM 独自运行的 0.16×–0.46×。整卡时间复用的波间 L2 逐出只有 +5.5%–+9.8%。</p>
+    <p>从 AgentX C=112 抽出的 2,000 步、4 相位异步重放（6.78M Prefill token，241 次相位切换）里，均衡和 Prefill 重的静态切分浪费 23.2%–32.9% 的 SM，Decode P90 是 1.37×–2.37×（234.8–406.5 对 171.8 μs），按 75 层外推要加 1.33–4.96 ms/token。把超过一半 SM 给 Decode，P90 仍是 197.6 / 183.6 μs，makespan 从 848.2 ms 胀到 1,589.1 / 1,981.9 ms，有效 Prefill 掉到 0.53× / 0.43×，SM 空闲 56.5% / 64.6%。可重配的 Green Contexts 在 241 次切换里付出 7.10 ms GPU 排空和累计 616.5 ms 的主机流同步，冷突发时 P90/P99 到 410.9 / 433.4 μs。PD Next 的整卡抢占：SM 空闲 0，Decode 尾延迟 159.4/171.8/172.2 μs，makespan 848.2 ms，有效 Prefill 记为 1.00×。</p>
+    <p>KV 池的 14 臂缩放：Shared-120K（20.2K 页）对 Independent-128K（262K 不重复页，工作集放大 12.96×，67.6% 走远端 NVLink）。14 臂都是 0/247 次停顿，查找 55–61 μs，不到一步的 0.1%。本地 2D 分片开销 &lt; 2%（+0.26%–+1.93%）；67.6% 远端时步时间 57.02→62.04 ms（+8.45%–+8.81%）。跨节点 RDMA 相对节点内 NVLink，6 MB 上是 M1 的 3.86×–4.23×，96 MB 上 M2 是 5.62×–7.13×。这是把 Full-Indexer 钉在节点内的理由；论文指出 MiniMax-M4 可以用提前两层的索引把所有层藏住。</p>
+    <p>模型在 16 个隔离 Decode 的 WA 点上拟合 (t<sub>D,0</sub>, c<sub>D</sub>)，MAPE 2.40%；12 个 DP8 WA 点拟合干扰时间，MAPE 2.06%。不重调参时，5 个加固 Local-KV 盲点 2.93%，8 个未见 WB 隔离 Decode 点 1.16%，10 个 DP8 WB 点 2.25%，并命中 S=48→52 的拐点。14 个未见的 DP4+CA 点是 6.29% / 7.28%。零 TTFT 拟合下，盲预测的 2D 墙与实测一致（S=52 的 TPOT50 11.95 对 11.96 ms，TPOT90 13.74 对 14.97 ms）。15 次纯 HBM PD Next 运行的 v<sub>acc</sub> 在 3.491–3.553。</p>
+    <p>KV 容量不绑定时（8K/1K，S=64），2D 的输出吞吐只有 4D DP4 的 0.71×，落后 29.3%。中等权重大小的模型可以把短突发送到 4 卡副本；1T–3T 模型放不下这种小副本。</p>
+  </section>
+
+  <section class="card" id="s10">
+    <h2>10. 落到 SGLang / vLLM 时要接哪些口</h2>
+    <p>这篇的端到端系统已经跑在 SGLang 上，注意力和 NVFP4 MoE 用的是未改源码的 TRT-LLM 核。要在现有 SGLang 部署里复现，缺的不是另一套 GEMM，而是三件运行时对象。</p>
+    <div class="grid-2">
+      <div class="tile"><h4>一张跨角色的页目录</h4><p>P、D、F 的空闲 HBM 要进同一个 (session, page)→(gpu, slot) 表，页 64 token（DeepSeek 配置是 256）。D 侧热缓冲、Indexer/Draft 池和正在解码的页有钉住规则。这和“每张卡一个 KV pool、请求粘在 rank 上”的默认放置不同。</p></div>
+      <div class="tile"><h4>Graph 边界的双门握手</h4><p>Prefill MoE 必须能在 tile 边界停。Decode 侧只加 prologue/epilogue，内核保持可捕获。设备侧 tail launch 依赖较新的 CUDA Graph 能力。空闲唤醒、Dekker 和跨 rank 层屏障要在 4 张 F 卡上同时成立，否则会出现丢唤醒或旧游标重放。</p></div>
+    </div>
+    <ul>
+      <li><strong>硬件前提。</strong> 节点内 NVLink 级联通。跨节点 RDMA 比节点内 NVLink 慢数倍，GLM-5.3 的 Full-Indexer 层应钉在节点内；能提前两层出索引的模型（论文点名 MiniMax-M4）才有机会把远端 gather 藏住。FP4 把专家压小、HBM 又大，才进入容量反转；专家能填满 FFN 显存的 FP8 节点，不池化 AFD 的旧结论仍然成立。</li>
+      <li><strong>主机层。</strong> 工作集超出 23.68M token 时用独占 L2，DMA 不进 Decode 关键路径。把 Decode 的稀疏读放到 CPU（HiSparse 那种包容式路径）在同内核上把 TPOT 抬高一倍以上。主机内存并不比 GPU 显存更富余的节点，不能靠 CPU 给 Prefill 腾 HBM。</li>
+      <li><strong>vLLM。</strong> 同期的 UnifiedKV 走的是传统 P/D（文中例子是 8 卡 NVLink 域里的 PP2，以及超过 5.5 万行的 vLLM 集成），P/D 地址空间仍然分开，未引用的 Prefill 前缀卸到节点外主机内存。它不收回 F 卡 HBM，也不在未修改的 Decode 核上抢占专家。论文没有在 vLLM 上重实现 PD Next。要迁过去，调度器开关不够，需要全局页分配和 graph 边界握手；论文用对称 1P1D（DP4+CA）和“就算 4D 能互借仍要付 470.9 GB 副本”来隔离权重复制的代价，并写明这没有覆盖 UnifiedKV 或 XPool 完整系统的吞吐。</li>
+      <li><strong>短上下文。</strong> 8K/1K 上 2D 注意力比 4D 少 29.3% 输出。GLM 这一档权重还可以把短突发改路由到 4 卡副本；1.6T 在这 8 卡上做不到。</li>
+      <li><strong>SLA 台阶。</strong> 单节点 2P2D4F 守得住 20 ms 和 33 ms，守不住高 goodput 的 10 ms。10 ms 的超节点配置是外推。DeepSeek 的 Decode 在专家打满后贴着 20–23 ms 的权重读底，再加并发主要换的是 TTFT 和命中，不是把 TPOT 再砍一半。</li>
+    </ul>
+    <div class="callout teal">和片外 SSD 换权重的方案不同，PD Next 争的是同一台高 HBM 节点里，一份专家和一份跨 P/D/F 的 KV 能不能同时成立。计算仍在 GPU 上，Decode 库保持厂商内核，地址翻译走的是服务运行时的页目录，不是操作系统缺页。</div>
+  </section>
+
+  <section class="card" id="s11">
+    <h2>11. 局限：这些倍数停在什么边界上</h2>
+    <ul>
+      <li><strong>只有一台 8 卡。</strong> 2T–3T 模型和 2P6D8F 一类超节点是单节点算子与 NVLink 参数的外推。FFN 负载均衡（FastAFD、AFORE）没有在多节点上一起测。</li>
+      <li><strong>流体模型不管突发排队的 TTFT。</strong> 它拟合稳态吞吐、容量反转、逐出阈值和 Decode TPOT。DP4+CA 那种“60 过、64 失败”的 10 s 台阶被故意留在闭合之外。</li>
+      <li><strong>1.45–2.00 ms/token 的 lookahead 余量来自单层相加。</strong> 全 78 层、L<sub>LA</sub>=0 的端到端消融还没做。S=128 的 128K 扫描已经贴着 20 ms（19.08–19.12 ms），这 0.9 ms 余量经不起额外的层间开销。</li>
+      <li><strong>S<sub>slot</sub>=128 是引擎上限。</strong> GLM 上再抬并发要重做热缓冲和 graph 捕获。33 ms 档因此被截断。</li>
+      <li><strong>LongBench-v2 只有 80 条。</strong> 置信区间宽到约 ±10 pp。GSM8K 全量和人工核对支撑“没有统计显著下降”，但不能读成每条长上下文任务都零差异。GSM8K 上 PD Next 还多了 3 条格式无效输出。</li>
+      <li><strong>计价收益依赖公开价目的相对权重。</strong> 论文用理论命中避免 miss 套利，但 1.41×–1.51× 会随输出在账单里的占比变化。</li>
+      <li><strong>稀疏访问有读放大。</strong> DeepSeek 上统一池相对本地 KV 多约 1.4 ms/token 的 P50。收益来自池子更大、TTFT 更低、调度不再粘 rank，不是来自单次 gather 比本地读更快。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s12">
+    <h2>12. 数字速查</h2>
+    <table>
+      <thead><tr><th>项目</th><th>数字</th><th>对照对象</th></tr></thead>
+      <tbody>
+        <tr><td>GLM 统一主 KV</td><td>23.68M token，370,025 页；18.5% / 58.5% / 23.0% 来自 2P / 4F / 2D</td><td>1P1D 多 470.9 GB 权重；Local-KV 的 2D 净池 8.39M</td></tr>
+        <tr><td>AgentX 严格 SLA</td><td>C=120 为 1.73×；C=112 为 1.70× 输出</td><td>最强 1P1D DP4+CA 的 C=60。对 DP8 最高 3.63×</td></tr>
+        <tr><td>纯 HBM 128K</td><td>WA 1.85×（19.08 ms）；WB 相对自身 1P1D 为 1.80×</td><td>锚点是 WA 的 DP4+CA S=60。对 HiSparse 到 5.46×</td></tr>
+        <tr><td>DeepSeek 在线池</td><td>135.9M–142.7M；原始 161.1M；4F 收回 34.8M</td><td>1P1D 在 0.85 OOM，0.92 也只有 6.75M</td></tr>
+        <tr><td>DeepSeek 20 ms</td><td>C=112，5.77× 输出，5.86× 计价，19.50 ms</td><td>DP8+EP8 的 C=16；对 Local-KV C=64 为 1.83×</td></tr>
+        <tr><td>DeepSeek 33 ms</td><td>C=128 峰值输出 5.20×；C=160 最高合规 5.14×</td><td>分母是 DP8 的 C=24。对 C=16 分别是 6.74× 和 6.67×</td></tr>
+        <tr><td>抢占</td><td>混跑 1.30×–1.32×，Prefill ≤ +0.2%；等待约 0 μs</td><td>自研 DeepGEMM APK。BS=1 的小桶例外</td></tr>
+        <tr><td>精度</td><td>四项 GLM 检验 p≥0.264；DeepSeek GSM8K −0.15 pp，p=0.864</td><td>约 99% HBM 占用下无统计显著下降，n=80 的区间宽</td></tr>
+        <tr><td>模型误差</td><td>校准 MAPE 2.40% / 2.06%；WB 盲测 1.16% / 2.25%</td><td>不重拟合。不管突发 TTFT 排队</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>
+    阅读笔记依据 arXiv:2612.26609v1（2026-12-16）。倍数和延迟来自摘要与第 4 节；分母不同的倍数在第 1、7、8 节分开写。GPU 商品名论文未给出。
+  </footer>
+</div>
+</body>
+</html>
