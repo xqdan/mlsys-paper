@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HD-ViT with ChainCIM 论文分析 | 神经符号视觉模型与 RRAM-eDRAM 融合存内计算协同设计</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      border-bottom: none; padding-bottom: 0;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.9em; background: #f5f0e6; padding: 1px 5px; border-radius: 4px;
+    }
+    footer {
+      margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center;
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    @media (max-width: 760px) {
+      .wrap { padding: 20px 14px 50px; }
+      header.hero, section.card { padding: 24px 20px; }
+      nav.toc ol { columns: 1; }
+      .grid-2, .grid-3 { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="hero">
+      <div class="badge-row">
+        <span class="badge hot">CIM / 软硬件协同设计</span>
+        <span class="badge ok">RRAM–eDRAM 融合宏</span>
+        <span class="badge">arXiv:2612.27603</span>
+        <span class="badge warn">40-nm 版图与系统级仿真（非硅片实测）</span>
+      </div>
+      <h1>HD-ViT with ChainCIM：面向神经符号视觉模型的 RRAM–eDRAM 融合存内计算架构</h1>
+      <p class="subtitle">以“矩阵链（Matrix Chain）”而非孤立 GEMM 作为存内执行单元，通过电荷共享在宏内原地传递中间结果，消除级间数据搬运与重复量化</p>
+      <div class="meta">
+        <strong>论文：</strong>HD-ViT with ChainCIM: Co-Designing Neuro-Symbolic Vision Models and RRAM–eDRAM Compute-in-Memory &nbsp;|&nbsp;
+        <strong>作者：</strong>Mufeng Chen, Luqi Zheng, Haitong Li（Purdue University）&nbsp;|&nbsp;
+        <strong>发表状态：</strong>arXiv:2612.27603v1（2026-12-16 提交，已投稿 IEEE 期刊）&nbsp;|&nbsp;
+        <strong>原文：</strong><a href="https://arxiv.org/abs/2612.27603" target="_blank">arxiv.org/abs/2612.27603</a>
+      </div>
+    </header>
+
+    <nav class="toc">
+      <h2>目录</h2>
+      <ol>
+        <li><a href="#summary">一句话总结与核心看点</a></li>
+        <li><a href="#problem">一、研究问题：为什么传统 CIM 难吃透矩阵链？</a></li>
+        <li><a href="#algorithm">二、算法侧：HD-ViT 与三类矩阵链重写</a></li>
+        <li><a href="#hardware">三、硬件侧：ChainCIM 融合 RRAM–eDRAM 宏架构</a></li>
+        <li><a href="#circuit">四、电路实现、共享时域读出与非理想性校准</a></li>
+        <li><a href="#eval">五、仿真与系统级评估结果（40-nm）</a></li>
+        <li><a href="#feasibility">六、落地可行性、瓶颈与工程判断</a></li>
+      </ol>
+    </nav>
+
+    <section class="card" id="summary">
+      <h2>一句话总结与核心看点</h2>
+      <p class="lead">
+        本文提出一套算法—电路—架构全栈协同设计：算法端用 <strong>HD-ViT</strong>（预训练 ViT + 层次化全息约简表示 HRR 旁路记忆）解决边缘小样本增量学习，并通过 <strong>DFT/iDFT 绑定、Kronecker 权重分解、向量量化（VQ）注意力</strong> 把神经与符号算子统一重写为带可复用中间结果的短<strong>矩阵链（Y = ABC）</strong>；硬件端设计 <strong>ChainCIM</strong>，把多层 RRAM 阵列与 eDRAM 阵列通过模拟开关在源线/位线（SL/BL）上融合，第一级 RRAM MAC 的模拟结果直接通过<strong>电荷共享（charge sharing）</strong>写入 eDRAM 存储节点，由 eDRAM 原地执行下一级乘加，跳过中间 ADC/DAC 量化与片上缓存搬运。
+      </p>
+      <div class="grid-3">
+        <div class="tile">
+          <h4>算法端：全场景 FSCIL 增益</h4>
+          <p>在 CIFAR-100、CUB-200、Omniglot 共 15 组骨干×数据集对照中，层次化 HRR 旁路记忆的会话平均精度（AvgAcc）全面优于末端线性头与末端 HRR 头。</p>
+        </div>
+        <div class="tile">
+          <h4>硬件端：40-nm 融合宏仿真</h4>
+          <p>40-nm、0.9 V、200 MHz 版图后仿真（256×256 2T-2R RRAM + 4×256 eDRAM + 共享 4-bit TDC）；适配层+HRR 范围能耗相对未压缩 eDRAM-CIM 降低 <strong>16.4×</strong>。</p>
+        </div>
+        <div class="tile">
+          <h4>通用性：面向结构化分解网络</h4>
+          <p>推广至 CirCNN、Transformer-VQ、Kronecker 分解 ResNet-18 / ViT-T，总能耗降幅达 <strong>7.1×–25.5×</strong>，其中仅“融合执行”本身贡献最高 <strong>2.09×</strong>。</p>
+        </div>
+      </div>
+      <div class="callout warn">
+        <strong>证据边界提示：</strong>本文硬件数据全部来自 <strong>40-nm 工艺电路/版图仿真、Monte Carlo 失配仿真与系统级能耗建模</strong>，尚未流片（无硅片实测数据）；系统级评估未报告端到端帧率/时延对比，仅聚焦能耗（&mu;J）与能效（TOPS/W 级相对指标）。
+      </div>
+    </section>
+
+    <section class="card" id="problem">
+      <h2>一、研究问题：为什么传统 CIM 难吃透矩阵链？</h2>
+      <p>
+        边缘端小样本类增量学习（FSCIL）同时面临两类矛盾：一方面，纯神经网络末端微调容易灾难性遗忘且需反向传播；另一方面，神经符号/超维计算（VSA/HDC）虽支持单遍原型聚合，但在边缘部署时仍依赖大型预训练视觉骨干网络与高维绑定运算。
+      </p>
+      <p>
+        当算法侧通过结构化分解（Kronecker 分解、循环矩阵/DFT、VQ 注意力）压缩模型时，原本孤立的大 GEMM 被拆分为多个短<strong>矩阵链</strong>（例如 <code>Y = A B C</code>）。如果直接跑在传统分立式 CIM（单技术 eDRAM-CIM 或分立的 RRAM + eDRAM CIM，如 CENTAUR 等芯片）上，会暴露两个核心瓶颈：
+      </p>
+      <ul>
+        <li><strong>中间结果“出宏再进宏”的转换墙：</strong>第一级矩阵乘积 <code>AB</code> 必须经过 ADC 量化、数字缓存、再经 DAC/写电路写入第二级 CIM 阵列。对于短矩阵链，级间 ADC/写回与数据搬运开销往往吞噬掉结构化分解带来的计算量收益。</li>
+        <li><strong>异构存储域的读出接口冗余：</strong>静态权重适合存放在非易失多层 RRAM（零静态刷新），而动态中间激活/矩阵适合存放在可高频改写的 eDRAM；但两者输出电压摆幅不同，若使用传统固定量程电压型 ADC，需要两套独立感测链路或电平转换，抵消融合收益。</li>
+      </ul>
+    </section>
+
+    <section class="card" id="algorithm">
+      <h2>二、算法侧：HD-ViT 与三类矩阵链重写</h2>
+      <h3>1. 层次化 HRR 旁路记忆（FSCIL）</h3>
+      <p>
+        HD-ViT 冻结预训练视觉骨干（DeiT-T/S/B、Swin-T、ConvNeXt-B），从多个网络深度抽取特征，通过全息约简表示（HRR）的循环卷积绑定（circular convolution）将多层特征融合，并将每个类别的支持集样本聚合成单一类原型，实现无需反向传播的增量学习。
+      </p>
+      <table>
+        <thead>
+          <tr>
+            <th>数据集</th>
+            <th>增量协议（Table I）</th>
+            <th>代表骨干（DeiT-B）对照：HRR Side vs Linear Head vs HRR Head（H<sub>T</sub> / AvgAcc %）</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>CIFAR-100</td>
+            <td>100 类，60 基类，9 会话，5-way 5-shot</td>
+            <td><strong>61.67 / 74.91</strong> vs 60.15 / 64.88 vs 64.80 / 71.94</td>
+          </tr>
+          <tr>
+            <td>CUB-200</td>
+            <td>200 类，100 基类，11 会话，10-way 5-shot</td>
+            <td><strong>54.05 / 66.66</strong> vs 38.86 / 46.00 vs 53.24 / 61.74</td>
+          </tr>
+          <tr>
+            <td>Omniglot</td>
+            <td>1623 类，1200 基类，10 会话，47-way 5-shot</td>
+            <td><strong>67.33 / 69.85</strong> vs 0.00 / 12.29 vs 0.06 / 10.32</td>
+          </tr>
+        </tbody>
+      </table>
+      <p>
+        在控制变量对照（冻结 tap 后骨干、无原型计数校正，Table II）中，HD-ViT 的层次化 HRR 旁路记忆在全部 15 组骨干×数据集配置上 AvgAcc 均胜出；在启用原型计数校正与耦合策略对比（Table III）中，<code>Per-Tap</code> 在多数配置（如 DeiT-B CIFAR-100 达到 68.28 / 75.73%）表现最佳或接近最优。
+      </p>
+
+      <h3>2. 面向硬件的三类矩阵链重写</h3>
+      <div class="grid-3">
+        <div class="tile">
+          <h4>DFT / iDFT 绑定链</h4>
+          <p>将 HRR 循环卷积转为频域逐点乘，分解为“正变换矩阵 × 对角权重 × 逆变换矩阵”（radix-8 DFT 级联），形成静态 DFT 基矩阵与动态中间谱的矩阵链。</p>
+        </div>
+        <div class="tile">
+          <h4>Kronecker 权重分解</h4>
+          <p>将适配块（Blocks 8–11）的 MLP/线性权重分解为 <code>A<sub>r</sub> X B<sub>r</sub></code>（默认 <code>k=4</code>、4-bit 权重/激活），两级矩阵乘之间共享中间矩阵 <code>X B<sub>r</sub></code>。</p>
+        </div>
+        <div class="tile">
+          <h4>向量量化（VQ）注意力</h4>
+          <p>将注意力分子改写为 <code>E((&Delta;<sup>T</sup> X) W<sub>V</sub>)</code>，引入掩码驱动的选择性聚合并将静态/动态操作数分流到 RRAM 与 eDRAM。</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="card" id="hardware">
+      <h2>三、硬件侧：ChainCIM 融合 RRAM–eDRAM 宏架构</h2>
+      <p>
+        ChainCIM 的核心架构思想是把<strong>矩阵链（而非孤立 GEMM）</strong>作为存内计算的基本调度与硬件执行单元。宏内部将一块 <code>256×256</code> 的 2T-2R 多层 RRAM 阵列与一块 <code>4×256</code> 的 eDRAM 阵列通过模拟开关在共享源线（SL）与位线（BL）上直接耦合：
+      </p>
+      <ul>
+        <li><strong>角色分工：</strong>RRAM 存放静态因子/权重（非易失、高密度，2-bit 单元通过 2 列位切片表示 4-bit 权重，支持 64 行并行累加，8 组×8 行）；eDRAM 原地承接第一级产出的模拟中间结果（4 行并行读出），再与下一级操作数做乘加。</li>
+        <li><strong>无直流电流电荷共享（DC-current-free charge sharing）：</strong>所有模式均在电压域经电荷共享完成计算，避免传统电流型 RRAM 宏的高静态功耗。</li>
+        <li><strong>三种工作模式：</strong>
+          <ol>
+            <li><strong>Chain Mode（直通链模式）：</strong>阶段 1 通过 RRAM DAC 输入并在 SL 上完成电阻控制电荷共享，打开 SL 开关（保持 BL 开关关闭），直接用累加的 SL 电压对 eDRAM 存储节点（SN）编程；阶段 2 对 BL 预充后打开 BL 开关，经 DTC 以位串行方式送入末尾操作数 <code>C<sub>t</sub></code> 与 eDRAM 中间值计算，全程无级间模数转换。</li>
+            <li><strong>Transposable Chain Mode（可转置链模式）：</strong>针对需要中间矩阵转置的数据流，阶段 1 同上写入 eDRAM，阶段 2 经转置 DTC 通路利用 eDRAM 单元固有可转置性在 WL 方向累加，再通过转置 MUX 送入 TDC 读出。</li>
+            <li><strong>Normal Mode（常规分立模式）：</strong>利用 RRAM 阵列中的固定编程区（<code>W<sub>PROGRAM</sub></code>，16 个连续 '1' 及 64 行 1–8 加权编码）辅助写入 eDRAM 4-bit 状态，两块阵列也可各自作为传统单技术 CIM 独立执行 GEMM。</li>
+          </ol>
+        </li>
+      </ul>
+    </section>
+
+    <section class="card" id="circuit">
+      <h2>四、电路实现、共享时域读出与非理想性校准</h2>
+      <div class="grid-2">
+        <div class="tile">
+          <h4>解耦的存储节点精度（多比特 vs 1-bit PWM）</h4>
+          <p>默认采用多比特模拟 SN + 4-bit 位串行读出（4-bit×2-bit 乘加后电荷共享至 SN）。若中间结果为二值，可切至 1-bit SN + 4-bit PWM 读出（<code>C<sub>B</sub>=0.3 fF</code>、<code>C<sub>G</sub>=1.7 fF</code>，SN=1 时在码值 5/10/15 下仿真放电 21.1/42.2/63.2 mV，SN=0 残余 11.3 mV）。</p>
+        </div>
+        <div class="tile">
+          <h4>共享单斜坡 VTC + 参考触发 TDC</h4>
+          <p>每 16 条数据列 + 1 条参考/哑列复用到 17 条感测通道（256-to-16 列 MUX）。单斜坡自动归零比较器提供两档可选初始斜坡电压，统一覆盖 RRAM SL 与 eDRAM <code>V<sub>COMPUTE</sub></code> 的不同输出电压范围，并驱动 15 级延迟线（DL）输出 4-bit 码字。</p>
+        </div>
+      </div>
+
+      <div class="callout teal">
+        <strong>模拟链路精度（ENOB）与校准代价（Monte Carlo 仿真）：</strong>
+        融合链中 eDRAM 读晶体管失调会随输入加权产生输入相关误差，未校准前 TDC 前级模拟链路 ENOB 仅 <strong>1.61 bits</strong>。论文依次叠加三项手段：
+        (1) 数字减除 <code>&Sigma;<sub>r</sub> x<sub>r</sub> o<sub>r</sub></code> 将 ENOB 提至 <strong>2.62 bits</strong>；
+        (2) 逐列增益校准提至 <strong>2.89 bits</strong>；
+        (3) 在 RRAM 与 eDRAM 之间引入<strong>电荷堆叠（charge stacking）</strong>提供约 <strong>1.9×</strong> SN 写入增益，最终将 ENOB 提升至 <strong>4.54 bits</strong>（足以匹配 4-bit TDC）。
+      </div>
+
+      <p>
+        <strong>40-nm 版图与仿真参数：</strong>工作电压 0.9 V、频率 200 MHz，集成 256×256 2T-2R RRAM + 4×256 eDRAM + 4-bit TDC + 256-to-16 MUX；配套 Softmax 单元在 1.1 V 下功耗 1.65 mW、面积 0.016 mm&sup2;。
+      </p>
+    </section>
+
+    <section class="card" id="eval">
+      <h2>五、仿真与系统级评估结果（40-nm）</h2>
+      <p>
+        所有能耗对比均在统一 40-nm 宏参数下仿真，对比三种架构：(1) eDRAM-only CIM；(2) 分立式 RRAM–eDRAM CIM（两阵列跑在 Normal Mode，级间经读出/缓存/写回）；(3) ChainCIM 融合执行。
+      </p>
+      <h3>1. HD-ViT 适配压缩范围（Blocks 8–11 + HRR 旁路记忆）</h3>
+      <ul>
+        <li>未压缩模型在 eDRAM-only CIM 上能耗为 <strong>115.6 &mu;J</strong>。</li>
+        <li>联合算法压缩（Kronecker + VQ 注意力 + DFT 绑定）降低 <strong>5.4×</strong>。</li>
+        <li>静态/动态操作数分流到分立 RRAM–eDRAM 再降 <strong>1.9×</strong>。</li>
+        <li>ChainCIM 融合执行消除 Kronecker 链与 radix-8 DFT 级间搬运，再降 <strong>1.6×</strong>，最终降至 <strong>7.04 &mu;J</strong>（总降幅 <strong>16.4×</strong>）。</li>
+      </ul>
+
+      <h3>2. HD-ViT 整网评估（含未压缩骨干层）</h3>
+      <p>
+        在默认整网配置（DeiT-T、224×224、197 tokens、HRR 维度 D=1024，仅后 4 个 Block 做 Kronecker k=4 与 VQ 注意力）下，计算量从 1.257 GMAC 降至 1.019 GMAC，Softmax 元素数从 1.397M 降至 0.931M：相比全模型跑在分立 RRAM–eDRAM CIM 上，算法压缩节省 <strong>17.18%</strong> 能耗，叠加融合执行消除 <strong>2.441 MiB</strong> 宏间数据搬运后再省 <strong>6.95%</strong>，整网总能耗降低 <strong>22.94%</strong>。敏感度扫描表明：融合收益随 HRR 维度增大而提升，但随输入分辨率和骨干规模增大而稀释（因冻结未压缩前段占比上升）。
+      </p>
+
+      <h3>3. 推广到其他结构化网络（Table IV，40-nm 仿真）</h3>
+      <table>
+        <thead>
+          <tr>
+            <th>网络模型</th>
+            <th>eDRAM-only (未优化)</th>
+            <th>eDRAM-only (算法优化)</th>
+            <th>分立 RRAM–eDRAM</th>
+            <th>ChainCIM 融合</th>
+            <th>总能耗降幅 / 仅融合增益</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>CirCNN（循环矩阵/DFT）</td>
+            <td>464.3 &mu;J (5.10)</td>
+            <td>123.6 &mu;J (5.28)</td>
+            <td>103.9 &mu;J (6.27)</td>
+            <td><strong>65.6 &mu;J (9.94)</strong></td>
+            <td>7.08× / <strong>1.58×</strong></td>
+          </tr>
+          <tr>
+            <td>Transformer-VQ（577 tokens，括号内短序列）</td>
+            <td>1037.8 &mu;J (4.75)</td>
+            <td>562.8 &mu;J (5.23)</td>
+            <td>77.8 &mu;J (37.83)</td>
+            <td><strong>77.8 &mu;J (37.83)</strong></td>
+            <td>13.34× / <strong>1.00×</strong>（收益来自 VQ+RRAM 映射）</td>
+          </tr>
+          <tr>
+            <td>ResNet-18（Kronecker 分解）</td>
+            <td>464.3 &mu;J (5.10)</td>
+            <td>95.0 &mu;J (6.30)</td>
+            <td>38.0 &mu;J (15.75)</td>
+            <td><strong>18.2 &mu;J (32.92)</strong></td>
+            <td>25.51× / <strong>2.09×</strong></td>
+          </tr>
+          <tr>
+            <td>ViT-T（Kronecker 分解）</td>
+            <td>88.0 &mu;J (4.57)</td>
+            <td>17.3 &mu;J (5.43)</td>
+            <td>10.2 &mu;J (9.26)</td>
+            <td><strong>8.6 &mu;J (10.94)</strong></td>
+            <td>10.23× / <strong>1.19×</strong></td>
+          </tr>
+        </tbody>
+      </table>
+      <p style="font-size:13.5px; color:var(--muted);">注：括号内为原文 Table IV 报告的能效指标数值（Energy efficiency）；Transformer-VQ 的融合列与分立列数值相同，说明当模型缺乏连续短矩阵链时，ChainCIM 融合机制本身无额外收益。</p>
+    </section>
+
+    <section class="card" id="feasibility">
+      <h2>六、落地可行性、瓶颈与工程判断</h2>
+      <div class="callout navy">
+        <strong>总体判断：思路干净且切中模拟 CIM 的“级间转换墙”，但短期工程落地受限于工艺集成、模拟误差累积与整网覆盖率，更偏中远期特种边缘芯片方向。</strong>
+      </div>
+      <ul>
+        <li><strong>真正的亮点：</strong>把“矩阵链”抽象为硬件原语并用 RRAM→eDRAM 电荷共享消除级间 ADC/DAC，对 Kronecker / 循环矩阵这类“小中间矩阵、高搬运比”算子非常对症（ResNet-18 Kronecker 仅融合就多省 2.09×）；共享 VTC+TDC 复用了异构阵列的读出电路，工程设计克制。</li>
+        <li><strong>关键风险 1 — 模拟级联误差与校准复杂度：</strong>原始模拟链 ENOB 仅 1.61 bits，高度依赖输入相关的数字失调减除（<code>&Sigma; x<sub>r</sub> o<sub>r</sub></code>）、逐列增益校准与电荷堆叠才拉到 4.54 bits。在真实 40-nm RRAM 硅片上，器件写漂移、温度漂移、IR drop 与 eDRAM 电容保持时间衰减会同时耦合，论文仅做 Monte Carlo 仿真，尚未给出实测良率与运行期重校准开销。</li>
+        <li><strong>关键风险 2 — 阵列比例与面积/吞吐不对称：</strong>宏内是 <code>256×256</code> RRAM 配仅 <code>4×256</code> eDRAM（4 行并行读出），eDRAM 容量极小，决定了矩阵链必须做细粒度分块（tiling），且仅适配短链、小中间态；论文未给出端到端吞吐/延迟、总宏面积及片上数字校准开销，难以判断面积效率（TOPS/mm&sup2;）。</li>
+        <li><strong>关键风险 3 — 整网收益被未压缩层稀释：</strong>在 HD-ViT 整网上，虽然适配层降了 16.4×，但整网仅降 22.94%（融合贡献 6.95%），且模型越大、分辨率越高，融合收益越薄；而对于 Transformer-VQ，融合本身贡献为 0（收益完全来自 VQ 算法和 RRAM 静态权重存储）。</li>
+        <li><strong>工艺与产线门槛：</strong>同一芯片内同时集成 2T-2R 多层 RRAM 与高密度模拟 eDRAM（且要求精确电容比与共享开关匹配），对代工厂特殊工艺平台依赖强，短期难以进入通用高算力边缘 SoC，更适合低功耗常开视觉/传感终端的专用协处理器探索。</li>
+      </ul>
+    </section>
+
+    <footer>
+      分析整理自 arXiv:2612.27603v1（HD-ViT with ChainCIM） · 所有性能与能耗数据均来自原文 40-nm 电路与系统仿真 · 2026-12-18
+    </footer>
+  </div>
+</body>
+</html>
