@@ -1,0 +1,426 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CueKernel 论文分析 | 为实时动作条件世界模型做全前向静态调度</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --accent-soft: #fed7aa;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table {
+      width: 100%; border-collapse: collapse; font-size: 13.5px; margin: 12px 0 18px;
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    th, td { border: 1px solid var(--line); padding: 8px 10px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 26px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.15;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 22px 0 6px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 18px 14px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 6px 0 20px; line-height: 1.55;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    .steps { counter-reset: step; list-style: none; padding-left: 0; }
+    .steps li {
+      position: relative; padding: 10px 12px 10px 48px; margin-bottom: 8px;
+      background: #faf7f2; border: 1px solid var(--line);
+    }
+    .steps li::before {
+      counter-increment: step; content: counter(step);
+      position: absolute; left: 12px; top: 12px; width: 24px; height: 24px;
+      border-radius: 50%; background: var(--navy); color: #fff;
+      font: 700 12px/24px "Segoe UI", sans-serif; text-align: center;
+    }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 20px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="hero">
+      <div class="badge-row">
+        <span class="badge hot">arXiv cs.DC · 2026-12-18</span>
+        <span class="badge">arXiv:2612.30404v1</span>
+        <span class="badge ok">University of Texas at Arlington</span>
+        <span class="badge">因果视频世界模型 · AoT 调度</span>
+        <span class="badge">H100 · 与策略共享 GPU</span>
+        <span class="badge warn">截至 v1 未见 CueKernel 实现公开</span>
+      </div>
+      <h1>在 rollout 开始前就排好整个去噪前向，并用队列重放选够用的 SM 预算</h1>
+      <p class="subtitle">CueKernel: Ahead-of-Time Scheduling for Real-Time Action-Conditioned World Models</p>
+      <p class="meta">
+        <strong>作者：</strong>Yangming Zhang、Jian Xu、Miao Yin<sup>†</sup>（Department of Computer Science and Engineering, University of Texas at Arlington；† 通讯作者）<br />
+        <strong>原文：</strong><a href="https://arxiv.org/abs/2612.30404" target="_blank" rel="noopener">arXiv:2612.30404</a>
+        · <a href="https://arxiv.org/pdf/2612.30404" target="_blank" rel="noopener">PDF</a>
+        · 许可 CC BY 4.0
+        · arXiv 提交 2026-12-18（v1）<br />
+        闭环评测使用开源策略 <a href="https://github.com/Physical-Intelligence/openpi" target="_blank" rel="noopener">openpi π<sub>0.5</sub></a> 与 Uranus 世界模型；截至 v1，论文未给出 CueKernel 自身的实现仓库。<br />
+        本文是阅读笔记，不是译文。图是根据论文结构重画的示意，不是原文插图。数字均来自 arXiv:2612.30404v1 正文、图表或摘要。
+      </p>
+    </header>
+
+    <nav class="toc">
+      <h2>目录</h2>
+      <ol>
+        <li><a href="#s1">一句话结论</a></li>
+        <li><a href="#s2">问题：小并行度去噪与动态 SM 预算</a></li>
+        <li><a href="#s3">和已有 megakernel 笔记的关系</a></li>
+        <li><a href="#s4">做法：图重写、全前向静态调度、队列重放选 SM</a></li>
+        <li><a href="#s5">评测：时延、15/25 FPS、闭环与预测</a></li>
+        <li><a href="#s6">Blackwell 标定迁移与局限</a></li>
+        <li><a href="#s7">数字速查</a></li>
+      </ol>
+    </nav>
+
+    <section class="card" id="s1">
+      <h2>1. 一句话结论</h2>
+      <p class="lead">CueKernel 是一颗面向动作条件因果视频世界模型的常驻 GPU megakernel。它利用「相机布局与 chunk 大小在 rollout 前就固定、历史窗填满后形状与依赖会周期复现」这一事实，提前重写去噪任务图、按每个 SM 预算切分 attention 并生成有序 worker 队列；再用带硬件标定的队列重放预测去噪时间，选出能撑住目标帧率的最小 SM 预算——好把 GPU 腾给同卡机器人策略。</p>
+      <div class="kpi">
+        <div>
+          <div class="n">1.30×–1.37×</div>
+          <div class="k">H100：三家世界模型上，去噪+缓存更新相对 torch.compile（max-autotune）</div>
+        </div>
+        <div>
+          <div class="n">42% 更少 SM</div>
+          <div class="k">三相机 MiniWorld 稳 15 FPS：CueKernel 56 SM vs torch.compile 96 SM</div>
+        </div>
+        <div>
+          <div class="n">−45.9%</div>
+          <div class="k">七个 H100 负载：队列重放相对同标定 wave 模型的最坏情况预测误差均值降幅</div>
+        </div>
+        <div>
+          <div class="n">14.08 s / 256</div>
+          <div class="k">π<sub>0.5</sub>+Uranus：15.2 s 交互跑完 14.08 s；吞吐 198→256 rollouts/GPU-h；50/50 bit-exact</div>
+        </div>
+      </div>
+      <div class="callout">
+        定位要写硬：<strong>Mirage / MPK / Event Tensor / Fleet</strong> 多围绕 LLM 推理图的编译与编排；<strong>One Megakernel is Not Enough</strong>（文中引用 Chatterjee et al.）回答流式推理切分边界与首包；<strong>Spec-MK</strong> 回答投机解码里 draft–target 单卡共驻。<strong>CueKernel</strong> 把 megakernel 推到因果扩散世界模型：重点不是动态路由，而是「已知程序 × 可变 SM 预算」下的静态全前向日程与资源选择。
+      </div>
+    </section>
+
+    <section class="card" id="s2">
+      <h2>2. 问题：小并行度去噪与动态 SM 预算</h2>
+      <p>动作条件世界模型要在动作到达时尽快吐出新观测，供规划、策略学习与闭环评测。因果视频扩散对短 chunk 反复去噪，并注意长视觉历史：每步新 query 少、单算子并行度低，算子边界上的等待变得显著。25 FPS 下，八帧 chunk 的周期只有 320 ms；若整 chunk 挤在截止时刻才交付，策略几乎空等三分之一秒才看到第一帧。</p>
+      <p>现有路径的缺口：</p>
+      <ul>
+        <li><strong>torch.compile / 常规融合：</strong>能消掉部分相邻算子等待，但整趟前向仍受算子边界与启动节奏限制；小张量填不满 GPU。</li>
+        <li><strong>把算子切成更细任务再重叠：</strong>可行，但最优切分依赖可用 SM 数。少 worker 时多切只会加 merge 成本。三相机 MiniWorld 上，在缩减分配里复用满卡 attention 切分，相对按可用 worker 重规划，中位 chunk busy 时间升高 31%–73%。</li>
+        <li><strong>与机器人策略共享 GPU：</strong>需要知道「去噪器最少要多少 SM 才能保帧率」，而不是默认占满卡。</li>
+      </ul>
+      <p>关键观察：不必等机器人动作才开始规划计算。相机布局与 chunk 大小固定新 token 数；视觉历史增长可预测，窗满后同一套张量形状与依赖会反复出现。CueKernel 对每种形状 / 变体、每个候选 SM 数 W 预先编好程序，形状再现时直接查表执行。</p>
+    </section>
+
+    <section class="card" id="s3">
+      <h2>3. 和已有 megakernel 笔记的关系</h2>
+      <table>
+        <thead>
+          <tr><th>系统 / 笔记</th><th>它回答什么</th><th>和 CueKernel 的差别</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Mirage / MPK / Event Tensor</td>
+            <td>张量程序 → megakernel；动态依赖与核内运行时</td>
+            <td>CueKernel 利用机器人环路<strong>启动前已固定</strong>的形状集合，对每个 W 做全前向静态队列，而不是运行时搜路径</td>
+          </tr>
+          <tr>
+            <td>Ada-MK / Hazy 低时延 MK</td>
+            <td>为固定 LLM 部署预计算每 SM 指令序列</td>
+            <td>领域换成因果 DiT 去噪；额外做图重写、按 W 重切 attention、队列重放选预算</td>
+          </tr>
+          <tr>
+            <td>One Megakernel is Not Enough</td>
+            <td>流式推理切几颗核、切在哪</td>
+            <td>CueKernel 引用其「用模拟选融合边界」思路，但预测的是<strong>已知任务程序在不同 SM 数下的时延</strong></td>
+          </tr>
+          <tr>
+            <td>Fleet / Weave / Spec-MK</td>
+            <td>Chiplet、MoE warp、投机 draft–target</td>
+            <td>都不针对视频世界模型去噪与「与策略分 SM」的实时帧交付</td>
+          </tr>
+          <tr>
+            <td>FlashDreams / Reflex / Clockwork</td>
+            <td>实时视频服务、会话调度、固定执行选择</td>
+            <td>CueKernel 侧重单请求已知程序的 SM 预算预测，便于同卡跑策略</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section class="card" id="s4">
+      <h2>4. 做法：图重写、全前向静态调度、队列重放选 SM</h2>
+      <div class="fig">
+        <svg viewBox="0 0 960 210" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="CueKernel 构建与执行流程">
+          <g font-family="Segoe UI, sans-serif" font-size="12">
+            <rect x="16" y="40" width="170" height="100" rx="6" fill="#f0f4f8" stroke="#1e3a5f"/>
+            <text x="101" y="78" text-anchor="middle" font-weight="700">形状 × 变体</text>
+            <text x="101" y="102" text-anchor="middle" fill="#57534e">去噪 / commit</text>
+            <text x="101" y="122" text-anchor="middle" fill="#57534e">/ 合并步</text>
+            <polygon points="196,90 218,90 218,82 242,98 218,114 218,106 196,106" fill="#9a3412"/>
+            <rect x="250" y="40" width="170" height="100" rx="6" fill="#fff7ed" stroke="#9a3412"/>
+            <text x="335" y="78" text-anchor="middle" font-weight="700">图重写</text>
+            <text x="335" y="102" text-anchor="middle" fill="#57534e">延迟 RMS 缩放</text>
+            <text x="335" y="122" text-anchor="middle" fill="#57534e">条件作可调度任务</text>
+            <polygon points="430,90 452,90 452,82 476,98 452,114 452,106 430,106" fill="#9a3412"/>
+            <rect x="484" y="40" width="190" height="100" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+            <text x="579" y="72" text-anchor="middle" font-weight="700">按 W 规划</text>
+            <text x="579" y="96" text-anchor="middle" fill="#57534e">attention 切分</text>
+            <text x="579" y="116" text-anchor="middle" fill="#57534e">有序 worker 队列</text>
+            <polygon points="684,90 706,90 706,82 730,98 706,114 706,106 684,106" fill="#9a3412"/>
+            <rect x="738" y="40" width="200" height="100" rx="6" fill="#fffdf8" stroke="#1c1917"/>
+            <text x="838" y="72" text-anchor="middle" font-weight="700">队列重放</text>
+            <text x="838" y="96" text-anchor="middle" fill="#57534e">预测 τ̂(W)</text>
+            <text x="838" y="116" text-anchor="middle" fill="#57534e">选最小可行 SM</text>
+            <text x="480" y="180" text-anchor="middle" fill="#57534e">运行时：按形状 / 变体 / W 查表；H100 上每 SM 256 线程协同 launch；计数器按 64 行跟踪依赖</text>
+          </g>
+        </svg>
+      </div>
+      <p class="figcap">图示按论文 Figure 3 流程重画。257 帧 MiniWorld 合并 commit 的 rollout 用 27 种形状覆盖 133 次前向。</p>
+
+      <h3>4.1 去噪任务图重写</h3>
+      <p>任务是 worker 无需中途等待即可跑完的单元：带 epilogue 的 GEMM tile、一段 key 范围上的 attention 片、行操作、或 GEMV 切片。任务边界决定日程能重叠什么——消费者必须等生产者发信号。CueKernel 因此先改写 DiT block 的任务图，只留下数据真正要求的等待（MiniWorld 一块可从 13 个算子步收到 5 类任务）。</p>
+
+      <h4>延迟 normalization scaling</h4>
+      <p>MiniWorld 里，对一行 residual 做 RMSNorm 再进 QKV/FFN，要等 12 个 producer tile 的最慢者，还多一跳依赖。CueKernel 删掉独立归一化任务：每个 producer 写缩放后的操作数与部分平方和；consumer 在 tensor core 主循环里用 <code>cp.async</code> 取部分和，在 epilogue 里合成 <code>inv_r</code> 并加上帧相关 shift。代数上与 FlashNorm / CODA 同类重排：</p>
+      <p style="text-align:center;font-family:Cambria Math,Times New Roman,serif;margin:12px 0 16px;">
+        h<sub>r</sub>W<sup>⊤</sup> = inv<sub>r</sub>(a<sub>r</sub>W<sup>⊤</sup>) + b<sub>f</sub>W<sup>⊤</sup>
+      </p>
+      <p>其中 a<sub>r</sub> 已含帧尺度。对每帧至少 126 token 的形状，连续 126 行至多跨两帧；H100 实现把对应 b<sub>f</sub> 塞进 128 行操作数块多出的两行，epilogue 取本帧 shift，额外 MMA 约 1.6%。</p>
+
+      <h4>帧条件作为可调度任务</h4>
+      <p>AdaLN 调制依赖动作与去噪时间步，同帧 token 共享。CueKernel 把调制算成可与独立工作并行的 GEMV 任务。MiniWorld 上 chunk 开始时动作与时间步已知，可一次批处理帧–时间步对，各前向查表读取；shift 进额外操作数行，scale/gate 进相应 epilogue。会话级固定量（文本 cross-attention KV；Uranus 上仅依赖时间步的 embedding / 调制 / 更新门）在 setup 算一次。</p>
+
+      <h4>融合任务</h4>
+      <p>QKV 切成 128 列 tile（每 tile 一头的 Q/K/V），epilogue 做 per-head q/k RMSNorm 与 RoPE 并写缓存；Wan 类全头归一化则变成行任务。SwiGLU 的 gate/up 交错，一 tile epilogue 算 silu(g)⊙u；输出投影 epilogue 做门控残差。Attention 任务遵循 FlashAttention-3。</p>
+
+      <h3>4.2 全前向静态调度</h3>
+      <p>目标：在可行日程 (P,Q)∈ℱ<sub>W</sub> 上最小化整趟前向 makespan。启发式先平衡 attention，再把其余任务绕开已钉住的片调度（Algorithm 1）。</p>
+
+      <h4>Cache commit 放哪</h4>
+      <p>解码先于 commit 能更早返回首观测。给定下一步动作，可将 chunk k 的 commit 与 chunk k+1 的第一步去噪合并。交互场景下「解码后再 commit」在 MiniWorld / Uranus 上分别把交付时延降 6.7% / 8.2%；合并 commit 则把每 chunk busy 时间降 2.4% / 2.1%。三相机 MiniWorld 上，在每个测过的可行 SM 数下，解码后 commit 的首观测最早。</p>
+
+      <h4>随 SM 数重规划 attention</h4>
+      <p>沿 head 与 query 块的 key 范围切分，让空闲 worker 分担；末片按固定顺序合并部分输出与 log-sum-exp。评分（式 3）折中峰值负载与一次 merge：H100 上以 128-key 块为单位，(α,β,γ)=(1.6, 2.0, 3.2)。切分必须随 W 变：三相机满窗一层有 180 个 range（各 338 key 块）；120 worker 时切 60 个 range 近乎均载，132-worker 计划切 120 个；把 300 片复用到 120 worker 会迫使部分 worker 处理第三片。跨更小预算复用，中位 chunk busy 升高 31%–73%，并在每组对比中越过 320 ms 周期。</p>
+
+      <h4>有序 worker 队列</h4>
+      <p>用等价乘加表达跨算子代价（式 4）：MiniWorld@H100 上 GEMV 用 a=1.8×10<sup>6</sup>、b=180/字节，attention 用 c=2<sup>23</sup>/块（128 query 行）；λ<sub>v</sub> 核相关（QKV tile=1，输出投影=1.15）。列表调度按图构造序：选最早完成的合格 worker，平局偏向最近空闲者，给独立任务留出更早空档。段间依赖仍由运行时计数器保证。共享任务队列相对固定 worker 分配约慢 15.5%（6.029–6.031 ms vs 5.221 ms）。</p>
+
+      <h3>4.3 队列重放、硬件标定与 SM 选择</h3>
+      <ul>
+        <li><strong>重放：</strong>用满卡持续负载下抓到的任务时长，按 Algorithm 1 的队列模拟启动时刻（含计数器与分发开销）；随 W 变化的 attention 切分用抓取参数换算时间，得到 chunk 去噪+缓存更新的 τ̂(W)。</li>
+        <li><strong>标定：</strong>少 SM 时功耗封顶 GPU 可升频，时长按 1/f 缩放；功率在电压拐点下正比 f、之上正比 f<sup>3</sup>。带宽侧用算术强度 I 的修正因子 r(I,W)，compute-bound 任务趋近 1；参数在其他模型轨迹上拟合。</li>
+        <li><strong>选 W：</strong>稳态每 chunk busy 估计 B̂(W)=τ̂(W)+其余流水线（含解码，满卡测）。提出满足 (1+m)B̂(W)≤D 的最小候选 W；m 取标定用 SM 集合上预测误差绝对值最大者。交付用十分钟帧钟实测；动作到首观测时延单独报。</li>
+      </ul>
+      <p>H100 执行：每 SM 256 线程一次协同 launch（Uranus 可一次 launch 一个 chunk）；RTX 6000 Ada 则每 block 分开 launch。CUDA graph 捕获输入暂存、launch 与输出头。</p>
+    </section>
+
+    <section class="card" id="s5">
+      <h2>5. 评测：时延、15/25 FPS、闭环与预测</h2>
+      <h3>设置与去噪加速（Table I）</h3>
+      <p>模型：自研 MiniWorld、Uranus、DreamDojo。对照：torch.compile（max-autotune；DreamDojo 无 CUDA graph）与发布版 eager。报告 H100 SXM 中位 GPU 时间；Uranus 的 chunk 时间 = 4× 中位去噪步 + 中位缓存更新。PSNR：MiniWorld 上 CueKernel 与 FP32 均为 22.54 dB；Uranus 为 19.53 vs 19.47 dB。</p>
+      <table>
+        <thead>
+          <tr><th>模型</th><th>单位</th><th>Eager</th><th>Compile</th><th>CueKernel</th><th>相对 Compile</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>MiniWorld</td><td>chunk</td><td>162.4 ms</td><td>29.3 ms</td><td>21.5 ms</td><td>1.37×</td></tr>
+          <tr><td>Uranus</td><td>chunk</td><td>315.7 ms</td><td>150.1 ms</td><td>115.3 ms</td><td>1.30×</td></tr>
+          <tr><td>DreamDojo</td><td>window</td><td>519.5 ms</td><td>147.9 ms</td><td>109.5 ms</td><td>1.35×</td></tr>
+        </tbody>
+      </table>
+
+      <h3>25 FPS 实时交付（Table II）</h3>
+      <p>三相机 MiniWorld：六步去噪生成八帧 240p；周期 320 ms。满卡跑十分钟：</p>
+      <table>
+        <thead>
+          <tr><th>引擎</th><th>超时 / chunks</th><th>首观测 p50</th><th>末帧 p50</th><th>末帧 p99</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>torch.compile</td><td>816 / 1,584</td><td>1,812.3 ms</td><td>1,819.8 ms</td><td>2,308.0 ms</td></tr>
+          <tr><td>CueKernel</td><td>0 / 1,881</td><td>224.7 ms</td><td>231.9 ms</td><td>233.8 ms</td></tr>
+        </tbody>
+      </table>
+      <p>CueKernel 在 57 个会话里全部 1,881 个 chunk 按时；满窗 513 个 chunk 的首观测中位 224.7 ms、p99 226.6 ms，最慢交付仍早于截止 85.8 ms。全流水线缩到 120 / 112 SM 并重规划后，十分钟仍零超时；112 SM 满窗 p99 busy = 315.38 ms。单相机：16 SM 上 1,368 个稳态截止全中（仅每会话首 chunk 晚）；24 SM 上即使同卡有策略，1,914 个 chunk 也全按时（Appendix A）。</p>
+
+      <h3>15 FPS 的 SM 需求</h3>
+      <p>全流水线按 8 SM 步进扫描；要求 p99 busy ≤ 533 ms 且十分钟零超时。最小通过分配：CueKernel <strong>56 SM</strong>，torch.compile <strong>96 SM</strong>（少 42%）。56 SM 上 CueKernel 交付全部 1,155 chunk，p99 busy 506.2 ms；两边再减 8 SM，所有满窗 chunk 都会超时。</p>
+
+      <h3>π<sub>0.5</sub> + Uranus 闭环（Table III）</h3>
+      <p>每步 Uranus 吃六个关节位置动作，每相机出四帧；策略用最终外视与腕视选下一步。Rollout = 38 步 × 0.4 s = 15.2 s 交互。十场景每引擎两轮，吞吐取每轮后九次；CueKernel 与 torch.compile 共用 TensorRT VAE 解码器。</p>
+      <table>
+        <thead>
+          <tr><th>引擎</th><th>步时延 p50/p90 (ms)</th><th>Rollout (s)</th><th>Rollouts/h</th><th>逐位复现</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Released eager</td><td>629.5 / 668.1</td><td>24.74</td><td>145</td><td>—</td></tr>
+          <tr><td>torch.compile</td><td>457.9 / 462.9</td><td>18.17</td><td>198</td><td>0/50</td></tr>
+          <tr><td>CueKernel</td><td>349.6 / 361.1</td><td>14.08</td><td>256</td><td>50/50</td></tr>
+        </tbody>
+      </table>
+      <p>端到端相对 torch.compile 约 1.29×；18 次计时 rollout 全部快于实时。复现实验：50 场景各跑两次，匹配种子与确定性策略噪声；比较 456 帧 × 三相机与 228 个动作。torch.compile 热缓存下前六步动作仍一致，但首组生成帧每对都不同，导致第 2 步起动作分叉（关节角差中位从 0.0024 rad 增到第 38 步 0.64 rad）。CueKernel 50/50 帧与动作 bit-exact。</p>
+
+      <h3>图重写与调度消融（Table IV，MiniWorld）</h3>
+      <table>
+        <thead>
+          <tr><th>配置</th><th>前向 (ms)</th><th>会话 (s)</th><th>相对默认 Δ</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>默认参考</td><td>5.240</td><td>0.830</td><td>—</td></tr>
+          <tr><td>独立 normalization</td><td>5.423</td><td>0.859</td><td>+3.5%</td></tr>
+          <tr><td>PyTorch SDPA 夹在 launch 间</td><td>6.693</td><td>1.055</td><td>+27.1%</td></tr>
+          <tr><td>共享任务队列</td><td>6.047</td><td>0.892</td><td>+7.4%</td></tr>
+          <tr><td>独立 cache commit</td><td>—</td><td>0.876</td><td>+5.5%</td></tr>
+          <tr><td>每 block 一次 launch</td><td>5.364</td><td>0.851</td><td>+2.5%</td></tr>
+          <tr><td>完整系统</td><td>4.489</td><td>0.701</td><td><strong>−15.6%</strong></td></tr>
+        </tbody>
+      </table>
+      <p>延迟 RMS 去掉 57 个归一化操作中的 55 个；同调度下满窗前向 5.423→5.240 ms，每 SM 依赖等待 806→656 µs。Chunk 级批处理调制相对每前向重算，会话缩短 4.9%（H100）/ 1.5%–1.7%（RTX 6000 Ada，latent 逐位相同）。固定 BF16 核上调队列与同步，600-token 满窗前向中位再降 7.25%；为全部 27 种复现形状调日程，中位 DiT 会话降 6.79%（24 对试验）。</p>
+
+      <h3>执行时间预测（§VIII-E）</h3>
+      <p>七个 H100 负载（MiniWorld 启动/满窗、双相机、三相机 240p/480p、Uranus、DreamDojo）。对六个留出 SM 数（16/24/32/48/64/96）取最大绝对相对误差：重放把七负载均值从 14.2% 降到 7.7%（相对降 45.9%）。三相机 MiniWorld 上最坏误差 14.0%→4.0%；64 SM 实测 424 ms，重放 428 ms，wave 模型 365 ms。</p>
+      <p>同 SM 数比较两种 attention 策略（Table V）：112→120 SM 时，复用 132-SM 切分使实测 GPU 时间升 14.0%，重规划则降 11.3%。重放两趋势都预测对，并在四个分配上选出更快日程；八次测量平均绝对相对误差 2.3%。Wave 模型对两种日程给同一任务计数，八案全判「进得了 320 ms」，实际复用切分全部超预算。Uranus：5.4% margin 在 56 SM 上把预测 busy 从 389.1 抬到 410.3 ms（超 400 ms 周期）；60 SM 调整后 389.2 ms。实测 56 SM 有 35/1,500 超时（含 4 个稳态），60 SM 全部按时。Wave 的 16.7% margin 会在 60 SM 预测 435.3 ms 并误杀该可行点。</p>
+    </section>
+
+    <section class="card" id="s6">
+      <h2>6. Blackwell 标定迁移与局限</h2>
+      <h3>Appendix B：标定迁到 Blackwell</h3>
+      <p>把 RTX 6000 Ada 上测得的任务时长按每 SM 吞吐与估计时钟缩放，再重放 MiniWorld 日程到 300 W RTX PRO 6000 Blackwell Max-Q。16–188 SM 共八个分配上，满窗前向中位绝对相对误差 2.5%，启动阶段 5.6%。</p>
+      <h3>Appendix A：与策略共享 GPU</h3>
+      <p>CUDA MPS 下绿色上下文限制世界模型为 W 个 SM；策略在每 chunk 周期处理 16 条录制 DROID 观测之一。单相机 MiniWorld@24 SM：1,914 截止全中，p99 busy 245 ms，策略往返 p99 150 ms。Uranus@88 SM、10 FPS：两次十分钟稳态分别超时 0 与 10 / 1,440；p99 busy 463 / 378 ms，策略往返 p99 266 / 268 ms。</p>
+      <div class="grid-2">
+        <div class="tile">
+          <h4>局限（作者自陈）</h4>
+          <p>一次服务一个请求。三家模型共用运行时与调度器，但新 block 结构要定制任务。候选 SM 预算仍须在全流水线上验证，因为解码与 host 也影响交付截止。</p>
+        </div>
+        <div class="tile">
+          <h4>落地边界</h4>
+          <p>适合形状可枚举、需与策略分卡的实时仿真。手工任务与硬件标定是维护成本；换 GPU 可尝试吞吐缩放迁移，但仍建议抽测。截至 v1 未见 CueKernel 代码公开。</p>
+        </div>
+      </div>
+      <div class="callout navy">
+        和 Spec-MK 对照：两者都是 2026-12-18 的 megakernel 新作，但一个挤在 LLM 投机解码的单步共驻，一个挤在世界模型去噪的 AoT 全前向与 SM 预算。读仓库笔记时不要混用加速比口径——Spec-MK 对的是 SGLang/vLLM；CueKernel 对的是 torch.compile 与帧率/SM。
+      </div>
+    </section>
+
+    <section class="card" id="s7">
+      <h2>7. 数字速查</h2>
+      <table>
+        <thead>
+          <tr><th>项目</th><th>数值</th><th>出处</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>去噪+缓存 vs compile</td><td>MiniWorld 1.37×；Uranus 1.30×；DreamDojo 1.35×</td><td>Table I</td></tr>
+          <tr><td>Uranus chunk</td><td>CueKernel 115.3 ms（四步去噪+一次缓存更新）</td><td>Fig.1 / Table I</td></tr>
+          <tr><td>25 FPS 首观测（满窗）</td><td>CueKernel p50 224.7 ms；compile 堆积到 ~1.8 s</td><td>Table II</td></tr>
+          <tr><td>15 FPS 最少 SM</td><td>56 vs 96（−42%）；p99 busy 506.2 ms @56</td><td>§VIII-B</td></tr>
+          <tr><td>闭环时长 / 吞吐</td><td>18.17→14.08 s；198→256 rollouts/GPU-h</td><td>Table III</td></tr>
+          <tr><td>Bit-exact 复现</td><td>CueKernel 50/50；torch.compile 0/50</td><td>§VIII-C</td></tr>
+          <tr><td>完整系统 vs 默认 tiling</td><td>会话 −15.6%（0.830→0.701 s）</td><td>Table IV</td></tr>
+          <tr><td>复用 vs 重切 attention</td><td>中位 busy +31%–73%</td><td>§VIII-D / Fig.7</td></tr>
+          <tr><td>预测误差</td><td>最坏情况均值 14.2%→7.7%（−45.9%）</td><td>§VIII-E</td></tr>
+          <tr><td>Blackwell 迁移误差</td><td>满窗中位 2.5%；启动 5.6%</td><td>Appendix B</td></tr>
+          <tr><td>形状规模</td><td>257 帧合并 commit：27 形状 / 133 前向</td><td>Fig.3</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <footer>
+      阅读笔记 · CueKernel（arXiv:2612.30404v1）· 数字以论文正文为准 · 与仓库 <code>ai compiler/megakernel/</code> 其他笔记同视觉模板
+    </footer>
+  </div>
+</body>
+</html>
