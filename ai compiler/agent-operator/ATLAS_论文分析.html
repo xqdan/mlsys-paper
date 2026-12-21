@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ATLAS 论文分析 | AMD AI Engine 的智能体代码生成与优化</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv · 2026-12-18</span>
+      <span class="badge">arXiv:2612.27623</span>
+      <span class="badge">AI 编译器 · Agent 算子生成</span>
+      <span class="badge ok">Brown University</span>
+      <span class="badge warn">主评测基于 aiesimulator，非全部板级实测</span>
+    </div>
+    <h1>ATLAS：给 AMD AI Engine 配上可复用技能的智能体工具链与数据集</h1>
+    <p class="subtitle">Advancing Agentic Code Generation and Optimization for AMD AI Engines</p>
+    <p class="meta">
+      <strong>作者：</strong>Shixin Ji、Xingzhen Chen、Ye Yuan、Jack Adiletta、Zhuoping Yang、Peipei Zhou<br />
+      <strong>单位：</strong>Brown University<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2612.27623" target="_blank" rel="noopener">arXiv:2612.27623</a>
+      · <a href="https://arxiv.org/pdf/2612.27623" target="_blank" rel="noopener">PDF</a>
+      · <a href="https://arxiv.org/html/2612.27623" target="_blank" rel="noopener">HTML</a><br />
+      本文是阅读笔记，不是译文。图是根据论文结构重画的示意，不是原文插图。按仓库惯例，本稿不附论文 PDF。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：AIE 编程难，现有评测也不够</a></li>
+      <li><a href="#s3">数据集：180 tile + 34 operator</a></li>
+      <li><a href="#s4">框架：实现—评测—诊断闭环与技能</a></li>
+      <li><a href="#s5">主结果与消融</a></li>
+      <li><a href="#s6">可迁移性与应用级案例</a></li>
+      <li><a href="#s7">落地可行性</a></li>
+      <li><a href="#s8">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">ATLAS 同时交付两件事：一套面向 AMD ACAP / Vitis 的 AIE 参考设计与可复用测试基建（180 个单 tile、34 个算子级），以及一条把硬件知识收成 skills 的智能体工作流。在 VEK280、AIE-ML v1 上，以 GPT-6 Astra 为后端的 ATLAS-WS 达到 100% 代码生成正确率，相对人工参考设计在单 tile / 算子上平均加速分别为 8.17× 与 2.21×；技能相对同模型无技能配置，在算子级分别给 GPT-6 Astra / GPT-5.6-Luna / DeepSeek 4.1-Flash 带来约 15% / 49% / 83% 的平均性能提升。</p>
+    <div class="kpi">
+      <div><div class="n">100%</div><div class="k">GPT-6 Astra + ATLAS-WS 在主数据集上的最终正确率</div></div>
+      <div><div class="n">8.17× / 2.21×</div><div class="k">相对人工参考：单 tile / 算子平均加速（Astra + WS）</div></div>
+      <div><div class="n">180 + 34</div><div class="k">单 kernel 与算子级设计点；另有 40+10 held-out</div></div>
+      <div><div class="n">3554 GFLOPS</div><div class="k">专家在环 FlashAttention-2 板级吞吐（相对基线智能体 4.1×）</div></div>
+    </div>
+    <div class="callout warn">headline 的 8.17× 大量来自非线性层的近似与 API 选择，而非 GEMM 一类已被人工打磨过的线性核。held-out 上小模型相对 workflow-only 的几十倍加速，部分因为无技能基线退到标量实现——读数字时要看对照物。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：AIE 编程难，现有评测也不够</h2>
+    <p>AMD AI Engine 适合低延迟、高能效的边缘 DNN 推理：每颗 tile 有向量/矩阵执行单元，显式可控的 scratchpad 与灵活的 tile 间通信。代价是编程门槛极高——开发者必须同时写 kernel 与 graph API，并在本地内存、DMA、shared memory tile、GMIO/PLIO、片外内存之间做布局与流水；任何一层瓶颈都会拖垮系统。作者写到：即便有经验的开发者也常要花数天到数周做实现、评测与迭代。</p>
+    <p>LLM 智能体已在 CUDA、Verilog、HLS 上证明能缩短这类周期，但 AIE kernel/graph 生成几乎空白。公开数据集里，NPUEval 主要覆盖单 tile、侧重功能正确性，既不系统比较相对专家实现的性能，也不研究如何把硬件知识沉淀成可复用技能。现有开源 AIE 代码又分散在 Ryzen AI（MLIR-AIE / IRON / Riallto）与早期 ACAP（如 VCK190）仓库之间，工具链与设备不一致，很多缺少完整设计或对应测试。</p>
+    <p>厂商与学术侧的 CHARM、SSR、ARIES、Vitis Libraries 等能覆盖部分 MM / 应用，但往往绑定特定代数假设或特定一代硬件；Vitis Libraries 截至 2026 年 8 月也只有约 12 个 ML tile 与 6 个算子。ATLAS 的定位是：用统一数据集评测任意智能体工作流的正确性、性能与代价，并用结构化工作流 + skills 把专家经验嵌进生成循环。</p>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 数据集：180 tile + 34 operator</h2>
+    <p>每个设计点包含三件套：描述 I/O 的 Python 参考脚本、<code>config.yaml</code>（自然语言描述、数据类型、端口与流量），以及人工整理或新写的参考实现。评测维度固定为功能正确性、性能、以及达到该性能的时间 / token / 美元代价。</p>
+    <div class="grid-2">
+      <div class="tile">
+        <h4>单 tile（180）</h4>
+        <p>从 MLIR-AIE、NPUEval、IRON、Riallto、CHARM、SSR、EQ-ViT、GAMA、AIE4ML、u-ORCA 等收集后手工去重、统一到 VEK280/Vitis；必要时重写。102/180 可复用 NPUEval 测试，其余 78 个由作者新写测试。</p>
+      </div>
+      <div class="tile">
+        <h4>算子级（34）</h4>
+        <p>kernel + AIE graph。仅 7 个可直接复用 Vitis Libraries，其余 27 个人工开发；34 个测试全部新写。迁移设计相对原硬件 &lt;15% 性能退化；从零设计要求线性层 AIE 利用率 &gt;80%，非线性层正确向量化/近似。</p>
+      </div>
+    </div>
+    <p><strong>Held-out（40 tile + 10 operator）</strong>不含人工实现，避免智能体在“可搜索参考设计”时直接抄答案。构造方式包括改 shape / dtype / 浮点容差 / tile 与 I/O 预算，以及线性与非线性融合。</p>
+    <h3>测试工作流要点</h3>
+    <ul>
+      <li><strong>单 tile</strong>：智能体只生成 tile 程序；工作区用模板初始化为单 kernel 的 Vitis 工程与仿真脚本。</li>
+      <li><strong>算子级</strong>：智能体同时写 kernel、graph，并生成 <code>layout.yaml</code> 决定逻辑张量到 I/O 的切片；评测按该布局切输入、拼输出，避免假设输入已是最优布局。</li>
+      <li><strong>防 reward hacking</strong>：生成阶段与最终评测使用不同随机种子；最终至少 3 组未见过输入。整数要求精确匹配；浮点容差写在 config 里（默认 <code>atol=rtol=0.03</code>），智能体可读。</li>
+      <li><strong>性能口径</strong>：单 tile 用仿真报告中的函数时间；算子用“首个输入进 IO 到末个输出离开 IO”的端到端延迟。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 框架：实现—评测—诊断闭环与技能</h2>
+    <div class="fig">
+      <svg viewBox="0 0 920 200" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="ATLAS 工作流示意">
+        <rect x="20" y="60" width="150" height="80" rx="6" fill="#ffedd5" stroke="#c2410c"/>
+        <text x="95" y="95" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">实现</text>
+        <text x="95" y="115" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11" fill="#57534e">skills / 可选参考</text>
+        <path d="M175 100 H230" stroke="#1e3a5f" stroke-width="2" marker-end="url(#a)"/>
+        <rect x="235" y="60" width="170" height="80" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="320" y="95" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">编译 + aiesimulator</text>
+        <text x="320" y="115" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11" fill="#57534e">正确性 / 周期</text>
+        <path d="M410 100 H465" stroke="#1e3a5f" stroke-width="2"/>
+        <rect x="470" y="60" width="160" height="80" rx="6" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="550" y="95" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">诊断</text>
+        <text x="550" y="115" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11" fill="#57534e">日志 / 指令 / 优化方向</text>
+        <path d="M635 100 H690" stroke="#1e3a5f" stroke-width="2"/>
+        <rect x="695" y="60" width="200" height="80" rx="6" fill="#fff7ed" stroke="#9a3412"/>
+        <text x="795" y="95" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">预算耗尽或自停</text>
+        <text x="795" y="115" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11" fill="#57534e">tile≤5 / op≤10 次编译</text>
+        <path d="M550 140 V170 H95 V140" stroke="#c2410c" stroke-width="1.5" stroke-dasharray="4 3" fill="none"/>
+        <text x="320" y="188" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#9a3412">反馈回实现</text>
+        <defs><marker id="a" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#1e3a5f"/></marker></defs>
+      </svg>
+    </div>
+    <p class="figcap">图示：ATLAS 的实现—评测—诊断循环（据论文 Fig.5 结构重画）。编译/仿真可拆成 LangGraph 独立节点，避免 LLM 干等数小时烧 token。</p>
+    <p>实现落在 Codex / Claude 一类长时程 coding agent 上：初始用户提示描述各阶段任务；skills 装在工作区 <code>.agents</code> 目录供自动发现。沙箱限制读写范围；编译预算用提示、toolbox 报错与 hooks 拦截直调 <code>aiecompiler</code> 三重约束。</p>
+    <h3>技能系统（节选）</h3>
+    <ul>
+      <li><code>Match_designs</code>：在参考库中打分匹配并指导改 dtype / shape / 资源。</li>
+      <li><code>Quick_reference</code>：人工整理的架构与工具链速查（本地带宽、可用 Matmul shape 等）。</li>
+      <li><code>Implementation_steps</code>：tile 级向量化/展开/pragma；算子级空间展开、DMA 多播、shared buffer、布局转换。</li>
+      <li><code>Analyze_tile</code>：本地算通比与寄存器生命周期，避免超寄存器上限。</li>
+      <li><code>correctness_diag</code> / <code>performance_diag</code>：常见失败（如仿真超时）与看日志/指令的优化方向。</li>
+    </ul>
+    <p>消融命名：<strong>ATLAS-B</strong>（一句提示的 Codex 基线）、<strong>ATLAS-W</strong>（工作流+toolbox）、<strong>ATLAS-WS</strong>（+skills）、<strong>ATLAS-WSD</strong>（再开放参考设计，仅在 held-out 上测）、<strong>ATLAS-C</strong>（跨配置取最佳设计的组合上界）。</p>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 主结果与消融</h2>
+    <p><strong>平台</strong>：VEK280（AIE-ML）主评测；VEK385（AIE-MLv2）做前向迁移。单 tile / 算子用厂商周期精确 aiesimulator；应用案例上板。Vitis 2025.2 / 2026.1；AIE 1.25 GHz、PL 300 MHz。后端模型：GPT-6 Astra、GPT-5.6 Luna、DeepSeek v4.1-flash；GPT 推理强度 xhigh，DeepSeek max；默认可上网。迭代上限 tile 5、算子 10。</p>
+    <h3>主表读法（Table 1，Astra + WS）</h3>
+    <table>
+      <thead>
+        <tr><th>集合</th><th>正确率</th><th>C@1</th><th>相对人工平均加速</th><th>快于人工占比</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Dataset–Tile（180）</td><td>100%</td><td>95.6%</td><td>8.175×</td><td>93.3%</td></tr>
+        <tr><td>Dataset–Operator（34）</td><td>100%</td><td>41.2%</td><td>2.213×</td><td>97.1%</td></tr>
+        <tr><td>Held-out Tile（40）</td><td>100%</td><td>72.5%</td><td>1.877×（相对 W 归一）</td><td>—</td></tr>
+        <tr><td>Held-out Operator（10）</td><td>100%</td><td>50.0%</td><td>2.064×（相对 W 归一）</td><td>—</td></tr>
+      </tbody>
+    </table>
+    <p>C@1 显著低于最终正确率，说明迭代修复有效：约一半算子级首轮失败可在后续轮次恢复。技能对 Astra 的 tile 级增益有限（智能体已能自行优化），但在算子级再抬约 15% 平均性能；对更小模型则是正确率与性能的关键杠杆——Luna / DeepSeek 在算子级正确率从 11.8% / 26.5% 提到 94.1% / 94.1%。DeepSeek（文中写 &gt;30× 更便宜）+ skills 在 Fast₁ 上可接近无技能 Astra。</p>
+    <h3>敏感度（15 个代表核，Astra）</h3>
+    <ul>
+      <li><strong>相对 ATLAS-B</strong>：纯 Codex 常把核当普通 C 编译、拿不到向量化；13 个成功设计上几何平均相对人工仅 0.233×（W 为 2.48×）。</li>
+      <li><strong>断网</strong>：WS 与 WS-NI 仅约 8.2% RMS 差；无技能基线在 rms_norm / rope 上会因搜不到 API 文档而向量化失败。</li>
+      <li><strong>推理强度</strong>：Astra-xhigh 相对 low 几何平均 1.348× 性能，约 3.72× 美元成本；差距集中在 GELU / sqrt / layernorm 等近似核。</li>
+      <li><strong>多跑一致性</strong>：5 次独立跑，min–max 方差均值 18.6%、中位 10.2%；layernorm 可从 228 到 421 cycles（84.6%）。</li>
+      <li><strong>迭代预算</strong>：提到 30 时智能体仍在第 11 次前退出，平均 7.53 次；相对首个正确设计，best@5 平均 3.12×，最终仅再多到 3.45×（相对 best@5 为 1.10×），但额外轮次多花约 84.8% token / 62.2% 美元。</li>
+    </ul>
+    <h3>加速从哪来</h3>
+    <p><strong>GELU bf16</strong>：人工参考忠实映射 tanh 近似公式，约 865 cycles；智能体可走整段线性近似 LUT（约 117 cycles）或分段 + 精确 LUT（约 294 cycles，误差更小）。<strong>Leaky ReLU</strong>：用常量 α 的特殊填充规避 <code>mul_elem_16_2_conf</code> 的搬运开销。<strong>GEMM 算子</strong>：把布局转换放进 AIE tile 而非 shared memory tile 的两级 DMA，缩短 first-in-last-out 延迟，但可能牺牲多 batch 流水吞吐——目标度量本身会偏置设计。</p>
+    <p>代价量级（ATLAS-W，dataset）：Astra tile / op 约 $3.98 / $9.79；Luna $0.08 / $0.14；DeepSeek $0.36 / $0.58。技能提高 token 与美元，但在 Luna 上换正确率，在 Astra 上 67.6% 设计性能更好。</p>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 可迁移性与应用级案例</h2>
+    <h3>VEK385 / AIE-MLv2</h3>
+    <p>直接迁移同一源码：单 tile 正确率仅 86.11%（25 错），算子 52.94%（16 错）——主要是 LUT / blocked MM 布局变化与阵列规模导致的路由放置失败。ATLAS 在单 tile 达 100%，算子达 94.1%（W）/ 100%（WS）。BF16 MM API 从 4×8×4 变为 4×8×8；智能体改用匹配 shape，而直接迁移可能只吃半个向量单元。新原生 <code>exp2</code>/<code>tanh</code>：15 个相关点中，仅 5 个带 skills 的设计用上原生 API；无技能全部仍用 LUT/多项式——说明“先规划再搜文档”会漏掉新硬件原语，高层技能提示仍有价值。</p>
+    <h3>Polybench（未见过的 AIE 实现）</h3>
+    <p>选单/双输入张量核（tile 仅两路输入 DMA）。正确率：B 5/17，W 15/17，WS 16/17；带工作流后每个正确设计都用上向量化 API。W 与 WS 共通过的 14 个上，WS 几何平均 1.41×。失败例：W 的 trmm 在最终新种子评测暴露舍入模式与行为模型不一致——随机测试迭代通过不代表最终验收。</p>
+    <h3>FlashAttention-2 与 MobileViT（专家在环）</h3>
+    <ul>
+      <li>FA-2：seq=32768、d=64、单头、BF16；粗提示约 6.5 小时从 205→859 GFLOPS，但仍顺序执行、仅 8 tile、PLIO 压力大。提供分析模型与空间数据流细节后，约 11.2 小时、216 个后台任务、7 次百轮硬件跑，板级达 <strong>3554 GFLOPS</strong>（相对基线智能体 4.1×）；PL 侧 BRAM/URAM 约 95%/97%。</li>
+      <li>MobileViT 单头推理全空间映射：约 18 小时完成端到端，板级约 <strong>10.7 TFLOPS</strong>、120 AIE tiles；作者对比人工“数周”。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 落地可行性</h2>
+    <p>若目标是在 Versal ACAP 上快速原型 DNN 算子与数据流，ATLAS 比“直接丢给 Codex”明显更可用：统一测试箱、明确的正确性/性能/代价三维量尺，以及可迁移到下一代 AIE 的技能封装。FlashAttention / MobileViT 案例说明应用级仍需要人写分析模型与架构约束——智能体是加速器，不是自动驾驶。</p>
+    <ul>
+      <li><strong>前置依赖</strong>：Vitis + aiesimulator、Codex/Claude 类 agent、可选付费前沿模型；断网可用但依赖内置 skills。</li>
+      <li><strong>适用场景</strong>：单 tile / 算子离线生成；应用级人在环；用数据集横向评测其他 AIE 智能体。</li>
+      <li><strong>局限</strong>：主指标偏 first-in-last-out 延迟，可能不利于高吞吐流水设计；近似核结果方差大；随机测试覆盖有限；Ryzen AI 工具链未打通；大模型图重编程 / 多板留给未来。</li>
+      <li><strong>与仓库其他笔记</strong>：同目录 CAKE / FABRICA / KernelOPT 偏 NVIDIA GPU 或跨架构；ATLAS 是少见的 ACAP AIE 智能体全栈评测，和 NPUEval 的关系是“补性能基线与算子级覆盖”。</li>
+    </ul>
+    <div class="callout teal">落地建议：先用 ATLAS-WS + 中小模型跑通算子级正确性与代价曲线；对非线性核提高推理强度并固定多 seed 验收；应用级把 tiling / 拓扑写进提示，而不是指望智能体从零发现空间架构。读 8× 加速时，优先核对是否来自近似改写而非线性核打赢人工库。</div>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 数字速查</h2>
+    <table>
+      <thead>
+        <tr><th>条目</th><th>数字</th><th>口径</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>主加速（Astra+WS）</td><td>8.175× / 2.213×</td><td>Dataset tile / operator，相对人工参考</td></tr>
+        <tr><td>技能增益（算子平均性能）</td><td>+15% / +49% / +83%</td><td>Astra / Luna / DeepSeek，相对同模型无技能</td></tr>
+        <tr><td>数据集规模</td><td>180 + 34；held-out 40 + 10</td><td>VEK280 / Vitis 统一环境</td></tr>
+        <tr><td>算子测试新写</td><td>34/34；tile 新写 78/180</td><td>作者开发</td></tr>
+        <tr><td>Codex-only 几何平均</td><td>0.233×</td><td>15 核中 13 个成功，相对人工</td></tr>
+        <tr><td>迭代饱和</td><td>best@5→最终 1.10×</td><td>额外轮次 +84.8% token</td></tr>
+        <tr><td>VEK385 直迁正确率</td><td>86.11% / 52.94%</td><td>tile / operator；ATLAS 可回到近 100%</td></tr>
+        <tr><td>Polybench</td><td>WS 16/17 正确；相对 W 1.41×</td><td>14 个双方通过设计</td></tr>
+        <tr><td>FA-2 板级</td><td>3554 GFLOPS（4.1× vs 基线智能体）</td><td>专家在环，~11.2 h</td></tr>
+        <tr><td>MobileViT</td><td>~10.7 TFLOPS，120 tiles，~18 h</td><td>端到端空间设计</td></tr>
+      </tbody>
+    </table>
+    <p>本笔记根据 <a href="https://arxiv.org/abs/2612.27623">arXiv:2612.27623</a>（2026-12-18）原文整理，数字均来自论文，未另行复现实验。</p>
+  </section>
+
+  <footer>mlsys-paper · AI 编译器 / agent-operator · ATLAS 阅读笔记</footer>
+</div>
+</body>
+</html>
