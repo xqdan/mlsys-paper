@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Prefix-Cache Thrashing 论文分析 | Agent 服务里的前缀缓存抖动与准入控制</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.LG · 2026-12-17</span>
+      <span class="badge">arXiv:2612.29390v1</span>
+      <span class="badge">LLM 推理 · Agent 服务</span>
+      <span class="badge ok">Iowa State University</span>
+      <span class="badge warn">正文 8 页，附录合计 191 页</span>
+    </div>
+    <h1>Prefix-Cache Thrashing：前缀缓存抖动的稳定性阈值与准入控制</h1>
+    <p class="subtitle">Prefix-Cache Thrashing: Stability Limits and Admission Control in LLM Agent Serving</p>
+    <p class="meta">
+      <strong>作者：</strong>Akshat Valse、Mahdi Samani、Ali Jannesari；Iowa State University<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2612.29390" target="_blank" rel="noopener">arXiv:2612.29390</a>
+      · <a href="https://arxiv.org/html/2612.29390" target="_blank" rel="noopener">HTML</a>
+      · <a href="https://arxiv.org/pdf/2612.29390" target="_blank" rel="noopener">PDF</a><br />
+      本文是阅读笔记，不是译文。图是根据论文结构重画的示意，不是原文插图。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：命中率撑不住过载</a></li>
+      <li><a href="#s3">实验怎么做的</a></li>
+      <li><a href="#s4">突发之后为什么回不来</a></li>
+      <li><a href="#s5">all-miss 稳定性定理</a></li>
+      <li><a href="#s6">准入控制：cap、暂停、丢弃</a></li>
+      <li><a href="#s7">多副本路由会把抖动传开</a></li>
+      <li><a href="#s8">落地可行性</a></li>
+      <li><a href="#s9">局限</a></li>
+      <li><a href="#s10">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">多轮 Agent 每轮都把越来越长的上下文再送一遍，服务吞吐靠 GPU 前缀缓存跳过重复 prefill。论文证明：在 FCFS + LRU 下，只要到达率超过引擎关掉缓存后的 all-miss 吞吐，命中再便宜也抬不高稳定性阈值。一次一分钟、200 个会话的突发，就能把 SGLang / vLLM 打进几乎没有命中、队列一直涨到实验结束的抖动陷阱。把并发会话数卡在池子能放下的规模上，可以无损排队或主动丢弃来挡住这次崩溃；多副本上按负载逃逸的路由，则会把一台机器上的抖动传给整簇。</p>
+    <div class="kpi">
+      <div><div class="n">30 / 30</div><div class="k">五个单卡配置、两档过载下，1 分钟 200 会话突发全部塌缩</div></div>
+      <div><div class="n">≥20.8–35.4×</div><div class="k">塌缩后中位会话时延相对有 cap 的对照；未缓存 prefill 放大 9.5–25.9×</div></div>
+      <div><div class="n">1.0055× λ<sub>ref</sub></div><div class="k">默认 SGLang 细切负载后的恢复边界，对齐实测深队列速度 1.019</div></div>
+      <div><div class="n">13.7× / 7.8×</div><div class="k">四副本逃逸路由相对每副本 cap：中位时延 / 未缓存 prefill</div></div>
+    </div>
+    <div class="callout warn">命中态的吞吐可以明显高于 all-miss 吞吐。默认校准里，全命中服务器大约能扛 3.27 λ<sub>ref</sub>。论文的要点是：过了 all-miss 线之后，只要工作集被挤出 KV 池，系统就再也回不到那个高命中区。运维上不能按“开着缓存时测到的峰值”来配过载余量。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：稳态服务依赖命中，命中依赖工作集还在</h2>
+    <p>工具型 Agent 的每一轮 follow-up 都会重发已经增长的对话历史，再加上最新的工具输出。SGLang 和 vLLM 把最近的 KV 留在固定大小的设备内存池里，内存满了就按 LRU 丢掉旧块。论文把一次 follow-up 算作命中，当且仅当超过一半的 prompt 仍在缓存里，只有未缓存的后缀需要 prefill；否则算 miss。</p>
+    <p>每个平台都有一个关掉缓存后的会话吞吐 λ<sub>ref</sub>，在 32 个闭环会话下测得。高于 λ<sub>ref</sub> 时，稳态吞吐只在工作集还装得进 KV 池、follow-up 持续命中时才成立。默认平台是 Qwen2.5-7B-Instruct、SGLang 0.5.22、单卡 A100 80GB PCIe、300,000 token 的 KV 池：每轮 follow-up 650 token（100 个解码 + 550 个新 token），平均 14.8 轮，λ<sub>ref</sub> = 0.0715 会话/秒。</p>
+    <div class="fig">
+      <svg viewBox="0 0 760 188" role="img" aria-label="突发后进入抖动陷阱">
+        <rect x="16" y="28" width="170" height="88" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="101" y="58" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">高命中区</text>
+        <text x="101" y="80" text-anchor="middle" font-size="12" fill="#57534e">工作集装得进池</text>
+        <text x="101" y="98" text-anchor="middle" font-size="12" fill="#57534e">follow-up 跳过 prefill</text>
+        <rect x="220" y="28" width="170" height="88" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="305" y="58" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">1 分钟突发</text>
+        <text x="305" y="80" text-anchor="middle" font-size="12" fill="#57534e">200 个额外会话</text>
+        <text x="305" y="98" text-anchor="middle" font-size="12" fill="#57534e">并发超过池容量</text>
+        <rect x="424" y="28" width="150" height="88" rx="6" fill="#fef3c7" stroke="#d97706"/>
+        <text x="499" y="58" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">前缀被挤掉</text>
+        <text x="499" y="80" text-anchor="middle" font-size="12" fill="#57534e">命中变成全量 miss</text>
+        <text x="499" y="98" text-anchor="middle" font-size="12" fill="#57534e">队列继续变长</text>
+        <rect x="608" y="28" width="136" height="88" rx="6" fill="#ffedd5" stroke="#9a3412"/>
+        <text x="676" y="58" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">抖动陷阱</text>
+        <text x="676" y="80" text-anchor="middle" font-size="12" fill="#57534e">命中接近 0</text>
+        <text x="676" y="98" text-anchor="middle" font-size="12" fill="#57534e">跑到实验结束</text>
+        <path d="M186 72 H220" stroke="#1c1917" stroke-width="1.6" marker-end="url(#a)"/>
+        <path d="M390 72 H424" stroke="#1c1917" stroke-width="1.6" marker-end="url(#a)"/>
+        <path d="M574 72 H608" stroke="#1c1917" stroke-width="1.6" marker-end="url(#a)"/>
+        <text x="380" y="156" text-anchor="middle" font-size="13" fill="#57534e">突发结束后到达率仍高于 λ<sub>ref</sub> 时，陷阱不会自己解开</text>
+        <defs><marker id="a" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0 0 L6 3 L0 6 Z" fill="#1c1917"/></marker></defs>
+      </svg>
+      <p class="figcap">工作集驱逐放大：超额并发在 follow-up 回来之前就把活跃前缀挤出池子，miss 拉长队列，队列再继续挤缓存。高于 λ<sub>ref</sub> 时，这条正反馈会锁住。</p>
+    </div>
+    <p>论文把两种运行状态写死。高命中区要求最后 300 秒里超过 80% 的轮次（含第一轮）命中，且平均并发（活跃加被闸住的会话）低于 20。塌缩陷阱要求最后 3,000 秒里 follow-up 命中低于 20%。一次突发测试跑 8,700 秒；切负载测试在 2,400 秒把到达率降下来，最长跑 12 小时。</p>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 实验怎么做的</h2>
+    <p>合成会话第一轮送 2,000 个随机 token ID，之后每轮追加 100 个解码 token 加 550 个新随机 ID，没有共享前缀，解码长度固定。轮与轮之间是均值 5 秒的指数工具等待；轮数服从参数 1/15 的几何分布，上限 60，到达是泊松过程。回放负载从 500 条 SWE-bench Verified（mini-SWE-agent）轨迹里抽取轮数、prompt/解码长度和工具时间，跑在 2.00 λ<sub>ref</sub>。第三条负载在前面再接一段 8,000 token 的共享前缀。</p>
+    <table>
+      <thead><tr><th>项目</th><th>设定</th></tr></thead>
+      <tbody>
+        <tr><td>引擎</td><td>SGLang 0.5.22、vLLM 0.32.0，均为 FCFS</td></tr>
+        <tr><td>默认平台</td><td>Qwen2.5-7B-Instruct，SGLang，A100 80GB，KV 池 300k token</td></tr>
+        <tr><td>变体</td><td>SGLang 原生池 955,757 token；vLLM；Llama-3.1-8B-Instruct；H200、600k 池；48 GB A40（200k/300k）；四卡 A100 40GB 上 TP4 的 Qwen2.5-32B；四副本路由 SGLang 簇</td></tr>
+        <tr><td>突发</td><td>第 1,200 秒起，60 秒内注入 200 个额外会话（回放是 100 个）</td></tr>
+        <tr><td>λ<sub>ref</sub></td><td>关缓存、32 个闭环会话下的会话吞吐；默认 0.0715 会话/秒</td></tr>
+        <tr><td>深队列速度</td><td>256 与 512 会话下测得 μ̂<sub>*</sub> = 1.019，95% CI [1.009, 1.030]，7 次运行，300k 池</td></tr>
+        <tr><td>对照 cap</td><td>闭环 cap n 取达到缓存开启峰值吞吐 95% 的最小并发，默认是 20；另测定理给出的池规模 cap n<sup>*</sup></td></tr>
+        <tr><td>准时 goodput</td><td>在固定窗口内、于 140 秒截止前完成的会话数；140 秒是基线 p95 时长的 2 倍</td></tr>
+      </tbody>
+    </table>
+    <p>塌缩判定同时看命中率和队列是否增长。初始套件里，正的队列斜率伴随命中丢失出现在 30 次初始运行中的 23 次；Llama-3.1-8B 在 1.35 λ<sub>ref</sub> 上只有 3 次里的 1 次同时出现队列增长。论文因此把“命中几乎消失并持续到结束”作为主证据，而不是只看斜率。</p>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 突发之后为什么回不来</h2>
+    <h3>4.1 过载加上一次短突发，就会掉进陷阱</h3>
+    <p>在五个单卡配置、各两档到达率上，1 分钟突发让 30/30 次运行塌缩，对应的 30 次无突发基线都停在高命中区。48 GB A40 上 8/8 塌缩。把同样 200 个会话摊到 10 分钟或 30 分钟，A100 与 A40 仍是 8/8、8/8 全部塌缩。四卡 TP4 32B 的 8 次突发运行全部丢掉命中，其中 5 次同时满足队列增长规则。SWE-bench 回放 4/4 塌缩；共享前缀负载 3/3 塌缩。</p>
+    <p>剂量是单调的。5 个新种子上，25 个突发会话时 0/5 塌缩，100 个时 5/5 塌缩，50% 起点落在 25 到 40 个会话之间。十个新种子在 1.45–1.85 λ<sub>ref</sub> 上 10/10 塌缩。</p>
+    <table>
+      <thead><tr><th>配置</th><th>到达率</th><th>突发后塌缩</th><th>无突发高命中</th><th>加 cap 后高命中</th></tr></thead>
+      <tbody>
+        <tr><td>默认 SGLang / A100 / 300k</td><td>1.35、1.65 λ<sub>ref</sub></td><td>各 3/3</td><td>各 3/3</td><td>cap 20，各 3/3</td></tr>
+        <tr><td>vLLM / 300k</td><td>1.35、1.65</td><td>各 3/3</td><td>各 3/3</td><td>cap 20，各 3/3</td></tr>
+        <tr><td>Llama-3.1-8B</td><td>1.35、1.65</td><td>各 3/3</td><td>各 3/3</td><td>cap 20，各 3/3</td></tr>
+        <tr><td>H200 / 600k</td><td>1.5、2.0</td><td>各 3/3</td><td>各 3/3</td><td>cap 48，各 3/3</td></tr>
+        <tr><td>原生池 955,757</td><td>2.5、4.0</td><td>各 3/3</td><td>各 3/3</td><td>cap 64，各 3/3</td></tr>
+        <tr><td>A40 / 300k</td><td>1.35、1.65</td><td>4/4、8/8</td><td>4/4、8/8</td><td>—</td></tr>
+        <tr><td>SWE-bench 回放</td><td>2.00</td><td>4/4</td><td>3/4（第 4 次未判定）</td><td>cap 12，4/4</td></tr>
+        <tr><td>TP4 32B</td><td>1.25、1.50</td><td>2/4、3/4（8 次结束时命中均为 0）</td><td>各 4/4</td><td>cap 18，各 4/4</td></tr>
+      </tbody>
+    </table>
+    <p>SGLang 的 longest-prefix-match 调度在等待队列超过 128 后会退回 FCFS，10 次里 8 次塌缩；关掉这次回退后，高命中运行数为 0。vLLM 在每一次塌缩的突发运行里抢占了 64 到 97 个请求；81 次 FCFS 的 SGLang 运行抢占次数为 0。</p>
+
+    <h3>4.2 时延、prefill 和 goodput</h3>
+    <p>12 个配置–到达率组合、123 次运行里，能算出中位数的 9 组，塌缩后中位会话时延相对有 cap 的对照至少升高 20.8–35.4 倍。例如 1.35 λ<sub>ref</sub> 上是 1,571 秒对 58.6 秒。另外 3 组中位数算不出来，因为 18%–72% 的会话没跑完；85 次未塌缩运行的未完成比例都是 0%。抖动让未缓存 prefill token 变成对照的 9.5–25.9 倍，吞吐掉到有 cap 时的 0.37–0.84 倍，SLO goodput 掉到基线的 0.03（有 cap 时为 0.80，区间 0.53–1.05）。</p>
+
+    <h3>4.3 切负载之后，恢复边界贴着 all-miss 线</h3>
+    <p>合成流量上，把到达率切到 ≤ 0.80 λ<sub>ref</sub> 后，SGLang 与 vLLM 能从陷阱里回来；切到 0.85 λ<sub>ref</sub> 时，8,700 秒内 0/3 恢复；切到 1.15 λ<sub>ref</sub> 则每一次都继续塌缩。300k 池上的 12 小时细切，把默认 SGLang 的接收负载边界定在 1.0055 λ<sub>ref</sub>，95% CI [0.9709, 1.0371]，与 μ̂<sub>*</sub> λ<sub>ref</sub> = 1.019 λ<sub>ref</sub> 相差 0.014 λ<sub>ref</sub>。</p>
+    <p>靠近阈值时排空很慢。名义 0.95 λ<sub>ref</sub> 上 6/6 次运行出现负漂移，但 12 小时内只有 1/6 恢复命中；0.90 λ<sub>ref</sub> 则是 3/3。SWE-bench 回放上，0.80 与 1.15 λ<sub>ref</sub> 的漂移方向分得很干净（各 5/5），但 0.80 λ<sub>ref</sub> 在 12 小时内只有 1/5 恢复命中。原生池和 A40 的 200k 池，细切边界没有括住。</p>
+    <div class="callout navy">没有人造尖峰时，用公开的昼夜 LLM 到达轨迹、把校准仿真器开到暖容量的 70%，塌缩时间占一天的 6%–72%（原生池 12%–78%），泊松到达只有 0.1%。静态 cap 在全部 12,735 次仿真运行里消掉了塌缩。这一段是仿真，不是线上集群。</div>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. all-miss 稳定性定理：命中再便宜也抬不高阈值</h2>
+    <p>模型里，会话按速率 λ 的泊松过程到达，也可以带有限次确定性突发。每个会话有有限轮，轮间是有限均值的工具等待。第 k 轮 miss 的工作量是 c<sup>m</sup><sub>k</sub>，命中是 c<sup>h</sup><sub>k</sub>，且 0 &lt; c<sup>h</sup><sub>k</sub> ≤ c<sup>m</sup><sub>k</sub>；第一轮永远 miss。容量为 M 个 token 的池子同时放下正在跑的请求预留，以及每个会话最多一条空闲缓存项。准入是 FCFS：最老的等待请求在预留能放下时进入，放不下就按 LRU 驱逐空闲项。follow-up 命中，当且仅当准入时该会话的项还在。keep 模式下，已完成会话的最后一项继续留在缓存里，直到被 LRU 挤掉。</p>
+    <p>定理 1 假设 FCFS 不跳过、不设 cap，并且只要有请求在跑，总服务速率等于 μ<sub>*</sub>。定义</p>
+    <p><code>λ<sub>c</sub> = μ<sub>*</sub> λ<sub>miss</sub></code>，<code>λ<sub>miss</sub> = (Σ<sub>k≥1</sub> G<sub>k</sub> c<sup>m</sup><sub>k</sub>)<sup>−1</sup></code>，其中 <code>G<sub>k</sub> = P(T ≥ k)</code>。</p>
+    <ul>
+      <li>若 λ &lt; λ<sub>c</sub>，无论 keep 还是 free，系统几乎必然有正比例的空闲时间；若新会话至少有两轮的概率为正，则有正比例的 follow-up 会命中。</li>
+      <li>若 λ &gt; λ<sub>c</sub>，在 keep 模式或 G<sub>2</sub> &gt; 0 时，几乎必然存在一个有限时刻，此后新发出的 follow-up 全部 miss，队列至少线性增长：liminf out(t)/t ≥ (λ − λ<sub>c</sub>) / (λ<sub>miss</sub> W<sub>max</sub>)。</li>
+    </ul>
+    <p>临界情形 λ = λ<sub>c</sub>，以及 λ &gt; λ<sub>c</sub> 且 free 模式、G<sub>2</sub> = 0，不在定理覆盖范围内。两边都是渐近结论，没有给出塌缩开始时间的有限上界。会话 cap 破坏了“不跳过”的贪婪准入，放到第 5 节另证。</p>
+    <h3>驱逐证书</h3>
+    <p>keep 模式下，会话 i 在时刻 s 发出 follow-up 时，若其他会话里更早发出、仍未完成的请求所占 token，加上 i 自己的缓存项，已经超过 M，这次 follow-up 必 miss。FCFS 加上 LRU 的栈性质保证：那些更早的请求会先于 i 的 follow-up 进入，并先挤掉 i 更老的项。默认校准里每条缓存项至少占第一轮的 2,000 token，因此 150 个其他会话的未完成请求就能填满 300k 池。</p>
+    <p>低于 λ<sub>c</sub> 时，即使按 miss 成本计的到达工作量也小于服务速率，全 miss 服务器仍会无限次排空，follow-up 因此还能碰上命中。高于 λ<sub>c</sub> 时，深队列把池子填满，之后每次 follow-up 都 miss，全 miss 服务器的积压永久向上漂。关键点是：λ<sub>c</sub> 完全不依赖命中成本 c<sup>h</sup><sub>k</sub>，命中再便宜也一样。</p>
+    <div class="callout teal">默认模型取 μ<sub>*</sub> = 1 时，全 miss 会话工作量 W<sub>m</sub> = 14.0 秒，λ<sub>miss</sub> = λ<sub>ref</sub>；全命中服务器大约能扛 3.27 λ<sub>ref</sub>。在 1.65 λ<sub>miss</sub> 上，渐近积压增速超过 0.65 / W<sub>max</sub> 请求/秒，W<sub>max</sub> = 99.8 秒，也就是每小时超过 23 个请求。部分前缀复用不会改变 λ<sub>c</sub>。vLLM 的队头重算顺序下，定理 1(ii) 对 keep 模式的首次准入仍然成立；逐步增长的解码显存没有建模。</div>
+    <p>校准后的 keep 模型里，从全命中稳态出发，1.35 λ<sub>ref</sub> 上命中撑过 8,700 秒的概率至少 0.916，平均持续至少 14.7 小时；1.65 λ<sub>ref</sub> 上平均 1.7 小时。实测里，没有突发、2.5 λ<sub>ref</sub>、300k 池的运行在 8 小时内 5/5 塌缩。切负载后的排空定律是：在 ρ &lt; 1 时，首次恢复命中的期望时间约为 V<sub>ψ</sub>(0) / (1 − ρ)。四卡 32B 上，校准预测与 all-miss token 速率相差 2.6% 以内，与塌缩起点并发相差 4.5%–5.7%，与峰值吞吐比相差 7.1% 以内。</p>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 准入控制：把并发卡在池子放得下的规模</h2>
+    <p>会话 cap n 是一道无损闸：活跃会话达到 n 时，新会话在门外排队，拒绝数为 0。过载中途的恢复还要在轮与轮之间暂停活跃会话，排空后再自动放开。丢掉请求的 shedding 用拒绝换更短的首包等待。</p>
+    <div class="grid-3">
+      <div class="tile"><h4>无损 cap</h4><p>默认 n = 20。30/30 次合成突发和 4/4 次回放都停在高命中区，拒绝为 0。代价是排队：1.65 λ<sub>ref</sub> 上 58.4% 的会话被闸住，中位等待 117 秒，首包 p95 到 803 秒。</p></div>
+      <div class="tile"><h4>中途暂停 cap</h4><p>已经塌缩后再打开、并在轮间暂停。A100 上 9/9 与 10/10 恢复；A40 在 1.35 与 2.0 λ<sub>ref</sub> 上 7/7 有效运行、8/8；TP4 32B 在 1.50 λ<sub>ref</sub> 上 4/4，4,810–5,320 秒自动放开，未缓存 prefill 降到原来的 1/12.0。</p></div>
+      <div class="tile"><h4>shedding / parking</h4><p>按 n 丢弃会拒掉 24.6% 的到达，准时完成 584.5，高于无突发基线的 575.0，首包 p95 仍是 1.93 秒。parking 准时完成 485.2，但首包 p95 到 646 秒。两者都保住高命中，准时 goodput 高于无损 cap。</p></div>
+    </div>
+    <table>
+      <thead><tr><th>策略（1.65 λ<sub>ref</sub>，4 种子，截止 140 秒）</th><th>拒绝</th><th>被闸住</th><th>准时完成</th><th>首包 p95</th><th>高命中</th></tr></thead>
+      <tbody>
+        <tr><td>无突发对照</td><td>0.0%</td><td>0.0%（0 秒）</td><td>575.0</td><td>1.88 秒</td><td>是</td></tr>
+        <tr><td>在 n=20 处 shedding</td><td>24.6%</td><td>0.0%</td><td>584.5</td><td>1.93 秒</td><td>是</td></tr>
+        <tr><td>按时延 shedding</td><td>26.2%</td><td>0.0%</td><td>508.5</td><td>8.88 秒</td><td>是</td></tr>
+        <tr><td>Parking</td><td>0.0%</td><td>44.3%（11 秒）</td><td>485.2</td><td>646 秒</td><td>是</td></tr>
+        <tr><td>Headroom 准入</td><td>0.0%</td><td>67.5%（75 秒）</td><td>409.8</td><td>690 秒</td><td>是</td></tr>
+        <tr><td>会话 cap n=20</td><td>0.0%</td><td>58.4%（117 秒）</td><td>379.8</td><td>803 秒</td><td>是</td></tr>
+        <tr><td>AIMD 窗口（缩放 / 原版）</td><td>0.0%</td><td>63.4% / 64.2%</td><td>336.0 / 329.5</td><td>790 / 803 秒</td><td>是</td></tr>
+        <tr><td>TTL pin（会话缓存 / 硬锁）</td><td>0.0%</td><td>0.0%</td><td>65.8 / 65.0</td><td>181 / 184 秒</td><td>否</td></tr>
+        <tr><td>无控制的 FCFS</td><td>0.0%</td><td>0.0%</td><td>65.0</td><td>184 秒</td><td>否</td></tr>
+      </tbody>
+    </table>
+    <p>八个对照策略里，六个挡住了抖动，其中包括在 n 处 shedding。TTL pin 与无控制一样塌缩：只钉住缓存、不管并发，过载时工作集仍然放不下。1.65 λ<sub>ref</sub>、第 1,800 秒才打开控制时，暂停 cap 与 parking 都是 10/10 恢复并清空队列；不暂停的 headroom 只在 10 次里完全恢复 3 次。已经堆起来的活跃会话，必须先在轮间停下来，池子才腾得出 follow-up 的位置。</p>
+
+    <h3>池规模 cap n<sup>*</sup></h3>
+    <p>定理 2 在处理器共享、keep 模式、均值 5 秒的指数工具等待下，给出无损 cap。对每个能放下一条最长上下文的池，n<sup>*</sup> 是在“还留得下 follow-up 空间”的那些 n 里，使稳定到达率 λ<sub>B</sub>(n) 最大的那个。n−1 条最长上下文，再加上一条轮后上下文，必须装进 M。</p>
+    <table>
+      <thead><tr><th>池（token）</th><th>n<sup>*</sup></th><th>处理器共享下的 λ<sub>B</sub>(n<sup>*</sup>)</th><th>follow-up 命中下界</th><th>任意单位速率服务器的 cap</th><th>对应速率</th></tr></thead>
+      <tbody>
+        <tr><td>150,000</td><td>4</td><td>0.672 λ<sub>ref</sub></td><td>0.927</td><td>4</td><td>0.609</td></tr>
+        <tr><td>300,000</td><td>7</td><td>1.239</td><td>0.995</td><td>7</td><td>1.067</td></tr>
+        <tr><td>600,000</td><td>14</td><td>2.151</td><td>0.986</td><td>12</td><td>1.834</td></tr>
+        <tr><td>955,757</td><td>21</td><td>2.804</td><td>0.996</td><td>18</td><td>2.419</td></tr>
+      </tbody>
+    </table>
+    <p>处理器共享下，n<sup>*</sup> 在表中各池、任意到达率上都消掉陷阱；过载时队列堆在闸门外，到达率高于 n<sup>*</sup> / (D + W<sub>h</sub>) 就会涨。150k 池上没有任何 cap 能在 λ<sub>ref</sub> 处得到证书，因为要达到 λ<sub>ref</sub> 需要 n ≥ 6，而那时 follow-up 已经没有保证空间。300k 池上，实验里常用的 cap 20 只在 0.9502 λ<sub>ref</sub> 以下得到证书；留有 follow-up 空间的 cap，证书上界低于 1.531 λ<sub>ref</sub>。</p>
+    <p>任何在 λ &gt; λ<sub>miss</sub> 上保持稳定的无损策略，都必须靠命中省下一部分可节省工作。1.65 λ<sub>miss</sub> 上这个份额是 0.568。cap n 每单位时间最多服务 n / (D + W<sub>h</sub>) 个会话，所以不随工具等待时间调整的固定 cap 覆盖不了所有负载：1.65 λ<sub>miss</sub> 上所有 n ≤ 8 都不稳定；cap 12 在平均工具时间超过 11.88 秒后，会在 λ<sub>miss</sub> 以上失稳。</p>
+    <p>实测里，300k 池、1.15 λ<sub>ref</sub>、突发之后打开 n<sup>*</sup> = 7，A100 上 4/4 保住命中，但只有 2/4 把队列界住；A40 上 8/8 界住。引擎是批处理，不是处理器共享。原生池、5 秒工具等待下，cap 12 在处理器共享下证到 1.998 λ<sub>ref</sub>，在单位速率服务器上证到 1.959 λ<sub>ref</sub>。从一开始就不加 cap、1.40 λ<sub>ref</sub> 的原生池运行，4 次里有 1 次塌缩。</p>
+    <div class="callout warn">无损 cap 保住命中，但准时 goodput 会掉。1.65 λ<sub>ref</sub> 上，cap 的准时完成分别是活跃会话 shedding、时延 shedding、parking 的 0.65、0.74、0.78。要会话做完、又要首包快，就得接受拒绝一部分新会话。</div>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 多副本：按负载逃逸会把抖动传开</h2>
+    <p>四台同构 A100 副本、混合流量、没有共享前缀。每副本到达率 1.35 λ<sub>ref</sub>，在 e0 上注入 400 个会话的突发，3 个种子。粘性路由把这次突发关在 e0 上，3/3 次 e0 丢掉命中，另外三台还在。按负载逃逸的路由能消化 200 个会话（3/3），但 400 个会话时 3/3 次把抖动传到全部 4 台：中位时延从 15.7 秒升到 255.8 秒，未缓存 prefill 升到每请求 7,756 token。</p>
+    <p>逃逸路由再加上每副本 cap 32，3/3 次整簇保持高命中，中位时延 18.7 秒、未完成 0%，每请求 991 token。相对不加 cap 的逃逸，时延快 13.7 倍，prefill 少 7.8 倍；相对全局 cap 128，时延快 2.7 倍。迁移一条 follow-up 会 miss，因为目标副本上没有这条会话的前缀。全局 cap 管的是整簇并发，挡不住“每台都略微超员、再靠迁移互相补”的路径。</p>
+    <p>理论上，R ≥ 2 台副本时，负载无关的等权粘性路由和轮询，在总到达率高于 R λ<sub>ref</sub> 后会让全部 R 台塌缩。把 R−1 台装到 n<sup>*</sup>、溢出给第 R 台，可以从任意有限突发恢复，并在 R−1 台上保住命中下界。一道无损 FCFS 闸，在任意一台副本低于 n<sup>*</sup> 时就放行，能在全部 R 台上保住该下界，并在总到达率低于 R λ<sub>B</sub>(n<sup>*</sup>) 时让闸门队列无限次排空。全局 cap R n<sup>*</sup> 做不到这一点。实验里的混合流量 cap 32 落在定理 H.6 之外。</p>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 落地可行性：先测 all-miss，再按副本设闸</h2>
+    <p>这篇论文给的是控制面，不是新的缓存数据结构。SGLang 与 vLLM 在默认 FCFS 下都会塌，说明问题出在“无状态的逐轮 API + 固定 KV 池 + 不限制会话并发”，换一个同类引擎解决不了。</p>
+    <ul>
+      <li><strong>先标定 λ<sub>ref</sub>。</strong> 关掉前缀缓存，用闭环会话测 all-miss 吞吐。开着缓存测到的峰值不能当过载线。默认平台上，深队列速度只比 λ<sub>ref</sub> 高约 1.9%。</li>
+      <li><strong>把到达率压在 λ<sub>ref</sub> 之下，并留余量。</strong> 靠近阈值时排空以小时计：0.95 λ<sub>ref</sub> 上 12 小时内只有 1/6 恢复命中。突发可以很短，恢复却可能要等到把负载降到明显低于 all-miss 线。</li>
+      <li><strong>每台副本单独设会话闸。</strong> 无损 cap 适合不能拒请求的内部 Agent 队列；对外 API 更适合 shedding 或 parking，因为准时 goodput 和首包时延更好。TTL pin 单独使用挡不住这次塌缩。</li>
+      <li><strong>已经塌了，要在轮间暂停。</strong> 只限制新会话、不暂停已经在跑的会话，中途 headroom 策略恢复率很低。暂停 cap 在 A100、A40、TP4 32B 上都把命中拉了回来，并在排空后自动放开。</li>
+      <li><strong>多副本不要把过载会话逃逸到邻居。</strong> 迁移 follow-up 等于冷启动。每副本 cap 比全局 cap 更能把抖动关在一台机器上。</li>
+      <li><strong>cap 必须跟着工具等待时间走。</strong> 工具越慢，同样的 n 能撑住的会话到达率越低。论文写明：没有一个与工具时间无关的固定 cap 能覆盖所有负载。</li>
+    </ul>
+    <div class="callout teal">和 Continuum 一类 TTL 方案的差别在这里很具体：表 3 里按 0.95 工具时间分位做的 TTL pin，准时完成 65.8，与无控制的 65.0 几乎一样，4/4 塌缩。过载时缺的是并发上限，不是再把缓存多钉一会儿。</div>
+  </section>
+
+  <section class="card" id="s9">
+    <h2>9. 局限：这些阈值依赖什么假设</h2>
+    <ul>
+      <li><strong>模型与引擎有缺口。</strong> 真实引擎会复用部分前缀、在解码中驱逐、刷新等待中的前缀，vLLM 还会抢占。定理没有建模逐步增长的解码显存。μ̂<sub>*</sub> 只在 300k 池的均值意义上是平的，原生池上没有定下来。</li>
+      <li><strong>细阈值只在部分配置上括住。</strong> A100 的细切边界是 300k 池；原生池未决。A40 在 300k 上切分点是 0.968 λ<sub>ref</sub>（[0.956, 0.979]），200k 池在 0.10 的宽度内没有括住。塌缩后队列斜率对负载的系数是 all-miss 的 0.502 倍。</li>
+      <li><strong>负载不够像线上。</strong> 引擎侧的到达和 token 是合成的；回放来自单一 Agent，没有客户端退避。0.80 λ<sub>ref</sub> 的回放切负载，12 小时内只有 1/5 恢复命中。昼夜轨迹实验是仿真。</li>
+      <li><strong>证书比实验 cap 更紧。</strong> 300k 池上 cap 20 只证到 0.9502 λ<sub>ref</sub>。中途恢复实验只用了一个打开时刻和一种突发。n<sup>*</sup> = 7 在 A100、1.15 λ<sub>ref</sub> 上有 2/4 次队列仍在涨。</li>
+      <li><strong>定理是渐近的。</strong> 实验观察到的持续塌缩是 8,700 秒到 12 小时。处理器共享下，没有给出实用的突发塌缩时间上界。</li>
+      <li><strong>硬件矩阵有限。</strong> 7B/8B 单卡、四副本 A100、四卡 TP4 32B；每个引擎一个 FCFS 版本，每格 3–10 次运行。Llama-3.1-8B 在 1.35 λ<sub>ref</sub> 上，队列正斜率只在 3 次里出现 1 次。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s10">
+    <h2>10. 数字速查</h2>
+    <table>
+      <thead><tr><th>项目</th><th>数字</th><th>口径</th></tr></thead>
+      <tbody>
+        <tr><td>默认 λ<sub>ref</sub></td><td>0.0715 会话/秒</td><td>Qwen2.5-7B，SGLang，A100 80GB，300k 池，关缓存，32 闭环会话</td></tr>
+        <tr><td>突发塌缩</td><td>30/30；A40 8/8；10/30 分钟摊开仍 8/8</td><td>1 分钟 200 会话；高于 λ<sub>ref</sub> 的 FCFS</td></tr>
+        <tr><td>时延 / prefill</td><td>≥20.8–35.4× / 9.5–25.9×</td><td>相对有 cap 的对照；SLO goodput 降到基线的 0.03</td></tr>
+        <tr><td>恢复边界</td><td>1.0055 λ<sub>ref</sub>，CI [0.9709, 1.0371]</td><td>默认 SGLang、300k、12 小时细切；μ̂<sub>*</sub> = 1.019</td></tr>
+        <tr><td>粗切</td><td>≤0.80 恢复；0.85 时 0/3；1.15 从不恢复</td><td>合成 SGLang / vLLM；回放 0.80 仅 1/5 在 12 小时内恢复命中</td></tr>
+        <tr><td>无损 cap</td><td>30/30 挡住塌缩</td><td>默认 n=20；1.65 λ<sub>ref</sub> 上 58.4% 被闸，准时完成 379.8</td></tr>
+        <tr><td>shedding at n</td><td>拒绝 24.6%，准时 584.5，首包 p95 1.93 秒</td><td>同表无突发对照准时 575.0、首包 1.88 秒</td></tr>
+        <tr><td>暂停 cap 恢复</td><td>A100 9/9 与 10/10；TP4 4/4</td><td>TP4 上未缓存 prefill 降 12.0×，4,810–5,320 秒自动放开</td></tr>
+        <tr><td>n<sup>*</sup>（300k）</td><td>7；λ<sub>B</sub> = 1.239 λ<sub>ref</sub>；命中下界 0.995</td><td>处理器共享证书。实测 1.15 λ<sub>ref</sub>：A100 命中 4/4、队列有界 2/4；A40 8/8</td></tr>
+        <tr><td>四副本逃逸</td><td>4/4 台塌缩，3/3 次</td><td>相对每副本 cap 32：时延 13.7×，prefill 7.8×</td></tr>
+        <tr><td>TTL pin</td><td>准时 65.8，4/4 塌缩</td><td>与无控制的 65.0 几乎相同</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>
+    阅读笔记依据 arXiv:2612.29390v1（2026-12-17）正文与附录中的表 1–4、表 3 及第 3–7 节。塌缩计数、时延倍数和 cap 证书均按原文口径写出；昼夜轨迹与部分排空定律来自仿真和附录证明。
+  </footer>
+</div>
+</body>
+</html>
