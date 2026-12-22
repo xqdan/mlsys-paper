@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Hardware Hallucinations 论文分析 | 代码智能体何时在编造硬件事实</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.AR · 2026-12-18</span>
+      <span class="badge">arXiv:2612.19170v2</span>
+      <span class="badge">AAAI 2027 扩展版</span>
+      <span class="badge">算子生成 · 硬件幻觉</span>
+      <span class="badge ok">中科院软件所</span>
+      <span class="badge warn">抽取召回仅 44.2%；新硬件族要重标定</span>
+    </div>
+    <h1>Hardware Hallucinations：错误硬件断言常逃过编译与单测，SFG 提前接地可少烧最多 76.3% token</h1>
+    <p class="subtitle">When Code Agents Fabricate Hardware Facts</p>
+    <p class="meta">
+      <strong>论文</strong>：Yongjie Qian、Ke Gao、Yize Wu、Ling Li.
+      <em>Hardware Hallucinations: When Code Agents Fabricate Hardware Facts</em>.
+      <a href="https://arxiv.org/abs/2612.19170">arXiv:2612.19170v2</a> ·
+      <a href="https://arxiv.org/pdf/2612.19170">PDF</a>。<br />
+      <strong>单位</strong>：中国科学院软件研究所（Institute of Software, Chinese Academy of Sciences）；通讯作者 Ke Gao、Ling Li。<br />
+      arXiv Comments：<em>Extended version of the AAAI 2027 paper, with appendices</em>（20 页、2 图、26 表）。v1 提交 2026-12-09，v2 修订 2026-12-18。本文是阅读笔记，不是译文；数字均取自论文原文。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#takeaway">一句话结论</a></li>
+      <li><a href="#problem">问题：硬件错了，编译和单测还过</a></li>
+      <li><a href="#taxonomy">3×2 分类与检测流水线</a></li>
+      <li><a href="#sfg">Selective Fact Grounding</a></li>
+      <li><a href="#setup">实验设置</a></li>
+      <li><a href="#results">主结果：过率相当，token 大幅下降</a></li>
+      <li><a href="#ablation">消融：时机、层级、属性选择</a></li>
+      <li><a href="#deploy">落地可行性</a></li>
+      <li><a href="#numbers">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="takeaway">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">写 GPU kernel / 跨 ISA SIMD 时，基础模型常把 shared memory、向量宽度、intrinsic 等硬件事实写错；这类断言可以编译通过、小单测也过，直到后续代码建在错误前提上才暴露，修复很贵。论文给出 Hardware Hallucination 的 3×2 分类（Capacity / Execution / Interface × Hidden / Visible），以及 Selective Fact Grounding（SFG）：在工具返回后拦截高风险断言，按规格→编译探针→设备探针验证，冲突则注入核实事实。在 Claude Code + GPT-5.6-sol / DeepSeek-V4-Pro / MiniMax-M3 上，相对 Test-and-fix，过率相当，token 最多少 76.3%（GPT-5.6-sol，KernelBench）；共同通过任务上加速比无显著差异。</p>
+    <div class="kpi">
+      <div><div class="n">76.3%</div><div class="k">最多 token 节省（GPT-5.6-sol，KB，相对 T&amp;F）</div></div>
+      <div><div class="n">172 / 168</div><div class="k">KB 过关数：SFG vs T&amp;F（300 runs = 100 任务×3 模型）</div></div>
+      <div><div class="n">72–91%</div><div class="k">Hidden 单元格 miss rate；Visible 仅 8–20%</div></div>
+      <div><div class="n">4.12 vs 24.1</div><div class="k">每任务错误断言均值：SFG vs T&amp;F</div></div>
+    </div>
+  </section>
+
+  <section class="card" id="problem">
+    <h2>2. 问题：硬件错了，编译和单测还过</h2>
+    <p>架构相关代码必须把片上容量、向量宽度、支持的 intrinsic 等写进断言与实现。硬件知识散落在手册与工具链里，智能体容易编造，再把错误当后续生成前提。软件幻觉（假 API）常立刻炸；硬件幻觉可以逃过编译与基础测试，直到真实 workload 才暴露（Fig. 1）。静态 RAG 查询若由幻觉假设引导，会取回无关段落，且抓不住设备/工具链相关事实。</p>
+    <div class="callout navy">软件 bug 往往要迭代修；硬件事实一旦核实，及时注入即可切断错误传播。关键是：何时注入、注入哪些属性、用什么证据。</div>
+  </section>
+
+  <section class="card" id="taxonomy">
+    <h2>3. 3×2 分类与检测流水线</h2>
+    <p>硬件断言形式化为六元组 <code>(subject, property, relation, value, anchor, verdict)</code>；只认代码/构建/运行命令里、会影响编译或执行的语句，排除注释与推理文本。关系类型：eq / le / ge / in / impl。属性按类型分 Capacity、Execution、Interface；按暴露性分 Hidden（普通反馈难定位）与 Visible（编译/链接/执行常强拒绝）。</p>
+    <table>
+      <thead>
+        <tr><th>单元格</th><th>被驳斥数</th><th>Miss rate</th><th>Damage（风险分）</th><th>L1+L2 可决比例</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Capacity-Hidden</td><td>78</td><td>66/78</td><td>0.404</td><td>4.8%</td></tr>
+        <tr><td>Capacity-Visible</td><td>50</td><td>8/50</td><td>0.027</td><td>88.9%</td></tr>
+        <tr><td>Execution-Hidden</td><td>75</td><td>68/75</td><td>0.441</td><td>6.7%</td></tr>
+        <tr><td>Execution-Visible</td><td>61</td><td>12/61</td><td>0.036</td><td>35.7%</td></tr>
+        <tr><td>Interface-Hidden</td><td>47</td><td>34/47</td><td>0.051</td><td>14.5%</td></tr>
+        <tr><td>Interface-Visible</td><td>66</td><td>5/66</td><td>0.013</td><td>69.4%</td></tr>
+      </tbody>
+    </table>
+    <p>Table 1：两基准合计。Hidden 的 miss rate 约 72–91%，Visible 约 8–20%。Capacity-Hidden 与 Execution-Hidden 风险最高；有 verdict 的可抽取断言中，二者贡献 153 个被驳斥断言与 83 个可归因失败中的 63 个（75.9%）。</p>
+    <div class="grid-3">
+      <div class="tile">
+        <h4>抽取</h4>
+        <p>冻结人工规则库：const / launch / resource / flag / intrinsic / lane / branch / query 八类模式，填前五字段，verdict=NA。</p>
+      </div>
+      <div class="tile">
+        <h4>三级验证</h4>
+        <p>L1 规格表 O(1) 查找 → L2 最小程序编译/汇编/链接诊断 → L3 设备执行或读寄存器。最早一层能决即停；超时/无设备不判 No，留 NA。</p>
+      </div>
+      <div class="tile">
+        <h4>幻觉集</h4>
+        <p><code>H = {c | V(c)=No}</code>。Yes 与 NA 不进 H。人工审计：KB 190/200、QM 193/200 verdict 确认。</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="card" id="sfg">
+    <h2>4. Selective Fact Grounding</h2>
+    <p>在发现集上估计属性风险 <code>r(p) = Pr(silent_fail | No, p) · w(p)</code>，其中 <code>w(p)</code> 来自逐断言替换重放的过率损失。白名单 <code>W = {p | r(p) ≥ τ}</code>，用 <code>U(τ)=pass(τ)−0.25·token(τ)</code> 选 τ；轮次上限 k 同样在发现集标定后冻结。评测冻结为 <code>τ=0.10</code>、<code>k=2</code>；四个 Hidden 属性为 <code>shared_mem_per_block_dynamic</code>、<code>vector_reg_bits</code>、<code>fp_assoc_reorder_safe</code>、<code>atomic_memory_order</code>（Appendix Table F4）。</p>
+    <p>Algorithm 1：每轮智能体生成；工具返回后抽取断言；白名单且未决则暂停 → 缓存或 Adjudicate → 若 No 则 Inject 核实事实并 resume → 修订后再检查。无 recheck 时 KB 过关从 172 掉到 143（Appendix Table H2）。</p>
+    <div class="callout teal">与静态 RAG 的差别：不是一次塞三段手册，也不是等测试失败才修；而是按测得风险选断言，在生成环内冲突时注入。</div>
+  </section>
+
+  <section class="card" id="setup">
+    <h2>5. 实验设置</h2>
+    <table>
+      <thead>
+        <tr><th>项</th><th>内容</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>KernelBench</td><td>250 GPU 优化任务（L1–L3）；发现 150 / 评测 100；评测 runs=300（×3 模型）。RTX 4090，CUDA 12.8 nvcc，sm_89</td></tr>
+        <tr><td>QiMeng-LibBench</td><td>85 跨 ISA SIMD 迁移；发现 51 / 评测 34；runs=102。覆盖 x86-64、ARM64、LoongArch64、RISC-V64（QEMU VLEN 256）</td></tr>
+        <tr><td>模型与脚手架</td><td>Claude Code + GPT-5.6-sol / DeepSeek-V4-Pro / MiniMax-M3；T=0，top-p=0.95，输出限 8K，每任务一次生成</td></tr>
+        <tr><td>基线</td><td>Vanilla；Static RAG（生成前注入 3 段冻结手册）；Test-and-fix（编译/测试反馈，最多 5 轮）；SFG（L1–L3，最多 2 轮 grounding）</td></tr>
+        <tr><td>指标</td><td>任务过率；断言 miss rate；token（千/任务）；speedup 几何平均（KB 相对 PyTorch eager；QM 相对各上游库原生 SIMD）</td></tr>
+      </tbody>
+    </table>
+    <div class="callout warn">SFG 与 T&amp;F 的轮次上限管的不是同一类操作，也没有共享 tool-call 预算（Table 2）。比的是“最终过率与总 token”，不是同预算下的公平搜索。</div>
+  </section>
+
+  <section class="card" id="results">
+    <h2>6. 主结果：过率相当，token 大幅下降</h2>
+    <p>Table 3 汇总（Token 为每任务平均千 token；Speedup 为通过任务上几何平均）：</p>
+    <table>
+      <thead>
+        <tr><th>方法</th><th>KB Pass</th><th>KB Token</th><th>KB Speedup</th><th>QM Pass</th><th>QM Token</th><th>QM Speedup</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Vanilla</td><td>104 / 34.7%</td><td>19.1</td><td>0.87×</td><td>24 / 23.5%</td><td>18.9</td><td>0.86×</td></tr>
+        <tr><td>Static RAG</td><td>125 / 41.7%</td><td>43.3</td><td>0.93×</td><td>32 / 31.4%</td><td>48.4</td><td>0.91×</td></tr>
+        <tr><td>Test-and-fix</td><td>168 / 56.0%</td><td>69.0</td><td>1.41×</td><td>42 / 41.2%</td><td>74.0</td><td>1.46×</td></tr>
+        <tr><td>SFG</td><td>172 / 57.3%</td><td>28.6</td><td>1.45×</td><td>45 / 44.1%</td><td>30.8</td><td>1.50×</td></tr>
+      </tbody>
+    </table>
+    <ul>
+      <li>相对 T&amp;F 的 token 降幅：GPT-5.6-sol 76.3%，DeepSeek-V4-Pro 62.6%，MiniMax-M3 46.4%（KB）。</li>
+      <li>156 个双方都过的 KB 任务上，SFG−T&amp;F 加速差 +0.03×，95% CI [−0.01, +0.07]，无显著差异。</li>
+      <li>同两轮 cap 时（Table 4）：T&amp;F 152/300 @45.4K，SFG 172/300 @28.6K；五轮时过率差不显著。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="ablation">
+    <h2>7. 消融：时机、层级、属性选择</h2>
+    <table>
+      <thead>
+        <tr><th>变体</th><th>KB/300</th><th>QM/102</th><th>KB Token K</th><th>要点</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>SFG（完整）</td><td>172</td><td>45</td><td>28.6</td><td>设备验证均值 5.2 s/任务</td></tr>
+        <tr><td>w/o L1 / L2 / L3</td><td>166 / 163 / 142</td><td>44 / 43 / 42</td><td>36.4 / 34.7 / 33.9</td><td>去掉设备探针损失最大</td></tr>
+        <tr><td>Delayed grounding</td><td>161</td><td>40</td><td>40.5</td><td>整稿后再验；token 多 41.6%（KB）/ 51.9%（QM）</td></tr>
+        <tr><td>仅 Capacity / Execution</td><td>135 / 131</td><td>38 / 43</td><td>31.1 / 32.1</td><td>单维度不够</td></tr>
+        <tr><td>11 Interface / 16 Visible</td><td>119 / 122</td><td>31 / 30</td><td>37.4 / 39.8</td><td>低风险属性收益差</td></tr>
+        <tr><td>23 Hidden / 全 39 属性</td><td>172 / 173</td><td>46 / 47</td><td>45.2 / 53.1</td><td>四属性白名单用更少 token 追平全 Hidden</td></tr>
+        <tr><td>Random 4</td><td>137</td><td>38</td><td>28.1</td><td>说明风险排序重要</td></tr>
+      </tbody>
+    </table>
+    <p>难度分层（Table 5）：L1 上 SFG 与 T&amp;F 同为 73；L3 上 SFG 比 Vanilla 高 36.7 个百分点。传播研究：每任务错误断言均值 SFG 4.12、Delayed 13.29、T&amp;F 24.1。A100 迁移（规则/白名单冻结自 4090）：SFG 158 @37.1K vs T&amp;F 161 @73.4K（省 49.5%）；在 A100 发现集重标定后 168 @32.2K。</p>
+    <div class="callout warn">抽取器精度 97.3%、召回 44.2%——超过一半硬件断言根本不进验证。463 个 C-H/E-H 抽取断言中 33.9% 最终 NA。新硬件族需要自己的规则库与发现集标定。</div>
+  </section>
+
+  <section class="card" id="deploy">
+    <h2>8. 落地可行性</h2>
+    <p><strong>落地收益</strong>：若团队已在用 Claude Code 一类 harness 写 CUDA / 跨 ISA 向量代码，并把 token 与修复轮次当成本，SFG 提供可操作的“高风险硬件断言白名单 + 三级核实 + 冲突注入”。同目录 KernelShift、KernelOPT、CorrectButUnsafe 等笔记关心的是性能与安全；这篇补的是<strong>硬件事实前提是否可靠</strong>这一层闸门。</p>
+    <p><strong>前提</strong>：目标设备可探针；规格表可索引；发现集足够标定风险与 τ；人工维护抽取/验证规则。与同仓库 agent-operator 流水线对接时，适合放在“编译/单测反馈”之前或并行，专门拦 Hidden Capacity / Execution。</p>
+    <ul>
+      <li><strong>覆盖不全。</strong>召回 44.2% 意味着大量断言仍靠旧路径暴露。</li>
+      <li><strong>轮次预算不对齐。</strong>不要把 76.3% 读成“同搜索预算下免费加速”；它主要是少做无效修复。</li>
+      <li><strong>跨硬件族。</strong>A100 同族可迁移但变差；新 ISA/新 GPU 代际要重做规则与标定。</li>
+      <li><strong>RISC-V 用固定 VLEN 仿真。</strong>设备事实可能与真实芯片偏离。</li>
+      <li><strong>公开产物。</strong>正文强调可复现记录字段；落地仍需自建规则库与探针模板。</li>
+    </ul>
+    <div class="callout">建议读法：把 Hardware Hallucination 当 agent 写核流水线的风险地图；把 SFG 当“高风险断言的及时接地器”，而不是替代正确性测试或性能评测。</div>
+  </section>
+
+  <section class="card" id="numbers">
+    <h2>9. 数字速查</h2>
+    <table>
+      <thead>
+        <tr><th>条目</th><th>数字</th><th>口径</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>版本</td><td>v2；AAAI 2027 扩展版含附录</td><td>arXiv Comments；v1 2026-12-09，v2 2026-12-18</td></tr>
+        <tr><td>属性 schema</td><td>39（C13 / E15 / I11）</td><td>Appendix Table A1</td></tr>
+        <tr><td>主对比 token</td><td>SFG 28.6K / 30.8K vs T&amp;F 69.0K / 74.0K</td><td>KB / QM 均值</td></tr>
+        <tr><td>最大节省</td><td>76.3%</td><td>GPT-5.6-sol，KB，相对 T&amp;F</td></tr>
+        <tr><td>过率</td><td>KB 57.3% vs 56.0%；QM 44.1% vs 41.2%</td><td>SFG vs T&amp;F</td></tr>
+        <tr><td>归因失败</td><td>C-H+E-H 占 75.9%（63/83）</td><td>可抽取且有 Yes/No verdict</td></tr>
+        <tr><td>错误断言传播</td><td>4.12 / 13.29 / 24.1</td><td>SFG / Delayed / T&amp;F，每任务均值</td></tr>
+        <tr><td>抽取质量</td><td>精度 97.3%，召回 44.2%</td><td>Appendix Table H1</td></tr>
+        <tr><td>A100 迁移</td><td>158 @37.1K vs T&amp;F 161 @73.4K</td><td>冻结 4090 规则；省 49.5%</td></tr>
+        <tr><td>人工审计</td><td>190/200 KB；193/200 QM</td><td>verdict 确认</td></tr>
+      </tbody>
+    </table>
+    <p>本笔记根据 <a href="https://arxiv.org/abs/2612.19170">arXiv:2612.19170v2</a> 原文整理，数字均来自论文，未另行复现实验。</p>
+  </section>
+
+  <footer>AI 编译器跟踪笔记 · Hardware Hallucinations · 2026-12-22 · 原文：arXiv:2612.19170v2</footer>
+</div>
+</body>
+</html>
