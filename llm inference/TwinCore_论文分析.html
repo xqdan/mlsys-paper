@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TwinCore 论文分析 | 显存受限 MoE 的逐位一致 CPU-GPU 服务</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.DC · 2026-12-17</span>
+      <span class="badge">arXiv:2612.28716v1</span>
+      <span class="badge">LLM 推理 · MoE 卸载</span>
+      <span class="badge ok">北京航空航天大学 × 腾讯</span>
+      <span class="badge warn">工作站实测，不是数据中心集群</span>
+    </div>
+    <h1>TwinCore：让 CPU 上的冷专家与 GPU 的采样前 logits 逐位一致</h1>
+    <p class="subtitle">TwinCore: Native-Exact Heterogeneous CPU-GPU Serving for Memory-Constrained MoE Models</p>
+    <p class="meta">
+      <strong>作者：</strong>Can Xiao、Kangda Cui、Renpeng Zhang、Huage Deng（腾讯）、Bo Jiang、Lei Wang；北京航空航天大学<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2612.28716" target="_blank" rel="noopener">arXiv:2612.28716</a>
+      · <a href="https://arxiv.org/html/2612.28716" target="_blank" rel="noopener">HTML</a>
+      · <a href="https://arxiv.org/pdf/2612.28716" target="_blank" rel="noopener">PDF</a><br />
+      本文是阅读笔记，不是译文。图是根据论文结构重画的示意，不是原文插图。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：数值差一位就会拆掉前缀</a></li>
+      <li><a href="#s3">参考必须是正在跑的那套 GPU</a></li>
+      <li><a href="#s4">AVX2 通道映射与共享权重布局</a></li>
+      <li><a href="#s5">资格门与显存上限内回退</a></li>
+      <li><a href="#s6">共享前缀池何时能复用历史</a></li>
+      <li><a href="#s7">实验设置与关键数字</a></li>
+      <li><a href="#s8">落地可行性</a></li>
+      <li><a href="#s9">局限</a></li>
+      <li><a href="#s10">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">显存不够时，把 MoE 的冷专家放到 CPU 上算，可以省掉 PCIe 搬运。常规 CPU kernel 和 GPU Tensor Core 的加减顺序、截断和缩放并不相同，贪心轨迹会在某一步改掉一个 token；后面所有已缓存的 key 随之失效，即使最终答案看起来仍然正确。TwinCore 把输出通道映射到 AVX2 通道上，按目标 GPU 的 Tensor Core 与融合激活算术去算，CPU 与 GPU 共用一份主机权重布局，再用资格门和显存上限内的原地 GPU 回退，保证合格步骤上采样前 logits 与该部署的原生 GPU 逐位一致。在 Qwen4-35B-A3B-FP8 与 Qwen3-Omni-30B-A3B 的文本 thinker 上，合格步骤全部对上；共享前缀池里，历史能被下一轮认出来，首 token 时间才会明显下降。</p>
+    <div class="kpi">
+      <div><div class="n">156.1 tok/s</div><div class="k">Qwen4 FP8、batch 16、15 GiB：相对 GPU staging 为 2.10×，保留常规混合吞吐的 97.8%</div></div>
+      <div><div class="n">234 / 364</div><div class="k">常规 CPU 路径改掉的贪心轨迹数；HumanEval + GSM8K 审计，7 次对错翻转</div></div>
+      <div><div class="n">114 → 272</div><div class="k">Omni 共享 vLLM 聊天池上，每请求复用的前缀 token；首个可见 token 时间下降 41.81%</div></div>
+      <div><div class="n">0 B</div><div class="k">额外常驻权重矩阵；相对再备一份 CPU 布局，省下 30/54 GiB</div></div>
+    </div>
+    <div class="callout warn">端到端的缓存收益依赖两件事：共享的原生前缀池，以及参考执行本身是确定的。默认 Qwen4 页对齐在 2,112 token，短历史根本命不中；可见长度到 2,052 时，原生稀疏注意力自己就会给出多种 logits。逐位一致解决的是专家算术，解决不了参考本身不稳定的区间。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：冷专家放到 CPU 上算，差一位就会作废 GPU 前缀</h2>
+    <p>Qwen4 的一个 FP8 专家占 3 MiB，Omni 的一个 BF16 专家占 9 MiB。给定输入和路由元数据，CPU worker 每条加权行只返回 4 KiB。并发 Agent 或搜索分支会碰到很多专家，但每次传输的消费者很少，所以在本地把冷专家算完，比把权重经 PCIe 搬上 GPU 更合适。已有系统如 Fiddler、HybriMoE、Apex、HeteroMoE 走的就是这条路。</p>
+    <p>麻烦出在数值。GPU worker 从原生前缀缓存续写一段对话时，只要贪心路径上有一个 token 分叉，后面缓存的 key 全部作废。论文在 Qwen4-35B-A3B-FP8 上做了 364 条任务的审计：常规 CPU 执行改掉 234 条轨迹和 7 次对错判定，其中一次破坏了大小写测试，另一次却修好了别处的循环。总准确率把这种漂移盖住了，也盖住了续写时要重算的代价。</p>
+    <div class="grid-2">
+      <div class="tile"><h4>关掉自动前缀缓存时</h4><p>受限的 Qwen4 目标为重建缺失后缀花 682.35 ms。专家已在设备上时，把后缀和 query 融合执行，只剩 0.45 ms 可省。缓存失效的代价主要来自冷专家再次 staging，不是来自多算那几十个 token 本身。</p></div>
+      <div class="tile"><h4>共享原生聊天池时</h4><p>Omni BF16、batch 8，TwinCore 的首个可见 token 为 1,753.76 ms，常规混合历史为 3,013.88 ms，首 token 吞吐 1.72×。若每条分支只用自己的私有历史，两边几乎没有差距。</p></div>
+    </div>
+    <p>在 364 条审计里，HumanEval 164 题、上限 384 token：原生通过 151，常规 153，精确路径 151；轨迹改变 70 条，其中 49 条在分组变化之前就已分叉；通过变失败 1 次，失败变通过 3 次，McNemar p = 0.625。GSM8K 前 200 题、上限 512 token：原生 196，常规 197，精确 196；轨迹改变 164 条，早期分叉 148 条；翻转 1 次对 2 次，p = 1.000。轨迹分歧率分别是 42.68% 和 82.00%。234 条改变的轨迹里，197 条在有序请求或发射列表首次不同之前就已经分叉。7 次翻转占 1.92%，2 次变差、5 次变好；常规总分略高，配对检验没有显著方向。3 次 GSM8K 翻转都涉及截断。196 条双方都能解析的答案一致。精确路径对上全部 38,442 个 token 和行哈希，包括原生失败的那些题。</p>
+    <div class="fig">
+      <svg viewBox="0 0 760 176" role="img" aria-label="数值分叉作废前缀">
+        <rect x="16" y="28" width="160" height="80" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="96" y="58" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">第一轮 GPU</text>
+        <text x="96" y="80" text-anchor="middle" font-size="12" fill="#57534e">写下原生前缀 KV</text>
+        <rect x="208" y="28" width="160" height="80" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="288" y="58" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">冷专家走 CPU</text>
+        <text x="288" y="80" text-anchor="middle" font-size="12" fill="#57534e">常规 kernel 数值不同</text>
+        <rect x="400" y="28" width="160" height="80" rx="6" fill="#fef3c7" stroke="#d97706"/>
+        <text x="480" y="58" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">贪心 token 分叉</text>
+        <text x="480" y="80" text-anchor="middle" font-size="12" fill="#57534e">后续 key 全部失效</text>
+        <rect x="592" y="28" width="152" height="80" rx="6" fill="#ffedd5" stroke="#9a3412"/>
+        <text x="668" y="58" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">下一轮重算</text>
+        <text x="668" y="80" text-anchor="middle" font-size="12" fill="#57534e">后缀 682.35 ms</text>
+        <path d="M176 68 H208" stroke="#1c1917" marker-end="url(#d)"/>
+        <path d="M368 68 H400" stroke="#1c1917" marker-end="url(#d)"/>
+        <path d="M560 68 H592" stroke="#1c1917" marker-end="url(#d)"/>
+        <text x="380" y="148" text-anchor="middle" font-size="13" fill="#57534e">答案仍可能正确；共享前缀池认的是 token key，不是最终对错</text>
+        <defs><marker id="d" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0 0 L6 3 L0 6 Z" fill="#1c1917"/></marker></defs>
+      </svg>
+      <p class="figcap">共享 GPU 前缀缓存按 token 序列对齐。CPU 专家只要改掉一个采样前 logit 并导致贪心 token 改变，从该位置起的缓存块就不能再用。</p>
+    </div>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 参考必须是正在部署的那套 GPU，精确求和可以对不上</h2>
+    <p>部署 K 固定检查点、硬件、运行时、kernel、精度和数值规则。调度 S 固定输入、准入、行序、query 长度、位置、掩码和 KV 历史。计划 P 选择专家驻留、设备和实现。对每个请求 i 和输出位置 t，TwinCore 要求采样前 logits 的字节与同一 (K, S) 下原生 GPU 的字节相同。</p>
+    <p>前提是：原生 GPU 自己在该输入域、该 (K, S) 下给出唯一字节。调度对齐只固定呈现出来的行，内部归约顺序留给算子。若两次原生运行已经不一致，这一区间就不具备整模型相等的资格。有限次对上，只支持已经测过的情形。</p>
+    <table>
+      <thead><tr><th></th><th>IsoMoE</th><th>Infernix</th><th>TwinCore</th></tr></thead>
+      <tbody>
+        <tr><td>参考</td><td>KTransformers 的 CPU 专家</td><td>共享的编码整数和</td><td>部署中的 GPU，在 K、S 下</td></tr>
+        <tr><td>专家算术</td><td>GPU 跟随 CPU 的有序 BF16 成对运算</td><td>整数 tile 求和、宽组合、最终舍入</td><td>CPU 跟随 GPU 的分组对齐、截断和缩放顺序</td></tr>
+        <tr><td>可观察量</td><td>与放置无关的 CPU 结果</td><td>共享规则下的一致</td><td>现有 GPU 部署的全部采样前 logit 字节</td></tr>
+      </tbody>
+    </table>
+    <p>精确的数学和可以对不上 Tensor Core。论文给了一个 Ada E4M3FN 见证：单位缩放、初始和为 0，仅有的非零对是 x = (1/512, 9/512)、w = (16, 1/128)。在从 0 起算的第 233 行、第 88 列，原生 FP8 得到 2056/65536，这是 BF16 中点，舍入到 0x3d00。精确和 2057/65536 舍入到 0x3d01，单独的 BF16 硬件探测也是这个值。Infernix 能无损编码这些操作数，它的整数规则预测的是有理精确和。这个回顾性见证只说明规则不同，不估计出现频率或吞吐。</p>
+    <p>替换的单位是 8 个逻辑槽，每个槽标识一个 token、rank、专家和权重。隐状态和 KV 相同、路由不变时，输入相同。若每个写者只返回一次相同的加权 BF16 字节，GPU 读到的序列就相同。再对层做归纳，并保持相同的贪心破平局规则，token 和状态都会保持。设备本地的部分和会改变求和树，所以 worker 返回的是每条指定槽的 BF16 向量，由 GPU scatter 按原来的顺序加总。</p>
+    <p>更快的服务会改变准入。两次独立突发在 Qwen4 上只共享 654 行里的 17 行，Omni 上只共享 1 行。每一次都对上了自己的原生参考。要复用，还必须在持有规范前缀的池子里保有有效 KV。</p>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 做法：垂直 AVX2、共享主机布局、融合激活表</h2>
+    <h3>4.1 按 Tensor Core 的归约组对齐</h3>
+    <p>论文按已有 Tensor Core 模型复现分组算术。FP8 次正规数保留其值，但对齐到指数 −6。对组 G 和累加器 c，先选网格再做有效数进位，截断朝零。Ada FP8 使用 |G| = 16、p = 13。见证里，第一对定下网格，第二对丢掉一个分母单位。把次正规数规格化，会在 786,432 个留出点积里失败 4,508 个；套用 MMA-Sim 规则则全部对上。每个 128 列块结束时清掉 10 个低尾数位，再乘输入缩放，并在块与块之间保持融合的权重缩放乘加。</p>
+    <p>Ada 与 Ampere 上，BF16 使用大小为 8 的组、p = 24，每组朝零转换到 FP32。worker 在激活前恢复舍入。每台设备在 253,952 个零与正规数测试上与自身对上，指数绝对值到 30，初始累加器到 60。溢出、任意下溢和非有限输入不在这份证据里。</p>
+    <h3>4.2 垂直布局让每条 SIMD 通道保住自己的归约历史</h3>
+    <p>水平 SIMD 把一个点积拆到多条通道上，事后还要找回组最大值和归约顺序。按 [N/8, K, 8] 条带存放后，每条 AVX2 通道沿着归约维 K 跟踪一个输出通道。八条通道起初装着同一个点积的连续项；垂直布局里，它们改为沿输入轴跟踪彼此独立的输出通道。实现上广播每个输入，洗出权重指数，区分零与次正规数，按通道取带符号最大值，截断转换和整数求和之后再缩放。一个 tile 里的多行共享权重加载。原生的 B = 3 tile 取代“两行一遍加单独一行一遍”，并且不用填充。</p>
+    <div class="fig">
+      <svg viewBox="0 0 760 168" role="img" aria-label="垂直 AVX2 与共享权重">
+        <rect x="20" y="28" width="220" height="88" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="130" y="58" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">主机钉扎条带</text>
+        <text x="130" y="80" text-anchor="middle" font-size="12" fill="#57534e">装载时打包一次</text>
+        <text x="130" y="98" text-anchor="middle" font-size="12" fill="#57534e">CPU 直接读</text>
+        <rect x="270" y="28" width="220" height="88" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="380" y="58" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">AVX2 垂直通道</text>
+        <text x="380" y="80" text-anchor="middle" font-size="12" fill="#57534e">每通道一条输出</text>
+        <text x="380" y="98" text-anchor="middle" font-size="12" fill="#57534e">对齐 Tensor Core 分组</text>
+        <rect x="520" y="28" width="220" height="88" rx="6" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="630" y="58" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">GPU 缺页槽</text>
+        <text x="630" y="80" text-anchor="middle" font-size="12" fill="#57534e">DMA 填入后原地还原</text>
+        <text x="630" y="98" text-anchor="middle" font-size="12" fill="#57534e">命中则不必转换</text>
+        <path d="M240 72 H270" stroke="#1c1917" marker-end="url(#e)"/>
+        <path d="M490 72 H520" stroke="#1c1917" marker-end="url(#e)"/>
+        <text x="380" y="148" text-anchor="middle" font-size="13" fill="#57534e">同一份主机权重同时供给 CPU 计算和 GPU 槽位恢复，不再另存一套常驻矩阵</text>
+        <defs><marker id="e" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0 0 L6 3 L0 6 Z" fill="#1c1917"/></marker></defs>
+      </svg>
+      <p class="figcap">装载时打包钉扎 slab。CPU worker 直接读；DMA 填 GPU 缺页槽后，由线程块读条带、同步、原地写成原生顺序。孤立 FP8 专家的 unpack 为 6.75 μs，不含 DMA。</p>
+    </div>
+    <h3>4.3 激活与加权输出</h3>
+    <p>一张 256 KiB 的表把全部 65,536 个 BF16 gate 编码映射到 FP32。Qwen4 上，SiLU 和量化顺序按融合路径拟合；校准集上有多种顺序打平，最终选中的顺序对上 16,384 个独立缩放和 2,097,152 个量化激活。Omni 上，用单位 up 操作数露出已舍入的 BF16 SiLU；CPU 查表得到该值，再乘真实 up 操作数并再次舍入。对有限且 |gate| &lt; 80 的 gate，8,388,608 次留出试验全部一致。地址覆盖完整，但大多数 gate/up 对没有测到。down 投影吃进这些激活，FP8 还要吃它们的组缩放。worker 乘上路由权重，按指定槽返回 BF16 向量。</p>
+    <p>额外常驻矩阵占 0 B。表、缩放、激活、KV 和工作区仍要占空间。布局对照里，水平 AVX2 的 H、带原生 staging 拷贝的垂直 V2、只保留打包布局的 V1，都通过了点积、专家和模型检查。固定放置与缓存演化时，FP8 每步 H / V2 / V1 为 140.29 / 107.09 / 101.87 ms；BF16 为 212.87 / 198.47 / 199.38 ms。按各臂重新校准 TC-Gate 后，H 已经分别达到相对动态 staging D 的 1.816× 和 2.149×；V1 再比 H 高 14.03% 和 8.80%，达到 2.07× 和 2.34×。可靠的收益是内存：48 个自由窗口里全部 40,768 行对上参考。</p>
+    <p>交叉点随每专家行数 m 变化。共用 DMA 时，m<sup>*</sup> 从 1 移到 5（FP8）、从 2 移到 8（BF16）。共同的 batch-16 轨迹里，84.56% 和 78.45% 的 miss 只有一个消费者，落在水平 kernel 仍有竞争力的区间。16 个专家各 3 行时，直接 tiling 为 1,435.8 μs，拆开为 1,789.8 μs，填充为 1,837.9 μs。</p>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 资格门先于执行，回退必须在显存上限内完成</h2>
+    <p>调度若 staging 过多，会把算术开销藏起来。论文在 5 条规则里采用 HeteroMoE 式融合模型，因为它的平均精确切分遗憾最低，为 0.138 ms/层；TC-Gate 为 0.172。对 n 行输入，去掉命中和有用预取后，把剩下的 M 个 miss 按有效行数降序排列，staging 前 p 个。超过 64 行 FP8 时，用哈希找潜在重复；合并要求输入、缩放、专家 ID 和混合权重逐字节相等，并保留反向槽位映射。CPU 时间模型计入主机内存争用；GPU 时间取 kernel 总时间与“最后一次传输完成再加其 kernel”的较大者，并加上发射成本。频率即使在 CPU 访问时也做衰减更新，平局看新近程度，只提升被 staging 的需求 miss。</p>
+    <h3>5.1 资格检查</h3>
+    <p>离线绑定设备 UUID、架构、驱动、运行时、模型索引和实现哈希。清单还固定步长、对齐、量化、激活、合并、ISA、舍入和布局。配置时核对活表摘要，之后假定不再变。行桶边界在 4、8、16、64 和 2048。超过 64 行后投影几何会变。检查分发选择并预加载 23 种尺寸要 2,430.1 ms。意外的路由 JIT miss 会停掉该请求。参考变了必须重新绑定。按 n 查找是常数时间；检查每个候选，恢复时可能扫描全部驻留专家。资格门在桶内对 4 种已测 CPU 模板和定制投影做外推。未知变体不合格。</p>
+    <p>局部修补称为机制 A。若 B = 4 的 tile 失去资格，改成两个 B = 2 的 tile，保住每行的归约和槽位。没有任何模板可用时，只 staging 受影响的那一个专家。共享表失败则关掉全部 CPU 工作。这些修补要求 GPU 投影本身合格；若投影也不合格，再往该投影上送更多工作没有用。</p>
+    <h3>5.2 在 15 GiB 上限内恢复原生 GPU 算子</h3>
+    <p>15 GiB 下，Qwen4 把 1,728 个槽分成 1,470 个热槽、256 个需求槽和 2 个预取槽。原生寻址要求活跃的原始 ID 落在连续的需求窗口里。提升之后，窗口里可能装着其他层的驻留专家。设 E 为需求槽数，T 为活跃 ID 所需地址，r 为落在 T 内的驻留数。静止时，驻留地址与暂存地址划分去掉预取之后的池。T 内恰好有 |T| − r 个暂存槽。因为 |T| ≤ E，落在 T 外的数量满足 E − |T| + r ≥ r。每个冲突都有一个互不重复的目标地址，饱和时也成立。这是空间证明，与数值资格无关。</p>
+    <p>同步更早的读者之后，单一分发器冻结提升、排空传输流、标记地址世代正在进行。它扫描全部热表，把冲突与外侧目标配对。拷贝完成后更新所有者，把腾出的地址还回暂存，再发布下一代。命中、预取和已 staging 的 miss 填进原始 ID 视图，然后用原来的权重、顺序和步长调用 vLLM。公式只覆盖矩阵；描述符、事件、工作区的上下文仍计入上限。</p>
+    <p>更简单的办法是永久预留 768 MiB，但这会把热槽降到 1,214，并且提升时还要再拷矩阵。强制全部 256 个原始 ID 活跃时，43 个冲突恰好对应 43 个外侧目标。独立的设备读回确认 1,470 个热矩阵的身份和字节都还在。低预算恢复研究里，采样到的峰值占用 14.9478 GiB。冲突拷贝事件在 17 次固定恢复和 70 次在线恢复上平均 42.43 和 64.63 μs，含空移动，不含冻结、命中拷贝、主机传输和原生调用。额外的设备矩阵备份占 0 B。</p>
+    <div class="callout navy">23 GiB 的健康运行里，机制 A 处理了 94,120 次专家–层调用，驱逐次数为 0。它的 4,456 个槽超过故障路径上 4,096 项的标记数组。超出该数组上界的强制驱逐没有测过，不能从上述空间公式直接假定安全。</div>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 共享前缀池何时能复用一段历史</h2>
+    <p>一次 rollout 里，目标端可能已经在自己的 GPU 上算过同一段第一轮。只共享 prompt 并不能提供已经生成的后缀。下一任 worker 提交的是 token ID，目标端复用自己的状态，不传输 KV。论文打开 vLLM 自动前缀缓存（APC）做这组实验，并在关闭 APC 时另测固定检查点。</p>
+    <p>HE 表示 TwinCore 精确执行，HC 表示常规混合算术。匹配第一轮调度、每题生成 192 个 token、必要时越过 EOS 之后：两次独立原生运行与 HE 之间，短队列上 logit、路由和 token 都没有差异。HC 在 32/32 条 Qwen4 任务上分叉（每臂 1,525,678,080 个 logit），在 Transformers + SDPA 的 Omni 上 16 条里分叉 14 条（467,140,608 个 logit）。vLLM 栈上，Omni 的代码与聊天比较各覆盖每臂 233,570,304 个 logit，HC 在 8/8 代码历史和 8/8 聊天历史上分叉。</p>
+    <h3>参考自己先不稳定的反例</h3>
+    <p>可见 token 为 2,051 时，同一条 Qwen4 输入的 6 次原生重复，无论 APC 开或关，都只有一种 logit 摘要。到 2,052 时，每种设置给出 6 种摘要，缓存 token 为 0。压缩块为 4 token 时，稀疏注意力 QSA 第一次看到 513 个候选、却只有 512 个槽。第一层 QSA 的最终 query 和选中多重集在各次运行间一致，但出现了 6 种顺序和 6 种注意力结果。所有运行仍发出同一个首 token。在关闭 APC 的另一进程里，固定升序或降序块顺序后，2,052 token 上每种固定顺序在 6 次试验里只给出 1 种摘要；两种顺序的摘要彼此不同，也不同于任何一次采样到的原生摘要。结果指向顺序，但没有定位到具体竞态。从 2,048 token 的 prompt 自由生成到 2,240 token 历史时，纯原生运行自己在 4 条任务里分叉 3 条。论文把这种跨页现场交接排除在速度比之外，并建议对该 Qwen4 构建把可见长度 ≥ 2,052 排除在整模型资格之外。这条注意力护栏不在已实现的专家资格门里。</p>
+    <table>
+      <thead><tr><th>目标与池</th><th>batch</th><th>H</th><th>HE 命中</th><th>HC 命中</th><th>HE 首 token</th><th>HC 首 token</th><th>速率比</th></tr></thead>
+      <tbody>
+        <tr><td>Omni 聊天，原生池</td><td>8</td><td>275</td><td>272</td><td>114</td><td>1,753.76 ms</td><td>3,013.88 ms</td><td>1.72×</td></tr>
+        <tr><td>Omni 聊天，自有分支</td><td>8</td><td>275</td><td>272</td><td>272</td><td>1,755.49 ms</td><td>1,781.06 ms</td><td>1.01×</td></tr>
+        <tr><td>Omni 代码，立即续写</td><td>8</td><td>224</td><td>208</td><td>72</td><td>2,196.12 ms</td><td>2,918.52 ms</td><td>1.33×</td></tr>
+        <tr><td>Omni 代码，重新预热</td><td>8</td><td>224</td><td>224</td><td>72</td><td>1,280.99 ms</td><td>2,907.88 ms</td><td>2.27×</td></tr>
+        <tr><td>Omni 早期分叉</td><td>1</td><td>2,048</td><td>2,048</td><td>60</td><td>744.92 ms</td><td>3,548.29 ms</td><td>4.76×</td></tr>
+        <tr><td>Omni 晚期分叉</td><td>1</td><td>2,048</td><td>2,048</td><td>1,884</td><td>731.49 ms</td><td>1,832.89 ms</td><td>2.51×</td></tr>
+        <tr><td>Qwen4 短历史，默认页</td><td>1</td><td>293.5</td><td>0</td><td>0</td><td>51.47 ms</td><td>51.38 ms</td><td>1.00×</td></tr>
+        <tr><td>Qwen4 第一整页</td><td>1</td><td>2,112</td><td>2,112</td><td>0</td><td>49.47 ms</td><td>215.49 ms</td><td>4.35×</td></tr>
+        <tr><td>Qwen4 更大步长预算</td><td>8</td><td>2,176</td><td>2,112</td><td>0</td><td>108.82 ms</td><td>1,662.63 ms</td><td>15.27×</td></tr>
+      </tbody>
+    </table>
+    <p>TTFT 从一批里第一次提交之前开始，到该请求的 token 返回为止，含查找、切块和采样，不含预热、分词、网络和 HTTP。Omni 官方聊天模板给出 83 个 prompt token，再生成 192 个 token，随即提交 26 个 token 的 follow-up，要求模型回复 Example。32/32 条回复都以这个可见词开头。原生池上，历史覆盖从 41.45% 升到 98.91%，每请求少算 158 行，TTFT 下降 41.81%。HC 在自己的分支上也能命中 272 个 token。原始代码先返回结束标记；H = 224 时最后一次采样没有 KV，完整 16-token 块里只剩 208 个 token，所以立即续写是 1.33×，只预热完整原生历史之后是 2.27×。</p>
+    <p>默认 Qwen4 页把 gated-linear recurrent（GDN）、逐层嵌入（PLE）和注意力状态对齐在 2,112 token。所有测过的 H ≤ 2,048 上，两种来源都未命中。驻留短历史（272–320）上，打开 APC 使 HE 的 TTFT 在 batch 1 和 8 上分别变化 +2.37% 和 +7.50%；这组开关跨越进程，隔离不了哈希成本。把 prefix_match_unit 设为 64 并重新预热短历史后，15 GiB 上为 1.62×，48 GiB 上为 2.58×。解码刚结束时，16 个请求里只有 3 个命中 64（均值 12）。更细的查找造不出缺失的检查点。</p>
+    <p>关闭 APC、在相同逻辑切点上，15 GiB、batch 1 时，融合后的 HC 为 826.36 ms，HE 命中路径为 376.55 ms，节省 449.81 ms（54.4%，2.19×）。专家已驻留的 48 GiB、batch 1 上，差距只剩 0.45 ms（0.9%，1.01×）；batch 8 时差距回到 71.90 ms（2.45×）。这些节省要求检查点还在。</p>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 实验设置与关键数字</h2>
+    <table>
+      <thead><tr><th>项目</th><th>设定</th></tr></thead>
+      <tbody>
+        <tr><td>主平台</td><td>RTX 5880 Ada（sm_89）+ Core i9-14900K；16 条逻辑 CPU、8 核里绑定 14 个 worker</td></tr>
+        <tr><td>Qwen4</td><td>Qwen4-35B-A3B-FP8，40 层，每层 256 专家；比较全部 248,320 个 logit；默认预算 15 GiB</td></tr>
+        <tr><td>Omni</td><td>只用 Qwen3-Omni-30B-A3B-Instruct 的 BF16 文本 thinker，48 层，每层 128 专家；比较全部 152,064 个 logit；默认预算 23 GiB</td></tr>
+        <tr><td>软件</td><td>PyTorch 2.14.0+cu130，Triton 3.8.0，vLLM 0.35.0rc1.dev879+g926d5b192。早期 Omni 测试用 Transformers 5.27.1 + SDPA</td></tr>
+        <tr><td>对照</td><td>D：动态 GPU staging，按需搬运未改权重。HE-Conv：常规混合算术。TwinCore / HE：精确路径。另有官方 vLLM UVA、KT-Kernel 0.7.2</td></tr>
+        <tr><td>在线通过线</td><td>p95 TTFT ≤ 10 秒，p95 TPOT ≤ 500 ms，含排空的完成速率达到实现到达率的 90%</td></tr>
+        <tr><td>架构核对</td><td>RTX 3060（sm_86）上固定路由的 BF16 单层</td></tr>
+      </tbody>
+    </table>
+    <p>在线时钟在预热和缓存复位之后，计入调度、选 token、logit 捕获、同步、等待和排空，不含装载、校准和跑后检查。固定解码不含 prefill。APC 时钟按第 6 节。</p>
+
+    <h3>吞吐与算术税</h3>
+    <p>摘要给出的主数字是：FP8、batch 16、15 GiB 下 156.1 tok/s，相对 GPU staging 为 2.10×，保留常规混合 159.7 tok/s 的 97.8%；BF16、23 GiB 下相对 staging 为 2.34×。自由生成、batch 16、两段反向顺序的 128 步解码里，HeteroMoE 式精确路径每步 102.48 ms，TC-Gate 精确路径 102.52 ms，落在 2% 工程裕量内。相对常规路径的 100.19 ms，前者多 2.29%，保留 97.8% 吞吐；TC-Gate 多 5.70%。常规 HeteroMoE 式路径平均改掉 2,064 个 ID 里的 1,775 个，logit 差距最大 40.23。精确路径全程对上。</p>
+    <p>冻住精确运行的教师 token、专家输入、缩放、路由权重、CPU 分配、传输、提升和合并顺序后，精确算术把 HeteroMoE 式步时从 102.86 ms 抬到 105.60 ms，把 TC-Gate 从 103.26 ms 抬到 104.23 ms（2.67%、0.94%）。GPU 重叠吸收了一部分 worker 成本（9.05%、2.03%）。没有反馈时，常规路径平均只改 8 个 ID，最大 logit 差距 0.875。</p>
+    <p>0.75 请求/秒、15 GiB 的变长输出窗口处于饱和，18 个窗口里 0 个达到 90% 排空线，因此不能从这里读出通过容量倍数。该点上，TwinCore 相对 D 的输出 token/s 中位变化为 +45.78%（区间 +43.25% 到 +62.78%），p95 TPOT 为 −64.91%，p95 TTFT 为 −73.09%。100% 的 TwinCore 请求同时满足 10 秒 TTFT 和 300 ms TPOT，D 只有 29.2%–50.0%。23 GiB 上，D 在每个种子的 token/s 都领先，中位变化为 −3.50%。</p>
+    <p>关闭 APC 的固定历史实验里，HE-Conv 在 32 条任务上 32/32 分叉，384 个块里丢掉 332 个；token key 保留 13.54%，KV 与循环状态保留 0%。TwinCore 分叉 0/32，384 个块全部保留，NVFP4 KV、索引和 GDN/PLE 状态一致。块对齐另外造成 209 到 5,103 个丢失位置。重算 5,312 个 token 对应 30.80 MiB 的 KV 与索引。HC 只算后缀平均 682.35 ms，HE 跳过这一段。</p>
+
+    <h3>资格门与修补是否挡住了错误路径</h3>
+    <p>把 vLLM 投影的 128 宽归约 tile 拆成 64 宽，会在 n = 63、64、65 和两种密度下改变全部 6 个合并结果，资格门 6 次全部拒绝。n = 64 时扰动一个 prefill 层，无保护自由生成会改变后续 7,946,240 个 logit 里的 7,679,654 个；原生恢复阻止了这次漂移。480 次合成 cuBLAS BF16 调用里，48 次 GEMV 中有 36 次、108 次拆分归约全部与单链累加不同，于是整族算子被拒绝。无故障时，检查给 4 对聚合解码时间增加 0.50%，给一次在线窗口增加 0.82%。</p>
+    <p>在线把 7,068 个块重新 tiling，保住 100% 的提议 CPU 访问。相对整层回退，p95 TPOT 从 613.7 ms 降到 280.2 ms（54.3%）。把 2,926 个专家单独改道，保留 96.46%，p95 TPOT 从 835.2 ms 降到 253.6 ms（69.6%）。共享 LUT 失败会拿掉全部 CPU 选项，即使字节一致，p95 TPOT 也升到 836.0 ms。投影被撤销时，TwinCore 在 4/4 次配对解码里赢过永久预留，106.48 ms 降到 99.23 ms（6.81%）；在线经过时间只降 0.31%。</p>
+
+    <h3>什么时候 staging 更好，能量怎么变</h3>
+    <p>Qwen4、23 GiB、batch 8 时，布局研究里的 V1 只有相对 D 的 0.904×。更早的准入感知窗口给出 0.990×，当时 D 的有效命中为 90.6%。单独的 HeteroMoE 式检查在该配置上为 0.853×。Omni 在 23 GiB 和 32 GiB 上的早期单例是 0.982× 和 0.995×，命中 93.3% 和 97.3%。还能消掉的传输变少之后，控制和 unpack 成本会占上风。</p>
+    <p>batch 16 的反向顺序配对里，每步合计能量在 Qwen4 上下降 24.2%，Omni 上下降 31.5%；减去环境功耗后为 14.9% 和 22.1%。在线时，封装能量上升超过 GPU 能量下降，每请求焦耳增加 3.1%–7.1%。Omni 0.70 请求/秒时，p95 TPOT 从 708.7 ms 降到 165.7 ms（4.28×）。在线点每组只有一对，且 D 先跑，存在漂移可能。测量含同步的 NVML 板级功耗和 RAPL package-0，不含外部 DRAM、封装外供电、散热和电源损耗；主机上还有 RabbitMQ 服务。</p>
+    <p>早期队列在 batch 16、含 prefill 时，混合路径相对官方 Qwen4 vLLM UVA 为 2.64×（相对 D 为 1.25×）。UVA 对上原生字节。Omni 上相对 KT-Kernel 0.7.2 为 2.99×，相对 D 为 1.65×。KT 集成含 CPUInfer、固定热集、适配器和部分和合并；修正失败的仅热掩码后，128 个 ID 里对上 123 个。这组比较不能给完整 KTransformers 服务器排序。RTX 3060 上，每专家一行、8 线程的固定路由 BF16 层，相对 staging 为 1.96×。</p>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 落地可行性：先证明参考确定，再谈跨层复用</h2>
+    <p>TwinCore 瞄准的是单机、显存装不下全部专家、又希望多轮对话继续吃 GPU 前缀缓存的部署。它不是通用的“CPU 算专家更快”方案。23 GiB 以上、命中已经很高时，staging 往往不慢于混合路径。</p>
+    <ul>
+      <li><strong>参考必须是当前这套 GPU 部署。</strong> 换驱动、kernel、量化或融合激活之后要重新绑定。IsoMoE 对齐的是 CPU 参考，Infernix 对齐的是共享整数规则，两者都可以和正在跑的 GPU 服务不一致。</li>
+      <li><strong>先确认原生路径自己确定。</strong> Qwen4 在 2,052 可见 token 处，稀疏注意力会因候选顺序给出不同 logits。这种区间即使 GPU 回退，也恢复不出唯一答案。论文建议把该长度及以上排除在整模型资格之外，但实现里的专家门还没有这条护栏。</li>
+      <li><strong>缓存页粒度决定短对话能不能受益。</strong> 默认 Qwen4 页在 2,112 token。平均约 294 token 的短历史，HE 与 HC 的 TTFT 几乎一样（51.47 对 51.38 ms）。Omni 聊天模板的短历史则能在 16-token 块上命中。</li>
+      <li><strong>共享池才看得到跨请求收益。</strong> 自有分支上 HC 也能命中自己写下的 272 个 token，速率比只有 1.01×。多 worker 交接、共享 APC 池，才是逐位一致要保护的场景。</li>
+      <li><strong>CPU 要有 AVX2，worker 数要够。</strong> 主实验绑定 14 个 worker。主机线程数会改变混合执行胜过 staging 的负载范围。消费级 3060 只做了固定路由的单层核对。</li>
+      <li><strong>资格失败时优先局部修补。</strong> 整层回退会把无关工作一起停住。共享查找表失败则只能退回更慢的路径。恢复必须在显存上限内完成，永久预留会减少热槽。</li>
+      <li><strong>在线能量不一定下降。</strong> 固定 batch 16 的每步能量下降，开环到达下每请求焦耳反而上升 3.1%–7.1%，因为 CPU 封装功耗增加。</li>
+    </ul>
+    <div class="callout teal">最终护栏配置覆盖 164 条 HumanEval 和 32 条入选 GSM8K（含全部 7 次翻转），这 196 例与审计重叠。14,769 个采样行（含部分 prefill）全部一致，共 3,667,438,080 个 logit，最大误差 0。12 个护栏窗口都对上各自调度下的原生 GPU 检查，含 32,914 行 BF16 摘要、8,173,204,480 个 logit。加上 2 次试点和前缀研究，39/39 次进程记录的设备内存增减为 0 B / 0 B。</div>
+  </section>
+
+  <section class="card" id="s9">
+    <h2>9. 局限：逐位一致覆盖的是测过的合格步骤</h2>
+    <ul>
+      <li><strong>算术资格是抽样，不是证明任意输入。</strong> 溢出、任意下溢和非有限输入不在证据里。完整地址覆盖留下大多数 gate/up 对未测。抽样发现不了任意位翻转或静默的 kernel 漂移。</li>
+      <li><strong>23 GiB 上的标记数组小于健康路径槽数。</strong> 超出 4,096 项的强制驱逐未测，不能从空间公式外推为安全。</li>
+      <li><strong>APC 实验测的不是自然分叉率，也不是驱逐下的持续容量。</strong> 没有远程 KV 传输，没有 HTTP。扩展历史是受控输入。恢复实验只用了一个到达种子。</li>
+      <li><strong>BF16 部署没有包含固定掩码成本研究和护栏恢复。</strong> 20 次 APC 运行里 17 次完成，3 次失败的 Omni 运行被排除，其中包括一次在计时前修好的槽位映射错误。</li>
+      <li><strong>在线变长输出在 0.75 请求/秒上全部未过 90% 排空线。</strong> +45.78% 的 token/s 是饱和点上的配对变化，不是通过容量倍数。把排空线从 90% 提到 95%，会改变 36 次判定里的 8 次。</li>
+      <li><strong>公开后端对照不能给完整服务器排序。</strong> KT-Kernel 集成在修正后仍有 5/128 个 ID 不一致。UVA 对照匹配原生字节，但路径不同。</li>
+      <li><strong>采样可能漏掉内存峰值。</strong> 归档摘要无法重建已经丢弃的 logits。固定任务和有限负载建立不了排队稳定性。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s10">
+    <h2>10. 数字速查</h2>
+    <table>
+      <thead><tr><th>项目</th><th>数字</th><th>口径</th></tr></thead>
+      <tbody>
+        <tr><td>FP8 吞吐</td><td>156.1 tok/s；相对 staging 2.10×；保留常规混合 97.8%（159.7 tok/s）</td><td>Qwen4，batch 16，15 GiB</td></tr>
+        <tr><td>BF16 吞吐</td><td>相对 staging 2.34×</td><td>Omni 文本 thinker，23 GiB</td></tr>
+        <tr><td>在线饱和点</td><td>token/s 中位 +45.78%；p95 TPOT −64.91%；p95 TTFT −73.09%</td><td>0.75 请求/秒，15 GiB，相对 D；该点未过 90% 排空线</td></tr>
+        <tr><td>轨迹审计</td><td>364 题中常规路径改变 234 条轨迹、7 次判定</td><td>HumanEval 164 + GSM8K 200；精确路径 38,442 token 全对上</td></tr>
+        <tr><td>算术税</td><td>HeteroMoE 式精确路径步时 +2.29%</td><td>相对常规 100.19 ms；自由生成 batch 16</td></tr>
+        <tr><td>共享聊天池</td><td>命中 114 → 272 token/请求；TTFT −41.81%；1.72×</td><td>Omni BF16，batch 8，vLLM APC</td></tr>
+        <tr><td>自有分支对照</td><td>1.01×</td><td>HC 也能命中自己的 272 token</td></tr>
+        <tr><td>Qwen4 短历史</td><td>命中 0，速率比 1.00×</td><td>默认页 2,112 token；H ≤ 2,048 均未命中</td></tr>
+        <tr><td>固定切点重算</td><td>HC 后缀 682.35 ms；专家驻留时只剩 0.45 ms</td><td>APC 关闭；15 GiB 对 48 GiB，batch 1</td></tr>
+        <tr><td>资格门开销</td><td>解码 +0.50%；在线窗口 +0.82%</td><td>无故障；查找本身为常数时间</td></tr>
+        <tr><td>局部修补</td><td>重 tiling 后 p95 TPOT 613.7 → 280.2 ms</td><td>相对整层回退，下降 54.3%</td></tr>
+        <tr><td>恢复峰值</td><td>14.9478 GiB；冲突拷贝约 42–65 μs</td><td>15 GiB 上限；1,470 个热矩阵身份保持</td></tr>
+        <tr><td>共享权重</td><td>额外常驻矩阵 0 B，省 30/54 GiB</td><td>CPU 读条带，GPU 在缺页槽内还原原生顺序</td></tr>
+        <tr><td>23 GiB 边界</td><td>V1 相对 D 为 0.904×；在线 token/s −3.50%</td><td>命中已高时 staging 更合适</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>
+    阅读笔记依据 arXiv:2612.28716v1（2026-12-17）正文第 1–9 节与表 2–8。吞吐、审计、APC 与恢复数字均按原文口径；在线 +45.78% 来自未通过排空线的饱和窗口，不能读成容量倍数。
+  </footer>
+</div>
+</body>
+</html>
