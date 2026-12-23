@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Trans-KV 论文分析 | 按几何分两套流式量化长上下文 KV</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.LG · 2026-12-10</span>
+      <span class="badge">arXiv:2612.16389v1</span>
+      <span class="badge">LLM 推理 · 长上下文 KV 量化</span>
+      <span class="badge ok">独立研究者</span>
+      <span class="badge warn">仅预印本，未见会议录用</span>
+      <span class="badge warn">未融合解码慢于 BF16</span>
+    </div>
+    <h1>Trans-KV：按块决定要不要旋转，再给键和值分比特</h1>
+    <p class="subtitle">Trans-KV: Geometry-Decoupled Dual-Regime Streaming Quantization for Heterogeneous Long-Context KV Caches</p>
+    <p class="meta">
+      <strong>作者：</strong>Qifei Wu（独立研究者）<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2612.16389" target="_blank" rel="noopener">arXiv:2612.16389</a>
+      · <a href="https://arxiv.org/pdf/2612.16389" target="_blank" rel="noopener">PDF</a>
+      · <a href="https://arxiv.org/html/2612.16389" target="_blank" rel="noopener">HTML</a><br />
+      论文给出的代码地址是 <a href="https://github.com/cluster1900/trans-kv" target="_blank" rel="noopener">cluster1900/trans-kv</a>。本文是阅读笔记，不是译文。图是根据论文结构重画的示意，不是原文插图。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：文档还没被提问，就要先压缩 KV</a></li>
+      <li><a href="#s3">做法：共线性选坐标系，前缀查询分比特</a></li>
+      <li><a href="#s4">实验怎么做的</a></li>
+      <li><a href="#s5">结果怎么读</a></li>
+      <li><a href="#s6">落地可行性</a></li>
+      <li><a href="#s7">局限：这些误差下降依赖什么假设</a></li>
+      <li><a href="#s8">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">文档问答要在用户提问之前就把 KV 压好，而且以后的问题可能问到任何一段，所以不能先丢掉位置。Trans-KV 保留每一个全局位置，按块测量键和值的通道共线性：稠密、投影分开的 Gemma-4 上旋转会加大注意力误差，稀疏、投影共享的 MoE 上旋转会减小误差。块内再用已经看到的前缀查询给键通道和值位置分比特。名义 384 字节/token/KV 头时，相对两比特 KIVI 风格基线，全上下文注意力输出 NMSE 的几何平均在稠密模型上降 64.8%，在稀疏模型上降 81.2%。448 字节的配置在最长 16,384 token 上通过了事先规定的、相对 BF16 任务分差 0.02 的非劣效界。128K 时两档配置的逻辑 KV 是 BF16 的 19.6%–27.6%，但未融合的参考解码器在单请求上慢于 BF16。</p>
+    <div class="kpi">
+      <div><div class="n">64.8% / 81.2%</div><div class="k">384 字节时，相对 KIVI-2 的全上下文注意力 NMSE 几何平均降幅（稠密 / 稀疏）</div></div>
+      <div><div class="n">0.02</div><div class="k">448 字节、≤16,384 token，相对 BF16 的预先规定非劣效界</div></div>
+      <div><div class="n">19.6%–27.6%</div><div class="k">128K 时两档配置占 BF16 逻辑 KV 的比例</div></div>
+      <div><div class="n">3.01 vs 9.94</div><div class="k">稠密 128K、batch=1，未融合 384 字节对 BF16 的 tok/s</div></div>
+    </div>
+    <div class="callout warn">64.8% 和 81.2% 是误差，不是任务分，也不是解码加速。正文对应的说法是：KIVI-2 的几何平均 NMSE 是 Trans-KV 的 2.84×（稠密）和 5.33×（MoE）。同一字节预算下，128K 稠密模型的逻辑 KV 都是 425.55 MB，Trans-KV-384 的每 token 时间是 332.42 ms，KIVI-2 是 193.13 ms，BF16 是 100.59 ms。容量和单请求速度在这组测量里方向相反。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：文档还没被提问，就要先压缩 KV</h2>
+    <p>文档问答可以让多个问题共用一份 KV。文档编码完之后，每个问题靠读更早的键找到位置，再把对应的值加起来。全局注意力层的显存随上下文线性涨。在 prefill 里就把这段历史压掉，后面每个问题都少占一份内存；代价是还不知道用户会问哪一段，就要选定压缩结果。</p>
+    <p>丢位置的方法和留位置的方法解决的不是同一件事。SnapKV 按提示末尾附近的注意力留位置，RefreshKV 在生成时回头重看全文来更新工作集。KIVI 则把每个位置都留下，键按通道、值按 token 用固定比特量化。RotateKV 用旋转去压低比特误差。论文的观察是：当缓存要跨未来的问题一直保持压缩时，坐标系和比特分配会互相影响。旋转改变哪些键通道可以压得很粗；前缀注意力又只部分告诉你，后面的问题会取哪些值。</p>
+    <p>这个交互在两款 Gemma-4 上方向相反。稠密 E4B 的全局层用分开的键、值投影；稀疏 26B-A4B 的全局层把它们绑在一起。比特宽度固定为两比特键、三比特值、组大小也相同的时候，共用 Walsh–Hadamard 旋转让 E4B 的注意力输出误差升 8.1%，让 26B-A4B 降到未旋转水平的 1/2.21（图 1）。第二组数字管的是比特该花在哪：936 个稠密块上，前缀查询和留出查询对键通道对数能量的估计，Pearson 相关的中位数是 0.82；值位置上的注意力权重在有的块上会大幅移动，其中 5 块的秩相关为负。</p>
+    <div class="grid-2">
+      <div class="tile">
+        <h4>稠密、投影分开</h4>
+        <p>1,696 个全局块里，未绑定的稠密块共线性落在 [0.093, 0.299]，均值 0.1901。无条件旋转在 144 块里有 117 块变差，NMSE 从 0.006093 升到 0.006589（+8.1%）。</p>
+      </div>
+      <div class="tile">
+        <h4>稀疏 MoE、投影共享</h4>
+        <p>绑定的 MoE 块共线性落在 [0.766, 0.816]，和 0.50 的间隔宽于 0.46。同一旋转把 NMSE 从 0.007133 降到 0.003224（2.21×，144/144 块）。</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 做法：共线性选坐标系，前缀查询分比特</h2>
+    <p>局部滑窗层保持精确 BF16。论文给出的理由是它们的字节数不随上下文长度涨：128K 时不到稠密逻辑 KV 的 1%，是 MoE 逻辑 KV 的 7.3%。每个全局 KV 层留下最前面 S<sub>sink</sub>=32 个注意力汇和至少 W<sub>rec</sub>=96 个最近 token 的 BF16 暖队列，更老的历史按 N=256、头维 d=512 的块量化。Gemma-4 的全局层还有跨层共享：稠密模型 42 层里 7 层是全局层、4 个 KV owner；MoE 30 层里 5 层全局、5 个独立 owner（附录表 A1）。</p>
+    <h3>延迟到看过后面的 token 再量化</h3>
+    <p>暖队列长度达到 W<sub>rec</sub>+N=352 时，才弹出最老的 256 行。这样弹出的块后面至少有 96 个 token，拟合查询严格来自更后的位置，prefill 结束后查询环释放到 0 字节。每个头最多收集 64 个因果位置，GQA 展开后再下采样到最多 256 行；另外用 32 行 Walsh–Hadamard 行做成正交探针。候选用前缀查询和探针上的重建注意力均方误差打分，权重 w<sub>f</sub> 在 384 字节的稠密档是 0.50，多数其他档是 0.70。</p>
+    <h3>共线性门和字节上限</h3>
+    <p>通道共线性 c<sub>kv</sub> 不存额外标量。c<sub>kv</sub> &lt; 0.50 走未绑定候选池，键用原始坐标、允许 1 比特；c<sub>kv</sub> ≥ 0.50 走绑定池，原始、只旋转值、以及键值一起旋转的 {2,3,4} 比特基都参与。两款模型在阈值两侧全部分开：稠密块 100% 进未绑定，MoE 块 100% 进绑定。名义预算 320 / 384 / 448 / 480 字节每 token 每 KV 头，对应平均比特 (2,2)、(2.5,2.5)、(3,3)、(3,3.5)。组大小 g<sub>k</sub>=g<sub>v</sub>=64，每组 4 字节的 BF16 (lo, scale)，再加两条 20 字节轴头，合计 0.15625 字节/token/头。384 字节档的块上限例子是 98,344 字节，即 384.15625 字节/token/头。</p>
+    <p>比特在通道或位置上的分配用 pool-adjacent-violators 回归，复杂度 O(U log U)。稠密诊断里 479,232 条单通道键误差曲线中有 479,227 条边际收益递减。摊到每个 token，分配计算是稠密 28.8 MFLOPs、MoE 53.9 MFLOPs，论文估计为 128K prefill FLOPs（12.1 与 13.5 GFLOPs/token）的 0.24% 和 0.40%。临时工作区最多 19.5–24.0 MiB，prefill 后回到 0。持久的主机 KV 也是 0 字节。</p>
+    <div class="fig">
+      <svg viewBox="0 0 760 176" role="img" aria-label="BF16 汇与最近窗，以及按共线性量化的冷块">
+        <rect x="16" y="36" width="120" height="72" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="76" y="66" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">32 汇</text>
+        <text x="76" y="88" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">BF16</text>
+        <rect x="152" y="36" width="250" height="72" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="277" y="62" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">冷历史，每块 256 token</text>
+        <text x="277" y="84" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">c<sub>kv</sub> 选旋转；前缀查询分 1–4 bit</text>
+        <rect x="418" y="36" width="140" height="72" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="488" y="66" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">最近 96</text>
+        <text x="488" y="88" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">BF16 暖队列</text>
+        <rect x="574" y="36" width="160" height="72" rx="6" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="654" y="66" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">局部滑窗层</text>
+        <text x="654" y="88" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">整层保持 BF16</text>
+      </svg>
+    </div>
+    <p class="figcap">图：全局位置都留下。只有离开最近窗的块被量化，局部层不进这套低比特。示意，不是原文插图。</p>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 实验怎么做的</h2>
+    <ul>
+      <li>模型是 <code>google/gemma-4-E4B-it</code>（稠密，单张 NVIDIA A100-SXM4-40GB）和 <code>google/gemma-4-26B-A4B-it</code>（128 专家、Top-8，单张 A100-SXM4-80GB），原生 bfloat16，确定性贪心解码。</li>
+      <li>块协议的上下文是 1,600–16,384 token，端到端协议是 1,200–16,384。六个等权任务层来自 LongBench、QuALITY 和 RULER：代码补全、文档问答、多跳问答、摘要、合成变量追踪、合成检索。</li>
+      <li>基线包括 KIVI-2 / KIVI-4（组大小 32）、均匀 K2V2 / K2V3 / K3V3（组大小 64）、无条件 Hadamard K2V3、四折交叉验证训练的 Token-Mixed 4/2-bit、按累积注意力选高精度 token 的 AttnSum-Mixed，以及 KVzip、KVzap、Attention Matching。</li>
+      <li>参数、样本量和界限在留出运行之前冻结，用精确文本、句子或段落哈希、以及 40 词步长的 80 词片段过滤掉 1,826 个先前上下文。留出块源每架构 144 个；端到端是稠密 960、MoE 840。单侧 α=0.0125，六步固定序列把族错误率控在 0.0125。服务测量是 20 次单卡 64K/128K 运行。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 结果怎么读</h2>
+    <h3>同字节下误差更低，448 字节过了预先规定的任务分界</h3>
+    <p>384 字节、144 个留出上下文上，相对 KIVI-2 的 NMSE 比是稠密 2.84×（144/0）、MoE 5.33×（144/0），平均增益 G 的 98.75% 下界分别是 +0.4248 和 +0.6248，高于事先规定的 1.5× 和 2.0× 汇总目标。相对无条件旋转的 Hadamard K2V3，比是 1.79× 和 1.93×。448 和 480 字节相对训练过的 Token-Mixed，稠密是 2.40×–2.45×，MoE 是 4.47×–4.54×。480 字节的 Trans-KV 还低于预算更高的 544 字节 AttnSum-Mixed：2.28× 和 4.69×。</p>
+    <p>端到端的六步主终点全部通过，去重后决定不变。384 字节相对 KIVI-2 的精确贪心 token 序列一致率，稠密高 4.77 个百分点（122 胜、785 平、53 负，下界 +0.007831），MoE 高 7.64 个百分点（下界 +0.032949）。448 字节相对 BF16：稠密原始平均任务分差 Δ=−0.0006，下界 −0.013486，仍大于 −0.02；MoE 的 10% 截尾平均是 +0.000203，下界 −0.001322。两档配置的宏任务分与 BF16 的距离都在 0.0017 以内。表 4 的宏平均：稠密 BF16 0.5350，Trans-KV-384 是 0.5367，Trans-KV-448 是 0.5343；MoE BF16 0.6004，384 字节 0.6003，448 字节 0.5998。</p>
+    <div class="callout warn">按六个任务层分开、每层 n=140、α/6=0.00208 时，保守的 Bonferroni 顺序统计联合下界是 −0.022095，论文把它标成 Conserv. NR，也就是没有达到 −0.02。摘要里的非劣效用的是稠密的原始平均配对差，以及稀疏模型的 10% 截尾平均，不是这道按层拆开的联合界。</div>
+    <h3>MoE 路由漂移下降，但专家集合仍会翻</h3>
+    <p>30 层回放、名义 384 字节、86 个开发上下文上，相对 KIVI-2，活跃层路由权重 L1 漂移降 30.4%（0.1896→0.1320）。L0–L4 的专家集合翻转是 0。L5–L29 的集合翻转率从 0.4784 降到 0.3574，448 字节再降到 0.3062。最窄间隔四分位的翻转率仍是最宽四分位的 4.61×–5.54×。KIVI-4 用 640 字节，集合翻转 0.2626，仍然不是零。</p>
+    <h3>128K 的容量是实测字节，并发路数是估算</h3>
+    <p>含精确 BF16 局部窗在内，128K 的逻辑 KV：稠密 BF16 2,168.68 MB，384 / 448 字节是 425.55 / 492.59 MB，即 5.10× 和 4.40×；MoE BF16 2,894.19 MB，对应 715.29 / 799.09 MB，即 4.05× 和 3.62×。384 字节的逻辑字节和 KIVI-2 相同。旋转位图在稠密上多 384 字节、在 MoE 上多 6,144 字节，不到 KV 的 0.001%。20 次服务运行都完成，每个压缩配置的峰值显存都低于对应的 BF16。</p>
+    <table>
+      <thead>
+        <tr><th>128K，batch size 1</th><th>逻辑 KV</th><th>分配 / 编码</th><th>TPOT 均值</th><th>吞吐</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>稠密 BF16</td><td>2,168.68 MB</td><td>0 / 0 s</td><td>100.59 ms</td><td>9.94 tok/s</td></tr>
+        <tr><td>稠密 KIVI-2</td><td>425.55 MB</td><td>0 / 25.58 s</td><td>193.13 ms</td><td>5.18 tok/s</td></tr>
+        <tr><td>稠密 Trans-KV-384</td><td>425.55 MB</td><td>68.70 / 25.55 s</td><td>332.42 ms</td><td>3.01 tok/s</td></tr>
+        <tr><td>稠密 Trans-KV-448</td><td>492.59 MB</td><td>73.51 / 23.14 s</td><td>396.15 ms</td><td>2.52 tok/s</td></tr>
+        <tr><td>MoE BF16</td><td>2,894.19 MB</td><td>0 / 0 s</td><td>193.69 ms</td><td>5.16 tok/s</td></tr>
+        <tr><td>MoE Trans-KV-384</td><td>715.29 MB</td><td>109.74 / 29.22 s</td><td>369.04 ms</td><td>2.71 tok/s</td></tr>
+      </tbody>
+    </table>
+    <p>表 6 还有 MoE KIVI-2 的 128K 吞吐 3.62 tok/s、Trans-KV-448 的 2.72 tok/s。论文把 8、17、38–45（稠密）和 6、11、23–25（MoE）写成 128K 会话容量估计：在 40.0 / 80.0 GB 可用显存上限下，扣掉测到的非 KV 峰值（稠密 20.84 GB，MoE 61.55 GB），再除以每会话 KV 字节。这是除法，不是开了这么多并发请求的测量。拆分式 prefill–decode 若只传一次压缩缓存，序列化体积相对 BF16 少 72.4%–80.4%。KV 读取的盈亏平衡带宽是 BF16 的 19.6%–27.6%，与上面的存储比例是同一组 B<sub>TK</sub>/B<sub>ref</sub>。</p>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 落地可行性</h2>
+    <p>参考实现在解码时把混合位宽的块解包回 BF16。第 6 节写明：把位平面解包和逆旋转融进注意力核，才能拿式 (10) 的带宽阈值去对端到端延迟。正文没有出现 vLLM 或 SGLang。代码仓库给出了评测配置，论文没有写它已经接进这两个引擎。</p>
+    <div class="grid-2">
+      <div class="tile">
+        <h4>容量侧的收益是留住全部位置之后仍缩小</h4>
+        <p>128K 逻辑 KV 降到 BF16 的 19.6%–27.6%，峰值显存在 20 次单请求运行里都更低。16,384 token 以内，448 字节过了预先规定的 0.02 任务分非劣效。盲的 64K 检索里，保留槽位的 4/2-bit 原型四题全对，KVzip 只对一题，KVzap 和 Attention Matching 四题都没对。</p>
+      </div>
+      <div class="tile">
+        <h4>引擎要换的是页的数据类型，不是一个量化开关</h4>
+        <p>vLLM 和 SGLang 的分页 KV 假定页内元素同宽。这里每个块有自己的旋转位、键通道比特和值位置比特，另有 32 个汇和 96 个最近 token 保持 BF16，局部滑窗层整层保持 BF16。未融合解码在单请求上慢于 BF16，也慢于同字节的 KIVI-2。</p>
+      </div>
+    </div>
+    <ul>
+      <li><strong>单请求解码变慢。</strong> 稠密 128K 上 384 字节是 3.01 tok/s，BF16 是 9.94 tok/s，同字节 KIVI-2 是 5.18 tok/s。省下的字节要等别的请求把显存填上，才可能在吞吐上回来。论文测的是 batch size 1，没有测这个转折点。</li>
+      <li><strong>分配时间是几十秒到两分钟。</strong> 稠密 128K 的 384 / 448 字节分配是 68.70 / 73.51 秒；MoE 是 109.74 / 134.06 秒。KIVI-2 的分配列是 0.00 秒。这笔时间算在 prefill 侧，不在表里的 TPOT 里。</li>
+      <li><strong>几何只在两款 Gemma-4 上分开。</strong> 稠密块和 MoE 块的共线性区间没有重叠，阈值 0.50 因此把它们完全切开。第 6 节写明：还需要一款键值投影分开的 MoE，才能把「投影绑在一起」和「稀疏路由」拆开。MLA 要另选量化哪一个存储张量。论文没有做这两件事。</li>
+      <li><strong>非劣效停在 16,384 token。</strong> 64K–128K 一节测的是存储、峰值显存和单请求延迟，没有把六层任务分的 0.02 界延伸到这个长度。按层拆开的 Bonferroni 联合下界 −0.022095 也没有过 −0.02。</li>
+      <li><strong>严重掉分没有消失。</strong> MoE 上 448 字节在 840 个上下文里有 3 次严重掉分（ΔTask ≤ −0.50），都是单行代码的另一种写法，检索掉分是 0。KIVI-4 在 640 字节有 6 次。稠密 384 字节相对 KIVI-2 把 ΔNLL 从 +0.0991 降到 +0.0269，仍是正的。</li>
+      <li><strong>会话路数是估算。</strong> 38–45 和 23–25 来自内存池除以每会话 KV 字节。论文没有报告这个并发下的实际 tok/s、排队或 OOM。</li>
+    </ul>
+    <div class="callout navy">和同目录已有笔记的分工：<code>Hopper4bitKV_论文分析.html</code> 和 <code>BitDecoding_论文分析.html</code> 把低比特 KV 的解码做成能跑过 FP8 的布局和流水。Trans-KV 的参考解码器把块解回 BF16，单请求更慢；它多出来的是按块选择是否旋转，以及用前缀查询在通道和位置上分比特。<code>SealKV_论文分析.html</code>、<code>LoomKV_论文分析.html</code> 走的是无损编码。Trans-KV 是有损的，并且明确保留每一个全局位置。几篇没有组合实验。</div>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 局限：这些误差下降依赖什么假设</h2>
+    <ul>
+      <li><strong>64.8% 和 81.2% 是 384 字节、144 个留出块上的 NMSE。</strong> 它们等于 1−1/2.84 和 1−1/5.33 这一对照。任务分的变化是 0.001 量级，不是这个百分比。</li>
+      <li><strong>旋转的方向不能外推到「所有模型都该转」或「都不该转」。</strong> 固定两比特键、三比特值时，旋转在 E4B 上 +8.1%，在 26B-A4B 上是 2.21× 的误差下降。两款模型同时差在投影是否共享、以及有没有专家路由。</li>
+      <li><strong>去掉槽位会伤检索。</strong> 32K 上递归的 RoPE 后槽合并（合并比 4.27:1）让宏分数在稠密和 MoE 上掉 0.4301 和 0.4466，并用掉 192.1–260.1 MiB 的主机内存。定理 3.1 在环境维度 r=a=512、N=256 时，支撑上界退回整块 N。论文用这个对照说明低维块才有槽压缩的保证。</li>
+      <li><strong>量化局部滑窗层会掉点。</strong> 把 O(1) 个局部层也量化，多跳问答和 32K 检索掉 0.083–0.125。局部层保持 BF16 是设计的一部分，不是可以顺手压掉的边角。</li>
+      <li><strong>未来查询是上界，不是方法。</strong> 消融里用真实未来查询的 oracle 把整段 NMSE 降到 0.001030；因果权重下是 0.001908。前缀和未见查询的键通道对数能量相关中位数 0.8185，但值权重仍有 5 个块秩相关为负。</li>
+      <li><strong>服务表是单请求。</strong> 吞吐、TPOT 的 P50 和峰值显存都来自这 20 次运行。融合核是否能让式 (10) 的带宽阈值变成端到端加速，论文写成下一步，没有测量。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 数字速查</h2>
+    <table>
+      <thead><tr><th>项目</th><th>数字</th><th>口径</th></tr></thead>
+      <tbody>
+        <tr><td>旋转对照</td><td>稠密 +8.1%；MoE 误差变为 1/2.21</td><td>两比特键、三比特值、组大小相同。图 1，正文 0.006093→0.006589 与 0.007133→0.003224</td></tr>
+        <tr><td>共线性</td><td>稠密 [0.093, 0.299]；MoE [0.766, 0.816]</td><td>阈值 0.50。1,696 个全局块。两边 100% 进入各自的候选池</td></tr>
+        <tr><td>384 字节 NMSE</td><td>KIVI-2 是 Trans-KV 的 2.84× / 5.33×</td><td>144 个留出上下文。摘要的 64.8% / 81.2% 是同一对照的降幅</td></tr>
+        <tr><td>任务非劣效</td><td>稠密 Δ=−0.0006，下界 −0.013486；MoE 截尾下界 −0.001322</td><td>448 字节，≤16,384 token，界是 −0.02。按层 Bonferroni 下界 −0.022095，未通过</td></tr>
+        <tr><td>序列一致率</td><td>稠密 +4.77 pp；MoE +7.64 pp</td><td>384 字节相对 KIVI-2。稠密 122 胜、785 平、53 负</td></tr>
+        <tr><td>路由</td><td>L1 0.1896→0.1320（−30.40%）</td><td>384 字节相对 KIVI-2，活跃层。集合翻转 0.4784→0.3574</td></tr>
+        <tr><td>128K 逻辑 KV</td><td>稠密 5.10× / 4.40×；MoE 4.05× / 3.62×</td><td>384 / 448 字节相对 BF16。占比 19.6%–27.6%。384 字节与 KIVI-2 字节相同</td></tr>
+        <tr><td>单请求吞吐</td><td>稠密 9.94 → 5.18 → 3.01 tok/s</td><td>128K。BF16、KIVI-2、Trans-KV-384。TPOT 100.59 / 193.13 / 332.42 ms</td></tr>
+        <tr><td>分配时间</td><td>稠密 68.70 s；MoE 109.74 s</td><td>128K，384 字节。KIVI-2 的分配列是 0.00 s</td></tr>
+        <tr><td>结构常量</td><td>汇 32，最近 96，块 256，头维 512，组 64</td><td>局部层保持 BF16。持久主机 KV 为 0</td></tr>
+        <tr><td>代码</td><td>github.com/cluster1900/trans-kv</td><td>参考解码器解包到 BF16。vLLM、SGLang，论文未出现</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>
+    阅读笔记依据 arXiv:2612.16389v1（2026-12-10 提交，cs.LG）的 HTML 全文。64.8% 与 81.2% 来自摘要，2.84× 与 5.33× 来自第 5.2 节；0.02 非劣效来自摘要和第 5.3 节；128K 字节、毫秒和 tok/s 来自表 6。按层 Bonferroni 下界 −0.022095 在表 3 标为未通过。融合核上的端到端加速，论文未给出。
+  </footer>
+</div>
+</body>
+</html>
