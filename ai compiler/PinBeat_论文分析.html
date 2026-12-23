@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PinBeat 论文分析 | 以功耗为中心的 Kernel 执行规划</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.LG · 2026-12-13</span>
+      <span class="badge">arXiv:2612.20682v1</span>
+      <span class="badge">功耗感知调度 · 双 Die GPU</span>
+      <span class="badge ok">Michigan × NVIDIA × Cornell</span>
+      <span class="badge warn">摘要与 §6 平均倍数口径需分开读</span>
+    </div>
+    <h1>PinBeat：少周期不等于更快——按功耗规划 tile 执行</h1>
+    <p class="subtitle">在功率墙下，延迟由周期数与可持续频率共同决定；用解析 cycle–power 代价模型选计划，再用核内动态调度器按物理 SM–die 映射执行。</p>
+    <p class="meta">
+      <strong>论文</strong>：Ruofan Wu、Shangdao Li、Jae-Won Chung、Bhargava Gopireddy、Shlok Agarwal、Zephan Sanghani、Jeff J. Ma、Helen Ngo、Deepak Narayanan、Sachin Idgunji、Mosharaf Chowdhury.
+      <em>PinBeat: Optimizing AI Kernel Performance with Power-Centric Execution Planning</em>.
+      <a href="https://arxiv.org/abs/2612.20682">arXiv:2612.20682</a>
+      · <a href="https://arxiv.org/pdf/2612.20682">PDF</a>。<br />
+      <strong>单位</strong>：University of Michigan（1）；NVIDIA（2）；Cornell University（3）。v1 提交于 2026-12-13。<br />
+      实现约 14K 行 Python + C++/CUDA；可接入 CUTLASS / FlashAttention-4 / FlashInfer tile 函数，并接入 vLLM。代码开源状态：论文未给出公开仓库链接。<br />
+      本文是阅读笔记，不是译文；数字均取自原文，未另行复现。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#takeaway">一句话结论</a></li>
+      <li><a href="#problem">问题：周期中心观在功率墙上失效</a></li>
+      <li><a href="#principles">两条原则与动机实验</a></li>
+      <li><a href="#method">系统：抽象、代价模型、动态调度</a></li>
+      <li><a href="#results">实验：GB200 / Rubin / vLLM</a></li>
+      <li><a href="#related">与仓库笔记的关系</a></li>
+      <li><a href="#limits">局限</a></li>
+      <li><a href="#deploy">落地可行性</a></li>
+      <li><a href="#numbers">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="takeaway">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">现代 AI 负载常在算力/带宽打满之前先撞上 GPU 功率上限；此时墙钟延迟 = 周期 ×（随功耗变化的）频率倒数。PinBeat 用「tiling / 逻辑遍历 / 物理绑定」解耦调度，以解析代价 <code>Cost = C^α · E_ref · τ</code> 在 CPU 上选计划，再由核内调度器按实例的 SM–die 布局执行。§6 关键发现：功耗受限算子平均 1.21×（最高 3.87×），非功耗受限平均 1.72×（最高 5.55×）；接入 vLLM 后 prefill 端到端平均 1.17×（最高 1.42×）；规划最多约 758 ms，相对可达数小时的 GPU autotune。</p>
+    <div class="kpi">
+      <div><div class="n">1.21×</div><div class="k">功耗受限算子平均加速<br>（§6 关键发现；最高 3.87×）</div></div>
+      <div><div class="n">1.72×</div><div class="k">非功耗受限算子平均<br>（最高 5.55×）</div></div>
+      <div><div class="n">1.17×</div><div class="k">vLLM prefill 端到端<br>（最高 1.42×，图 8）</div></div>
+      <div><div class="n">≤758 ms</div><div class="k">CPU 规划；相对最多<br>~13 GPU-h autotune</div></div>
+    </div>
+    <div class="callout warn">摘要另写「算子平均 1.28×（最高 5.55×）」。§6 把功耗受限 / 非功耗受限拆开报告。笔记主数字以 §6 关键发现与分图平均为准，并标明出处。</div>
+  </section>
+
+  <section class="card" id="problem">
+    <h2>2. 问题：周期中心观在功率墙上失效</h2>
+    <p>GB200 / Rubin 一类双 die GPU 上，数据经 HBM→L2→SMEM→计算核；跨 die 与 HBM 每字节能量远高于本地 L2 / SMEM（表 1：跨 die / HBM→L2 约 55–57 pJ/byte，本地 L2→SMEM 约 24.4，SMEM→Core 约 4.5）。软件默认看到统一 SM 池；tile 按 wave 派发。</p>
+    <p>功率控制器在长窗（如 TDP）约束平均功率、短窗惩罚瞬时尖峰。撞墙后降频。作者报告：算力饱和的 GEMM 在 GB200 上大约只到理论峰值 5.0 PFLOP/s 的 60%；持续频率可落到约 1,099 MHz，仅最大 2,062 MHz 的 53%（§3.1）。</p>
+    <p>关键不对称：<strong>周期数取各流水线的 max（关键路径）</strong>，<strong>功耗取各流水线活动之和</strong>。只优化周期的编译器/库（CUTLASS、FlashAttention、融合/megakernel 等）看不见这条和，常选出「纸面更快、实跑更慢」的计划。</p>
+  </section>
+
+  <section class="card" id="principles">
+    <h2>3. 两条原则与动机实验</h2>
+    <h3>原则 1：周期与可持续频率可权衡（表 2）</h3>
+    <p>FP8 GEMM <code>A8192×8192 · B8192×2560</code>，iso-freq 1200 MHz：</p>
+    <table>
+      <thead>
+        <tr><th>计划</th><th>Cluster / SMs</th><th>Iso-freq 时间</th><th>Iso-freq 功率</th><th>TDP 频率</th><th>TDP 时间</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>1（CUTLASS 搜索最优）</td><td>2×1 / 152</td><td>147.6 μs</td><td>911.9 W</td><td>1419.3 MHz</td><td>120.2 μs</td></tr>
+        <tr><td>2</td><td>2×1 / 128</td><td>146.2 μs</td><td>895.6 W</td><td>1483.8 MHz</td><td>114.5 μs</td></tr>
+        <tr><td>3</td><td>2×2 / 128</td><td>145.6 μs</td><td>863.5 W</td><td>1543.7 MHz</td><td><strong>109.7 μs</strong></td></tr>
+        <tr><td>4</td><td>2×2 / 144</td><td>146.8 μs</td><td>915.3 W</td><td>1436.1 MHz</td><td>120.4 μs</td></tr>
+      </tbody>
+    </table>
+    <p>128 SM + 2×2 cluster 比「占满 152 SM」约快 5% 以上（相对计划 1：120.2→109.7 μs）。周期中心观看不到尖峰降频。</p>
+
+    <h3>原则 2：同周期计划仍可因功耗差很多（表 3）</h3>
+    <p>更大 GEMM <code>B8192×14336</code>：从行主序高 HBM 流量（计划 5：745.7 μs @1099 MHz）逐步改为 swizzle、更大 cluster、die 分区，最好计划 8 到 589.0 μs @1389.5 MHz。文中称同周期量级下延迟可差到约 21%（§3 开篇）。</p>
+  </section>
+
+  <section class="card" id="method">
+    <h2>4. 系统：抽象、代价模型、动态调度</h2>
+    <div class="fig">
+      <svg viewBox="0 0 880 170" role="img" aria-label="PinBeat 静态规划与动态运行">
+        <rect x="20" y="30" width="200" height="110" rx="6" fill="#ffedd5" stroke="#c2410c"/>
+        <text x="120" y="60" text-anchor="middle" font-family="Segoe UI,sans-serif" font-size="13" font-weight="700">执行抽象</text>
+        <text x="120" y="82" text-anchor="middle" font-family="Segoe UI,sans-serif" font-size="11" fill="#57534e">Tiling</text>
+        <text x="120" y="100" text-anchor="middle" font-family="Segoe UI,sans-serif" font-size="11" fill="#57534e">Logical order</text>
+        <text x="120" y="118" text-anchor="middle" font-family="Segoe UI,sans-serif" font-size="11" fill="#57534e">Physical bind</text>
+        <rect x="250" y="30" width="180" height="110" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="340" y="70" text-anchor="middle" font-family="Segoe UI,sans-serif" font-size="13" font-weight="700">硬件 profile</text>
+        <text x="340" y="95" text-anchor="middle" font-family="Segoe UI,sans-serif" font-size="11" fill="#57534e">能量 / α,λ / 拓扑</text>
+        <rect x="460" y="30" width="180" height="110" rx="6" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="550" y="70" text-anchor="middle" font-family="Segoe UI,sans-serif" font-size="13" font-weight="700">代价模型</text>
+        <text x="550" y="95" text-anchor="middle" font-family="Segoe UI,sans-serif" font-size="11" fill="#57534e">C^α · E · τ</text>
+        <rect x="670" y="30" width="190" height="110" rx="6" fill="#fff7ed" stroke="#9a3412"/>
+        <text x="765" y="70" text-anchor="middle" font-family="Segoe UI,sans-serif" font-size="13" font-weight="700">核内调度器</text>
+        <text x="765" y="95" text-anchor="middle" font-family="Segoe UI,sans-serif" font-size="11" fill="#57534e">按 SM–die 派 tile</text>
+      </svg>
+    </div>
+    <p class="figcap">示意：根据论文图 3 重画；不是原文插图。</p>
+
+    <h3>执行抽象（§4.2.1）</h3>
+    <div class="grid-3">
+      <div class="tile">
+        <h4>Tiling</h4>
+        <p>唯算子相关：输出 tile 形、协作 thread block 数；决定每 tile 周期效率与切片键。</p>
+      </div>
+      <div class="tile">
+        <h4>Logical ordering</h4>
+        <p>遍历轴顺序 + swizzle；决定跨 wave 的 L2 复用。</p>
+      </div>
+      <div class="tile">
+        <h4>Physical binding</h4>
+        <p>worker 预算、cluster 形、domain 绑定（统一 / 按轴 die 分区）、静态 chunk 或动态领取。</p>
+      </div>
+    </div>
+    <p>图 4 展示同一抽象覆盖 GEMM、Grouped GEMM、FlashAttention（含因果长短不一）。</p>
+
+    <h3>硬件 profile（一次性离线）</h3>
+    <p>四组参数：每 tile 配置的每周期吞吐、die/L2/cluster 拓扑、各层单位动态能量、功率–频率响应（α、λ）。参考频率：GB200 1200 MHz，Rubin 1500 MHz（§5）。</p>
+
+    <h3>Cycle–power 代价（§4.3.1）</h3>
+    <ul>
+      <li><code>C(S)</code>：最忙 domain 的 wave 数 × 每 tile 周期。</li>
+      <li><code>E_ref(S)</code>：各层流量 × 单位能量；HBM/跨 die/L2 用闭式多 domain 流量模型，避免逐 tile cache 仿真。</li>
+      <li><code>τ(S) = 1−λ + λ/ρ</code>：wave 占用率 ρ 惩罚尾波尖峰。</li>
+      <li>总代价 <code>C^α · E_ref · τ</code>；α 越大，降能量带来的升频越弱，周期权重越高。</li>
+    </ul>
+    <p>规划用下界剪枝：凡 tile+binding 下界已超过当前最优超过 ε 者丢弃；ε 内并列按 L2 复用破平（Algorithm 1）。</p>
+
+    <h3>动态运行时（§4.4）</h3>
+    <p>Tile 计算函数预编译一次；计划压成 descriptor。启动时探测 SM→die（测到固定地址延迟分组）。Worker：Identify → Dispatch → Order → ComputeTile。换 GPU 实例或换计划无需重编。实现约 14K 行；用 Cluster Launch Control 或原子队列做动态领取；die 分区不依赖 Green Contexts。</p>
+    <p>非功率墙负载（decode、小核）时目标退化为最小化关键路径周期，但仍受益于 die 感知与流量模型（§4.5）。</p>
+  </section>
+
+  <section class="card" id="results">
+    <h2>5. 实验：GB200 / Rubin / vLLM</h2>
+    <p><strong>平台</strong>：GB200 NVL72（1200 W TDP）、Rubin VR NVL72（2300 W）；CUDA 13.4、PyTorch 2.14。</p>
+    <p><strong>负载</strong>：Llama-3.1-8B、Qwen-3.8-27B（GDN）、Qwen-3.6-35B-A3B（MoE+GDN）、Nemotron-3.5-74B-A9B（MoE+Mamba-2）；算子含 GEMM、grouped GEMM、prefill/decode attention、GDN、Mamba-2 SSD；GEMM/FP8，attention/BF16。另有 ResNet-50 卷积（附录 E）。</p>
+    <p><strong>基线</strong>：cuBLAS 13.8 / cuDNN 9.26；CUTLASS 4.8（vLLM 内）、DeepGEMM 2.8.2、FA4、FlashInfer；Triton 3.8、TileLang 0.1.15。Rubin 上 CUTLASS/DeepGEMM 用 GB200 启发式（原文注明当时无 Rubin 专用调参）。</p>
+
+    <h3>GB200 算子（§6.2 / 图 7）</h3>
+    <table>
+      <thead>
+        <tr><th>类别</th><th>相对主要基线（文中报告的平均 / 最高）</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>GEMM</td><td>vs cuBLAS 1.05×（最高 1.18×）；CUTLASS 1.09×（1.26×）；DeepGEMM 1.10×（1.49×）；Triton 1.30×（1.71×）；TileLang 1.09×（1.39×）。图注行平均 1.10×（最高 1.49×）</td></tr>
+        <tr><td>Grouped GEMM</td><td>图注平均 1.17×（最高 1.71×）；die 分区在全部 shape 被选中</td></tr>
+        <tr><td>Prefill attention</td><td>vs cuDNN 1.25×（2.06×）；FA4 1.07×（1.23×）；FlashInfer 1.28×（1.80×）；Triton 2.23×（3.12×）；TileLang 3.20×（3.87×）。图注平均 1.41×（最高 3.87×）</td></tr>
+        <tr><td>Decode / 线性 attention</td><td>vs FlashInfer 1.15×（1.65×）；Triton 2.59×（5.55×）；FA4 1.44×（2.16×）；TileLang 2.42×（3.45×）。图注 decode 平均 1.68×、线性 1.86×</td></tr>
+      </tbody>
+    </table>
+    <p>GEMM 上 25% shape 降低 active SM 预算以避免尖峰；50% shape 做 die 分区。</p>
+
+    <h3>Rubin（§6.3）</h3>
+    <p>GEMM/grouped：vs 原生 cuBLAS 平均 1.12×（最高 1.32×）；相对移植的 CUTLASS/DeepGEMM 启发式 1.34× / 1.24×（最高均 1.84×）。20 个 prefill：vs cuDNN 1.24×（1.85×）、FA4 1.07×（1.35×）、FlashInfer 1.17×（1.48×）。图注：GEMM 1.20×、Grouped 1.27×、Prefill 1.16×。</p>
+
+    <h3>端到端（§6.4 / 图 8）</h3>
+    <p>接入 vLLM 0.31.0，GB200 上四模型单批 prefill（2K/8K + AgentX 1/4/8 请求）：相对 stock vLLM 平均 <strong>1.17×</strong>（最高 <strong>1.42×</strong>）。最大增益出现在调参较少的 Nemotron-3.5。Rubin 端到端仅附录 F 报告 Llama-3.1-8B（正文称多数模型在 Rubin 上 vLLM 支持仍不成熟）。</p>
+
+    <h3>规划质量（表 5）</h3>
+    <table>
+      <thead>
+        <tr><th>算子</th><th>剪枝空间</th><th>Autotune</th><th>PinBeat 规划</th><th>Spearman</th><th>Regret</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>GEMM</td><td>4.4K–5.2K</td><td>30 min</td><td>42 ms</td><td>0.81</td><td>1.96%</td></tr>
+        <tr><td>Attention</td><td>0.7K–10.9K</td><td>5 hours</td><td>365 ms</td><td>0.78</td><td>0.99%</td></tr>
+      </tbody>
+    </table>
+    <p>全文称所选计划平均落在最快实测计划 2% 内；单 shape 规划最多 758 ms。完整 Llama-3.1 GEMM 搜索空间可超 220K 计划，故 autotune 对比在剪枝空间上进行。</p>
+  </section>
+
+  <section class="card" id="related">
+    <h2>6. 与仓库笔记的关系</h2>
+    <ul>
+      <li>相对 <a href="megakernel/MPK_论文分析.html">MPK</a>、<a href="megakernel/Mirage_论文分析.html">Mirage</a>、<a href="megakernel/Weave_论文分析.html">Weave</a> 等融合/megakernel：PinBeat 正交——不重写算子语义，而是给已有 tile 函数换 die 感知、功耗感知的调度；目标是墙钟而非只减 launch/中间写回。</li>
+      <li>相对 <a href="WeaveProfiler_论文分析.html">WeaveProfiler</a>：一个管核内时间线诊断，一个管规划；可互补，但不是同一工作。</li>
+      <li>相对 agent-operator 下的 KernelOPT / CompoundingKernel：那些用 agent 搜索核代码；PinBeat 是解析规划 + 固定调度运行时，零 on-device 调参是卖点。</li>
+      <li>相关工作提到 PACER 等系统级功率稳定；PinBeat 是纯软件调度路径，不显式改 GPU 频率设定。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="limits">
+    <h2>7. 局限</h2>
+    <ul>
+      <li>评测集中在双 die NVIDIA（GB200/Rubin）与选定 LLM/CNN 形状；其他厂商或单 die 行为论文未给出。</li>
+      <li>依赖可插拔的高质量 tile 函数（CUTLASS/FA4/FlashInfer）；不生成新算法核。</li>
+      <li>硬件 profile 与 α、λ 拟合来自微基准；跨 TDP 设定、多卡并行、训练场景论文未给出系统评测。</li>
+      <li>Rubin 上开源库启发式是 GB200 移植；部分对比可能夸大「相对启发式」优势，作者已注明。</li>
+      <li>摘要 1.28× 与 §6 的 1.21×/1.72× 拆分口径不同；复述时需标明集合。</li>
+      <li>公开代码仓库链接：论文未给出。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="deploy">
+    <h2>8. 落地可行性</h2>
+    <p><strong>适用场景</strong>：已在功率墙上的双 die 推理加速器；希望给现有 GEMM/attention tile 换调度而不重写算法；需要秒级换 shape、不能接受小时级 autotune 的 serving。</p>
+    <p><strong>工程成本</strong>：一次性微基准建 profile；把调度库接到现有 tile 函数与框架（文中演示 vLLM）。规划在 Grace CPU 上毫秒到亚秒。换 GPU 代际主要重采 profile，而不是重写启发式。</p>
+    <p><strong>风险</strong>：模型误差在剪枝空间上 regret≈2%，完整空间未穷举验证；SM–die 探测与 die 分区错误会伤性能；与厂商库持续调参竞赛，优势随库更新可能收窄。不要把「非功耗受限上的 5.55×（相对 Triton）」读成相对 cuDNN/FA4 的同等倍数。</p>
+    <div class="callout">坦率评估：问题定义（max vs sum）扎实，动机表 2/3 有说服力；与「再写一个更快核」相比，这条「换调度抬频率」路径工程上更可插拔。落地关键取决于能否稳定维护硬件 profile，以及 tile 函数接口是否允许外挂调度器。在未公开代码、且仅两代 NVIDIA 双 die 验证的前提下，适合先在内部 GEMM/prefill 路径做对照，而不是直接当作全栈默认后端。</div>
+  </section>
+
+  <section class="card" id="numbers">
+    <h2>9. 数字速查</h2>
+    <table>
+      <thead>
+        <tr><th>条目</th><th>数字</th><th>出处</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>功耗受限算子</td><td>平均 1.21×，最高 3.87×</td><td>§6 关键发现</td></tr>
+        <tr><td>非功耗受限算子</td><td>平均 1.72×，最高 5.55×</td><td>§6 关键发现</td></tr>
+        <tr><td>摘要算子汇总</td><td>平均 1.28×，最高 5.55×</td><td>摘要</td></tr>
+        <tr><td>vLLM prefill</td><td>平均 1.17×，最高 1.42×</td><td>§6.4 / 图 8</td></tr>
+        <tr><td>动机：152→128 SM</td><td>120.2 → 114.5 μs；再加 2×2 → 109.7 μs</td><td>表 2</td></tr>
+        <tr><td>动机：die 分区等</td><td>745.7 → 589.0 μs</td><td>表 3 计划 5→8</td></tr>
+        <tr><td>规划 regret</td><td>GEMM 1.96%；Attention 0.99%</td><td>表 5</td></tr>
+        <tr><td>规划时间</td><td>GEMM 42 ms；Attention 365 ms；最多 758 ms</td><td>表 5 / §6.5</td></tr>
+        <tr><td>GB200 峰值利用率动机</td><td>~60% of 5.0 PFLOP/s；频率可至 ~53% 最大</td><td>§3.1</td></tr>
+        <tr><td>实现规模</td><td>~14K 行 Python + C++/CUDA</td><td>§5</td></tr>
+      </tbody>
+    </table>
+    <p>本笔记根据 <a href="https://arxiv.org/abs/2612.20682">arXiv:2612.20682v1</a>（2026-12-13）原文整理，数字均来自论文，未另行复现实验。</p>
+  </section>
+
+  <footer>AI 编译器跟踪笔记 · PinBeat · arXiv:2612.20682</footer>
+</div>
+</body>
+</html>
