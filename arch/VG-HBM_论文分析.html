@@ -1,0 +1,462 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VG-HBM 论文分析 | 面向异构空间局部性的可变粒度高带宽内存架构（HPCA 2027）</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    .diagram {
+      background: #faf7f2; border: 1px solid var(--line); padding: 16px; margin: 16px 0;
+      font-family: "Cascadia Code", Consolas, monospace; font-size: 13px; line-height: 1.55;
+      overflow-x: auto; white-space: pre;
+    }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="hero">
+      <div class="badge-row">
+        <span class="badge hot">HPCA 2027（IEEE 第 33 届体系结构顶会）</span>
+        <span class="badge">HBM4 接口 · Logic Die 命令生成 · 稀疏注意力内存系统</span>
+        <span class="badge ok">零 DRAM Die 改动 · Logic Die 面积开销 &lt;0.1%</span>
+        <span class="badge warn">暂未见独立代码仓（基于开源 LLMSimulator / Ramulator 2 仿真）</span>
+      </div>
+      <h1>VG-HBM：面向异构空间局部性的可变粒度高带宽内存架构</h1>
+      <p class="subtitle">现代长上下文 LLM 推理同时存在两类截然不同的访存模式：模型权重的大块顺序传输，以及稀疏注意力（Token 级、Page 级、滑动窗口级）下跨度极大的 KV Cache 稀疏访问。固定粒度接口因此陷入两难——传统 32 B HBM4 命令/地址（C/A）引脚冗余、控制器复杂，而行级粗粒度方案 RoMe（4 KB）在 Token 稀疏注意力下严重过取、能耗暴涨 14.3% 且加速跌至 0.5%。首尔国立大学 Jung Ho Ahn 团队提出 VG-HBM，在保留 2-pin 极简 C/A 接口与 37 通道（1.16× 峰值带宽）的同时，通过「范围式列级选择访问（CLA）」在 128 B 至 4 KB 间动态伸缩传输粒度，在 DeepSeek-V3.2 与 Llama 4 上实现 8.7–14.1% 端到端 Decode 加速且动态能耗与 HBM4 持平。</p>
+      <p class="meta">
+        <strong>论文：</strong>VG-HBM: A Variable-Granularity High Bandwidth Memory for Heterogeneous Spatial Locality（arXiv:2612.36913v1，2026-12-22，15 页）<br />
+        <strong>作者与机构：</strong>Seungmin Baek, Hwayong Nam, Jumin Kim, Jung Ho Ahn*（Seoul National University）<br />
+        <strong>仿真基础：</strong><a href="https://github.com/scale-snu/LLMSimulator" target="_blank" rel="noopener">scale-snu/LLMSimulator</a> + <a href="https://github.com/CMU-SAFARI/ramulator2" target="_blank" rel="noopener">CMU-SAFARI/ramulator2</a>；HBM4 Logic Die 命令生成器已用 Verilog 在 7 nm 工艺综合验证<br />
+        <strong>分析日期：</strong>2026-12-23
+      </p>
+    </header>
+
+    <nav class="toc">
+      <h2>目录</h2>
+      <ol>
+        <li><a href="#sec1">一句话结论</a></li>
+        <li><a href="#sec2">问题：固定粒度内存接口为何被稀疏注意力击穿？</a></li>
+        <li><a href="#sec3">设计空间探索：三种中间固定粒度方案为何均失败？</a></li>
+        <li><a href="#sec4">核心做法：VG-HBM 范围式可变粒度架构</a></li>
+        <li><a href="#sec5">时序、引脚带宽与控制器复杂度分析</a></li>
+        <li><a href="#sec6">评测结果：DeepSeek-V3.2 与 Llama 4 全面对比</a></li>
+        <li><a href="#sec7">系统扩展：ECC、推荐模型与激活稀疏</a></li>
+        <li><a href="#sec8">落地可行性与工程边界审视</a></li>
+        <li><a href="#sec9">与相关工作及仓库已有笔记的关系</a></li>
+        <li><a href="#sec10">数字速查</a></li>
+      </ol>
+    </nav>
+
+    <section class="card" id="sec1">
+      <h2>1. 一句话结论</h2>
+      <p class="lead">
+        <strong>VG-HBM</strong> 抓住 HBM4 引入先进制程逻辑底座（Logic Die）的产业红利，在不修改商品 DRAM Die 的前提下，把传统 HBM 的细粒度列选择能力塞进了类似 RoMe 的极简行级命令协议：普通大块权重继续用 <strong>24-bit 全行命令（RLA，4 KB）</strong>，稀疏 KV Cache 则用仅多出 10 bit（起止列号）的 <strong>34-bit 范围列命令（CLA，128 B–4 KB）</strong>。它守住了每通道 <strong>2-pin C/A 接口</strong>与 <strong>37 通道（+16% 峰值带宽）</strong>的红利，把稀疏注意力过取率压回 <code>1.00–1.01</code>，端到端 Decode 提速 <strong>8.7–14.1%</strong>，且 Logic Die 面积开销不到 <strong>0.1%</strong>。
+      </p>
+      <div class="kpi">
+        <div>
+          <div class="n">+8.7% ~ 14.1%</div>
+          <div class="k">DeepSeek-V3.2 / Llama 4 端到端 Decode 提速（vs. HBM4）</div>
+        </div>
+        <div>
+          <div class="n">128 B – 4 KB</div>
+          <div class="k">单条紧凑命令动态伸缩粒度（过取率 1.00–1.01）</div>
+        </div>
+        <div>
+          <div class="n">2-pin C/A · 37 ch</div>
+          <div class="k">维持 1.16× 峰值带宽（2.31 TB/s vs. HBM4 2 TB/s）</div>
+        </div>
+        <div>
+          <div class="n">0.060 mm² (&lt;0.1%)</div>
+          <div class="k">37 通道 CG 综合总面积（7 nm），动态能耗误差 ±1%</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="card" id="sec2">
+      <h2>2. 问题：固定粒度内存接口为何被稀疏注意力击穿？</h2>
+      <p>
+        随着长上下文 LLM 的普及，Decode 阶段不再只是简单的「全量权重顺序扫一遍」。模型开始大规模引入<strong>选择式稀疏注意力（Selection-based Sparse Attention）</strong>，保留完整 KV Cache 并按需读取子集。这导致单步 Decode 中同时混杂着极端异构的空间局部性：
+      </p>
+      <div class="grid-3">
+        <div class="tile">
+          <h4>权重与稠密层（FC<sub>attn</sub> / FFN）</h4>
+          <p>几乎 100% 为连续大块顺序访问，天然适合 4 KB 整行读取（如 DeepSeek 123.3 MB、Llama 102.8 MB/ch）。</p>
+        </div>
+        <div class="tile">
+          <h4>页面级 / 滑动窗口稀疏 KV</h4>
+          <p>滑动窗口仍以满行连续读取为主；Page 级（4/8/16 tokens/page，对应 Llama 1 KB / 2 KB / 4 KB）呈中等连续段。</p>
+        </div>
+        <div class="tile">
+          <h4>Token 级稀疏 KV（DeepSeek-V3.2）</h4>
+          <p>MLA 单 Token KV 仅 576 B，离散挑选 2,048 tokens 时，核心注意力请求集中在 1–4 个连续列（128–512 B），空间局部性急剧破碎。</p>
+        </div>
+      </div>
+
+      <h3>传统 HBM4 与粗粒度 RoMe 的结构性对立</h3>
+      <ul>
+        <li><strong>常规 HBM4（固定 32 B 细粒度）</strong>：单 Cube 含 32 通道（64 个 Pseudo Channel，PC），每通道 18 根 C/A 引脚共享给两个 PC。面对 MB 级权重读取，32 B 粒度把一次大传输拆成数千条指令，导致 C/A 引脚占比过高、内存控制器（MC）必须维护复杂的 PC/BG 级时序、FR-FCFS 调度与开/关页策略。</li>
+        <li><strong>RoMe（固定 4 KB 粗粒度）</strong>：将跨 2 个 PC × 2 个 BG 的 4 个物理 Bank 抽象为 1 个 Virtual Bank（VBA），每次 <code>RD<sub>row</sub>/WR<sub>row</sub></code> 搬运整整 4 KB，并在 HBM4 Logic Die 内置命令生成器（CG）展开 <code>ACT–CAS–PRE</code>。它把 C/A 引脚从 18 根砍到 2 根，省出的引脚换来 37 通道（峰值带宽 1.16×）。<strong>但一旦遇到稀疏注意力，只读几百字节却搬回 4 KB，过取率飙升至 1.18×，DeepSeek 下动态能耗暴增 14.3%（batch=512、128K 上下文下高达 +36.7%），性能增益从 14%+ 断崖跌至 0.5%。</strong></li>
+      </ul>
+    </section>
+
+    <section class="card" id="sec3">
+      <h2>3. 设计空间探索：三种中间固定粒度方案为何均失败？</h2>
+      <p>
+        在提出 VG-HBM 之前，论文系统性地探索了介于 HBM4（32 B）与 RoMe（4 KB）之间的三种<strong>固定粒度</strong>折中方案，按相同封装引脚预算（32 × 120 = 3,840 pins）折算可扩出的通道数与峰值带宽：
+      </p>
+      <table>
+        <thead>
+          <tr>
+            <th>方案</th>
+            <th>核心思路</th>
+            <th>峰值带宽上限（vs. HBM4）</th>
+            <th>致命短板</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>CG-HBM</strong><br />（粗粒度 HBM）</td>
+            <td>直接放大 HBM4 单通道传输粒度（64 B–1 KB）</td>
+            <td>1.063× (64 B) → 1.125× (128–256 B) → <strong>1.156×</strong> (512 B–1 KB)</td>
+            <td>因 <code>tCCDL = 2·tCCDS</code>，维持满带宽须翻倍 DRAM 内部数据线，带来巨大 <strong>DRAM Die 面积开销</strong>；且未简化 MC 调度，512 B–1 KB 仍会严重过取。</td>
+          </tr>
+          <tr>
+            <td><strong>SC-HBM</strong><br />（共享 C/A HBM）</td>
+            <td><code>N<sub>CH</sub></code> 个通道共享 1 组 18-pin C/A 并锁步（lockstep）运行</td>
+            <td>1.063× (N=2, 34 ch) → <strong>1.125×</strong> (N=4, 36 ch)；更大 N 反而降回 1.000×</td>
+            <td>按整组扩容受引脚整除约束，带宽上限低于 1.156×；保留全部 HBM4 MC 复杂度，并引入跨通道对齐约束；128 B 交织会打散稀疏 Token 局部性。</td>
+          </tr>
+          <tr>
+            <td><strong>FG-RoMe</strong><br />（细粒度 RoMe）</td>
+            <td>保留 RoMe 紧凑协议与 Logic Die CG，将固定粒度缩小到 128 B–2 KB</td>
+            <td>1.094× (128 B, 35 ch) → 1.125× (256 B, 36 ch) → <strong>1.156×</strong> (≥512 B, 37 ch)</td>
+            <td>严格关页策略下，小粒度读大权重会触发成倍重复 <code>ACT–CAS–PRE</code>；&lt;512 B 撑爆 2-pin C/A 被迫减通道，≥512 B 仍过取（512 B 方案 EDP 劣于 VG-HBM 14.0%）。</td>
+          </tr>
+        </tbody>
+      </table>
+      <div class="callout">
+        <strong>设计空间的本质结论：</strong>任何固定粒度都无法同时满足「稀疏访问不浪费带宽/能耗」「顺序访问不拉高命令率」「极简 C/A 引脚释放额外通道」三个目标。唯一出路是让接口粒度本身随访问局部性动态伸缩。
+      </div>
+    </section>
+
+    <section class="card" id="sec4">
+      <h2>4. 核心做法：VG-HBM 范围式可变粒度架构</h2>
+
+      <h3>4.1 为何选「范围索引（Range-based）」而非「列位图（CI-HBM）」？</h3>
+      <p>
+        一个 4 KB VBA 行包含 32 个逻辑列（每列 128 B，跨 2 PC × 2 BG 的 4 个 32 B 物理列）。如果要支持列级选择访问（CLA），直觉方案是给 MC 加一个 32-bit 位图（论文称为 <strong>CI-HBM</strong>），可精确挑选行内任意分散列。但 24-bit 公共头 + 32-bit 位图 = <strong>56-bit 命令</strong>，在 2-pin C/A 接口上需要 14 <code>tCK</code> 才能传完，无法维持数据流连续；被迫扩到 4-pin C/A 后，每 Cube 通道数从 37 掉回 36。
+      </p>
+      <p>
+        VG-HBM 利用稀疏注意力仍有<strong>结构化局部性</strong>的事实（哪怕是 Token 级选择，单个 Token 也是 256–576 B 的连续片段，对应 2–5 个连续列），改用<strong>起止范围索引（Start / End 各 5 bit）</strong>：单条 CLA 命令仅需 <strong>34 bit</strong>，大幅压缩命令位宽，成功守住 2-pin C/A 与 37 通道。
+      </p>
+
+      <h3>4.2 命令格式、地址映射与 DMA/TMA 协同</h3>
+      <div class="diagram">RLA 命令（24-bit，整行 4 KB）：
+| Opcode (4b) | SID (2b) | VBA (3b) | Row (15b) |
+
+CLA 命令（34-bit，可变 128 B ~ 4 KB）：
+| Opcode (4b) | SID (2b) | VBA (3b) | Row (15b) | Start (5b) | End (5b) |
+
+地址映射对比（MSB → LSB）：
+HBM4 基线：  [ Row(15b) | SID(2b) | Bank(3b) | Col(5b) | BG(1b) | PC(1b) | Ch(5b) | Cube(3b) | Offset(5b, 32B) ]
+VG-HBM/RoMe：[ Row(15b) | SID(2b) | VBA(3b)  | Cube(3b)| Ch(6b, mod 37) | -------- 4 KB VBA 行内 (12b) -------- ]</div>
+      <ul>
+        <li><strong>命令集完备性</strong>：4-bit Opcode 支持 13 条命令——4 条数据原语（<code>RD<sub>row</sub></code>、<code>WR<sub>row</sub></code>、<code>RD<sub>col</sub></code>、<code>WR<sub>col</sub></code>）加上 9 条维护指令（如 REF 等）。CG 仅展开前 4 条数据原语，维护指令直通处理。</li>
+        <li><strong>与 TPU DMA / GPU TMA 的天然契合</strong>：VG-HBM 面向具备描述符驱动搬运引擎的粗粒度计算核（如 Google TPU DMA/AGU、NVIDIA GPU TMA）。注意力核按 4 KB OS 页边界切分选中 Token 的 KV 地址范围，交由 MMU 将虚拟页号翻译为物理页号，同时<strong>原样保留 12-bit 页内起止偏移</strong>。由于 1 个 4 KB OS 页精确映射 1 个 VBA 行，满页自动发 RLA，半页自动发 CLA，无需硬件聚散（scatter/gather）缓存。</li>
+        <li><strong>非 2 次幂 37 通道索引</strong>：Cube 与 Channel 位放在 4 KB 边界之上（保证单页落入单通道单 VBA 行），37 通道利用既有模运算地址映射技术高效索引；线性映射在论文扫描中表现不逊于 XOR 哈希，故采用更简洁的线性映射。</li>
+      </ul>
+
+      <h3>4.3 Logic Die 命令生成器（CG）</h3>
+      <p>
+        每通道在 HBM4 Logic Die 上部署一个轻量级 CG，由 <strong>Decoding Unit</strong>（持续监听 2-pin C/A、解析 4-bit Opcode 判断 24-bit 还是 34-bit 负载）与 <strong>Generation Unit</strong>（在满足 <code>tRCD</code>、<code>tRP</code> 等底层 DRAM 时序前提下，仅遍历 <code>[Start, End]</code> 列区间发出标准 <code>ACT</code>、<code>RD/WR</code>、<code>PRE</code>）组成。CG 只是无状态/轻状态展开引擎而非调度器，<strong>对 DRAM Die 零修改</strong>。
+      </p>
+    </section>
+
+    <section class="card" id="sec5">
+      <h2>5. 时序、引脚带宽与控制器复杂度分析</h2>
+
+      <h3>5.1 关键公式：CDI vs. ACI 与 0.5 tCK 边界取舍</h3>
+      <p>
+        在 2 GHz CK（<code>tCK = 0.5 ns</code>）DDR 2-pin C/A 接口下，每周期可传 4 bit：
+      </p>
+      <ul>
+        <li>24-bit RLA 的命令传输间隔 <code>CDI = 24 / 4 = 6 tCK</code>（3 ns），轻松低于 RoMe 的 8 tCK 刷新约束。</li>
+        <li>34-bit CLA 的 <code>CDI = 34 / 4 = 8.5 tCK</code>（4.25 ns）。它会不会撑爆 2-pin 接口？论文推导出维持数据总线连续满载所需的最小命令到达间隔——<strong>访问受限间隔（ACI）</strong>：</li>
+      </ul>
+      <div class="callout navy">
+        <strong>ACI (tCK) = max(2 · tRRD, 2 · tCCDS · N<sub>col</sub>)</strong><br />
+        其中 <code>tRRD = 4 tCK</code>、<code>tCCDS = 2 tCK</code>，<code>N<sub>col</sub></code> 为 CLA 传输的列数（1 列 = 128 B）：<br />
+        • 当 <strong>N<sub>col</sub> ≥ 3（≥384 B）</strong> 时，<code>ACI ≥ 12 tCK &gt; 8.5 tCK</code>，2-pin C/A 完全不构成瓶颈，数据流无缝背靠背衔接；<br />
+        • 仅当 <strong>N<sub>col</sub> ≤ 2（128 B 或 256 B）</strong> 时，<code>ACI = 8 tCK &lt; 8.5 tCK</code>，出现 <strong>0.5 tCK</strong> 的瞬态命令停顿。
+      </div>
+      <p>
+        针对 <code>N<sub>col</sub> ≤ 2</code> 的边角情况，作者对比了三种选择：① 增至 3-pin C/A（丢 1 通道变 36 ch）；② 压缩 Start/End 各 1 bit 到 32-bit 命令（最小粒度翻倍到 256 B，过取增大）；③ <strong>直接容忍 0.5 tCK 停顿</strong>。实测表明，<code>N<sub>col</sub> ≤ 2</code> 在 Llama 4 中占比 <strong>0%</strong>，在 DeepSeek-V3.2 Decode 中仅占 <strong>0.57%</strong>，带来的性能损失 <strong>&lt;0.1%</strong>，远优于丢通道或放大粒度。
+      </p>
+
+      <h3>5.2 内存控制器（MC）并发 VBA 状态机</h3>
+      <p>
+        由于 CLA 突发更短，同一时间处于活跃状态的 VBA 数量会多于 RoMe（RoMe 整行传输长，最多 2 个并发 VBA）。最坏情况出现在最短访问 <code>N<sub>col</sub> = 1</code>（每 8.5 tCK 发起一个新 VBA）叠加最长 Bank 占用时间：
+      </p>
+      <ul>
+        <li>读占用时间：<code>max(tRCD + tRTP, tRAS) + tRP = max(32+8, 58) + 32 = 90 tCK</code></li>
+        <li>写占用时间：<code>max(tRCD + WL + 2·tCK + tWR, tRAS) + tRP = max(32+4+2+32, 58) + 32 = 102 tCK</code></li>
+        <li>峰值并发活跃 VBA 上界：<code>⌈102 / 8.5⌉ = 12</code> 个。每个 VBA 仅需 4 状态 FSM（idle / refresh / reading / writing），MC 仍采用<strong>无行命中优先级的简化 FR-FCFS + 传输完即关页</strong>，彻底免除 PC/BG 级时序追踪与复杂开页策略。刷新方面支持 REFab 与 VBA 级 REFpb（MC 每 <code>2·tREFIpb</code> 发一次，CG 展开为跨两 PC 的 4 条重叠 REFpb）。</li>
+      </ul>
+    </section>
+
+    <section class="card" id="sec6">
+      <h2>6. 评测结果：DeepSeek-V3.2 与 Llama 4 全面对比</h2>
+      <p>
+        评测基于修改后的 <strong>LLMSimulator + Ramulator 2</strong>：32 颗加速器互联，每颗配 8 颗 HBM4 Cube（512 GB/卡，算力带宽比 280 Op/B），采用双缓冲流水掩盖访存与计算。工作负载涵盖 <strong>DeepSeek-V3.2 671B</strong>（FP8，DP=8，MoE EP=8，MLA 每 Token 576 B，Token 级稀疏选 2,048 tokens，Batch 32/128/512，上下文 8K/32K/128K）与 <strong>Llama 4 Maverick 400B</strong>（BF16，TP=8，MoE EP=8，每卡每 Token K/V 各 256 B，Batch 16/64/256，评估 4/8/16-token Page 稀疏与 128/512/2048 滑动窗口）。
+      </p>
+
+      <table>
+        <thead>
+          <tr>
+            <th>指标 / 工作负载</th>
+            <th>HBM4 基线（32 ch）</th>
+            <th>RoMe（37 ch）</th>
+            <th>CI-HBM（36 ch）</th>
+            <th>VG-HBM（37 ch）</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>峰值带宽 / Cube</strong></td>
+            <td>2.00 TB/s (1.00×)</td>
+            <td>2.31 TB/s (1.16×)</td>
+            <td>2.25 TB/s (1.125×)</td>
+            <td><strong>2.31 TB/s (1.16×)</strong></td>
+          </tr>
+          <tr>
+            <td><strong>DeepSeek（Token 稀疏）端到端加速</strong></td>
+            <td>1.00×（基线）</td>
+            <td>+0.5%（Iso-RoMe 慢 12.2%）</td>
+            <td>略慢于 VG-HBM 0.6–1.6%</td>
+            <td><strong>+14.1%</strong>（超 RoMe 13.6%；Iso-VG 持平 HBM4）</td>
+          </tr>
+          <tr>
+            <td><strong>Llama 4（Page 稀疏）端到端加速</strong></td>
+            <td>1.00×（基线）</td>
+            <td>+6.8% 左右（Iso-RoMe 慢 3.2%）</td>
+            <td>略慢于 VG-HBM 1.8–1.9%</td>
+            <td><strong>+10.3%</strong>（超 RoMe 3.5%）</td>
+          </tr>
+          <tr>
+            <td><strong>Llama 4（滑动窗口）端到端加速</strong></td>
+            <td>1.00×（基线）</td>
+            <td>+8.7%（连续访问无过取）</td>
+            <td>略慢于 VG-HBM 1.8–1.9%</td>
+            <td><strong>+8.7%</strong>（持平 RoMe；FFN 均提速 13.2%）</td>
+          </tr>
+          <tr>
+            <td><strong>过取率（DeepSeek 8K / 32K / 128K）</strong></td>
+            <td>1.00</td>
+            <td>1.06 / 1.14 / 1.18</td>
+            <td>≈1.00</td>
+            <td><strong>1.00 / 1.00 / 1.01</strong></td>
+          </tr>
+          <tr>
+            <td><strong>过取率（Llama Page 4 / 8 / 16 tokens）</strong></td>
+            <td>1.00</td>
+            <td>1.16 / 1.06 / 1.00</td>
+            <td>1.00</td>
+            <td><strong>1.00 / 1.00 / 1.00</strong></td>
+          </tr>
+          <tr>
+            <td><strong>平均动态能耗（DeepSeek / Page / Sliding）</strong></td>
+            <td>1.00</td>
+            <td>+14.3% / +5.9% / +0.4%</td>
+            <td>±1% 以内</td>
+            <td><strong>±1% 以内</strong>（CG 仅占 1.0–1.4%）</td>
+          </tr>
+          <tr>
+            <td><strong>CG 面积（7 nm 综合，每通道 / 全 Cube）</strong></td>
+            <td>—</td>
+            <td>1,376 µm² / 0.051 mm²</td>
+            <td>1,860 µm² / 0.067 mm²</td>
+            <td><strong>1,611 µm² / 0.060 mm²（&lt;0.1% Logic Die）</strong></td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h3>关键细节拆解</h3>
+      <ul>
+        <li><strong>为何单区间为主，关页重激活代价可控？</strong> 在 DeepSeek 中，一个被访问的 4 KB VBA 行内包含多个不连续区间（R ≥ 2）会触发 R 次 CLA 与 R 次关页重激活。但在长上下文下选中 Token 更稀疏，<strong>单区间行占比从 8K 的 41.3% 升至 32K 的 83.6%、128K 的 95.8%</strong>。即使在最恶劣的 8K + batch=512，行激活虽增加 73.6%，但由于多 Bank 并发掩盖延迟，KV 读耗时仅比理想开页参考慢 <strong>11.7%</strong>，到 128K 时差距收敛至 <strong>1.0%</strong>。</li>
+        <li><strong>为何范围式 VG-HBM 端到端反超精确位图 CI-HBM？</strong> 在 DeepSeek 的 core-attention 阶段，CI-HBM 确实凭借单命令跳过行内空洞比 VG-HBM 快 26.8%（8K）/ 10.6%（32K）/ 3.7%（128K）；但稀疏注意力模型中 FC<sub>attn</sub> 与 FFN 占 TPOT 比重更大，CI-HBM 因 4-pin C/A 少 1 个通道导致 FC<sub>attn</sub> / FFN 慢 2.9% / 2.0%，端到端反而输给 VG-HBM 0.6–1.9%（在 batch=32 时 CI-HBM 的 EDP 差 5.2–5.7%）。</li>
+        <li><strong>对比 SC-HBM 与 FG-RoMe 的 EDP</strong>：FG-RoMe（512 B）因双重受罚（稀疏仍过取 + 权重反复激活），平均 EDP 劣于 VG-HBM <strong>14.0%</strong>；SC-HBM 在小 batch 时利用 128 B 跨通道交织仅差 0.8–1.9%，但在大 batch 长上下文（512 / 128K）因打散行缓冲局部性，EDP 反而比 CI-HBM/VG-HBM 差 8.3% 以上。</li>
+        <li><strong>能耗归因</strong>：在 HBM4 动态能耗中，RD/WR 数据搬运占 <strong>96.3–98.0%</strong>，激活能耗占比较小。VG-HBM 的 4 KB 单通道页映射提高了 CAS/ACT 比，正好抵消了 Logic Die CG 自身 1.0–1.4% 的开关能耗，使总动态能耗与 HBM4 基本打平。</li>
+      </ul>
+    </section>
+
+    <section class="card" id="sec7">
+      <h2>7. 系统扩展：ECC、推荐模型与激活稀疏</h2>
+      <div class="grid-2">
+        <div class="tile">
+          <h4>系统级 ECC 天然对齐（RS(131,128)）</h4>
+          <p>DRAM 片内 ECC 不受影响（CG 仍发标准 32 B 列操作）。系统级 ECC 方面，任何 CLA 都是 <strong>128 B 的整数倍</strong>；HBM4 每 32 B 配 2 B ECC，聚合成每 128 B 配 <strong>8 B</strong>，足以支撑 8-bit 符号的 <code>RS(131,128)</code>（3 B 校验即可单符号纠错、双符号检错，还富余 5 B 存可靠性元数据或复用作其他引脚）。</p>
+        </div>
+        <div class="tile">
+          <h4>稀疏注意力之外的适用场景</h4>
+          <p>① <strong>推荐系统（DLRM）</strong>：典型 Embedding 向量为 128–256 B 连续块，完美落入 CLA 粒度；② <strong>激活稀疏推理</strong>：动态跳过未激活权重列，用 CLA 避免搬运无效列；③ <strong>选择式 vs. 驱逐式稀疏</strong>：驱逐式（Eviction）虽通过紧缩恢复顺序性利好 RoMe，但不可逆丢失上下文，VG-HBM 让无损选择式稀疏也能享受高硬件效率。</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="card" id="sec8">
+      <h2>8. 落地可行性与工程边界审视</h2>
+      <div class="callout teal">
+        <strong>总体落地判断：中等偏高（定制 HBM4 Base Die 路线），具备清晰的演进路径，但需跨越物理通道规整性与标准生态两道门槛。</strong>
+      </div>
+      <ul>
+        <li><strong>工程友好之处（为什么现实可行）</strong>：
+          <ol>
+            <li><strong>零 DRAM Die 修改</strong>：DRAM 晶圆厂最抗拒改核心阵列与内部数据线（这正是 CG-HBM 落不了地的原因），VG-HBM 把全部新增逻辑放在 HBM4 已经采用先进逻辑工艺（如 4 nm）的 Logic Die 上，0.060 mm²（7 nm 保守估算）几乎零成本。</li>
+            <li><strong>契合 HBM4 定制 Base Die 产业趋势</strong>：HBM4 本身就允许 NVIDIA、Google、AMD 等大客户与 SK hynix/Samsung/TSMC 联合定制 Base Die；把 CG 放进自定义 Logic Die 无需改动上游 DRAM 颗粒。</li>
+            <li><strong>对接现代加速器 DMA/TMA</strong>：TPU DMA 与 GPU TMA 本就按描述符发大块/页内范围请求，只需软件层按 4 KB 页切分并向 MC 透传起止列号。</li>
+          </ol>
+        </li>
+        <li><strong>核心工程阻力与局限（论文亦坦诚披露）</strong>：
+          <ol>
+            <li><strong>37 通道只是架构上界，物理布局不规整</strong>：论文 §VII 明确指出 37 通道无法均匀映射到 HBM4 DRAM Die，且按一阶线性估算，每增一通道还需增加 DRAM 外围电路、TSV 与 PHY（37 通道约 +15.6% 通道相关资源）。工程落地更现实的是采用 <strong>36 通道（每 Die 9 通道，+12.5% 资源）</strong>，或保留 32 通道把省下的 512 根 C/A 引脚扩宽 DQ（每 PC 从 32 变 40 DQ，但 32 B 变成 6.4 拍非整数突发，需联动修改突发长度与 PHY）。</li>
+            <li><strong>JEDEC 标准兼容性</strong>：2-pin 串行 C/A + RLA/CLA 协议偏离标准 JEDEC HBM4 接口，短期内只能以「特定 AI 芯片 + 定制 HBM4 Base Die」垂直整合形态落地，难以成为通用标准件。</li>
+            <li><strong>软件内存布局假设</strong>：实验假设每个请求的 KV Cache 在物理地址空间连续存放且按 4 KB 页对齐；若与 vLLM 式细粒度 PagedAttention 结合，需要确保物理块大小与 4 KB VBA 行对齐（例如 ≥4 KB block size）以避免额外跨页拆分。</li>
+            <li><strong>静态功耗与热/布线未建模</strong>：论文排除了静态功耗（因 HBM4 公开参数不足），且未做物理综合后的全芯片布线拥塞与热分析；另外 Prefill 阶段因算力受限未纳入评测。</li>
+          </ol>
+        </li>
+      </ul>
+    </section>
+
+    <section class="card" id="sec9">
+      <h2>9. 与相关工作及仓库已有笔记的关系</h2>
+      <p>
+        仓库中已有的 <code>arch/8栈近存大模型部署.html</code> 与 <code>arch/pim/</code> 目录下的多篇笔记（如 VLA-PIM、GQA-Bank-PIM、LLM-PTP 等）代表了「把计算塞进 DRAM Bank 或 Logic Die 近存侧」的 PIM/NMP 范式；而 <strong>VG-HBM 走的是纯主存接口演进路线</strong>——不改变加速器主算力与片上存储层次，也不往 DRAM 内加计算阵列，而是通过重塑 HBM4 Base Die 的命令抽象来消除稀疏注意力过取并扩容通道。两者在技术栈上正交互补，VG-HBM 的生态改造成本与编程模型迁移成本显著低于 PIM。
+      </p>
+    </section>
+
+    <section class="card" id="sec10">
+      <h2>10. 数字速查</h2>
+      <table>
+        <thead>
+          <tr><th>项目</th><th>数值</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>论文发表</td><td>HPCA 2027（arXiv:2612.36913v1，2026-12-22，15 页，Seoul National University）</td></tr>
+          <tr><td>HBM4 基线 vs. VG-HBM 通道 / 带宽</td><td>32 ch (2.00 TB/s) vs. 37 ch (2.31 TB/s, 1.16×)；实用规整选项 36 ch (2.25 TB/s)</td></tr>
+          <tr><td>C/A 引脚数 / 命令长度</td><td>18 pins (HBM4) → 2 pins (VG-HBM)；RLA 24 bit (6 tCK)，CLA 34 bit (8.5 tCK)</td></tr>
+          <tr><td>访问粒度范围 / 步进</td><td>128 B – 4 KB（步进 128 B = 1 个逻辑 VBA 列 = 4 × 32 B）</td></tr>
+          <tr><td>ACI 临界点与小包占比</td><td>N<sub>col</sub> ≥ 3 无停顿；N<sub>col</sub> ≤ 2 停顿 0.5 tCK（Llama 4 占 0%，DeepSeek 占 0.57%，开销 &lt;0.1%）</td></tr>
+          <tr><td>MC 峰值并发活跃 VBA 数</td><td>12 个（写占用 102 tCK / 8.5 tCK；读占用 90 tCK；vs. RoMe 2 个）</td></tr>
+          <tr><td>端到端 Decode 加速（vs. HBM4）</td><td>DeepSeek-V3.2 +14.1%；Llama 4 Page +10.3%；Llama 4 Sliding +8.7%</td></tr>
+          <tr><td>相对 RoMe 加速 / 能耗优势</td><td>DeepSeek +13.6%（RoMe 能耗 +14.3%，极端 +36.7%）；Llama Page +3.5%（RoMe 能耗 +5.9%）</td></tr>
+          <tr><td>Logic Die CG 综合面积（7 nm）</td><td>1,611 µm²/ch，37 通道总计 0.060 mm²（占 HBM4 Logic Die &lt;0.1%）；动态能耗占 1.0–1.4%</td></tr>
+          <tr><td>系统级 ECC 方案</td><td>128 B 最小粒度聚合 8 B ECC → RS(131,128)（3 B 纠错检错 + 5 B 冗余）</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <footer>
+      分析整理：AI芯片顶会跟踪 · 参考风格：<code>llm inference/FLINT_论文分析.html</code> · 仅上传分析文档，不上传论文 PDF
+    </footer>
+  </div>
+</body>
+</html>
