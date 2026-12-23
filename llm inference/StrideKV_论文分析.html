@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>StrideKV 论文分析 | 用整批同步的周期性检索加速长上下文解码</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.CL · 2026-12-21</span>
+      <span class="badge">arXiv:2612.35527v1</span>
+      <span class="badge">KV 检索 · CPU 卸载 · 批量解码</span>
+      <span class="badge ok">北京大学 · 代码已公开</span>
+      <span class="badge warn">实现叠在 ShadowKV 上，不是 vLLM / SGLang 插件</span>
+    </div>
+    <h1>StrideKV：整批共用一只检索时钟，隔步复用 GPU 上的工作集</h1>
+    <p class="subtitle">StrideKV: Accelerating Batched Long-Context Decoding via Periodic Reuse of Retrieved KV Cache</p>
+    <p class="meta">
+      <strong>作者：</strong>Bin Xiao、Yuanhao Guo、Li Yuan、Yonghong Tian、Weihao Yu（通讯作者）。机构：北京大学。<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2612.35527" target="_blank" rel="noopener">arXiv:2612.35527</a>
+      · <a href="https://arxiv.org/pdf/2612.35527" target="_blank" rel="noopener">PDF</a>
+      · <a href="https://arxiv.org/html/2612.35527" target="_blank" rel="noopener">HTML</a>
+      · <a href="https://github.com/iPPLab/StrideKV" target="_blank" rel="noopener">代码</a><br />
+      本文是阅读笔记，不是译文。图是根据论文结构重画的示意，不是原文插图。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：检索占满解码关键路径</a></li>
+      <li><a href="#s3">自适应纠正在大批量上失效</a></li>
+      <li><a href="#s4">做法：固定步长、整批对齐</a></li>
+      <li><a href="#s5">实验怎么做的</a></li>
+      <li><a href="#s6">结果怎么读</a></li>
+      <li><a href="#s7">步长消融</a></li>
+      <li><a href="#s8">落地可行性</a></li>
+      <li><a href="#s9">局限：这些倍数依赖什么假设</a></li>
+      <li><a href="#s10">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">查询感知的 KV 检索把完整历史放在 CPU 内存，GPU 只留当前查询相关的一小撮工作集。问题出在「每一步都重新选、再从 CPU 搬回来」：60K 上下文、batch 8–32 时，选择、加载和维护占解码关键路径的 68.3%–77.1%。按请求相似度触发的自适应纠正，在同步批量里会被「只要有一条请求要纠正，整批都得等」放大；FreeKV 上 batch 从 1 到 32，批级纠正率从 15.87% 升到 88.97%，投机召回与计算的重叠从 71.50% 掉到 3.60%。相邻步选出的 token 高度重叠，隔一步检索仍有 99.4% 的解码步给出与逐步检索相同的 top-1。StrideKV 让整批请求共用同一只时钟：每 <i>s</i> 步检索一次，中间各步全体复用 GPU 上已有的工作集。默认 <i>s</i>=2 时，四个模型在 128K RULER 上相对 ShadowKV 平均只差 0.60 个百分点，LongBench v2 差 0.34 点；同一张 A100、同样 batch 下，60K–244K 的解码吞吐比 ShadowKV 高 34.4%–66.0%。</p>
+    <div class="kpi">
+      <div><div class="n">34.4–66.0%</div><div class="k">A100 上相对同 batch 的 ShadowKV，Llama-3-8B-1M 与 GLM-4-9B-1M，60K–244K</div></div>
+      <div><div class="n">0.60 / 0.34</div><div class="k">128K RULER 四模型平均相对 ShadowKV 少的点数；LongBench v2 少 1 题（81/297 对 82/297）</div></div>
+      <div><div class="n">4.5–26.2×</div><div class="k">60K、B=48 时相对同后端改编的 LServe / TokenSelect / RefreshKV 以及完整 FreeKV 的解码吞吐</div></div>
+      <div><div class="n">77.1%</div><div class="k">ShadowKV 在 60K、B=32 时，检索（选择+加载+维护）占解码关键路径的份额</div></div>
+    </div>
+    <div class="callout warn">摘要里的 4.5–26.2× 分母是同后端改编的三种复用调度和完整 FreeKV，分子是 StrideKV 在 60K、B=48、检索预算 1,024 的 627.88 token/s。相对 ShadowKV 的倍数是另一组分母：同配置下 ShadowKV 为 378.33 token/s，StrideKV 是它的 1.66 倍。相对 full attention 的 2.93–4.05× 还叠了稀疏计算和更大可行 batch，不能单独记成「少检索一半」。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：检索占满解码关键路径</h2>
+    <p>长上下文服务同时受 KV 容量和每步访问成本限制。稀疏注意力让每步只看历史的一小撮 token；CPU 卸载把完整 KV 放到主机内存。两者合在一起，GPU 只需保住当前查询相关的工作集。论文把 retrieval 拆成两步：selection 按当前查询找出历史条目，loading 把 CPU 上还没有的条目搬到 GPU。</p>
+    <p>作者在一张 A100 上剖析 ShadowKV，模型 Llama-3-8B-1M，检索预算 2,048，对 50 个解码步做关键路径分解。60K（61,440 token）时，历史 KV 的选择、加载和维护分别占关键路径的 68.3%、76.1%、77.1%（B=8、16、32），留给其余模型计算和其他开销的只有 31.7%、23.9%、22.9%。即便缩短到 15K（15,360 token），B=8–32 时检索仍占解码时间的 61.5%–75.0%，注意力本身只有 5.9%–9.8%。</p>
+    <p>检索预算固定后，注意力和 FFN 的工作量几乎不随上下文变长。B=8、预算 2,048 时，上下文从 10K 拉到 60K，选择活动从每步 4.21 ms 升到 8.63 ms；注意力停在 2.17–2.19 ms，FFN 停在 7.43–7.46 ms。选择要扫过的历史候选变多，计算侧几乎不动，所以上下文越长，检索越重。</p>
+    <div class="callout navy">仓库里已有 SealKV、RoCoKV、LoomKV 等 KV 笔记。StrideKV 占的位置不同：它不改 KV 表示，也不改选择器，只改「多久检索一次、整批是否对齐」。ShadowKV 每步都检索；FreeKV 用查询相似度做投机召回和纠正。这篇要回答的是同步批量解码里，工作集刷新该怎么排期。</div>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 自适应纠正在大批量上失效</h2>
+    <p>FreeKV 的思路是：相邻查询足够像时，当前步先用上一步准备好的条目做注意力，同时按当前查询为下一步准备；相似度掉到阈值以下，受影响的头才立刻按当前查询纠正。作者先把这套投机召回和查询相关纠正接到 ShadowKV 后端，称为 ShadowKV-Adaptive，阈值 <i>γ</i>=0.8。</p>
+    <p>FreeKV 原文评测用复制同一条输入来组 batch。副本的纠正时刻往往对齐，这是理想设定。真实服务里一个 batch 通常是不同请求。同步执行时，当前层的注意力必须等齐所需纠正，不需要纠正的请求也不能单独往前走。若单请求在某层某步需要纠正的概率是 <i>p</i>，且请求间独立，则 batch 大小 <i>B</i> 时「至少一条要纠正」的概率是 <i>q<sub>B</sub></i> = 1 − (1 − <i>p</i>)<sup><i>B</i></sup>。<i>p</i>=0.1 时，<i>q</i><sub>32</sub>=96.6%。副本若事件完全相同，则 <i>q<sub>B</sub></i> = <i>p</i>。</p>
+    <p>实测用 32 条 QA2 请求，上下文 15,360，预算 2,048。复制请求的批级纠正率停在约 13.98%；不同请求从 B=1 的 13.98% 升到 B=32 的 83.50%。单请求纠正率几乎不随 batch 变（约 13.98%），KV 头级纠正率约 3.19%；变的是「一批里至少有一条要纠正」。</p>
+    <p>吞吐跟着纠正率走。不同请求上，ShadowKV-Adaptive 相对 ShadowKV：B=1 高 17.31%，B=2 高 13.02%，B=4 和 B=8 大约高 8.5%，B=16 变成 −2.83%，B=32 变成 −3.14%。单请求上投机重叠有用，大批量不同请求上优势消失。</p>
+    <p>作者又直接剖析完整 FreeKV，同一张 80 GB A100，Llama-3-8B-1M，60K，动态预算 2,048，不同请求，预热 8 步后测 50 步，三次 CUDA trace 取中位数。尽管只有大约 3%–4% 的合格 KV 头位置触发纠正，批级纠正率仍从 B=1 的 15.87% 升到 B=32 的 88.97%。投机召回与模型计算重叠的份额从 71.50% 掉到 3.60%，96.40% 的召回暴露在计算之外；纠正时的 KV 重选从每步 1.62 ms 升到 107.71 ms。解码延迟从 22.11 ms/步升到 419.28 ms/步。</p>
+    <table>
+      <thead><tr><th>B</th><th>FreeKV 解码延迟（ms/步）</th><th>纠正时 KV 重选（ms/步）</th><th>投机召回与计算重叠</th></tr></thead>
+      <tbody>
+        <tr><td>1</td><td>22.11</td><td>1.62</td><td>71.50%</td></tr>
+        <tr><td>8</td><td>66.51</td><td>7.47</td><td>40.29%</td></tr>
+        <tr><td>16</td><td>181.24</td><td>43.78</td><td>13.35%</td></tr>
+        <tr><td>32</td><td>419.28</td><td>107.71</td><td>3.60%</td></tr>
+      </tbody>
+    </table>
+    <p>另一侧的观察是工作集变得慢。32 条请求、32 层、8 个 KV 头、50 个锚点步上，相邻查询平均仍保留上一步所选位置的 79.11%；滞后 4 步仍高于 71%（75.09%、72.94%、71.27%）。在同一参考前缀上，固定 <i>s</i>=2 相对逐步检索的 top-1 一致率是 99.41%，KL 0.00147，TV 0.00831；<i>s</i>=3 分别是 99.25%、0.00292、0.01137。自由生成时，<i>s</i>=2 与 ShadowKV 在 21/32 条请求上逐 token 相同，QA2 答对 22/32 对 21/32，31/32 条任务得分相同。</p>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 做法：固定步长、整批对齐</h2>
+    <p>StrideKV 建在 ShadowKV 上，沿用它的表示和 cache-hit 复用。零基解码步 <i>t</i>、步长 <i>s</i> ≥ 1 时，一层的历史工作集 <i>W<sub>t</sub></i> 在 <i>t</i> mod <i>s</i> = 0 时按当前查询重新 Retrieve（选择并加载），否则直接等于 <i>W<sub>t−1</sub></i>。复用步既不重新选历史位置，也不从 CPU 加载历史 KV。当前 token 的 KV 仍每步追加到 recent set <i>R<sub>t</sub></i>；注意力每步都在 <i>W<sub>t</sub></i> 与 <i>R<sub>t</sub></i> 上做，FFN 也每步都跑。</p>
+    <div class="fig">
+      <svg viewBox="0 0 920 210" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="逐步检索与 s=2 周期复用">
+        <text x="16" y="28" font-size="13" font-family="Segoe UI, sans-serif" fill="#57534e">ShadowKV：每步选择并加载</text>
+        <rect x="16" y="42" width="140" height="52" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="86" y="64" text-anchor="middle" font-size="13" font-family="Segoe UI, sans-serif" font-weight="700">步 0 检索</text>
+        <text x="86" y="82" text-anchor="middle" font-size="12" font-family="Segoe UI, sans-serif" fill="#57534e">选择 + CPU→GPU</text>
+        <rect x="168" y="42" width="140" height="52" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="238" y="64" text-anchor="middle" font-size="13" font-family="Segoe UI, sans-serif" font-weight="700">步 1 检索</text>
+        <text x="238" y="82" text-anchor="middle" font-size="12" font-family="Segoe UI, sans-serif" fill="#57534e">选择 + CPU→GPU</text>
+        <rect x="320" y="42" width="140" height="52" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="390" y="64" text-anchor="middle" font-size="13" font-family="Segoe UI, sans-serif" font-weight="700">步 2 检索</text>
+        <text x="390" y="82" text-anchor="middle" font-size="12" font-family="Segoe UI, sans-serif" fill="#57534e">选择 + CPU→GPU</text>
+        <rect x="472" y="42" width="140" height="52" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="542" y="64" text-anchor="middle" font-size="13" font-family="Segoe UI, sans-serif" font-weight="700">步 3 检索</text>
+        <text x="542" y="82" text-anchor="middle" font-size="12" font-family="Segoe UI, sans-serif" fill="#57534e">选择 + CPU→GPU</text>
+        <text x="16" y="128" font-size="13" font-family="Segoe UI, sans-serif" fill="#57534e">StrideKV s=2：整批共用时钟</text>
+        <rect x="16" y="142" width="140" height="52" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="86" y="164" text-anchor="middle" font-size="13" font-family="Segoe UI, sans-serif" font-weight="700">步 0 检索</text>
+        <text x="86" y="182" text-anchor="middle" font-size="12" font-family="Segoe UI, sans-serif" fill="#57534e">按当前查询选</text>
+        <rect x="168" y="142" width="140" height="52" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="238" y="164" text-anchor="middle" font-size="13" font-family="Segoe UI, sans-serif" font-weight="700">步 1 复用</text>
+        <text x="238" y="182" text-anchor="middle" font-size="12" font-family="Segoe UI, sans-serif" fill="#57534e">GPU 工作集不动</text>
+        <rect x="320" y="142" width="140" height="52" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="390" y="164" text-anchor="middle" font-size="13" font-family="Segoe UI, sans-serif" font-weight="700">步 2 检索</text>
+        <text x="390" y="182" text-anchor="middle" font-size="12" font-family="Segoe UI, sans-serif" fill="#57534e">按当前查询选</text>
+        <rect x="472" y="142" width="140" height="52" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="542" y="164" text-anchor="middle" font-size="13" font-family="Segoe UI, sans-serif" font-weight="700">步 3 复用</text>
+        <text x="542" y="182" text-anchor="middle" font-size="12" font-family="Segoe UI, sans-serif" fill="#57534e">GPU 工作集不动</text>
+        <rect x="640" y="70" width="260" height="96" rx="6" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="770" y="104" text-anchor="middle" font-size="13" font-family="Segoe UI, sans-serif" font-weight="700">整批同一拍</text>
+        <text x="770" y="126" text-anchor="middle" font-size="12" font-family="Segoe UI, sans-serif" fill="#57534e">复用步上没有任何请求检索</text>
+        <text x="770" y="146" text-anchor="middle" font-size="12" font-family="Segoe UI, sans-serif" fill="#57534e">注意力与 FFN 每步都跑</text>
+      </svg>
+      <p class="figcap">时钟决定何时检索，当前查询仍决定检索步选哪些条目。复用步跳过选择、CPU 到 GPU 传输，以及跨请求同步等待。</p>
+    </div>
+    <p>串行成本模型里，若基线解码时间中可在复用步跳过的检索份额是 <i>f</i>，理想加速是 <i>S</i><sub>ideal</sub>(<i>s</i>) = [(1 − <i>f</i>) + <i>f</i>/<i>s</i>]<sup>−1</sup>。实际收益还取决于执行开销、cache hit 和重叠。<i>s</i> 变大，历史选择最多落后 <i>s</i>−1 步。<i>s</i>=1 退回逐步检索。默认 <i>s</i>=2，消融比较 1、2、3。</p>
+    <div class="grid-3">
+      <div class="tile"><h4>和 LServe 的差别</h4><p>LServe 在 GPU 常驻的量化 KV 上按块复用页选择，省的是选择器计算。StrideKV 针对 CPU 卸载，每一轮检索还要把选中条目从主机搬上来。</p></div>
+      <div class="tile"><h4>和 TokenSelect 的差别</h4><p>TokenSelect 用查询相似度复用索引。不同请求的触发时刻对不齐时，已能复用的请求仍要等未完成的检索，同步停顿随 batch 变大。</p></div>
+      <div class="tile"><h4>和层间复用的差别</h4><p>TidalDecode、OmniKV 复用的是少数选择层给出的位置。StrideKV 固定的是时间轴上何时再检索，检索步仍按查询选。</p></div>
+    </div>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 实验怎么做的</h2>
+    <p>精度看 128K RULER 的十项任务，四个模型：Llama-3-8B-1M、GLM-4-9B-1M、Llama-3.1-8B、Qwen2-7B-Instruct（用 4× YaRN 把 32K 预训练上下文扩到 128K）。每项 96 条，贪心，B=1，稀疏方法检索预算 2,048。前三个模型的 full attention 数字取自 ShadowKV 论文；Qwen2 的 full attention、ShadowKV、StrideKV 在同一 128K 协议下重测。稀疏结果走真实 CPU 卸载，不是把 CPU 存储仿真在 GPU 里。LongBench v2 只测 Llama-3-8B-1M：503 条里完整提示无需截断的 297 条，贪心，B=1，最多生成 128 token。</p>
+    <p>吞吐在单张 A100 上测 Llama-3-8B-1M 与 GLM-4-9B-1M，上下文 60K / 122K / 244K（61,440 / 124,928 / 249,856），检索预算依次 1,024 / 2,048 / 4,096。每种方法用能放进 GPU 的最大 batch；CPU 卸载限制了 GPU 常驻工作集，所以 ShadowKV 与 StrideKV 的 batch 大于 full attention。ShadowKV 与 StrideKV 沿用 ShadowKV 配置：BF16、键压缩秩 160、8-token chunk。</p>
+    <p>对照复用调度时，LServe、TokenSelect、RefreshKV 被改编到同一 ShadowKV 后端，选择器、kernel 和检索预算固定。128K RULER 用预算 2,048；60K、B=48 的吞吐用预算 1,024，机器是单张 80 GB A100。FreeKV 走完整 CPU 卸载系统：128K 精度用动态预算 2,048，外加 128 sink 与 128 recent，总注意力容量 2,304；60K 吞吐剖析用预算 2,048，表 6 的 60K 吞吐用预算 1,024。</p>
+    <div class="callout warn">精度协议是 B=1，吞吐协议是能放下的最大 batch。两套数字不要横着比。图 1 的 15K 动机实验用的是 Llama-3-8B-Instruct-Gradient-1048k、BF16、预算 2,048，和主吞吐表的 60K–244K 也不是同一组上下文。</div>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 结果怎么读</h2>
+    <h3>128K RULER</h3>
+    <p>默认 <i>s</i>=2 时，四个模型相对 ShadowKV 的平均分变化是 +0.29、−0.80、−1.44、−0.43 个百分点，四模型平均少 0.60 点。Llama-3-8B-1M 上 StrideKV 为 86.05，略高于 ShadowKV 的 85.76，接近 full attention 的 86.68。Qwen2-7B-Instruct 因 4× YaRN 外推，full attention 也只有 67.47；StrideKV 为 62.59，ShadowKV 为 63.02，平均差 0.43 点，单项最多差 2.1 点。三个原生 128K+ 模型上，StrideKV 平均分分别比 FreeKV 高 7.68、6.15、6.99 点。</p>
+    <table>
+      <thead><tr><th>模型</th><th>Full attention</th><th>FreeKV</th><th>ShadowKV</th><th>StrideKV s=2</th></tr></thead>
+      <tbody>
+        <tr><td>Llama-3-8B-1M</td><td>86.68</td><td>78.37</td><td>85.76</td><td>86.05</td></tr>
+        <tr><td>GLM-4-9B-1M</td><td>86.82</td><td>79.23</td><td>86.18</td><td>85.38</td></tr>
+        <tr><td>Llama-3.1-8B</td><td>85.53</td><td>73.51</td><td>81.94</td><td>80.50</td></tr>
+        <tr><td>Qwen2-7B-Instruct（4× YaRN）</td><td>67.47</td><td>—</td><td>63.02</td><td>62.59</td></tr>
+      </tbody>
+    </table>
+    <p>掉分主要落在难检索项。Llama-3.1-8B 的 MK2 从 ShadowKV 的 73.96 降到 66.67；GLM-4-9B-1M 的 FWE 从 71.18 降到 68.40。Llama-3-8B-1M 的 FWE 反而从 70.83 升到 75.00，把平均分抬过了 ShadowKV。</p>
+
+    <h3>LongBench v2</h3>
+    <p>Llama-3-8B-1M、297 条无需截断样本：full attention 与 FreeKV 都是 27.95%（83/297），ShadowKV 27.61%（82/297），StrideKV 27.27%（81/297）。相对 ShadowKV 少 1 题，即 0.34 个百分点；相对 full attention 与 FreeKV 少 2 题。</p>
+
+    <h3>解码吞吐</h3>
+    <p>六组配置里 StrideKV 都最高，相对 full attention 为 2.93–4.05×。绝对吞吐：Llama-3-8B-1M 在 60K / 122K / 244K 为 627.88、326.74、162.12 token/s；GLM-4-9B-1M 为 848.21、361.04、178.16 token/s。对应 batch：Llama 为 48 / 24 / 12（full attention 为 8 / 4 / 2），GLM 为 50 / 25 / 12（full attention 为 12 / 6 / 3）。相对同 batch 的 ShadowKV，增益 34.4%–66.0%，与图 5 里 <i>s</i>=2 相对 <i>s</i>=1 的 1.34–1.66× 对齐。</p>
+    <p>15K、不同请求的配对吞吐更能看出增益随 batch 变大：相对 ShadowKV，B=1 为 +24.22%（59.77 对 48.11），B=32 为 +49.25%（566.99 对 379.91）。同一设定下 ShadowKV-Adaptive 在 B=32 是 −3.14%。</p>
+
+    <h3>同后端对照</h3>
+    <table>
+      <thead><tr><th>方法</th><th>128K RULER 平均</th><th>60K、B=48 吞吐（token/s）</th></tr></thead>
+      <tbody>
+        <tr><td>LServe（同后端改编）</td><td>84.19</td><td>67.88</td></tr>
+        <tr><td>TokenSelect（同后端改编）</td><td>84.97</td><td>23.98</td></tr>
+        <tr><td>RefreshKV（同后端改编）</td><td>83.91</td><td>139.50</td></tr>
+        <tr><td>FreeKV（完整系统）</td><td>78.37</td><td>102.98</td></tr>
+        <tr><td>ShadowKV</td><td>85.76</td><td>378.33</td></tr>
+        <tr><td>StrideKV（s=2）</td><td>86.05</td><td>627.88</td></tr>
+      </tbody>
+    </table>
+    <p>三种改编方法的 RULER 平均分挤在 83.91–84.97，吞吐却从 23.98 拉到 139.50，相差最多 5.82×，作者归因于大批量 CPU 卸载下的跨请求同步和层内头依赖。B=48 时 FreeKV 有 93.0% 的合格层–步至少有一个 KV 头触发纠正。StrideKV 相对这四个对照，吞吐高 4.5–26.2×，精度也最高。</p>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 步长消融</h2>
+    <p>三个原生 128K+ 模型上，<i>s</i>=2 相对 <i>s</i>=1 的平均分变化是 +0.29、−0.80、−1.44，三模型平均少 0.65 点。<i>s</i>=3 再降到 85.20、84.73、79.73，相对 <i>s</i>=1 平均少 1.41 点，每个模型比自己的 <i>s</i>=2 再低 0.65–0.85 点。</p>
+    <p>吞吐在固定 batch 下相对各自的 <i>s</i>=1：<i>s</i>=2 为 1.34–1.66×；<i>s</i>=3 为 1.65–2.09×，比 <i>s</i>=2 再高 15.8%–38.5%。图 8 把两模型、六组吞吐配置的平均绝对吞吐和两模型平均 RULER 画在一起：相对 ShadowKV，<i>s</i>=2 平均吞吐高 54.0%，平均精度少 0.255 点；<i>s</i>=3 再高 24.0% 吞吐，再少 0.750 点。默认取 <i>s</i>=2；更看重吞吐的场景可以改 <i>s</i>=3。</p>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 落地可行性</h2>
+    <p>代码在 <a href="https://github.com/iPPLab/StrideKV" target="_blank" rel="noopener">github.com/iPPLab/StrideKV</a>。实现叠在 ShadowKV 上，调度改动本身很薄：解码步计数、整批共用的检索/复用分支、复用步跳过选择与加载。真正的工程量在 ShadowKV 那一层：CPU 卸载、键的低秩重建、按查询选页、以及 GPU 工作集管理。</p>
+    <div class="grid-2">
+      <div class="tile">
+        <h4>接到 vLLM / SGLang 要改什么</h4>
+        <p>主流引擎默认把 KV 留在 GPU 分页池，或按前缀命中从主机层装回整段前缀。StrideKV 假设的是「每步按查询从 CPU 取一小撮历史」。要落地，需要先有查询感知检索后端，再把 continuous batching 的步计数改成整批对齐的检索时钟。论文没有给出 vLLM 或 SGLang 插件。</p>
+      </div>
+      <div class="tile">
+        <h4>什么负载吃得到倍数</h4>
+        <p>同步批量、不同请求、长上下文、检索已占关键路径大半的解码。15K 上增益随 batch 从 +24% 升到 +49%。B=1 仍有 +24%，因为即便单请求，隔步也能省掉一半选择和加载。短上下文若引擎退回稠密注意力，这篇的稀疏检索路径不会启动。</p>
+      </div>
+    </div>
+    <p>和已有路径的关系可以按「省的是什么」来放。SealKV 一类量化减少的是 GPU 上每步要读的 KV 字节；RoCoKV 一类稀疏丢掉部分 token；LoomKV / ZipBack 管的是主机层怎么存、怎么压。StrideKV 管的是检索发生的频率和整批对齐。它与「如何做一次检索」正交，论文也写明调度只决定何时检索。</p>
+    <p>线上还要处理 continuous batching：请求到达和结束时刻不同，严格的「整批同一拍」需要按当前 running batch 维护一只共享时钟，新加入的请求在第一个检索步初始化工作集。论文的吞吐测量是固定 batch、同步解码，没有给出加入/离开时的时钟对齐实现。</p>
+  </section>
+
+  <section class="card" id="s9">
+    <h2>9. 局限：这些倍数依赖什么假设</h2>
+    <ul>
+      <li>精度主表是 B=1、贪心。吞吐主表是最大可行 batch。LongBench v2 只用了 297/503 条无需截断样本，绝对正确率在 27% 附近，方法间只差 1–2 题。</li>
+      <li>4.5–26.2× 的分母含同后端改编，不是原论文自己的完整系统；FreeKV 是完整系统，但其 128K 精度和 60K 吞吐的预算、sink/recent 设定与 ShadowKV 后端并不相同。</li>
+      <li>相对 full attention 的 2.93–4.05× 混有稀疏计算和更大 batch。比较「少检索」本身，应看相对 ShadowKV 的 34.4%–66.0%。</li>
+      <li>工作集稳定性来自 QA2 上的保留率和 top-1 一致率。查询突然跳到上下文另一段时，复用步会拿着过期选择做注意力，直到下一个检索步。论文用 <i>s</i>=3 的精度再降说明了这个代价，没有给出按任务自适应改 <i>s</i> 的策略。</li>
+      <li>动机实验明确批评 FreeKV 用复制请求组 batch。StrideKV 自己的主精度仍是 B=1；大批量不同请求的精度没有单独成表。</li>
+      <li>实现绑定 ShadowKV 的秩 160、8-token chunk 和 CPU 卸载。换一套检索后端，<i>f</i> 和理想加速都会变。</li>
+      <li>论文没有单独的局限章节，也没有多卡、多机或 continuous batching 的服务曲线。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s10">
+    <h2>10. 数字速查</h2>
+    <table>
+      <thead><tr><th>项目</th><th>数字</th><th>对照与条件</th></tr></thead>
+      <tbody>
+        <tr><td>检索占关键路径</td><td>60K：68.3% / 76.1% / 77.1%</td><td>ShadowKV，Llama-3-8B-1M，A100，B=8/16/32，预算 2,048，50 步</td></tr>
+        <tr><td>批级纠正率</td><td>ShadowKV-Adaptive 13.98%→83.50%；FreeKV 15.87%→88.97%</td><td>前者 15K、不同请求、B=1→32；后者 60K、不同请求、B=1→32</td></tr>
+        <tr><td>FreeKV 重叠</td><td>71.50%→3.60%</td><td>投机召回与计算重叠，B=1→32，60K，80 GB A100</td></tr>
+        <tr><td>位置保留</td><td>滞后 1/2/3/4 步：79.11 / 75.09 / 72.94 / 71.27%</td><td>32 请求，先请求内平均再等权</td></tr>
+        <tr><td>top-1 一致率</td><td>s=2：99.41%；s=3：99.25%</td><td>共享参考前缀，32 条 QA2，1,856 个有效位置</td></tr>
+        <tr><td>128K RULER</td><td>四模型相对 ShadowKV 平均 −0.60 点</td><td>B=1，预算 2,048；Llama-3-8B-1M 为 86.05 对 85.76</td></tr>
+        <tr><td>LongBench v2</td><td>81/297 = 27.27%</td><td>ShadowKV 82/297；full attention 与 FreeKV 83/297</td></tr>
+        <tr><td>相对 ShadowKV 吞吐</td><td>+34.4%–66.0%</td><td>同 batch，A100，60K–244K，两模型</td></tr>
+        <tr><td>相对 full attention</td><td>2.93–4.05×</td><td>各用最大可行 batch；含稀疏与更大 batch</td></tr>
+        <tr><td>60K、B=48</td><td>627.88 token/s</td><td>Llama-3-8B-1M，预算 1,024；ShadowKV 378.33；FreeKV 102.98</td></tr>
+        <tr><td>s=3</td><td>吞吐 1.65–2.09× s=1；三模型平均精度 −1.41 点</td><td>相对 s=2 再快 15.8%–38.5%</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>
+    阅读笔记依据 arXiv:2612.35527v1（cs.CL，2026-12-21）。动机数字来自第 3 节与表 1–3；精度来自表 4–5、表 7；吞吐来自第 5.2–5.4 节、图 4–5 与表 6、表 10。代码：https://github.com/iPPLab/StrideKV。
+  </footer>
+</div>
+</body>
+</html>

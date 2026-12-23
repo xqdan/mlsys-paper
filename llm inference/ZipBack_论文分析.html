@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ZipBack 论文分析 | 用无损压缩与写回扩大智能体服务的主机 KV 层</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.DC · 2026-12-21</span>
+      <span class="badge">arXiv:2612.34404v1</span>
+      <span class="badge">主机 KV · 写回 · 无损压缩 · SGLang</span>
+      <span class="badge ok">高丽大学 · 实现为 HiCache 主机池替换</span>
+      <span class="badge warn">论文未给出公开代码仓库</span>
+    </div>
+    <h1>ZipBack：写回时在 GPU 上无损压缩，让主机层多装 1.4 倍 token</h1>
+    <p class="subtitle">ZipBack: Agentic LLM Serving with Lossless KV Compression and Write-Back</p>
+    <p class="meta">
+      <strong>作者：</strong>Chanyoung Moon、Jinwoo Jeong、Jeongseob Ahn。机构：Korea University, Seoul, Republic of Korea。邮箱：rchan02@korea.ac.kr，jwjeong@csl.korea.ac.kr，jsahn@csl.korea.ac.kr。<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2612.34404" target="_blank" rel="noopener">arXiv:2612.34404</a>
+      · <a href="https://arxiv.org/pdf/2612.34404" target="_blank" rel="noopener">PDF</a>
+      · <a href="https://arxiv.org/html/2612.34404" target="_blank" rel="noopener">HTML</a><br />
+      本文是阅读笔记，不是译文。图是根据论文结构重画的示意，不是原文插图。致谢写明用 Claude（Opus 5.5 与 Fable 5.2）协助实现部分原型并编辑文字与图，作者审阅并负责全部内容。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：主机内存变贵，写穿浪费容量</a></li>
+      <li><a href="#s3">两个区间：重算与复用</a></li>
+      <li><a href="#s4">做法：写回加上 GPU 定长码</a></li>
+      <li><a href="#s5">实验怎么做的</a></li>
+      <li><a href="#s6">结果怎么读</a></li>
+      <li><a href="#s7">存储、加载与干扰</a></li>
+      <li><a href="#s8">落地可行性</a></li>
+      <li><a href="#s9">局限：这些倍数依赖什么假设</a></li>
+      <li><a href="#s10">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">智能体每一步都把不断变长的历史再送进模型。服务引擎用前缀 KV 避免重算，GPU 放不下时把 KV 放到主机内存。主机内存正在变贵，而且和 LoRA、卸载专家、嵌入表抢同一块 DRAM。作者在 SWE-bench 智能体轨迹上看到两个区间：工作集超出 GPU 加主机的有效容量时，重算把吞吐打下来；工作集装得下时，剩下的只是存取成本。写穿是 vLLM、LMCache、SGLang 的默认策略，主机层包含 GPU 层的副本，有效容量大约是 max(G, H)；写回只在驱逐时拷贝，有效容量是 G+H。ZipBack 在写回之上，用 GPU 上的定长码无损压缩 BF16 KV 的符号和指数，尾数原样保留。主机层因此能装 1.4 倍 token，存和取仍快过原生 SGLang。在两张 RTX A5000、Qwen3-14B-AWQ、SWE-bench 轨迹上，达到同一 SLO（30 s TTFT 且 100 ms TPOT，95% 请求达标）所需主机内存，比写穿少 2–2.9 倍；复用区间里 TPOT 和吞吐与写回相差不到 3%。</p>
+    <div class="kpi">
+      <div><div class="n">2–2.9×</div><div class="k">达到 SLO 所需主机内存相对写穿的节省；16–28 并发会话</div></div>
+      <div><div class="n">1.4×</div><div class="k">固定槽位下主机层可容纳的 token 数；平均压缩比 1.42×，槽按 1.40× 预留</div></div>
+      <div><div class="n">66 ms / 59 ms</div><div class="k">单卡存 / 取 20,480 token；原生 SGLang 写回存 126 ms、取 67 ms</div></div>
+      <div><div class="n">≤3%</div><div class="k">复用区间相对写回的 TPOT 与吞吐差距；100 GiB、最多 28 会话，命中率同为 97.5%</div></div>
+    </div>
+    <div class="callout warn">2–2.9× 的分母是写穿达到同一 SLO 所需的主机内存，不是写回。写回单独已经比写穿省 1.4–2×；ZipBack 在写回之上再省约 1.4×。复用区间里压缩几乎不增加命中，收益来自更快的驱逐拷贝，不是来自「少重算」。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：主机内存变贵，写穿浪费容量</h2>
+    <p>智能体每轮把模型回复和工具结果追加到上一轮提示后面，下一轮几乎整段共享前缀。作者使用的 SWE-bench 轨迹里，会话中位 38 轮，平均提示约 23K token。Qwen3-14B 的 BF16 KV 是每 token 160 KiB，一条 23K 提示约 3.5 GiB。GPU 装不下许多会话；工具调用又会停几秒到几分钟，这段时间其他会话会把该会话的 KV 挤出 GPU。</p>
+    <p>主机层能留下更多 KV，从主机装回比重新 prefill 快。作者测到：重算 1K 提示 token 要 270 ms 前向时间，从主机加载同样 1K token 只要 4.5 ms，相差 60 倍。重算还会拖住别人，因为 SGLang 按 4,096 token 一块算提示，正在解码的请求要等每一块结束。</p>
+    <p>主机内存却越来越紧。DGX H100 是 2 TB 主机内存配 640 GB HBM，DGX B300 仍是 2 TB 主机内存，HBM 已到 2.3 TB。DRAM 合约价在 2026 年第一季度接近翻倍。主机上还要放 LoRA、卸载专家和 Engram 嵌入表。</p>
+    <p>写穿在节点进入 radix 树后立刻拷到主机，拷贝可与后续前向重叠，但拷完之前该节点不能驱逐。主机层因此保存 GPU 上全部 KV 的副本，只有超出 GPU KV 池的那部分主机内存才增加有效容量。写回只在 GPU 驱逐时拷贝，两层持有不同 KV，但每次拷贝期间 GPU 空等。表 I 列出四家引擎：vLLM、LMCache、SGLang HiCache 默认写穿、写回为可选；TensorRT-LLM 默认写回、不支持写穿。</p>
+    <div class="callout navy">仓库里的 LoomKV 做的是 LMCache 主机 DRAM 与 SSD 层上的无损压缩，走写穿，记录变长。ZipBack 走写回，用按通道类的码表让几乎每个 16-token 块都能装进按 1.40× 预留的固定槽。两篇都压 BF16 指数，放置策略和槽管理不同。</div>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 两个区间：重算与复用</h2>
+    <p>作者在 SGLang 上重放 SWE-bench 轨迹，两张 RTX A5000，并发会话 12–40，主机 KV 层 18–100 GiB。命中率指提示 token 中由 GPU 或主机层直接提供的份额。命中率至少 95% 时，吞吐在 0.85–1.04 请求/秒；命中率掉下去，吞吐跟着掉，命中率 34% 时到 0.18 请求/秒。写策略不改变这条关系。25 GiB、20 会话时，写穿命中率 34%、吞吐 0.19 请求/秒；写回命中率 90%、吞吐 0.64 请求/秒。</p>
+    <p>有效容量：GPU 池为 G、主机层为 H 时，写穿约 max(G, H)，写回约 G+H。命中率保持在 95% 以上，大约需要每会话 3 GiB 有效容量，接近一条平均提示的 3.6 GiB。工作集装得进有效容量，就是复用区间；装不进，就是重算区间。</p>
+    <p>20 并发、主机 25 GiB 时，写穿从主机层取到的提示 token 为 0，重算 66%；写回把这 25 GiB 装满被驱逐的 KV，从主机提供 55% 的 token，只重算 10%。SGLang 的选择性写穿（节点第二次命中才拷）仍会复制 KV，16 会话时吞吐 0.24 请求/秒，写回为 0.91。</p>
+    <p>复用区间里两边命中率相同，成本换成存取。100 GiB、16 会话、两边都复用 97.5% 提示 token 时：写回因驱逐拷贝，平均每请求多等 0.43 s；写穿因请求结束时锁住整段上下文，平均每请求多等 0.55 s，即便 GPU 已有空位。写穿的平均 TTFT 比写回高 19%，平均 TPOT 低 8%。100 GiB、最多 32 会话时，两种策略吞吐相差最多 1%。</p>
+    <div class="fig">
+      <svg viewBox="0 0 920 200" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="写穿与写回的有效容量">
+        <text x="20" y="28" font-size="13" font-family="Segoe UI, sans-serif" fill="#57534e">写穿：主机层包含 GPU 层</text>
+        <rect x="20" y="44" width="180" height="56" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="110" y="68" text-anchor="middle" font-size="13" font-family="Segoe UI, sans-serif" font-weight="700">GPU 池 G</text>
+        <text x="110" y="86" text-anchor="middle" font-size="12" font-family="Segoe UI, sans-serif" fill="#57534e">活跃 KV</text>
+        <rect x="220" y="44" width="220" height="56" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="330" y="68" text-anchor="middle" font-size="13" font-family="Segoe UI, sans-serif" font-weight="700">主机层 H</text>
+        <text x="330" y="86" text-anchor="middle" font-size="12" font-family="Segoe UI, sans-serif" fill="#57534e">含 G 的副本，有效约 max(G,H)</text>
+        <text x="20" y="132" font-size="13" font-family="Segoe UI, sans-serif" fill="#57534e">写回 / ZipBack：两层持有不同 KV</text>
+        <rect x="20" y="148" width="180" height="40" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="110" y="173" text-anchor="middle" font-size="13" font-family="Segoe UI, sans-serif" font-weight="700">GPU 池 G</text>
+        <rect x="220" y="148" width="220" height="40" rx="6" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="330" y="173" text-anchor="middle" font-size="13" font-family="Segoe UI, sans-serif" font-weight="700">主机层 H 或 1.4H</text>
+        <rect x="480" y="70" width="400" height="90" rx="6" fill="#faf7f2" stroke="#e7e0d4"/>
+        <text x="680" y="104" text-anchor="middle" font-size="13" font-family="Segoe UI, sans-serif" font-weight="700">ZipBack 有效容量约 G + 1.4H</text>
+        <text x="680" y="128" text-anchor="middle" font-size="12" font-family="Segoe UI, sans-serif" fill="#57534e">压缩比 r=1.40 时，同样主机内存装更多 token</text>
+      </svg>
+      <p class="figcap">写穿要等主机层大于 GPU 池才开始增加容量。写回把主机内存全部变成额外容量；ZipBack 再把这份容量乘上约 1.4。</p>
+    </div>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 做法：写回加上 GPU 定长码</h2>
+    <p>作者从 64 条 SWE-bench 会话收集 Qwen3-14B 的 BF16 KV，分别统计指数和尾数。8 位指数的熵在键上是 2.86 bit、在值上是 3.42 bit；7 位尾数的熵是 6.97 bit。无损码几乎只能缩短指数。</p>
+    <p>变长码压得更多：DFloat11 式 Huffman 和作者的 rANS 都到 1.48×，但必须按顺序解码，压缩后长度随内容变。zstd 只有 1.25×。定长码里，SplitZip 到 1.33×，ZipServ 到 1.41×。ZipBack 把符号位和指数合成 9 bit 符号，每个通道类一张表，把 14 个最常见符号映到 4 bit 码 0–13；码 14 和 15 是逃逸，逃逸值另写一个含符号和 8 位指数的字节。一个 16 bit 值变成 11 bit，逃逸时 19 bit。尾数固定占 7 bit，GPU 线程一次查表就能解码。</p>
+    <p>码表粒度决定压缩比：全模型一张表 1.325×，每层加 K/V 共 80 张表 1.408×，每通道 81,920 张表 1.421×。ZipBack 用 k-means 按符号直方图把通道分成 64 类，64 张表达到 1.422×，比变长码低约 4%。表在离线阶段用公开文本语料上算出的 KV 建成。通道类表还让块与块之间的压缩比接近，固定槽才站得住。</p>
+    <div class="grid-2">
+      <div class="tile">
+        <h4>驱逐时压缩</h4>
+        <p>写回存储期间前向已经在等，全部 SM 都可以拿来压缩。块大小是全部层的 16 个 token，一次在 device-to-host 流上压 64 块。先写 4 bit 码并统计每层逃逸数，前缀和给出逃逸区偏移，再写逃逸字节并打包尾数，最后一次 copy kernel 写入 pinned 主机内存的固定槽。</p>
+      </div>
+      <div class="tile">
+        <h4>加载时解压</h4>
+        <p>加载会和其他请求的前向抢 SM。ZipBack 把 SGLang 经 UVA 读 pinned 内存的 copy kernel 扩成边拷边解压，直接写出 BF16 页，没有 GPU 暂存。40 层收成 9 个层组：前面几组一层一组，让第 0 层尽快就绪。kernel 用最多 256 个持久线程块，限制干扰。</p>
+      </div>
+    </div>
+    <p>槽按 1.40× 预留，略低于平均 1.42×。实测只有 0.01%–0.11% 的块装不进槽，这些块以未压缩形式放进很小的备用池。主机层仍按 token 管理，容量变成 1.4 倍。</p>
+    <p>两个必须同时满足的约束：压缩要快，否则复用区间会被编解码拖垮；解压占用的 SM 要有上限，否则会拖慢旁边的解码。CPU 8 线程加载 20K token 要 310 ms，原生 SGLang 只要 67 ms，吞吐掉 20%。满网格解压会让并发前向多等 57 ms。</p>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 实验怎么做的</h2>
+    <table>
+      <thead><tr><th>项目</th><th>设定</th></tr></thead>
+      <tbody>
+        <tr><td>GPU</td><td>2× RTX A5000（24 GB），PCIe Gen4 x16，NVLink 相连，张量并行 2</td></tr>
+        <tr><td>CPU</td><td>Intel Xeon Gold 5416S</td></tr>
+        <tr><td>引擎</td><td>SGLang（main，2026-11-04），HiCache；ZipBack 替换主机内存池，约 800 行 Python 与 Triton</td></tr>
+        <tr><td>模型</td><td>Qwen3-14B-AWQ，激活与 KV 为 BF16；上下文 131,072（YaRN 因子 4）</td></tr>
+        <tr><td>GPU KV 池</td><td>201,464 token = 30.7 GiB（每 token 160 KiB）</td></tr>
+        <tr><td>主机内存</td><td>18、25、35、50、70、100 GiB（GPU 池的 0.59–3.25×）</td></tr>
+        <tr><td>轨迹</td><td>LMCache SWE-bench：665 会话、23,356 轮；去掉 3 条轮间隔超过 360 s 的会话</td></tr>
+        <tr><td>客户端</td><td>闭环，N=8–40 并发会话；每轮按轨迹记录的输出长度生成，并等待记录的工具时间</td></tr>
+        <tr><td>每次运行</td><td>1,000 条请求；客户端从第 0–30 轮之间随机热身</td></tr>
+        <tr><td>基线</td><td>写穿（SGLang 默认）、写回、无主机层（仅 GPU）</td></tr>
+        <tr><td>SLO</td><td>TTFT ≤ 30 s 且 TPOT ≤ 100 ms，阈值取自 Mooncake</td></tr>
+      </tbody>
+    </table>
+    <p>作者打开验证模式，确认每个装回的块与原始 KV 逐 bit 相同。调度、驱逐、页大小、主机布局和 I/O 跟随 SGLang 默认。指标是请求上的平均 TTFT、平均 TPOT、缓存命中率和 SLO 达标率。</p>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 结果怎么读</h2>
+    <h3>重算区间</h3>
+    <p>18 GiB、16 会话时，写穿平均 TTFT 35.9 s，几乎等于没有主机层的 35.1 s，因为 18 GiB 小于 30.7 GiB 的 GPU 池，写穿加不出有效容量。写回把平均 TTFT 降到 7.9 s，ZipBack 再降到 4.8 s，吞吐是写穿的 4.9 倍。同一点上命中率：写穿 36%，写回 92%，ZipBack 97%。70 GiB、40 会话时，写回平均 TPOT 63 ms，ZipBack 45 ms。</p>
+    <p>25 GiB 时，ZipBack 能让至少 95% 请求满足 SLO 直到 20 会话，写回到 16，写穿到 8。图 1 给出 16 / 20 / 24 / 28 会话下，六档主机内存里能达标的最小值：写穿 50 / 70 / 100 / 100 GiB，写回 25 / 35 / 50 / 70 GiB，ZipBack 18 / 25 / 35 / 50 GiB。24 会话时写穿要 100 GiB，写回要 50 GiB，正好两倍。同一负载下，ZipBack 用 25 GiB 达到与写回 35 GiB 相近的服务：平均 TTFT 19.8 s 对 19.5 s，平均 TPOT 58 ms 对 60 ms。</p>
+
+    <h3>复用区间</h3>
+    <p>100 GiB、最多 28 会话时，三种策略命中率都是 97.5%，压缩不再增加命中。12–28 会话上，ZipBack 相对写回：平均 TPOT 低 0.2%–2.7%，吞吐高 0.1%–2.7%；平均 TTFT 在 12 会话高 1.3%，16–28 会话低 1.1%–4.0%。</p>
+    <div class="callout teal">读这些倍数时先看区间。重算区间的收益来自更大有效容量、更少重算；复用区间的收益来自更快的驱逐存储，命中率已经顶满。把 4.9× 吞吐直接套到主机内存已经充足的集群上，会对不上。</div>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 存储、加载与干扰</h2>
+    <p>单张 A5000 上存取 20,480 token：ZipBack 存储 66 ms，其中压缩 21 ms、压缩后拷贝 46 ms；SGLang 默认写回存储 126 ms，因为它按 64 token 一轮经暂存缓冲拷贝。ZipBack 一次 kernel 直接写 1,024 token 到 pinned 内存，少搬 1.40× 字节几乎抵掉压缩时间，存储大约快一倍。端到端里，更快的存储把驱逐期间的 GPU 空等减少 51%–75%。100 GiB、16 会话时，驱逐平均每请求只耽误 0.12 s，写回是 0.43 s。</p>
+    <p>同一 20,480 token，ZipBack 加载 59 ms，原生加载 67 ms。端到端里每 1K token 的加载 GPU 时间：ZipBack 3.6–3.7 ms，写回 3.8–3.9 ms。若按层各发一个 kernel，加载变成 4.4–4.5 ms，慢过原生。有界网格让合成前向只多等 2.8 ms；满网格是 57 ms，SGLang 自己的 copy kernel 是 5.6 ms。只用两个线程块时，ZipBack 加载 20K token 要 5.7 s，解压需要的并行度高于纯拷贝。</p>
+    <p>同一套码和槽放到每 GPU 8 条 CPU 线程上：存储 318 ms，加载 310 ms。20 会话、100 GiB 的复用区间，CPU 编解码的 P90 TPOT 是 69 ms，写回是 54 ms，吞吐低 20%。25 GiB 的重算区间，更大容量盖过编解码成本，CPU 方案 P90 TPOT 86 ms，写回 115 ms。ZipBack 在这两点上的 P90 TPOT 分别是 53 ms 和 61 ms，两边都最低。</p>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 落地可行性</h2>
+    <p>ZipBack 已经做成 SGLang HiCache 主机内存池的直接替换，约 800 行 Python 与 Triton。调度、radix 树、页大小仍走 SGLang 默认。论文没有给出公开仓库链接，复现要靠正文里的实现描述。</p>
+    <div class="grid-2">
+      <div class="tile">
+        <h4>SGLang</h4>
+        <p>HiCache 已支持写回作为可选策略。落地顺序可以是：先把默认写穿改成写回，吃到 G+H 的有效容量；再换上压缩主机池。码表按模型离线生成，换模型要重做。验证模式可用来确认逐 bit 一致。</p>
+      </div>
+      <div class="tile">
+        <h4>vLLM / LMCache</h4>
+        <p>两者默认也是写穿，写回为可选。有效容量的分析可以直接搬过去。压缩路径依赖 GPU 上的定长码、pinned 槽和与前向重叠的有界解压 kernel，需要按各引擎的主机层接口重接，论文没有给出现成移植。</p>
+      </div>
+    </div>
+    <p>工程上要改的是主机池分配（固定槽加备用池）、驱逐路径上的压缩 kernel、加载路径上的解压 kernel 和层组调度。前向 kernel 不用改，因为装回 GPU 的仍是 BF16 KV。权重已经是 AWQ 4 bit，KV 仍是 BF16，压缩发生在主机层，不改变注意力读到的数值。</p>
+    <p>收益最大的负载是多会话智能体、工具等待期间 KV 被挤出、主机内存接近工作集的场景。主机内存已经大到进入复用区间时，ZipBack 几乎不提高命中率，只把驱逐停顿缩短。CPU 编解码在复用区间会把 P90 TPOT 做差，不适合作为这条路径的实现。</p>
+  </section>
+
+  <section class="card" id="s9">
+    <h2>9. 局限：这些倍数依赖什么假设</h2>
+    <ul>
+      <li>硬件是两张 24 GB 的 RTX A5000，模型是 Qwen3-14B-AWQ。H100 / B200 上 PCIe 或 NVLink 带宽、SM 数量和 KV 池大小都不同，66 ms 对 126 ms 的存储比不能直接外推。</li>
+      <li>轨迹是 LMCache 收集的 OpenHands CodeAct 在 SWE-bench Verified 上的会话。对话、检索增强或工具等待更短的负载，工作集和命中曲线会变。</li>
+      <li>SLO 用的是 Mooncake 的 30 s TTFT 与 100 ms TPOT。更紧的交互式 SLO 会改变图 1 里各策略所需的主机内存台阶。</li>
+      <li>压缩比 1.42× 来自该模型 BF16 KV 的指数分布。换模型、换 KV 精度（例如已经是 FP8）后，可压缩的冗余会变。论文评测的 KV 是 BF16。</li>
+      <li>码表用公开文本语料离线建成。若线上 KV 的指数分布偏离建表分布，逃逸率上升，固定槽装不下的块会进备用池；论文在自己的轨迹上测到装不下的比例是 0.01%–0.11%。</li>
+      <li>写回仍会在驱逐时让 GPU 等待，ZipBack 缩短这段等待，没有把它从关键路径上拿掉。重叠调度下，写穿的锁等待是另一笔账。</li>
+      <li>没有公开代码。实现规模写的是约 800 行，kernel 细节要靠正文复述。</li>
+      <li>论文没有单独的局限章节。多机、分层到 SSD、以及与有损 KV 量化叠用，都未评测。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s10">
+    <h2>10. 数字速查</h2>
+    <table>
+      <thead><tr><th>项目</th><th>数字</th><th>对照与条件</th></tr></thead>
+      <tbody>
+        <tr><td>SLO 主机内存</td><td>相对写穿省 2–2.9×</td><td>95% 请求 TTFT≤30 s 且 TPOT≤100 ms；16–28 会话</td></tr>
+        <tr><td>图 1 最小主机内存</td><td>写穿 50/70/100/100；写回 25/35/50/70；ZipBack 18/25/35/50 GiB</td><td>会话 16/20/24/28</td></tr>
+        <tr><td>24 会话、25 GiB</td><td>ZipBack TTFT 19.8 s、TPOT 58 ms</td><td>写回 35 GiB：19.5 s、60 ms</td></tr>
+        <tr><td>18 GiB、16 会话</td><td>TTFT 写穿 35.9 s、写回 7.9 s、ZipBack 4.8 s；吞吐 4.9× 写穿</td><td>命中率 36% / 92% / 97%；仅 GPU 的 TTFT 为 35.1 s</td></tr>
+        <tr><td>压缩比</td><td>平均 1.42×；槽按 1.40×；变长码 1.48×</td><td>SWE-bench 提示上的 BF16 KV</td></tr>
+        <tr><td>指数熵</td><td>键 2.86 bit，值 3.42 bit；尾数 6.97 bit</td><td>64 条会话，逐值独立编码的香农下界</td></tr>
+        <tr><td>存 / 取 20,480 token</td><td>ZipBack 66 / 59 ms；SGLang 写回 126 / 67 ms；CPU 编解码 318 / 310 ms</td><td>单张 A5000</td></tr>
+        <tr><td>驱逐耽误</td><td>ZipBack 0.12 s/请求；写回 0.43 s/请求</td><td>100 GiB、16 会话</td></tr>
+        <tr><td>解压干扰</td><td>有界网格 2.8 ms；满网格 57 ms；SGLang copy 5.6 ms</td><td>与合成前向并发</td></tr>
+        <tr><td>复用区间</td><td>TPOT 低 0.2–2.7%，吞吐高 0.1–2.7%</td><td>相对写回，100 GiB，12–28 会话，命中率 97.5%</td></tr>
+        <tr><td>重算代价</td><td>1K token 重算 270 ms，主机加载 4.5 ms</td><td>相差 60×；SGLang 提示块 4,096 token</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>
+    阅读笔记依据 arXiv:2612.34404v1（cs.DC，2026-12-21）。区间与写策略来自第 III 节与图 1、图 3、图 4、表 II；压缩与 kernel 来自第 IV 节与表 III；服务数字来自第 V 节与图 8–11。论文未给出公开代码链接。
+  </footer>
+</div>
+</body>
+</html>
