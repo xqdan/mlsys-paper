@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Resource-aware Overlap 论文分析 | 用驻留配额和流优先级重叠计算与集合通信</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.DC · 2026-06-08</span>
+      <span class="badge">arXiv:2606.09200v1</span>
+      <span class="badge">动态调度 · 跨迭代重叠</span>
+      <span class="badge ok">Chalmers × 哥德堡大学</span>
+      <span class="badge warn">微基准 · 未见会议版本</span>
+    </div>
+    <h1>Resource-aware Overlap：用 shared memory 配额和通信流优先级重叠 GEMM 与集合通信</h1>
+    <p class="subtitle">Resource-aware Computation-Communication Overlap for multi-GPU ML Workloads</p>
+    <p class="meta">
+      <strong>作者：</strong>Minyu Cui、Miquel Pericàs。单位为 Chalmers University of Technology 与 University of Gothenburg（瑞典哥德堡）。首页没有标注共同一作或通讯作者。邮箱 <code>{minyu, miquelp}@chalmers.se</code>。<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2606.09200" target="_blank" rel="noopener">arXiv:2606.09200</a>
+      · <a href="https://arxiv.org/pdf/2606.09200" target="_blank" rel="noopener">PDF</a>（笔记依据 v1，提交 2026-06-08，12 页）
+      · 主分类 cs.DC，兼 cs.AI。PDF 首页和 arXiv 页面都没有会议信息。正文没有代码链接。<br />
+      本文是阅读笔记，不是译文。图是根据论文结构重画的示意，不是原文插图。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：并发开了，通信仍可能饿死</a></li>
+      <li><a href="#s3">背景：GEMM、集合通信、shared memory</a></li>
+      <li><a href="#s4">现有方案的缺口</a></li>
+      <li><a href="#s5">机制：驻留配额、双流、通信优先</a></li>
+      <li><a href="#s6">实验怎么做的</a></li>
+      <li><a href="#s7">结果怎么读</a></li>
+      <li><a href="#s8">开销与局限</a></li>
+      <li><a href="#s9">落地可行性</a></li>
+      <li><a href="#s10">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">论文没有短名。调度停在运行时，不改 NCCL、RCCL，也不改 GEMM 的算法。每个 block 通过 tile 尺寸占用更多 shared memory，把计算 kernel 的驻留压低，给通信 kernel 留出片上资源；通信 stream 再用更高的调度优先级。同一轮里 GEMM 仍然先于它自己的集合通信。能叠上的是第 i 轮通信和第 i+1 轮 GEMM。A40 上 cb-ar 的优先策略，相对已经双流重叠、但没有抬优先级的 baseline，执行时间最多降 25.5%。</p>
+    <div class="kpi">
+      <div><div class="n">25.5%</div><div class="k">优先策略相对双流 baseline 的最大降幅。cb-ar，A40。§4.2，图 3</div></div>
+      <div><div class="n">0.28</div><div class="k">图 2 印出的最低 TimeRatio。H100，cb-ar，baseline 对串行，两轴 block 数都是 4</div></div>
+      <div><div class="n">90%</div><div class="k">NVIDIA 上优化策略的重叠率上限。§4.2，图 4。末轮通信仍要等自己的 GEMM</div></div>
+      <div><div class="n">4 平台</div><div class="k">A40、A100、H100、MI250X。表 1。MI250X 上同一策略会在高 block 数变差</div></div>
+    </div>
+    <div class="callout warn">25.5% 的分母是图 3 的 baseline overlap（多流 + 驻留控制，通信流没有更高优先级）。图 2 的 TimeRatio 另有一个分母：串行执行。正文说低 block 数下 TimeRatio 大约落到 0.3，同时说这种配置一般不是 GEMM 的性能最优点。摘要把 25.5% 写成总执行时间的降幅，摘要本身没有点明分母；分母在 §4.2 和图 3 的标题里。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：并发开了，通信仍可能饿死</h2>
+    <p>训练规模上来之后，集合通信和 GEMM 要在同一轮里都撑住。论文用 Llama 4 Behemoth 最多 2 万亿参数做动机（引文 [16]），并引用 Comet 的说法：现代大模型训练里通信可以占到总时间的一半（引文 [5]）。这两句都是引文，不是本文自己的测量。</p>
+    <p>框架通常把计算和通信拆成独立 kernel 或独立阶段。模块边界清楚，运行时却经常把它们排成部分串行，GPU 有一段空着。已有重叠分成两条路（§1、§5）：</p>
+    <ul>
+      <li>让计算 kernel 和通信 kernel 同时在卡上跑。它们抢计算单元、缓存和显存带宽，干扰把重叠吃掉。论文把这个观察归到 ConCCL。</li>
+      <li>把算子切细再排。争用下降，kernel launch 和同步变多。论文把这个代价归到 Centauri。</li>
+    </ul>
+    <p>另一类工作把通信和计算融进一个 kernel，或者用编译器重排并生成专用 kernel。论文认为这些做法要改硬件、改厂商库、改框架内部，或者依赖专用语言。作者要的是一条可移植的运行时路径：不改硬件、不改厂商库、不改框架内部，对象是 GEMM 配集合通信。</p>
+    <div class="callout navy">调度上真正要解决的不是“能不能把两个 kernel 同时 launch”。§6 的结论句是：难点在资源争用下让通信持续往前走。双流只制造并发窗口；窗口里硬件调度器仍可能先把 SM 给下一轮 GEMM，通信停在后面。</div>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 背景：GEMM、集合通信、shared memory</h2>
+    <p>论文把分布式训练的性能收成三类事实（§2）。后文的调度都建在这三条上。NVIDIA 和 AMD 的术语不同，正文除了 AMD 的区别之外一律用 CUDA 说法。AMD 上对应 shared memory 的是 local data share。</p>
+    <div class="grid-3">
+      <div class="tile"><h4>GEMM</h4><p>线性层写成 <em>C</em> = α·op(<em>A</em>)·op(<em>B</em>) + β·<em>C</em>。优化实现靠 tiling 和 shared memory 复用抬高算术强度和占用。训练里它一轮一轮重复，耗时被跨卡同步拉着走。</p></div>
+      <div class="tile"><h4>集合通信</h4><p>数据并行用 allreduce 聚合梯度，专家并行用 alltoall 搬 token。库是 NCCL 和 RCCL。论文把 GEMM–allreduce 和 GEMM–alltoall 当作代表模式。allgather 只在背景里出现，没有进实验。</p></div>
+      <div class="tile"><h4>驻留</h4><p>一个计算单元上能同时住下多少 thread block，受寄存器、shared memory 和最大驻留 block 数限制。每个 block 分到的 shared memory 越大，能同时住下的 block 越少。通信 kernel 被写成轻量、低占用（引 NVIDIA 2016 的 NCCL 博客）。</p></div>
+    </div>
+    <p>第三条是后面配额的依据：GEMM 为了复用会尽量多占 shared memory，通信 kernel 占得少。两边不对称，所以可以只动 GEMM 的 tile，把驻留让出一块，而不改 kernel 里的计算逻辑。</p>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 现有方案的缺口</h2>
+    <p>§5 把先前工作分成并发调度和 kernel 融合。作者的判断是：有效的那些往往要定制运行时、领域编译器或硬件扩展，换厂商就接不上。本文的对照点是“旋钮是否在厂商库外面”。</p>
+    <div class="grid-3">
+      <div class="tile"><h4>并发调度</h4><p>ConCCL 把通信卸到 DMA，减轻和计算核的干扰。Centauri 按可配置粒度拆算子再搜索通信日程。FlashOverlap 用信号做 tile 级重叠。编译器路线（CoCoNet、Google 的分解重叠）改执行顺序并生成专用 kernel。这些都要额外的运行时或代码生成。</p></div>
+      <div class="tile"><h4>融合</h4><p>FLUX、T3、TileLink、融合集合算子，以及面向 MoE 的 Comet、FasterMoE、Lancet，把通信和计算放进一个 kernel。launch 少了，局部性好了。代价是改 kernel、用专用编译器或硬件 intrinsic，换厂商和换负载都难。</p></div>
+      <div class="tile"><h4>本文留下的空档</h4><p>同一轮的生产者–消费者依赖不能拆开。作者接受这个限制，只调度跨轮的并发：通信流的优先级高于下一轮 GEMM。资源让步靠 shared memory 配额，不靠改 NCCL/RCCL 的算法。</p></div>
+    </div>
+    <p>和仓库里几篇笔记放在一起，空档的位置更清楚。下面只写调度决定什么。那些笔记自己的加速比留在各自的页面里，不搬进这篇。</p>
+    <table>
+      <thead><tr><th>笔记</th><th>调度决定什么</th><th>和本文的层级</th></tr></thead>
+      <tbody>
+        <tr><td><a href="Comet_论文分析.html">Comet</a></td><td>融合核内的共享张量、tile 顺序、通信和计算各用多少 thread block</td><td>本文 §5 把它放在融合一类。Comet 可以在同一轮依赖内部按 tile 流水。本文的硬依赖 <em>K</em><sub>g</sub><sup>i</sup> → <em>K</em><sub>c</sub><sup>i</sup> 保持整颗 kernel，重叠发生在相邻两轮之间</td></tr>
+        <tr><td><a href="NanoFlow_论文分析.html">NanoFlow</a></td><td>把一个 batch 拆成 nano-batch，用 thread block 数当资源份额的代理，并建干扰表</td><td>本文 §5 引用它的资源划分。NanoFlow 搜的是服务流水线里三种瓶颈的份额。本文的旋钮只有 tile、launch 的 block 数和 stream 优先级，没有干扰表</td></tr>
+        <tr><td><a href="OverlapAdvisor_论文分析.html">OverlapAdvisor</a></td><td>服务启动时，在多条已有 MoE 重叠策略里选一条</td><td>本文给出一条可移植策略，并在未来工作里说要自动调占用和优先级。它没有预测模型，也没有在多条策略之间做选择</td></tr>
+        <tr><td><a href="Bullet_论文分析.html">Bullet</a></td><td>按 stream 的 SM 掩码，在同一张卡上给 prefill 和 decode 分 SM</td><td>两边都是“给另一类 kernel 留资源”。Bullet 用显式 SM 掩码。本文用 shared memory 配额间接压低 GEMM 驻留，并在 AMD 上做了实验</td></tr>
+        <tr><td><a href="DynaFlow_论文分析.html">DynaFlow</a></td><td>主机侧 Python 决定子图怎么拆微批、怎么重叠、何时换成融合核</td><td>本文没有 <code>torch.compile</code> 后端，也没有用户写的调度函数。日程是每个设备两条 stream 加 event</td></tr>
+        <tr><td><a href="../llm inference/TokenWeave_论文分析.html">TokenWeave</a></td><td>把张量并行的 AllReduce 和 RMSNorm 融成一颗小 kernel，再按 wave 做两路 token 切分</td><td>对象是低延迟推理里的 AllReduce。本文明确留在厂商库外面，不做这种融合。集合通信算法本身两边都不是重点</td></tr>
+        <tr><td><a href="TISA_论文分析.html">TISA</a>、<a href="VDCores_论文分析.html">VDCores</a></td><td>TISA 把 tile 依赖交给核内调度器。VDCores 用两类虚拟核在设备上重排 μop</td><td>本文的接口是 CUDA / HIP 的 stream 优先级和 shared memory 用量。没有新指令，也没有设备端解释器</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 机制：驻留配额、双流、通信优先</h2>
+    <p>目标是把“先算完再通信”换成跨轮重叠（§3，图 1）。图 1(c) 用 mb-ar 画了一条时间线：长条是计算，短条是通信。正文没有给这条时间线的毫秒数。</p>
+    <div class="fig">
+      <svg viewBox="0 0 760 210" role="img" aria-label="跨轮依赖与通信优先">
+        <text x="16" y="22" font-family="Segoe UI, sans-serif" font-size="13" fill="#57534e">同一轮：硬依赖</text>
+        <rect x="16" y="36" width="200" height="44" rx="4" fill="#ffedd5" stroke="#c2410c"/>
+        <text x="116" y="63" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">GEMM · 第 i 轮</text>
+        <path d="M216 58 H268" stroke="#1c1917" stroke-width="1.6" marker-end="url(#arr)"/>
+        <text x="242" y="50" text-anchor="middle" font-size="11" fill="#57534e">event</text>
+        <rect x="268" y="36" width="210" height="44" rx="4" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="373" y="63" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">集合通信 · 第 i 轮</text>
+        <text x="500" y="62" font-size="13" fill="#0f766e">优先级更高</text>
+        <text x="16" y="112" font-family="Segoe UI, sans-serif" font-size="13" fill="#57534e">跨轮：允许并发，通信优先于下一轮 GEMM</text>
+        <rect x="16" y="126" width="280" height="52" rx="4" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="156" y="148" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">通信流 · Kcⁱ</text>
+        <text x="156" y="166" text-anchor="middle" font-size="12" fill="#57534e">cuda / hip StreamCreateWithPriority</text>
+        <rect x="320" y="126" width="280" height="52" rx="4" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="460" y="148" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">计算流 · GEMM 第 i+1 轮</text>
+        <text x="460" y="166" text-anchor="middle" font-size="12" fill="#57534e">优先级更低，等资源出现再占满</text>
+        <path d="M296 152 H320" stroke="#1c1917" stroke-width="1.4" marker-end="url(#arr)"/>
+        <text x="150" y="202" font-size="12" fill="#57534e">末轮通信没有下一轮 GEMM 可叠，所以重叠率到不了 100%</text>
+        <defs><marker id="arr" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0 0 L6 3 L0 6 Z" fill="#1c1917"/></marker></defs>
+      </svg>
+      <p class="figcap">按 §3.2–§3.3 重画。同一轮是 event 硬依赖。优先级只作用于跨轮：Kcⁱ 优先于下一轮 GEMM。图不是原文插图。</p>
+    </div>
+
+    <h3>5.1 用每个 block 的 shared memory 限制驻留</h3>
+    <p>对 tiled GEMM，每个 block 的 shared memory <em>S</em><sub>blk</sub> 与 <em>TILE</em><sub>M</sub>·<em>TILE</em><sub>K</sub> + <em>TILE</em><sub>K</sub>·<em>TILE</em><sub>N</sub> 成正比（§3.1）。调这三个 tile，占用变了，能同时住在一个 SM 上的 GEMM block 数就变了。kernel 里的乘加逻辑不动。</p>
+    <p>实验只用了两档（表 1）：opt1 是 64×64×32，opt2 是 64×64×64，<em>TILE</em><sub>M</sub> 和 <em>TILE</em><sub>N</sub> 都是 64，只改 <em>TILE</em><sub>K</sub>。按上面的比例式，元素项分别是 4096 和 8192，opt2 是 opt1 的两倍。这是从公式和表 1 算出来的，论文没有印出字节数。数据类型没写，所以不能把元素项换成 KB，也不能从中算出每个 SM 能住几个 block。更大的 tile 同时提高 GEMM 的算术强度，shared memory 也更大。两件事绑在同一个旋钮上。</p>
+
+    <h3>5.2 双流 baseline：依赖用 event，下一轮可以提前启动</h3>
+    <p>每个设备两条 stream（§3.2）：计算流跑 GEMM，通信流跑集合通信。通信 kernel 等到对应 GEMM 用 CUDA 或 HIP event 通知完成之后才 launch。后面的 GEMM 可以和前面的通信同时执行。这条日程不改 NCCL/RCCL，也不改 GEMM 源码。运行时能不能把两种 kernel 一起调度到计算单元上，取决于当时还剩多少资源。</p>
+    <p>实验里还有一个和 tile 分开的旋钮：thread-block 数。图 2 的两个轴都从 2 扫到 1024。block 数压得很低时，SM 上有空位，通信 kernel 进得去，TimeRatio 下来；GEMM 自己的并行度也下来。论文没有写 grid 小于问题规模时，每个 block 是否用循环盖住剩余 tile。这一点不能从正文补上。</p>
+
+    <h3>5.3 优化策略：通信流的优先级高于下一轮 GEMM</h3>
+    <p>baseline 下，作者观察到不同轮的 GEMM 倾向于先被调度，通信被饿着，整轮变长。他们把这和 ConCCL 的观察放在一起（§3.3）。优化只加一条优先级：通信 kernel 高于与之重叠的下一轮 GEMM。接口是 <code>cudaStreamCreateWithPriority</code> 或 <code>hipStreamCreateWithPriority</code>。论文没有给出具体的优先级整数，也没有写 <code>cudaDeviceGetStreamPriorityRange</code> 的返回值。</p>
+    <p>形式化是两句。记第 i 轮的 GEMM 和集合通信为 <em>K</em><sub>g</sub><sup>i</sup>、<em>K</em><sub>c</sub><sup>i</sup>。正确性要求 <em>K</em><sub>g</sub><sup>i</sup> → <em>K</em><sub>c</sub><sup>i</sup>。跨轮允许 <em>K</em><sub>c</sub><sup>i</sup> ≻ <em>K</em><sub>g</sub><sup>i+1</sup>，≻ 表示调度优先级更高。优先级不打破同一轮的数据依赖，只影响迭代之间谁先拿到资源。</p>
+    <div class="callout teal">两条旋钮是配在一起用的。配额（以及实验里的 block 数）决定通信 kernel 有没有地方住。优先级决定有空位时，调度器把空位给通信还是给下一轮 GEMM。只抬优先级、片上已经住满 GEMM，通信仍然进不去。只留空位、不抬优先级，空位又会被下一轮 GEMM 拿走。§4.2 的 MI250X 说明：空位本身不够时，优先策略还会把 GEMM 的并发打下去，总时间变差。</div>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 实验怎么做的</h2>
+    <p>评测是单机多卡上的 GEMM–集合通信微基准，不是端到端训练（§4.1）。机制按设备生效，卡数只影响集合的规模。为了让平台之间可比，集合数据量在四台机器上都固定为 896 MB。4 卡和 8 卡的每卡字节数论文没有分开写。</p>
+    <table>
+      <thead><tr><th></th><th>A40</th><th>A100</th><th>H100</th><th>MI250X</th></tr></thead>
+      <tbody>
+        <tr><td>GPU 数</td><td>4</td><td>4</td><td>4</td><td>8</td></tr>
+        <tr><td>SM / CU</td><td>84</td><td>108</td><td>132</td><td>110</td></tr>
+        <tr><td>L2</td><td>6 MB</td><td>40 MB</td><td>50 MB</td><td>8 MB</td></tr>
+        <tr><td>HBM</td><td>48 GB</td><td>40 GB</td><td>80 GB</td><td>64 GB</td></tr>
+        <tr><td>L1 + shared memory</td><td>128 KB</td><td>192 KB</td><td>256 KB</td><td>80 KB</td></tr>
+      </tbody>
+    </table>
+    <p>表 1 的架构范围是 NVIDIA Ampere、Hopper，以及 AMD CDNA2。互连类型、拓扑、NCCL/RCCL 版本、CUDA/ROCm 版本、GEMM 库的名字、数据类型，正文都没有写。</p>
+    <h3>四个负载</h3>
+    <p>GEMM 形状来自序列长度 8192 的 LLaMA 训练（引文 [15]），并沿用 ConCCL 的计算受限 / 访存受限分法。每个集合都传 896 MB。</p>
+    <table>
+      <thead><tr><th>负载</th><th>GEMM（M×N×K）</th><th>集合</th><th>论文给的相位</th></tr></thead>
+      <tbody>
+        <tr><td>cb-ar</td><td>8192×8192×8192</td><td>allreduce，896 MB</td><td>计算主导</td></tr>
+        <tr><td>mb-ar</td><td>8192×57344×8192</td><td>allreduce，896 MB</td><td>通信主导</td></tr>
+        <tr><td>cb-a2a</td><td>8192×8192×8192</td><td>alltoall，896 MB</td><td>同一 GEMM，MoE 式 alltoall</td></tr>
+        <tr><td>mb-a2a</td><td>8192×57344×8192</td><td>alltoall，896 MB</td><td>同一 GEMM，MoE 式 alltoall</td></tr>
+      </tbody>
+    </table>
+    <p>57344 = 7×8192，所以 mb 的 N 维和乘加次数都是 cb 的 7 倍，集合体积却相同。论文仍把 mb-ar 标成通信主导、把 cb-ar 标成计算主导。两种 GEMM 各自的耗时和算术强度正文没有给，这个标签只能按作者的定性来读。</p>
+    <h3>测量</h3>
+    <p>每次实验前三分之一的运行当热身，丢掉。剩下的取平均。轮与轮之间的方差很小，不影响正文要讲的趋势。运行次数、迭代次数、误差棒都没有给。图 2–4 用的是 opt1 还是 opt2，正文也没有标明；tile 对比单独放在 §4.3。</p>
+    <p>因为机器时间有限，allreduce 的 tile 对比只在 A100 和 H100 上做，alltoall 的 tile 对比只在 A40 和 A100 上做。MI250X 没有 tile 对比。页数限制下正文只放了一部分图，作者说其余配置趋势一致，例外会点名。</p>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 结果怎么读</h2>
+    <h3>7.1 双流 baseline 对串行：空位越大，TimeRatio 越低</h3>
+    <p>TimeRatio = <em>t</em><sub>overlap</sub> / <em>t</em><sub>sequential</sub>（§4.2）。分子是打开重叠之后的执行时间，分母是计算和通信串行。越小表示重叠越有效。图 2 只画了 cb-ar 的 baseline，四个平台各一张热图。两个轴都是 block 数，刻度是 2、4、8、16、32、64、128、256、512、1024。图下的轴标题写成 “Block count (X = Y = value shown)”。热图同一行从左到右数字在变，所以印出来的是两维 block 数的组合。后文柱状图才明确只扫 X = Y。</p>
+    <p>下表是两轴数字相同的那一条，用来和后面的柱状图对齐。格子上的数是 PDF 文本层里印出来的，不是按颜色估的。</p>
+    <table>
+      <thead>
+        <tr><th>两轴 block 数</th><th>A40</th><th>A100</th><th>H100</th><th>MI250X</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>2</td><td>0.30</td><td>0.30</td><td>0.29</td><td>0.55</td></tr>
+        <tr><td>4</td><td>0.36</td><td>0.29</td><td>0.28</td><td>0.59</td></tr>
+        <tr><td>8</td><td>0.60</td><td>0.50</td><td>0.44</td><td>0.58</td></tr>
+        <tr><td>16</td><td>0.75</td><td>0.86</td><td>0.84</td><td>0.76</td></tr>
+        <tr><td>32</td><td>0.88</td><td>0.89</td><td>0.88</td><td>0.91</td></tr>
+        <tr><td>64</td><td>0.97</td><td>0.95</td><td>0.92</td><td>0.98</td></tr>
+        <tr><td>128</td><td>0.95</td><td>0.95</td><td>0.95</td><td>0.99</td></tr>
+        <tr><td>256</td><td>0.95</td><td>0.95</td><td>0.93</td><td>0.99</td></tr>
+        <tr><td>512</td><td>0.95</td><td>0.95</td><td>0.94</td><td>0.99</td></tr>
+        <tr><td>1024</td><td>0.95</td><td>0.94</td><td>0.94</td><td>0.95</td></tr>
+      </tbody>
+    </table>
+    <p>整张图 2（含两轴不相等的格子）里，印出的最低值是：A40 0.29，A100 0.29，H100 0.28，MI250X 0.55。A40 的 0.29 出现在两轴为 2 和 4 的组合上，不在上表这条对角线上。A100 的最高格是 0.96。A40 只有一格 1.00，位置是纵轴 1024、横轴 64。MI250X 有四格 1.00，都在两轴不相等的位置：纵轴 128 对横轴 256 和 512，以及纵轴 512、1024 对横轴 256。两轴相等的那一条里，MI250X 最高是 0.99。</p>
+    <div class="callout warn">正文写：四个平台上，block 数被压得很低时 TimeRatio 大约落到 0.3；block 数升高后趋向 1。图上 NVIDIA 的最低格是 0.28 和 0.29。两轴相等且 block 数 ≥ 64 时，NVIDIA 落在 0.92–0.97，A40 另有一格 1.00。MI250X 整张图没有低于 0.55 的格子。0.3 这个概括盖不住 MI250X，和后文“MI250X 收益最弱”是一致的，和“四个平台都大约 0.3”不完全一致。</div>
+    <p>低 TimeRatio 的配置同时把 GEMM 的并行度打下去。论文明确说它们一般不是 GEMM 性能的最优点。block 数上来之后，shared memory、寄存器和 warp 槽位都紧，调度器更难把 GEMM 和通信放在一起，重叠时间回到串行附近。</p>
+    <p>MI250X 最弱。mb-ar 的若干情况（图没有放）里，重叠甚至比串行略慢。作者归因于每 CU 的 shared memory 和 L2 更小：表 1 里是 80 KB 和 8 MB，对照 H100 的 256 KB 和 50 MB。“略慢”没有数字。</p>
+
+    <h3>7.2 抬优先级：NVIDIA 上最多再降 25.5%，MI250X 高 block 数会反噬</h3>
+    <p>图 3 是优化策略相对 baseline 的归一化时间，只画了 cb-ar，柱上没有印数字。正文给出的唯一幅度是：cb-ar 在 A40 上执行时间最多降 25.5%。其余三个负载只说趋势类似，优先策略能避免通信被长 GEMM 堵住。block 数已经很低时，baseline 把能拿到的重叠拿得差不多了，优先级的增量小。中高 block 数上 GEMM 抢资源更凶，优先级的作用更大。</p>
+    <p>图 4 的重叠率是“有多少通信与计算同时在执行”。NVIDIA 上优化策略最高到 90%。作者把 90% 写成实际上限：同一轮依赖迫使最后一次通信等它自己的 GEMM 结束，图 1(c) 能看到这段尾巴。MI250X 的重叠率明显更低，正文没有给百分比。</p>
+    <p>MI250X 上，优化策略在较高 block 数有时比 baseline 更慢（图 3(d)）。作者的解释是多芯片：每个 GCD 的每 CU shared memory 小于 NVIDIA。block 数变大后，优化调度施加的每 block 资源把共享资源更快占满，一个 GCD 上能同时住下的 block 变少。通信虽然优先，GEMM 并发掉下去，算力损失盖过通信提前完成的好处。图 3(d) 的柱高没有印出来，反噬的幅度未知。</p>
+
+    <h3>7.3 更大的 tile：访存受限负载上更吃优先级，例外在 A40</h3>
+    <p>图 5 和图 6 是 opt2 相对 opt1 的归一化时间，柱上同样没有数字。opt2 在很大一段 block 数上更快。作者的读法是：更大的 tile 从通信优先里得到更多好处。<em>TILE</em><sub>K</sub> 从 32 增到 64，每个 tile 的计算更长，通信流有更长的窗口往前走。这在访存受限的 mb-ar 上最明显。alltoall 上 opt2 大体持平或更好，mb-a2a 的增益最显眼。</p>
+    <p>点名的例外只有一处：A40 上 mb-a2a，block 数为 16 和 32 时，opt2 略慢于 opt1（图 6(b)）。“略慢”没有百分比。block 数很低或中等时，卡上还有余量同时调度两种 kernel，大 tile 拉长计算、提高计算相对通信的比例。block 数很高时两档 tile 走到一起，占用饱和之后优先级没有空位可用。</p>
+    <p>作者把 tile、资源占用和优先级的完整交互留到未来工作，明确说现在的两档 tile 不够扫设计空间。</p>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 开销与局限</h2>
+    <h3>开销</h3>
+    <ul>
+      <li>运行时增加的是两条 stream、若干 event，以及一次创建带优先级的 stream。论文没有单独测这些 API 的耗时，所以开销只能从端到端的 TimeRatio 和归一化时间里看，拆不出来。</li>
+      <li>驻留让步的代价在图 2 里：TimeRatio 到 0.28 的格子，GEMM 的 block 数也被压到个位数。这是用计算并行度换通信的入住权。</li>
+      <li>opt2 的 shared memory 元素项是 opt1 的两倍。算术强度和占用同时变，论文没有做只改其中一项的消融。</li>
+    </ul>
+    <h3>局限</h3>
+    <ul>
+      <li><strong>没有端到端训练。</strong> §6 把自适应占用、自适应优先级，以及端到端分布式训练，都写成未来工作。25.5% 是微基准上相对双流 baseline 的上限，不能当成训练步的加速。</li>
+      <li><strong>重叠是跨轮的，同一轮依赖保持整颗 kernel。</strong> 一个 GEMM 的输出集合不能和这个 GEMM 自己重叠。90% 的上限来自这段尾巴。迭代次数没写，首尾气泡占测量窗口的比例读不出来。</li>
+      <li><strong>同一策略在 MI250X 上会变差。</strong> 高 block 数的优先策略有时慢于 baseline；mb-ar 的部分未展示配置里，baseline 重叠还略慢于串行。表 1 的 80 KB 和 8 MB 是作者给出的资源理由。8 个设备写成 “eight MI250X GPUs”，表内 HBM 是 64 GB。论文用 GCD 解释多芯片，没有写明这 8 个是 8 个封装还是 8 个 GCD。</li>
+      <li><strong>图只覆盖一部分格子。</strong> 图 2 是 cb-ar 的 baseline。图 3 是 cb-ar 的优先策略。图 4 画了 cb-ar 和 mb-ar 的重叠率，没有 alltoall 的重叠率曲线。tile 对比缺平台：H100 没有 a2a，A40 没有 ar，MI250X 两档 tile 都没有。</li>
+      <li><strong>正文的 “approximately 0.3” 比图 2 粗。</strong> NVIDIA 的最低格是 0.28 和 0.29。MI250X 的最低格是 0.55。高 block 数“趋向 1”在 A100 上最高只印到 0.96。</li>
+      <li><strong>实现细节留白。</strong> 优先级整数、数据类型、互连、软件版本、GEMM 实现、热身之外的运行次数、图 2–4 用的 tile 档，正文都没有。没有代码仓库。复现要自己猜这些空白。</li>
+      <li><strong>集合通信库不是贡献点。</strong> NCCL 和 RCCL 原样使用。896 MB 在 4 卡和 8 卡上是同一个总量，每卡份额不同，论文用它控制对比，没有分析算法或拓扑。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s9">
+    <h2>9. 落地可行性：GPU / AI 芯片软件栈能借什么</h2>
+    <p>可搬走的是发射端的资源政策，不是一颗融合 kernel，也不是一套集合通信算法。接入点在每个设备的两条 stream 上：计算流、通信流、event，外加通信流的优先级和 GEMM 的 tile / block 数。</p>
+    <h3>硬件与软件</h3>
+    <ul>
+      <li>两个 API 在 CUDA 和 HIP 上都有：带优先级的 stream，以及 kernel 声明的 shared memory（AMD 上是 local data share）。本文因此能在 A40、A100、H100、MI250X 上用同一套说法做实验。这是它相对只在 NVIDIA 上验证的调度笔记更有用的地方。</li>
+      <li>收益跟片上容量绑在一起。表 1 的 L1+shared memory 从 MI250X 的 80 KB 到 H100 的 256 KB。同一套 block 数和 tile，在 80 KB 上会把 GEMM 的并发挤掉。软件栈要按芯片存一张占用上限，不能把 A40 上的 25.5% 抄到 CDNA。</li>
+      <li>显式 SM 掩码（Bullet 那类接口）比“把 tile 加大、让 shared memory 间接少住几个 block”更干净。本文说明：厂商库不能改、又没有 SM 掩码时，tile 仍然是一个可移植的间接旋钮。代价是算术强度和占用绑在一起，消融做不干净。</li>
+    </ul>
+    <h3>代码与集成</h3>
+    <ul>
+      <li>正文没有代码仓库，也没有行数。从 §3 能还原的调用是：两条 stream、<code>cudaEvent</code> / HIP event、<code>cudaStreamCreateWithPriority</code> / <code>hipStreamCreateWithPriority</code>，以及 GEMM launch 时的 tile 和 grid。NCCL/RCCL 的集合调用留在通信流上，算法不动。</li>
+      <li>正确性边界要写进调度器，而不是写进注释：第 i 轮通信必须等第 i 轮 GEMM；优先级只许压过第 i+1 轮 GEMM。把优先级用到同一轮内部，会打乱梯度或 token 的数据依赖。论文的形式化只有这两句。</li>
+      <li>框架侧对应的是训练循环里相邻 step 的发射，不是编译器里的算子融合。DynaFlow 那种主机侧子图调度可以包在外面，决定要不要启用这两条 stream。本文自己没有这个外层。</li>
+    </ul>
+    <h3>值得留下的三条政策</h3>
+    <div class="grid-3">
+      <div class="tile"><h4>空位和优先级分开设</h4><p>先保证通信 kernel 住得进，再规定有空位时谁先拿。图 2 是空位的证据，图 3 是优先级的增量。只看其中一个，会把 0.28 的 TimeRatio 或 25.5% 的降幅当成可以单独兑现的收益。</p></div>
+      <div class="tile"><h4>找拐点，不找最小 TimeRatio</h4><p>block 数为 2 或 4 时，相对串行的比值最低，GEMM 也最空。上表从 block 数 64 起落在 0.92–0.99，优先级的增量主要出现在中高 block 数。策略搜索的目标应是总时间，分母里要包含 GEMM 变慢。</p></div>
+      <div class="tile"><h4>跨厂商先看每 CU 的片上容量</h4><p>MI250X 是反例：优先策略在高 block 数可以慢于 baseline。换芯片时先读 L1/LDS 和 L2，再决定 block 数上限。OverlapAdvisor 用每台机器拟合效率；本文的数据说明，即便旋钮只有优先级和占用，也仍然要按芯片分开。</p></div>
+    </div>
+    <h3>接到现有栈时先不要做的</h3>
+    <p>不要把 25.5% 写进训练步的容量规划。它的分母是微基准上的双流 baseline，负载是固定 896 MB 的集合配两个 GEMM 形状，而且只在 A40 的 cb-ar 上给出这个上限。不要在 MI250X 上沿用 NVIDIA 的高 block 数。不要为了这条政策去改集合通信库或重写 GEMM：论文的结果正是在不改这两处的前提下得到的。tile 目前只有 K=32 和 K=64 两档，作者自己把更宽的 tile 空间留作未来工作。</p>
+    <div class="callout teal">软件栈上可以单独立项的是“发射端的占用配额 + 通信流优先级”，作用域是相邻两次迭代。Comet 和 TokenWeave 继续负责要不要把依赖拆进融合核。Bullet 继续负责有 SM 掩码时怎么切。DynaFlow 和 OverlapAdvisor 可以站在更外面，决定这一轮用不用这条双流政策。本文补的证据是：不改厂商库也能让集合通信在争用下往前走，但空位留多少必须按芯片重定，而且收益目前只在 GEMM–集合的微基准上。</div>
+  </section>
+
+  <section class="card" id="s10">
+    <h2>10. 数字速查</h2>
+    <table>
+      <thead><tr><th>项目</th><th>数字</th><th>对照与出处</th></tr></thead>
+      <tbody>
+        <tr><td>优先策略的最大降幅</td><td>25.5%</td><td>相对双流 baseline（无更高通信优先级）。cb-ar，A40。摘要、§1、§4.2、§6。图 3 的柱上没有印出这个数</td></tr>
+        <tr><td>TimeRatio 定义</td><td><em>t</em><sub>overlap</sub> / <em>t</em><sub>sequential</sub></td><td>§4.2。图 2 是 cb-ar 的 baseline，分母是串行</td></tr>
+        <tr><td>图 2 最低格</td><td>A40 0.29；A100 0.29；H100 0.28；MI250X 0.55</td><td>含两轴不相等的格子。H100 的 0.28 在两轴都是 4。正文概括为大约 0.3，MI250X 对不上</td></tr>
+        <tr><td>两轴相等时的低 block 数</td><td>H100 在 4 为 0.28；A100 在 4 为 0.29；A40 在 2 为 0.30；MI250X 在 2 为 0.55</td><td>图 2，见第 7.1 节全表</td></tr>
+        <tr><td>图 2 的高点</td><td>A100 最高 0.96；A40 仅 (1024, 64) 为 1.00；MI250X 四格 1.00，均不在两轴相等处，对角最高 0.99</td><td>图 2。正文写高 block 数趋向 1。纵轴、横轴的顺序见第 7.1 节</td></tr>
+        <tr><td>重叠率</td><td>NVIDIA 最高 90%</td><td>优化策略，§4.2，图 4。上限来自末轮 <em>K</em><sub>g</sub><sup>i</sup> → <em>K</em><sub>c</sub><sup>i</sup>。MI250X 更低，无百分比</td></tr>
+        <tr><td>MI250X 的负结果</td><td>无数字</td><td>高 block 数上优化策略有时慢于 baseline（图 3(d)）。mb-ar 的部分未展示配置里，baseline 重叠略慢于串行。§4.2</td></tr>
+        <tr><td>tile</td><td>opt1：64×64×32；opt2：64×64×64</td><td>表 1。按 §3.1 比例式，元素项 4096 对 8192。字节数论文没给</td></tr>
+        <tr><td>opt2 的例外</td><td>无百分比</td><td>A40，mb-a2a，block 数 16 和 32，opt2 略慢于 opt1。图 6(b)，§4.3</td></tr>
+        <tr><td>平台</td><td>A40 / A100 / H100 各 4 卡；MI250X 8 卡</td><td>表 1。SM/CU 为 84、108、132、110。L1+SMEM 为 128、192、256、80 KB。L2 为 6、40、50、8 MB</td></tr>
+        <tr><td>负载</td><td>GEMM 8192³ 或 8192×57344×8192；集合一律 896 MB</td><td>表 1，§4.1。cb-ar 标计算主导，mb-ar 标通信主导。57344 = 7×8192</td></tr>
+        <tr><td>tile 对比的平台</td><td>allreduce：A100、H100；alltoall：A40、A100</td><td>§4.3。MI250X 没有。原因是机器时间有限</td></tr>
+        <tr><td>热身</td><td>前三分之一运行丢掉，其余取平均</td><td>§4.1。总运行次数未写。方差小，无具体方差值</td></tr>
+        <tr><td>引文里的“通信占一半”</td><td>最多一半</td><td>§1 引文 [5]（Comet）。不是本文的测量</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>
+    阅读笔记依据 arXiv:2606.09200v1（PDF 首页标注 2026-06-08，cs.DC；arXiv 页面同时列了 cs.AI）。12 页。未见会议版本，正文没有代码链接。数字来自摘要、§1、§3、§4、§6、表 1，以及图 2 文本层里印出的 TimeRatio。图 3、图 4、图 5、图 6 的柱高和曲线没有印数，除正文写出的 25.5% 和 90% 之外不补。图 2 的 “大约 0.3” 与 MI250X 最低格 0.55 的差别在第 7.1 节写明。
+    相关笔记：<a href="Comet_论文分析.html">Comet</a>
+    · <a href="OverlapAdvisor_论文分析.html">OverlapAdvisor</a>
+    · <a href="NanoFlow_论文分析.html">NanoFlow</a>
+    · <a href="Bullet_论文分析.html">Bullet</a>
+    · <a href="DynaFlow_论文分析.html">DynaFlow</a>
+    · <a href="TISA_论文分析.html">TISA</a>
+    · <a href="VDCores_论文分析.html">VDCores</a>
+    · <a href="../llm inference/TokenWeave_论文分析.html">TokenWeave</a>
+  </footer>
+</div>
+</body>
+</html>
