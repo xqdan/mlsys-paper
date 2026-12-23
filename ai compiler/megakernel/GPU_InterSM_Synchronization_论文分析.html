@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GPU Inter-SM Synchronization 论文分析 | 融合 LLM 推理里跨 SM 同步的真机刻画</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table {
+      width: 100%; border-collapse: collapse; font-size: 13.5px; margin: 12px 0 18px;
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    th, td { border: 1px solid var(--line); padding: 8px 10px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 26px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.15;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 20px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+    @media print {
+      body { background: #fff; }
+      header.hero, section.card, nav.toc { box-shadow: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="hero">
+      <div class="badge-row">
+        <span class="badge hot">arXiv cs.DC · 2026-12-22</span>
+        <span class="badge">arXiv:2612.37482v1</span>
+        <span class="badge">Hopper / Blackwell · DSMEM · 同步刻画</span>
+        <span class="badge ok">University of North Texas</span>
+        <span class="badge">H100 SXM5 · B200</span>
+        <span class="badge warn">验收后开源微基准与补丁</span>
+      </div>
+      <h1>跨 SM 搬数据很便宜，保序很贵：H100 / B200 上把 fence、cluster barrier 和 megakernel 通知占比测清楚</h1>
+      <p class="subtitle">Characterizing GPU Inter-SM Synchronization in Fused LLM Inference</p>
+      <p class="meta">
+        <strong>作者：</strong>Siamak Biglari、Hui Zhao（University of North Texas）<br />
+        <strong>原文：</strong><a href="https://arxiv.org/abs/2612.37482" target="_blank" rel="noopener">arXiv:2612.37482</a>
+        · <a href="https://arxiv.org/pdf/2612.37482" target="_blank" rel="noopener">PDF</a>
+        · v1 提交 2026-12-22<br />
+        本文是阅读笔记，不是译文。时间默认以 SM 时钟周期计；数字来自 arXiv:2612.37482v1 微基准、延迟注入与 ClusterFusion 实验。作者声明验收后开源微基准、三系统补丁与原始结果。
+      </p>
+    </header>
+
+    <nav class="toc">
+      <h2>目录</h2>
+      <ol>
+        <li><a href="#s1">一句话结论</a></li>
+        <li><a href="#s2">问题：融合核里跨 SM 保序的真实代价缺刻画</a></li>
+        <li><a href="#s3">背景：Cluster、DSMEM 与两类 hand-off</a></li>
+        <li><a href="#s4">微基准：搬数据便宜、保序昂贵</a></li>
+        <li><a href="#s5">真实 decode：通知占比与 B200 为何变大</a></li>
+        <li><a href="#s6">廉价 PTX 保序：收益与三个失效窗口</a></li>
+        <li><a href="#s7">ClusterFusion：两个真实数据竞争</a></li>
+        <li><a href="#s8">工程指导与论文局限</a></li>
+        <li><a href="#s9">数字速查</a></li>
+      </ol>
+    </nav>
+
+    <section class="card" id="s1">
+      <h2>1. 一句话结论</h2>
+      <p class="lead">Hopper / Blackwell 让 Thread Block Cluster 与分布式共享内存（DSMEM）成为真机能力后，融合推理核与 persistent megakernel 开始在单核内跨 SM 传中间结果。这篇工作在 H100 SXM5（cc 9.0，132 SM）与 B200（cc 10.0，148 SM）上，用 <code>cuobjdump</code> 核对过的微基准，加上 Hazy Research Megakernel、MPK、ClusterFusion 三套开源系统，回答三件事：保序相对搬数贵多少、真实 decode 里跨 SM 通知占多少、更廉价的 PTX 保序何时正确。核心发现可以压成一句——<strong>数据搬运便宜、内存保序昂贵</strong>；B200 把空载 fence 砍到约原来的 1/2.5，却没把经 L2 的 hand-off 按比例变快，于是通知在更快 HBM 缩短后的 decode 步里占比反而升到 3.9%–11.9%。</p>
+      <div class="kpi">
+        <div>
+          <div class="n">192 vs 662+</div>
+          <div class="k">H100：跨 SM DSMEM load 192 cycles；空载 usual fence 662–691（3.45–3.60×）</div>
+        </div>
+        <div>
+          <div class="n">89–90%</div>
+          <div class="k">H100 上 usual fence 占 <code>cluster.sync()</code> release 部分的份额</div>
+        </div>
+        <div>
+          <div class="n">1.3–11.9%</div>
+          <div class="k">关键路径 notification：H100 1.3–6.0%；B200 3.9–11.9%</div>
+        </div>
+        <div>
+          <div class="n">14 / 12</div>
+          <div class="k">narrow fence 空载 cycles（H100/B200）；可砍 96–97% / 91% release</div>
+        </div>
+      </div>
+      <div class="callout">
+        这篇是<strong>系统刻画</strong>，不是新调度器。它给 megakernel 开发者的硬边界是：何时能安全用 narrow fence / relaxed arrive，何时必须保留 release，或改走 <code>st.async</code>+mbarrier / 双缓冲；并直接在已发表的 ClusterFusion 里挖出两个真实数据竞争。
+      </div>
+    </section>
+
+    <section class="card" id="s2">
+      <h2>2. 问题：融合核里跨 SM 保序的真实代价缺刻画</h2>
+      <p>两颗核串行时，第一颗结束会把写对所有 SM 可见，再启动第二颗。融进一颗核后，SM 必须自己提供顺序：fence、barrier、计数器。已有工作测过 DSM 延迟 / 带宽、cluster barrier 时间，也有仿真器给 barrier 固定延迟；但仍缺 Hopper 与 Blackwell 上的真机对照，回答：</p>
+      <ol>
+        <li>单次同步步骤里，各操作（load、fence、cluster barrier、整段 hand-off）相对搬数贵多少？</li>
+        <li>真实 LLM decode 里，跨 SM 同步占一步多少？</li>
+        <li>PTX 提供的更廉价保序形式，正确性边界在哪？</li>
+      </ol>
+      <p>作者的三条主张对应三块贡献：跨 SM 时搬数便宜、用 fence 保序贵；B200 让 fence 更便宜，却没让经 L2 的 hand-off 同步变便宜，其在 decode 中的占比上升；廉价保序在「写远端 block 共享内存」或「缓冲区在前一次读未完成就被覆写」时失效。</p>
+    </section>
+
+    <section class="card" id="s3">
+      <h2>3. 背景：Cluster、DSMEM 与两类 hand-off</h2>
+      <p>H100 有 132 个 SM，B200 有 148 个。Thread block cluster 把一组 block 调度到同一 GPC（或其子集）的 SM 上；同一 cluster 内的共享内存合称 DSM / DSMEM。block 可对另一 block 的共享内存做 load / store / 原子；也可用 <code>st.async</code>、<code>cp.async.bulk</code> 异步写入远端共享内存，并在目的 block 的 mbarrier 上报告完成。</p>
+      <div class="grid-2">
+        <div class="tile">
+          <h4>Megakernel：经全局内存 / L2</h4>
+          <p>Hazy 与 MPK：producer 把结果存全局内存，再原子加计数器；consumer 轮询计数器后 load。MPK 用 <code>atom.add.release.gpu</code> + <code>ld.acquire.sys</code>；Hazy 用 <code>atomicAdd</code> + volatile load，PTX 不保证 consumer 读到新结果。通知时间从信号到等待结束。</p>
+        </div>
+        <div class="tile">
+          <h4>ClusterFusion / Push：经 DSM</h4>
+          <p>ClusterFusion 在 attention 融合核内用 cluster barrier 分隔跨 block 交换。Push 路径：producer 用 <code>st.async</code> 写入 consumer 共享内存，consumer 等自己的 mbarrier 计满字节。4–64 B 时，push 比最快的 L2 hand-off 快 1.8–2.1×（H100）/ 2.1–2.4×（B200）。</p>
+        </div>
+      </div>
+      <p>术语约定：作者称 <code>fence.acq_rel.cluster</code> 为 <strong>usual fence</strong>——因其机器码与 <code>cluster.sync()</code> 的 release 一样含 <code>MEMBAR.ALL.GPU</code>（Hopper 与 Blackwell 的 sm_100 / sm_103 / sm_120 目标皆然）。把作用域从 <code>.gpu</code> 缩到 <code>.cluster</code> <strong>不会</strong>让 fence 更便宜。PTX ISA 8.6 的 <code>fence.release.sync_restrict::shared::cta.cluster</code> 等只保本 block 自身共享内存的形式，文中统称 <strong>narrow fence</strong>。</p>
+      <p>平台细节：主测 H100 的 HBM 峰值 2,396 GB/s，比 NVIDIA 80 GB H100 SXM 的 3.35 TB/s 低 28.5%；§IX 另在租用的 80 GB 卡上复测通知占比。B200 多数结果来自单卡单日，五个后续测试用了另一张 B200。微基准用 <code>cuobjdump</code> 核对机器码；fence / barrier 测 20 次热身后 2,000 次取均值，再取五次 launch 中位。</p>
+    </section>
+
+    <section class="card" id="s4">
+      <h2>4. 微基准：搬数据便宜、保序昂贵</h2>
+      <h3>4.1 空载对照（图 2）</h3>
+      <table>
+        <thead>
+          <tr><th>操作（空载 / 单次）</th><th>H100 (cycles)</th><th>B200 (cycles)</th><th>要点</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>跨 SM DSMEM load（2-block cluster）</td><td>192</td><td>196</td><td>快于 L2 hit：H100 288–289；B200 294</td></tr>
+          <tr><td>HBM load</td><td>711–715</td><td>845–846</td><td>B200 不更短</td></tr>
+          <tr><td>L2 原子 add</td><td>390–394</td><td>491（另一卡 OR/add 各 501）</td><td>B200 慢 1.26–1.27×（按 ns）</td></tr>
+          <tr><td>Usual fence（无未完成 store）</td><td>662–691</td><td>264–266</td><td>H100 为 DSMEM load 的 3.45–3.60×；B200 快 2.5–2.6×</td></tr>
+          <tr><td><code>cluster.sync()</code></td><td>769–910</td><td>352–380</td><td>H100 上 release 占 89–90%；B200 上 71–76%</td></tr>
+          <tr><td>Push 4–64 B</td><td>372–381</td><td>383–387</td><td>H100 上比 fence 还便宜；约半个 L2 hand-off</td></tr>
+          <tr><td>经 L2 的 hand-off 4–64 B</td><td>717–796</td><td>更慢（平均 1.30× ns）</td><td>小消息 hand-off 在 B200 上变慢</td></tr>
+          <tr><td>Narrow fence</td><td>14</td><td>12</td><td>编译为 <code>MEMBAR.ALL.CTA</code> + <code>FENCE.VIEW.ASYNC.S</code></td></tr>
+          <tr><td><code>fence.acq_rel</code> @ <code>.cta</code></td><td>13</td><td>11</td><td>只对本 block 线程保序</td></tr>
+        </tbody>
+      </table>
+      <p>用 relaxed arrive 拆开 <code>cluster.sync()</code>：arrive+wait 在 H100 为 82–91 cycles（2/4/8/16 block cluster），B200 为 84–112；release 取差值。机器码显示 release 与 usual fence 都含 <code>MEMBAR.ALL.GPU</code>——所以「缩 scope」不等于「缩代价」。</p>
+
+      <h3>4.2 Fence 在等什么：两代行为相反</h3>
+      <p>有未完成 store 时（表 II）：</p>
+      <ul>
+        <li><strong>H100：</strong>本 SM 写全局内存几乎不加价；其他 SM 在飞的 store 把 fence 抬到 759–1,733 cycles。符合专利里「向每个内存目标发确认、等回执」的早期屏障设计。</li>
+        <li><strong>B200：</strong>本 SM 自己的 store 把 fence 抬到 582–600（每线程 1 store）或 795–808（16 stores）；其他 SM 的 store 几乎不影响（270–274）。符合「按本 SM 未完成请求计数归零」的设计。</li>
+      </ul>
+      <div class="callout warn">
+        解读：B200 空载 fence 变便宜，并不等于跨 SM 通知变便宜。Notification 路径里仍有 L2 原子与经 L2 的轮询；这两项在 B200 上分别慢约 1.26–1.27× 与平均 1.30×。
+      </div>
+
+      <h3>4.3 Narrow fence 的空载收益</h3>
+      <p>以 narrow fence 作 release 的 cluster barrier：H100 106–114 cycles，另一张 B200 109–136；比 relaxed arrive 多约 24 cycles。相对 usual release，砍掉 H100 上 96–97%、该 B200 上 91% 的 release 开销（约 663–796 / 244–249 cycles per barrier）。整卡忙碌且每线程 16 个 store 时，narrow fence 仍不到 usual fence 的五分之一。</p>
+      <p>可见性测试确认边界：把 narrow fence 当 release 后，远端 block 读本 block 写入其共享内存的消息时，H100 上最高约 0.0055 / 百万次读到陈旧值；relaxed arrive 为 0.33–0.75 / 百万；完整 <code>cluster.sync()</code> 为 0。写远端共享内存后的 barrier，必须保留 usual release。</p>
+    </section>
+
+    <section class="card" id="s5">
+      <h2>5. 真实 decode：通知占比与 B200 为何变大</h2>
+      <h3>5.1 方法：关键路径延迟注入</h3>
+      <p>在每个 hand-off 上加固定延迟 <code>d</code>：producer 把时间戳与信号一起存，consumer 等到自时间戳起经过 <code>d</code>。若关键路径有 <code>k</code> 次 hand-off，步时延随 <code>d</code> 的斜率就是 <code>k</code>。延迟扫 0–4,000 ns；低于约 874–954 ns（H100）或 1,294–1,354 ns（B200）时步时延不随 <code>d</code> 增长（延迟在 consumer 看见信号前已结束），拟合用更高区间。通知占比 = <code>k × 中位通知时间 / 步时间</code>。</p>
+
+      <h3>5.2 表 III 摘要</h3>
+      <table>
+        <thead>
+          <tr><th>平台</th><th>系统 / 模型</th><th>Notification 占比</th><th>备注</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>H100</td><td>Hazy，Llama-3.2-1B，127 / 2047 tok</td><td>2.2–2.6% / 1.3–1.5%</td><td>中位通知 1,267 cycles</td></tr>
+          <tr><td>H100</td><td>MPK，Llama-3.2-1B / Qwen3-1.7B / Qwen3-8B</td><td>5.5–5.6% / 5.1–6.0% / 2.1–2.5%</td><td>最大模型步更长，占比下降</td></tr>
+          <tr><td>H100 汇总</td><td>两套 megakernel</td><td><strong>1.3–6.0%</strong></td><td>含 consumer 首次 load 后 MPK 最高约 7.3%</td></tr>
+          <tr><td>80 GB H100 SXM</td><td>同方法复测</td><td><strong>1.6–6.8%</strong></td><td>主测卡 HBM 带宽更低</td></tr>
+          <tr><td>B200</td><td>Hazy 127 / 2047</td><td>10.1% / 3.9%</td><td>步更短（618 / 1,605 µs）</td></tr>
+          <tr><td>B200</td><td>MPK 三模型</td><td>9.3% / 11.9% / 6.3%</td><td>含首次 load：11.4% / <strong>13.3%</strong> / 7.5%</td></tr>
+          <tr><td>B200 汇总</td><td>两套 megakernel</td><td><strong>3.9–11.9%</strong></td><td>约为同延迟下 H100 占比的 1.7–3.9×</td></tr>
+        </tbody>
+      </table>
+      <p>Hazy 作者曾把 B200 上约 600 µs forward 的 42% 归因于存、等可见、再加载；本文把其中「等」——关键 hand-off 的 notification——测成 10.1%（127 tokens）。</p>
+
+      <h3>5.3 为何 B200 占比上升</h3>
+      <ul>
+        <li>Decode 步缩短 1.27–2.02×：B200 读字节速率约为主测 H100 的 3.1×，读一遍权重从占步的 53%–89% 降到 22%–58%。</li>
+        <li>Notification 本身按 ns 变长 1.35–1.43×（含 L2 原子与经 L2 轮询）。</li>
+        <li><code>k</code> 在 MPK 上约为 H100 的 0.95–0.98×，在 Hazy 上约 1.43×——占比上升主要不是「关键 hand-off 变多」，而是「步变短 + 通知未等比例缩短」。</li>
+      </ul>
+
+      <h3>5.4 ClusterFusion 的 cluster barrier</h3>
+      <p>Llama-2-7B 配置（hidden 4096，32 heads，4-block cluster）下，每 launch 23 次 <code>cluster.sync()</code>：17 次只保序本 block 共享内存，6 次保序写远端共享内存。23 次合计 22,650–24,150 cycles（平均 985–1,050），占原内核时间的 <strong>7.8–9.9%</strong>。其中向量归约相关的 6/17 次约 6,816–6,912 cycles，约为归约中跨 SM 交换与本地加和（2,342–2,355）的三倍。</p>
+    </section>
+
+    <section class="card" id="s6">
+      <h2>6. 廉价 PTX 保序：收益与三个失效窗口</h2>
+      <p>Narrow fence 与 relaxed arrive 便宜，是因为保序范围更窄。表 IV 用故意插入的延迟，在三个竞态窗口上量化「缓冲区在前一次读未完成就被覆写」的失败率（失败率反映窗口长短，不直接等于生产核的偶发率）：</p>
+
+      <div class="grid-3">
+        <div class="tile">
+          <h4>Pull</h4>
+          <p>Block 1 从 block 0 共享内存 load 8 KB 后 arrive；block 0 覆写缓冲。Relaxed arrive：H100 最高 5.7% 消息含下一消息的字。Narrow fence 挡不住——它只保 block 1 自己的共享内存。Release arrive：两边 GPU 均为 0 错误。</p>
+        </div>
+        <div class="tile">
+          <h4>Bulk Copy Source</h4>
+          <p><code>cp.async.bulk</code> 发出后才读源；只有接收方 mbarrier 报告结束。指令后立刻覆写源，或只加 narrow fence：16 KB 消息 &gt;96% 损坏；256 B / 1 KB 可为 0。<code>cluster.sync()</code> 或接收方 acknowledgement：0 错误。PTX 只为后者文档化顺序。</p>
+        </div>
+        <div class="tile">
+          <h4>Slot Reuse</h4>
+          <p>Producer bulk copy 写入 consumer 槽位；consumer 报告空闲后下一消息复用。空闲报告早于读 1,600 cycles：99.999% 含下一消息。报告在读之后：0。Meld 等系统要求槽位在读完后才可复用。</p>
+        </div>
+      </div>
+      <p>另：集体通信里若由 sender 写入 receiver 共享内存，narrow fence 在两边 GPU 上都会给出错误结果（H100 平坦归约约 25.0–25.1% vs relaxed arrive 25.5–25.8%）。改用完整 <code>cluster.sync()</code> 或 <code>st.async</code>+接收方 mbarrier，在千万级结果上为 0 错误。</p>
+      <div class="callout teal">
+        安全使用 narrow fence 的充分条件（文中验证过的方向）：block <strong>只写自己的共享内存</strong>，且不存在「异步拷贝源 / 槽位在读者未完成时被覆写」。Jeong 等四类负载在此条件下，narrow fence + relaxed cluster barrier 可去掉 DSM 增量时间的 31–68%，检查结果不变。
+      </div>
+    </section>
+
+    <section class="card" id="s7">
+      <h2>7. ClusterFusion：两个真实数据竞争</h2>
+      <p>23 个 barrier 里 17 个「只保序本 block 共享内存」，理论上可用 narrow fence。作者建了三套变体（17 个用 narrow fence；17 个改写成 PTX 文档化的 mbarrier 形式；三个标量 all-reduce 改成 <code>st.async</code> push，其余合格 barrier 用 mbarrier）。三套都省下 <strong>3.9–9.2%</strong> 核时间，同时立刻暴露缺失顺序。</p>
+
+      <h3>竞争 1：向量归约里 bulk copy 源被提前覆写</h3>
+      <p>每轮归约中，thread 0 先武装本 block mbarrier 等待入向 bulk copy，再从本 block 共享内存缓冲发出出向 copy。Wait 可能在出向 copy 发出前结束；出向 copy 只向接收方报告结束——于是「加和写回同一缓冲」与「copy 仍在读该缓冲」形成 Bulk Copy Source 窗口。完整 barrier 在无人落后时掩盖它；故意延迟某 block 的 thread 0 后，attention-output 归约可在 7.4–7.6% 调用出错。</p>
+      <p><strong>修复：</strong>给两次归约加第二缓冲（第一遍写第二缓冲，第二遍从第二缓冲 copy），使同一遍不再「边 copy 边写同一缓冲」。双缓冲后，三套廉价变体稳定提速 <strong>4.4–5.9% / 3.5–4.4% / 7.7–9.1%</strong>，且在数万次调用上 0 错误；双缓冲本身只让原核变慢 0.3–0.7%。</p>
+
+      <h3>竞争 2：权重双缓冲流水缺少 load 前 block barrier</h3>
+      <p>双缓冲修好归约后，仍在交替输入的长跑中看到偶发错误：2 / 432,000，以及两轮更长跑中的 <strong>5 / 29,600,000</strong>（约 2,960 万次）。错误落在 warp 1–3 的行，从不落在 warp 0。根因：Q/K/V 投影每轮由 thread 0 把下一 weight tile bulk load 进双缓冲中「上一轮 warp 正在读」的那一半；各 warp 在读后 arrive mbarrier，但<strong>新 tile 的 load 不等这些 arrive</strong>。落后约一个 load 的 warp 会读到后续 tile 的权重。</p>
+      <p>触发条件敏感：同节点其他三卡空闲时，5,159,870 次无错误；其他卡周期性启停短 CUDA 进程时，原核 20 / 1,119,888 出错。故意延迟 warp 3 可 100% 复现。</p>
+      <p><strong>修复：</strong>在三个投影循环与同形态的 attention 循环每轮开头加 <code>block.sync()</code>。有无故意延迟均为 0 错误；中位核时间变化 &lt;0.6%。两处都修好后，三套变体在 3,840,000 次调用上 0 错误，省时 4.5–5.7% / 3.3–4.5% / 7.3–9.0%。</p>
+      <div class="callout warn">
+        工程含义：用廉价原语替换「看起来只保序本地共享内存」的 barrier，既是优化手段，也是压力测试。ClusterFusion 的第一处竞争被完整 barrier 掩盖；第二处即使保留完整 barrier 也会偶发。正确性测试必须主动改消息大小、故意延迟 block / warp，并在节点其他 GPU 启停进程时跑——空闲节点上的千万次通过不能当作证明。
+      </div>
+    </section>
+
+    <section class="card" id="s8">
+      <h2>8. 工程指导与论文局限</h2>
+      <h3>给 megakernel / 融合核开发者</h3>
+      <ul>
+        <li><strong>能用 narrow fence 时用：</strong>只写本 block 共享内存、且无「异步源 / 槽位提前覆写」时，可砍掉绝大多数 release；ClusterFusion 修好后 17 个合格 barrier 可省约 4.5–5.7% 核时间。</li>
+        <li><strong>必须保留 release 或改协议时：</strong>写远端共享内存；Pull / Bulk Copy Source / Slot Reuse 三类窗口；或改用 <code>st.async</code> / <code>cp.async.bulk</code> + 接收方 mbarrier，让完成信号本身携带顺序。</li>
+        <li><strong>双缓冲不是装饰：</strong>归约里「同一缓冲既是 copy 源又是加和目标」在完整 barrier 下仍可能竞态；第二缓冲是稳定修复。</li>
+        <li><strong>B200 时代的调度启示：</strong>空载 fence 变便宜，但经 L2 的小消息 hand-off 与 L2 原子变慢；HBM 变快会抬高通知占比。应更积极考虑 cluster 内 DSM push（4–64 B 上快 1.8–2.4×），并审视 megakernel 跨 SM 交接粒度——步越短，固定 hand-off 延迟越刺眼。</li>
+        <li><strong>硬件收益上界：</strong>若硬件能抹掉全部 notification，H100 上两套 megakernel 最多约省 6.0%（含首次 load 约 7.3%；80 GB 卡 6.8%），B200 最多约 11.9%（含 load 13.3%）；抹掉 ClusterFusion 全部 cluster barrier 最多约 9.9%（含等待其他 block 到达的时间）。</li>
+      </ul>
+
+      <h3>论文自身局限（§IX）</h3>
+      <ul>
+        <li>主测 H100 HBM 带宽低于 80 GB SXM 标称；80 GB 卡上通知占比改为 1.6–6.8%。</li>
+        <li>B200 结果主要来自单卡；ClusterFusion 无 B200 构建，未在 B200 上测。</li>
+        <li>模型规模 1B–8B；decode 以单请求为主，MPK 另扫到 16 请求同 prompt；大批量中间结果、Meld 所强调的 on-chip 收益场景不在范围。</li>
+        <li>中位通知来自每配置记录的一步；仪器本身含额外原子（MPK 另有 store）。用均值替代中位时占比略升（H100 1.9–6.1%，B200 3.9–12.3%）。</li>
+        <li>0 次错误是证据不是证明；编译器早于 PTX ISA 9.4，未测该版本新增的 release fence。</li>
+      </ul>
+      <div class="callout navy">
+        若只保留一句：融合 LLM 推理里跨 SM 的真正税往往不在「多搬几个字节」，而在「让字节变得可见」；B200 减的是空载 fence，不是 L2 hand-off——所以 megakernel 要在 DSM push、双缓冲与可证明的保序范围上做文章，而不是假定换代 GPU 会自动把通知占比压下去。
+      </div>
+    </section>
+
+    <section class="card" id="s9">
+      <h2>9. 数字速查</h2>
+      <table>
+        <thead>
+          <tr><th>项目</th><th>数字</th><th>条件</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>DSMEM load vs L2 hit</td><td>H100 192 vs 288–289；B200 196 vs 294</td><td>2-block cluster；空载微基准</td></tr>
+          <tr><td>Usual fence 空载</td><td>H100 662–691（3.45–3.60× DSMEM load）；B200 264–266（快 2.5–2.6×）</td><td><code>MEMBAR.ALL.GPU</code>；.cluster 与 .gpu 同价</td></tr>
+          <tr><td>Cluster barrier</td><td>H100 769–910；B200 352–380</td><td>Release 占 H100 的 89–90%、B200 的 71–76%</td></tr>
+          <tr><td>L2 原子 / 小消息 hand-off</td><td>原子 491 vs 390–394；hand-off 平均慢 1.30×</td><td>B200 相对 H100（按 ns）</td></tr>
+          <tr><td>Push vs L2 hand-off</td><td>4–64 B：H100 1.8–2.1×；B200 2.1–2.4×</td><td><code>st.async</code> + mbarrier</td></tr>
+          <tr><td>Narrow fence</td><td>14 / 12 cycles；砍 release 96–97% / 91%</td><td>H100 / 另一 B200；<code>MEMBAR.ALL.CTA</code>+<code>FENCE.VIEW.ASYNC.S</code></td></tr>
+          <tr><td>Megakernel notification</td><td>H100 1.3–6.0%（80GB：1.6–6.8%）；B200 3.9–11.9%（+首 load 最高 13.3%）</td><td>关键路径延迟注入；Hazy + MPK</td></tr>
+          <tr><td>ClusterFusion barriers</td><td>23 次占核时间 7.8–9.9%</td><td>H100，Llama-2-7B 配置</td></tr>
+          <tr><td>廉价原语替换 17 barrier</td><td>初测省 3.9–9.2%；修好后约 4.4–9.1% / 最终 3.3–9.0%</td><td>视变体；需先修两处竞争</td></tr>
+          <tr><td>权重流水偶发错误</td><td>5 / 29,600,000</td><td>双缓冲归约后仍存；<code>block.sync()</code> 消除</td></tr>
+          <tr><td>硬件收益上界</td><td>通知 ≤6.0%/11.9%；ClusterFusion barrier ≤9.9%</td><td>假设硬件抹掉全部对应开销</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <footer>
+      阅读笔记依据 arXiv:2612.37482v1（2026-12-22）。周期与占比以摘要、§III–§VII、表 II–IV、§IX 为准。同目录：
+      <a href="MAGOS_论文分析.html">MAGOS</a> ·
+      <a href="MPK_论文分析.html">MPK</a> ·
+      <a href="Weave_论文分析.html">Weave</a> ·
+      <a href="Fleet_论文分析.html">Fleet</a> ·
+      <a href="RESOLVE_论文分析.html">RESOLVE</a>
+    </footer>
+  </div>
+</body>
+</html>

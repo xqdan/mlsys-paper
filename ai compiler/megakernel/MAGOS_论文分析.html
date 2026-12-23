@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MAGOS 论文分析 | 联合优化任务图、算子与调度的 Megakernel Agent</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table {
+      width: 100%; border-collapse: collapse; font-size: 13.5px; margin: 12px 0 18px;
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    th, td { border: 1px solid var(--line); padding: 8px 10px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    .eq {
+      background: #f8fafc; border: 1px dashed #cbd5e1; padding: 14px 16px; margin: 12px 0 16px;
+      overflow-x: auto; font-family: "Cambria Math", "Times New Roman", serif; text-align: center;
+      font-size: 15.5px; line-height: 1.7;
+    }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 26px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.15;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 20px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+    @media print {
+      body { background: #fff; }
+      header.hero, section.card, nav.toc { box-shadow: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="hero">
+      <div class="badge-row">
+        <span class="badge hot">arXiv cs.LG · 2026-12-22</span>
+        <span class="badge">arXiv:2612.36795v1</span>
+        <span class="badge">Megakernel · 自主优化 Agent</span>
+        <span class="badge ok">ZJU × PKU × AgiBot</span>
+        <span class="badge ok">官方代码已开源 · AgibotTech/MAGOS</span>
+        <span class="badge">RTX 4090D / 5090 / H100 SXM</span>
+      </div>
+      <h1>G、O、S 绑在一起：改任务边界或发布时机后，旧调度会让 SM 空等，MAGOS 用诊断驱动的 Agent 把三者一起搜</h1>
+      <p class="subtitle">MAGOS: An Autonomous Megakernel Agent for Jointly Optimizing Task Graphs, Operators, and Schedules</p>
+      <p class="meta">
+        <strong>作者：</strong>Xingbo Gao（浙江大学）、Lingxiao Ma（北京大学）、Yunchao Jiang、Ruxia Zhang、Xiao Ma、Tong Meng、Yang Yang、Yuling Zhou、Ruiyang Zhou、Honglin Wang、Jiawei Li、Maoqing Yao（AgiBot，上海）。通讯：gabriel@agibot.com。<br />
+        <strong>原文：</strong><a href="https://arxiv.org/abs/2612.36795" target="_blank" rel="noopener">arXiv:2612.36795</a>
+        · <a href="https://arxiv.org/pdf/2612.36795" target="_blank" rel="noopener">PDF</a>
+        · v1 提交 2026-12-22<br />
+        <strong>官方实现：</strong><a href="https://github.com/AgibotTech/MAGOS" target="_blank" rel="noopener">github.com/AgibotTech/MAGOS</a>（Apache-2.0）。仓库覆盖 9 个模型共 17 个 target；每个 target 固定模型、GPU 与 batch，并用同一份 plan 覆盖 16 / 128 / 1,024 / 8,192 四个上下文长度。<br />
+        本文是阅读笔记，不是译文。数字均来自 arXiv:2612.36795v1 正文与官方 README；不要把单步 decode 加速直接读成端到端 serving 吞吐。
+      </p>
+    </header>
+
+    <nav class="toc">
+      <h2>目录</h2>
+      <ol>
+        <li><a href="#s1">一句话结论</a></li>
+        <li><a href="#s2">问题：G / O / S 强耦合，局部改完旧调度就空等</a></li>
+        <li><a href="#s3">候选表示：a = (G, O, S) 与优化循环</a></li>
+        <li><a href="#s4">Harness：模板、死锁检查、空闲估计、Profiling、调度搜索</a></li>
+        <li><a href="#s5">评测：三卡 60 配置、H100 batch 扫、G/O/S 消融</a></li>
+        <li><a href="#s6">和 MPK / Hazy / 已有笔记的分工</a></li>
+        <li><a href="#s7">落地可行性与局限</a></li>
+        <li><a href="#s8">数字速查</a></li>
+      </ol>
+    </nav>
+
+    <section class="card" id="s1">
+      <h2>1. 一句话结论</h2>
+      <p class="lead">MAGOS 不是又一个手写 megakernel，也不是只改队列的调度器。它从常规实现出发，把候选写成 <code>a = (G, O, S)</code>——任务图、算子实现、worker 队列——再用一套可诊断的 Megakernel Optimization Harness：共享 task ID 把 SM 空闲估计、warp 级时间戳和 Nsight 采样对齐，把 consumer 的等待追到具体 producer；队列静态检查器拦住双 worker 互等死锁；调度搜索则用代价模型批量生成队列，并在同一份已编译二进制上评测。跨 RTX 4090D、RTX 5090、H100 SXM 共 60 个配置，相对每个工作点上更快的调优 vLLM / SGLang，decode-step 加速 1.02×–1.45×，逻辑 MBU 绝对提升 1.9%–23.6%（整体 74.7%–93.2%）；相对 MPK 的几何平均加速分别为 1.15× / 1.20× / 1.49×。</p>
+      <div class="kpi">
+        <div>
+          <div class="n">1.02–1.45×</div>
+          <div class="k">相对每点更快的调优 vLLM/SGLang 的 decode-step 加速（60 配置）</div>
+        </div>
+        <div>
+          <div class="n">+1.9–23.6%</div>
+          <div class="k">逻辑 MBU 绝对提升；整体落在 74.7%–93.2%</div>
+        </div>
+        <div>
+          <div class="n">1.15 / 1.20 / 1.49×</div>
+          <div class="k">相对 MPK：4090D / 5090 / H100 几何平均</div>
+        </div>
+        <div>
+          <div class="n">85.77%</div>
+          <div class="k">Qwen3.5-4B@5090 联合 GOS 在 8192 的 MBU；几何平均加速 1.343×</div>
+        </div>
+      </div>
+      <div class="callout">
+        定位要写硬：<strong>MPK / Event Tensor / Fleet</strong> 回答如何把图编译或编排成 persistent megakernel；<strong>Weave</strong> 站在已融好的 MoE 层里改 warp 比例。<strong>MAGOS</strong> 假定你已经有一份可跑的 megakernel 模板（基于 Hazy Research 持久化解释器），然后用 Agent 在真机诊断上联合改任务边界、算子发布时机和队列位置。评测口径是固定输入与缓存状态下的单步 GPU decode（到全词表 logits），不含 prefill、CPU 调度与采样。
+      </div>
+    </section>
+
+    <section class="card" id="s2">
+      <h2>2. 问题：G / O / S 强耦合，局部改完旧调度就空等</h2>
+      <p>小 batch、短上下文时，decode 一步的主要开销是读权重；上下文变长后，attention 还要读更长的 KV。FlashAttention / Flash-Decoding 用 tiling 和分 KV 降低 DRAM 往返。但跨算子也有重叠空间：consumer 可以在 producer 还没算完整段激活时，先用已经就绪的那一块。</p>
+      <p>任务级执行把这种重叠变成可调度单元。Rammer 把算子内外的工作表达成任务；Spector 等人（Hazy Research）在 persistent GPU kernel 里用 per-SM 队列和就绪计数器，让 Llama-1B FFN 的 Down 投影在 UpGate 的某个 chunk 就绪后立刻开干。MPK 进一步把张量程序降到 SM 粒度任务图并生成代码。一旦核已经跑起来，若 worker 仍在空等，优化器该改什么？</p>
+      <p>作者用 Down 投影的三种等待原因，说明为什么不能只改一项：</p>
+      <ul>
+        <li><strong>任务边界太粗（G）：</strong>依赖整段激活，无法消费已经就绪的 chunk → 需要更细的依赖边和部分和 handler。</li>
+        <li><strong>发布太晚（O）：</strong>chunk 已写完，但到信号计数器之间有长间隙 → 要改 producer 实现。</li>
+        <li><strong>队列位置太靠后（S）：</strong>producer 一旦跑就能立刻发布，却被同队列无关任务挡住 → 要前移队列或换 worker。</li>
+      </ul>
+      <div class="callout warn">
+        关键：切任务会改变各队列的工作量；更早发布会改变其他 worker 能开工的时刻。在旧调度下有效的队列，改完 G 或 O 后可能让新暴露的并行吃不到，SM 空等上升，逻辑显存带宽利用率（MBU）下降。MAGOS 的核心论断就是：G、O、S 必须联合搜，并且每次编辑后要能重新诊断、重新排程。
+      </div>
+    </section>
+
+    <section class="card" id="s3">
+      <h2>3. 候选表示：a = (G, O, S) 与优化循环</h2>
+      <p>给定参考实现、目标 GPU 与一组工作点，MAGOS 搜索一份能复现参考输出且延迟最低的 megakernel。每一轮根据运行中候选的证据，决定改任务图、算子还是调度（文中图 1）。</p>
+
+      <div class="grid-3">
+        <div class="tile">
+          <h4>任务图 G</h4>
+          <p>节点是工作单元（如投影 tile），边连 producer 与读取其输出的任务。可切归约、融合任务、改 tile 形状。改完后适配 handler、重生 task ID 与字节计数，默认用 round-robin 队列测新图基线。</p>
+        </div>
+        <div class="tile">
+          <h4>算子实现 O</h4>
+          <p>不改任务边界与依赖时，可改 warp 如何载权、如何用共享内存、如何归约部分结果。可先用父候选的队列测代码改动，再按新耗时重排程。</p>
+        </div>
+        <div class="tile">
+          <h4>调度 S</h4>
+          <p>把每个任务分到某个 worker 及其队列位置。可直接改队列，或通过代价系数搜索（§4.4）。同一份图与编译二进制跑不同队列。</p>
+        </div>
+      </div>
+
+      <h3>搜索目标</h3>
+      <p>解码场景下，一个候选用同一份二进制和同一份队列计划覆盖目标集 <code>𝒫</code> 里的全部上下文长度。设 <code>L<sub>s</sub>(a)</code> 为候选 <code>a</code> 在长度 <code>s</code> 的中位 GPU decode-step 延迟。相对对照 <code>b</code>，最小化各长度延迟比的几何平均：</p>
+      <div class="eq">
+        R(a ∣ b) = ( ∏<sub>s∈𝒫</sub> L<sub>s</sub>(a) / L<sub>s</sub>(b) )<sup>1/|𝒫|</sup>
+      </div>
+      <p>分数小于 1 偏向候选。与父候选比较时用父子比；多候选一起排名时用共同基线。每个上下文在对数比里等权。有状态 decode 用同一输入 token，并在每次重放前恢复同一前缀状态，使 attention 工作量在成对测量内固定。</p>
+
+      <h3>循环骨架（Algorithm 1）</h3>
+      <ol>
+        <li>从已验证初始候选 <code>a<sub>0</sub></code> 出发，在 <code>𝒫</code> 上测时延，候选池 <code>𝒜 ← {a<sub>0</sub>}</code>。</li>
+        <li>在预算内：按历史试验与技能库选父候选 → profile 并定位 stall 涉及的任务 → 选 <code>X ∈ {G,O,S}</code> 编辑。</li>
+        <li>若改 G：适配 handler 并为新图建队列；若改 S：可直接改队列或搜调度代价。</li>
+        <li>队列覆盖 / 依赖检查与参考输出检查失败则记录并继续；通过则关 tracing 测各 <code>L<sub>s</sub></code>。</li>
+        <li>若相对父候选 <code>R &lt; 1</code>，再做成对重测确认；保留确认收益与多样有效候选，更新技能库。</li>
+      </ol>
+      <p>正确性不止看当前 logits。作者指出：错误的状态写可能拖累后续 token。对 Qwen3.5-4B，他们从同一前缀重放一步，比较更新后的 convolution / recurrent 状态，并连续解码，使每步消费上一步留下的状态。</p>
+    </section>
+
+    <section class="card" id="s4">
+      <h2>4. Harness：模板、死锁检查、空闲估计、Profiling、调度搜索</h2>
+      <p>Harness 把可编辑模板、SM 空闲估计、warp 级追踪与队列搜索连在一起；共享 task ID 把执行轨迹连回图和队列。consumer 一旦 stall，Agent 可以追到 producer，改其代码或队列位置，检查计划，再关 tracing 在目标 GPU 上测完整 decode。</p>
+
+      <h3>4.1 可编辑 Megakernel 模板</h3>
+      <p>模板扩展 Hazy Research 的持久化解释器：每个常驻 worker 执行 launch 时给定的整数指令队列；运行时分发指令、管理共享内存页，并提供跨 worker 等待 / 发布原语。模型实现只提供数值 handler、数据在页上的布局，以及输出可被其他任务消费的发布点——这样 Agent 改算子时不必重写 worker 协议。</p>
+      <p>默认模板区分五类 warp 角色：</p>
+      <ul>
+        <li><strong>Controller：</strong>在其他 warp 执行当前指令时，准备下一条指令。</li>
+        <li><strong>双 Loader：</strong>一个可提前取权重等输入；另一个等待本步产生的激活。</li>
+        <li><strong>Consumer：</strong>做算术。</li>
+        <li><strong>Storer：</strong>写回并发布结果。</li>
+      </ul>
+      <p>两条指令槽共享物理页池。某页的所有用户都信号释放后，下一条指令可复用该页，同时其他页仍可持有活数据。工具可按流水阶段各页上的有效字节，报告布局占用了多少页池。Qwen3.5-4B 核里，loader 在一组共享页上暂存下一组投影行，consumer 从另一组页上归约。</p>
+
+      <h3>4.2 队列死锁 / 环路静态检查器</h3>
+      <p>检查器验证每个任务恰好出现一次；在每个 worker 的相邻任务之间加一条<strong>队列顺序边</strong>，再与数据依赖边合并查环。数据依赖图本身无环，仍可能因队列顺序形成死锁：两个队列都以「对方需要的 producer 之后的 consumer」开头，双方会在队头互等。检查器返回环，区分数据依赖边与队列顺序边，并报告每条队列边所属 worker 与位置，让 Agent 在 launch 前改队列。合法计划再打包进编译核消费的指令队列。</p>
+
+      <h3>4.3 SM 空闲时间估计器</h3>
+      <p>对固定图、计划与上下文，估计器按任务的逻辑全局访存流量建模时长，并假设设备带宽在 worker 间均分。对任务 <code>v</code>，设 <code>q<sub>v</sub></code> 为同队列前驱的建模完成时刻，<code>r<sub>v</sub></code> 为其各 producer 中最晚的建模完成时刻（无前驱则为 0）：</p>
+      <div class="eq">
+        t̂<sub>start</sub>(v) = max(q<sub>v</sub>, r<sub>v</sub>), d<sub>v</sub> = max(0, r<sub>v</sub> − q<sub>v</sub>)
+      </div>
+      <p>当 <code>d<sub>v</sub> &gt; 0</code>，把等待归因到在 <code>r<sub>v</sub></code> 完成的那个 producer，并在其各 consumer 上累加。对 worker <code>w</code>，令 <code>D<sub>w</sub></code> 为队列上各 <code>d<sub>v</sub></code> 之和，<code>F<sub>w</sub></code> 为最后一任务完成到整步结束的空闲；<code>W</code> 个 worker、建模步长 <code>T</code> 时，全局空闲率为：</p>
+      <div class="eq">
+        ( ∑<sub>w=1…W</sub> (D<sub>w</sub> + F<sub>w</sub>) ) / (W T)
+      </div>
+      <p>多个 worker 上的短等待，可能让某一个 producer 占去的总空闲份额，比单 worker 上的长等待更大。Agent 可先看该 producer 的队列位置与 warp 轨迹，再测前移。轨迹还能显示预取与重叠 warp 角色如何影响真机等待；若多数队列结束后仍有长空闲，则应检查剩余任务如何切分。</p>
+
+      <h3>4.4 Warp 级 Profiling 与停顿定位</h3>
+      <p>Profiler 把设备测量与模板记录的事件配对。Nsight Compute 给出整步 DRAM 流量与达成带宽；带宽采样可圈出更短的关注区间。为把区间归因到任务，它在同一次调用上对齐采样与 warp 角色时间戳，并查每个任务的 worker、队列前驱与数据 producer。同一算子的两个实例可占不同队列位置——task ID 能标出采样区间里真正在等的那个 loader / consumer。</p>
+      <p>对齐两套时钟时，要求软件事件的完整跨度落在硬件 kernel 区间内，以此界定偏移，再结合带宽采样间距，判断哪些任务事件可能与低带宽区间重叠。</p>
+      <div class="callout teal">
+        诊断例子：consumer 等了很久，但 producer 其实很快发布了。轨迹可比较「发布时刻」与「consumer 所需共享页的释放时刻」。若上一指令仍占用该页 → 试改算子何时释放页；若页已可用而发布偏晚 → 查 producer 代码及其队列。提案会记下触发编辑的具体事件。
+      </div>
+
+      <h3>4.5 Cost-Model 调度搜索</h3>
+      <p>Agent 可直接提队列，也可从调度代价生成队列。字节模型里，任务 <code>v</code> 在长度 <code>s</code> 的逻辑字节为 <code>b<sub>s</sub>(v)</code>，调度代价为：</p>
+      <div class="eq">
+        c<sub>θ</sub>(v) = (θ<sub>v</sub> / |𝒫|) · ∑<sub>s∈𝒫</sub> b<sub>s</sub>(v)
+      </div>
+      <p>其中 <code>θ<sub>v</sub></code> 是算子系数，可有按层覆盖。给定代价表，队列构建器计算从 <code>v</code> 到 sink 的最大剩余代价和（类 HEFT upward rank）：</p>
+      <div class="eq">
+        BL(v) = c(v) + max<sub>u∈children(v)</sub> BL(u)
+      </div>
+      <p>sink 处最大值为 0。前驱都已分配后任务才可调度；构建器把最大 <code>BL</code> 的可调度任务追加到负载最轻的 worker，并列用标识符打破。代价一变，既可能改顺序，也可能改 worker 归属。</p>
+      <p>工具先测当前队列，再从离散代价设定生成计划、检查、并用<strong>同一份已编译二进制</strong>评测每组不同队列；产生相同队列的设定共享一次测量。GPU 实测延迟决定保留哪份计划。图编辑切碎投影 tile 后，可保留算子系数，按各小任务自身字节重算代价，再与新图上的 round-robin 对照。</p>
+    </section>
+
+    <section class="card" id="s5">
+      <h2>5. 评测：三卡 60 配置、H100 batch 扫、G/O/S 消融</h2>
+      <h3>设置与口径</h3>
+      <p>测量单步 GPU decode：从固定输入状态到整 batch 的 logits。跨模型比较用逻辑 MBU：</p>
+      <div class="eq">
+        MBU<sub>s</sub>(a) = B<sub>s</sub> / ( L<sub>s</sub>(a) · BW )
+      </div>
+      <p>其中 <code>B<sub>s</sub></code> 是该长度下的逻辑字节（权重、KV 历史、输入 embedding 等有用带宽），四套系统在同一工作点用同一 <code>B<sub>s</sub></code>；<code>BW</code> 是标称设备带宽。对 vLLM / SGLang，作者扫了 attention 后端（FlashAttention / FlashInfer / Triton）、<code>torch.compile</code> 开关与 CUDA Graph；每个引擎在每个 GPU–模型–batch 上取四个上下文几何平均延迟最低的配置，且所选配置均用完整 CUDA Graph 重放。</p>
+      <p>平台与覆盖（与 README 一致）：</p>
+      <table>
+        <thead>
+          <tr><th>GPU</th><th>模型 / batch</th><th>MAGOS MBU</th><th>相对 MPK 几何平均</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>RTX 4090D 24 GB</td><td>5 模型 × batch 8 × 4 上下文</td><td>75.15%–92.39%（文中汇总 40 点写作 74.7%–93.2%）</td><td>1.15×（1.147×）</td></tr>
+          <tr><td>RTX 5090 32 GB</td><td>5 模型 × batch 8 × 4 上下文</td><td>74.71%–93.20%</td><td>1.20×（1.197×）</td></tr>
+          <tr><td>H100 SXM 80 GB</td><td>Qwen3.8-27B × batch 1/2/4/8/16 × 4 上下文</td><td>78.51%–88.68%</td><td>1.49×（1.488×）</td></tr>
+        </tbody>
+      </table>
+
+      <h3>5.1 跨模型 decode（batch 8）</h3>
+      <p>图 3：每卡五个模型，上下文 16 / 128 / 1024 / 8192。这 40 个工作点上，MAGOS 达到 74.7%–93.2% MBU，相对更快的 vLLM/SGLang 绝对提升 1.9%–23.6%。MPK 每模型用一份编译图覆盖四个长度。每卡 20 配置上，相对 MPK 几何平均加速：4090D 为 1.15×，5090 为 1.20×。</p>
+      <ul>
+        <li>Qwen3-0.6B 在长度 16 上绝对 MBU 增益最大：4090D +10.7%，5090 +23.6%。</li>
+        <li>5090 上 MAGOS 76.5% MBU vs vLLM 52.9%（1.45×）；到 8192 差距收窄到 3.1% 与 6.0%。</li>
+        <li>十个 GPU–模型对的最高 MAGOS MBU 都出现在 8192；Llama 3.1 8B 全长度落在 92.7%–93.2%。</li>
+        <li>三模型双卡对照的 12 个负载：相对更快 serving 引擎，几何平均加速 4090D 1.07×、5090 1.16×——同模型同长度上 5090 增益更大。</li>
+      </ul>
+
+      <h3>5.2 Qwen3.8-27B × H100：扫 batch</h3>
+      <p>图 4：batch 1 / 2 / 4 / 8 / 16。全部 20 点上，MAGOS 相对更快的 vLLM/SGLang 绝对 MBU 高 4.2%–7.5%。batch 8 时 MAGOS 82.6%–82.7%，vLLM 77.4%–78.3%，SGLang 75.3%–76.2%。MPK 全 batch 仅 42.49%–66.81% MBU；20 点几何平均相对 MPK 1.49×。</p>
+      <ul>
+        <li>每个长度上 MBU 峰值在 batch 1（88.1%–88.7%），最低在 batch 16（78.5%–80.5%）；绝对降幅从长度 8192 的 7.6% 到长度 16/128 的 10.1%。</li>
+        <li>batch 2→4 时 MBU 略升 0.5%–1.2%。</li>
+        <li>长度 8192：batch 1→16，单步延迟 17.54→22.17 ms；因每步每请求出一个 token，聚合 GPU decode 吞吐 57→722 tokens/s。</li>
+      </ul>
+
+      <h3>5.3 G / O / S 消融：Qwen3.5-4B @ RTX 5090，batch 1</h3>
+      <p>七组独立搜索，对应 {G,O,S} 的全部非空子集。共同起点：稠密 BF16 megakernel，84,456 个任务 round-robin 到 170 条 worker 队列。禁用调度编辑时，新图用 RR。共同基线计为 round 1；之后各搜 29 个提案（G+O 多一个）。每个最终实现仍用一份队列覆盖四个上下文。</p>
+      <table>
+        <thead>
+          <tr><th>允许编辑</th><th>8192 选定实现 MBU</th><th>读法</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>G + O + S（联合）</td><td><strong>85.77%</strong></td><td>最高；相对起点几何平均加速 1.343×</td></tr>
+          <tr><td>G + O</td><td>82.97%</td><td>最强受限组合；额外提案把轨迹从 82.43% 推到 82.97%</td></tr>
+          <tr><td>仅 G</td><td>81.04%</td><td>修订图 48,432 任务 + RR；round 30 四长度峰值约 81.16%–81.25%</td></tr>
+          <tr><td>仅 O</td><td>68.05%</td><td>原图上改算子</td></tr>
+          <tr><td>仅 S</td><td>60.72%</td><td>原图上只改调度</td></tr>
+          <tr><td>O + S（长度 16）</td><td>82.84%（原图）</td><td>短上下文可胜过仅 G（81.12%）；到 8192 跌到 67.55%</td></tr>
+        </tbody>
+      </table>
+      <p>联合搜索在前 30 轮于 8192 冲到 85.74% MBU；峰值来自 round 29 把归约并行到 32 个 history 分区的算子编辑，最终在修订图上保留 RR。成对重测相对起点：16 / 128 / 1024 / 8192 分别为 1.291× / 1.293× / 1.313× / 1.483×；8192 从 8.371 ms 降到 5.646 ms；四长度几何平均 <strong>1.343×</strong>。</p>
+      <div class="callout navy">
+        消融要分开读：短上下文上 O+S 可以很强，长上下文上切图（G）更能托住 MBU；只有联合搜才能在 8192 把 MBU 推过 85%。这直接支撑「改完 G/O 必须重访 S」的主张——即便最终有时仍选 RR，搜索过程也依赖能试调度编辑。
+      </div>
+    </section>
+
+    <section class="card" id="s6">
+      <h2>6. 和 MPK / Hazy / 已有笔记的分工</h2>
+      <ul>
+        <li><strong>Hazy Research persistent interpreter：</strong>MAGOS 模板的直接前身；贡献在可诊断 harness 与联合 Agent，而不是再发明一套 worker 协议。</li>
+        <li><strong>MPK：</strong>从张量程序自动 mega-kernelize。MAGOS 对照的是已生成 / 已有 megakernel 上的离线联合优化；H100 上相对 MPK 的 1.49× 说明「能生成核」≠「G/O/S 已经对齐」。</li>
+        <li><strong>AutoMegaKernel / ForgeMegakernel / Argus：</strong>相关工作里分别强调调度安全检查、分阶段构造校验、区域归因测量。MAGOS 的差别是把等待追到 producer，并在 G/O 改变就绪时刻后重访放置。</li>
+        <li><strong>同目录 Weave / Fleet / Event Tensor：</strong>Weave 管 MoE 层内运行时 warp 比例；Fleet 管分层任务抽象与多 die 调度；Event Tensor 管动态 shape 的 tile 依赖。MAGOS 管静态单步 decode 图上的离线 G/O/S 联合搜索。</li>
+      </ul>
+      <p>README 另给 Hazy 对照：Llama 3.2 1B Instruct，H100 SXM，batch 1，8192 tokens 上 MAGOS 0.968 ms / 步（84.45% MBU），相对同卡 Hazy 4.561 ms 为 4.71×。该数字来自仓库复现材料，正文主表仍以 vLLM / SGLang / MPK 为准。</p>
+    </section>
+
+    <section class="card" id="s7">
+      <h2>7. 落地可行性与局限</h2>
+      <p><strong>能落地的部分。</strong>仓库已开源，覆盖 9 模型 17 target；每个 target 离线搜出一份统一覆盖四上下文的 plan，这对「固定模型 / GPU / batch、服务多种上下文长度」的部署很实用。接口上可在 Hugging Face 与 MAGOS decode 间切换而不重载权重；也支持无 GPU 时只做 schedule / 图检查。相对 vLLM / SGLang 的对照落到具体后端与 CUDA Graph 选择，相对 MPK 的差距也写清楚了。</p>
+      <p><strong>集成路径。</strong>产出是 persistent megakernel + 指令队列，不是直接替换 vLLM/SGLang 调度器。合理接法是：在固定服务形态下，把单步 decode 换成 MAGOS 二进制（类似仓库 <code>Engine.use_megakernel</code>），或把搜到的图/算子/队列思想迁到 MPK 一类编译产物上再重排。不要期望「一次搜索」自动适配 continuous batching 或动态 batch 形状。</p>
+      <p><strong>边界要写进结论。</strong></p>
+      <ul>
+        <li>评测是<strong>单步 decode</strong>、固定输入与缓存状态，不含 prefill、采样与 CPU 调度；不能直接当端到端 TTFT / TPOT。</li>
+        <li>图与队列是<strong>静态</strong>的：一份 plan 跨四个上下文，但不覆盖请求进出、变长 batch、continuous batching 下的动态任务集。</li>
+        <li>未展开多卡通信 / EP / PP；与 Weave、Fleet 的分布式场景正交。</li>
+        <li>Agent 预算、技能库与 LLM 提案质量影响搜索轨迹；消融显示联合搜必要，但不同模型上的最优编辑顺序不可直接外推。</li>
+        <li>正确性依赖参考 logits 与（对有状态模型）状态回放；浮点容差与数值路径仍属工程细节。</li>
+      </ul>
+      <div class="callout">
+        若只保留一句：megakernel 难的不只是「融成一颗核」，而是任务边界、发布时机和队列位置互相咬合——MAGOS 用可归因诊断把 G/O/S 放进同一搜索环，并在三卡 60 点上证明联合搜相对只调 serving 引擎或只生成 MPK 图仍有稳定的单步 decode 收益。
+      </div>
+    </section>
+
+    <section class="card" id="s8">
+      <h2>8. 数字速查</h2>
+      <table>
+        <thead>
+          <tr><th>项目</th><th>数字</th><th>条件与对照</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>vs 更快的 vLLM/SGLang</td><td>1.02×–1.45× decode-step；MBU +1.9%–23.6%</td><td>三架构 60 配置；整体 MBU 74.7%–93.2%</td></tr>
+          <tr><td>vs MPK 几何平均</td><td>4090D 1.15×；5090 1.20×；H100 1.49×</td><td>每卡 20 配置（README：1.147× / 1.197× / 1.488×）</td></tr>
+          <tr><td>4090D / 5090 MBU</td><td>75.15%–92.39% / 74.71%–93.20%</td><td>各 5 模型 × batch 8 × 4 上下文</td></tr>
+          <tr><td>最大绝对 MBU 增益</td><td>长度 16：4090D +10.7%；5090 +23.6%</td><td>Qwen3-0.6B；5090 上 76.5% vs vLLM 52.9%（1.45×）</td></tr>
+          <tr><td>双卡 12 负载几何平均</td><td>4090D 1.07×；5090 1.16×</td><td>三模型在两卡都测的 matched 上下文</td></tr>
+          <tr><td>Qwen3.8-27B @ H100</td><td>MBU 78.51%–88.68%；vs 更快引擎 +4.2%–7.5% abs；vs MPK 1.49×</td><td>batch 1–16 × 4 上下文。batch 8：MAGOS 82.6–82.7%，vLLM 77.4–78.3%，SGLang 75.3–76.2%</td></tr>
+          <tr><td>H100 batch 效应</td><td>MBU 峰在 batch 1（88.1–88.7%），谷在 16（78.5–80.5%）</td><td>8192：17.54→22.17 ms；吞吐 57→722 tok/s</td></tr>
+          <tr><td>GOS 消融 @ 8192</td><td>联合 85.77%；G+O 82.97%；G 81.04%；O 68.05%；S 60.72%</td><td>Qwen3.5-4B，5090，batch 1；起点 RR 约 58% 量级（README：58.01%）</td></tr>
+          <tr><td>联合搜相对起点</td><td>几何平均 1.343×；8192 为 1.483×（8.371→5.646 ms）</td><td>四长度成对重测</td></tr>
+          <tr><td>开源覆盖</td><td>9 模型、17 target</td><td>每 target 一份 plan 覆盖 16/128/1024/8192</td></tr>
+          <tr><td>vs Hazy（仓库）</td><td>0.968 vs 4.561 ms（4.71×），84.45% MBU</td><td>Llama 3.2 1B，H100，batch 1，8192；非正文主表</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <footer>
+      阅读笔记依据 arXiv:2612.36795v1（2026-12-22）与官方仓库 README（AgibotTech/MAGOS）。倍数与百分数以摘要、§3–§5、图 3–6 及 README Benchmarks 为准。同目录：
+      <a href="MPK_论文分析.html">MPK</a> ·
+      <a href="Weave_论文分析.html">Weave</a> ·
+      <a href="Fleet_论文分析.html">Fleet</a> ·
+      <a href="EventTensor_论文分析.html">Event Tensor</a> ·
+      <a href="GPU_InterSM_Synchronization_论文分析.html">GPU Inter-SM Synchronization</a>
+    </footer>
+  </div>
+</body>
+</html>
