@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VLA-PIM 论文分析 | 边缘 VLA 的 LPDDR-PIM 架构与数据流协同</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.AR · 2026-12-21</span>
+      <span class="badge">arXiv:2612.34230v1</span>
+      <span class="badge">边缘 VLA · LPDDR5X-PIM</span>
+      <span class="badge ok">单位未在论文中写明</span>
+      <span class="badge warn">混合评估：Thor 实测 + Ramulator2 仿真</span>
+    </div>
+    <h1>VLA-PIM：给边缘 Vision-Language-Action 做 LPDDR-PIM 架构—数据流共设计</h1>
+    <p class="subtitle">VLA-PIM: LPDDR-PIM Architecture-Dataflow Co-Design for Heterogeneous Acceleration of Edge VLA Inference</p>
+    <p class="meta">
+      <strong>作者：</strong>Xinyao Wang、Shiyu Huang、Xueqi Li、Qi Liu、Shirui Zhao、Hongyi Wang、Yuan Xie（论文未写明单位）<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2612.34230" target="_blank" rel="noopener">arXiv:2612.34230</a>
+      · <a href="https://arxiv.org/pdf/2612.34230" target="_blank" rel="noopener">PDF</a>（笔记依据 v1，2026-12-21；7 页；会议未写明）
+      · 代码声明：“Our code will be open-sourced upon publication.”<br />
+      本文是阅读笔记，不是译文。图是根据论文结构重画的示意，不是原文插图。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：边缘 VLA 卡在 AE 的带宽与总线争用</a></li>
+      <li><a href="#s3">系统总览：Rank 分区 + 异构分工</a></li>
+      <li><a href="#s4">微架构、指令扩展与 DQ 感知数据流</a></li>
+      <li><a href="#s5">实验怎么做的（实测 vs 仿真）</a></li>
+      <li><a href="#s6">结果怎么读</a></li>
+      <li><a href="#s7">落地可能性</a></li>
+      <li><a href="#s8">局限</a></li>
+      <li><a href="#s9">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">边缘机器人上的 Vision-Language-Action（VLA）把 Vision-Language Model（VLM）和 Action Expert（AE）串在一起；在 NVIDIA Thor 上，π0.5 单次推理约 141 ms（约 7 Hz），双流也只能挤到 137 ms。作者提出面向 LPDDR5X-PIM 的异构系统：Rank 0 给 GPU/VLM，Rank 1 给 AE 的线性算子；再加输入预加载、token-wise 布局与 in-bank RoPE，把 GPU–PIM 共享总线争用压下去。π0.5 完整设计周期时间到 <strong>77.68 ms（12.87 Hz）</strong>，相对单 GPU 串行 <strong>1.82×</strong>，能量估计从 13.42 J 降到 5.32 J（约 <strong>2.52×</strong>）。GPU 侧内核时长与 DRAM 流量是 Thor 实测；PIM 时序与总线争用来自 Ramulator2 周期精确仿真；能量是综合 + IDD 模型 + GPU 功耗代理的估计。</p>
+    <div class="kpi">
+      <div><div class="n">77.68 ms</div><div class="k">π0.5 完整 VLA-PIM 周期；12.87 Hz</div></div>
+      <div><div class="n">1.82× / 1.76×</div><div class="k">相对单 GPU 串行 / 双流（Thor 基线实测）</div></div>
+      <div><div class="n">2.52×</div><div class="k">π0.5 每 AE 输出能量：5.32 J vs 13.42 J（估计）</div></div>
+      <div><div class="n">20.11%</div><div class="k">16 个 PIM bank/die 额外逻辑面积占比</div></div>
+    </div>
+    <div class="callout warn">这篇是<strong>混合评估</strong>：Thor 上实测的是 GPU 内核时长、DRAM 流量、AE 非线性算子延迟与单 GPU 基线能量；PIM 命令流、总线间隙与 GPU–PIM 并发行为走 Ramulator2。读“1.82× / 12.87 Hz”时，必须同时记住 PIM 半边是仿真，不是 LPDDR-PIM 硅片墙钟。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：边缘 VLA 卡在 AE 的带宽与总线争用</h2>
+    <p>典型 VLA 级联 VLM 与 AE，执行时间比大约 1:1 到 1:2；机器人控制要求单 batch 推理。Thor profiling：AE“严重内存受限”；VLM 落在计算—访存边界附近，多数 VLM 算子仍偏内存受限。双流（torch.compile）只把 π0.5 从 <strong>141.29 ms</strong> 降到 <strong>137.07 ms（1.03×）</strong>，因为 AE 已经把片外带宽打满。</p>
+    <p>若 GPU 与 PIM 共享 LPDDR 的 C/A 与 DQ 总线，AE 在 PIM 上跑时，总线占用只留给 GPU 约 <strong>56.50%</strong> 的可用周期。作者点出两个瓶颈：（1）PIM 本地输入缓冲很小，输入只能流式灌入，空闲窗口碎片化；（2）AE 的转置、重排、广播与部分和规约需要经主机 MC、走 DQ 的跨 rank 流量。</p>
+    <p>先前工作也不贴合边缘 LPDDR：AHASD / LP-Spec 需要跨 rank 全局调度器或逻辑 die 上的 MC，而商用 LPDDR 与 Samsung LPDDR-PIM 没有逻辑 die；NeuPIMs 改 bank 电路，面积开销“比逻辑 die 实现高一个数量级以上”。</p>
+
+    <h3>Fig. 2(b) 延迟占比（原文 latency ratio %）</h3>
+    <table>
+      <thead><tr><th>模型</th><th>VLM</th><th>AE</th></tr></thead>
+      <tbody>
+        <tr><td>SmolVLA</td><td>19.5</td><td>79.0</td></tr>
+        <tr><td>π0</td><td>43.0</td><td>55.9</td></tr>
+        <tr><td>GR00T n1.6</td><td>40.0</td><td>57.1</td></tr>
+        <tr><td>π0.5</td><td>46.1</td><td>53.4</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 系统总览：Rank 分区 + 异构分工</h2>
+    <p>作者称之为“首个加速边缘 VLA 推理的异构 GPU–LPDDR5X-PIM 系统”。核心是 <strong>Rank 级分区</strong>：Rank 0 作 MEM（GPU/VLM），Rank 1 作 PIM（AE）。工作负载切分：GPU 跑 VLM，以及 AE 的非线性算子（归一化、softmax）；PIM 跑 AE 线性算子，并在本地做 RoPE。设计不依赖逻辑 die，也不做侵入式 bank 改动，算力预算对齐 Samsung LPDDR5X-PIM。</p>
+
+    <div class="fig">
+      <svg viewBox="0 0 920 220" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="VLA-PIM 系统分区示意">
+        <rect x="20" y="30" width="200" height="160" fill="#fff7ed" stroke="#c2410c" stroke-width="2"/>
+        <text x="120" y="60" text-anchor="middle" font-size="15" font-family="Segoe UI, sans-serif" fill="#9a3412">NVIDIA Thor GPU</text>
+        <text x="120" y="95" text-anchor="middle" font-size="13" fill="#57534e">VLM 内核</text>
+        <text x="120" y="118" text-anchor="middle" font-size="13" fill="#57534e">AE 非线性</text>
+        <text x="120" y="150" text-anchor="middle" font-size="12" fill="#78716c">时长/流量：Thor 实测</text>
+
+        <rect x="260" y="70" width="140" height="80" fill="#f0f4f8" stroke="#1e3a5f" stroke-width="2"/>
+        <text x="330" y="105" text-anchor="middle" font-size="14" fill="#1e3a5f">Memory Ctrl</text>
+        <text x="330" y="128" text-anchor="middle" font-size="12" fill="#57534e">共享 C/A · DQ</text>
+
+        <rect x="440" y="20" width="220" height="85" fill="#f0fdfa" stroke="#0f766e" stroke-width="2"/>
+        <text x="550" y="48" text-anchor="middle" font-size="14" fill="#0f766e">Rank 0 · MEM</text>
+        <text x="550" y="72" text-anchor="middle" font-size="12" fill="#57534e">GPU / VLM 数据</text>
+        <text x="550" y="92" text-anchor="middle" font-size="12" fill="#78716c">标准 DRAM 访问</text>
+
+        <rect x="440" y="120" width="220" height="85" fill="#ffedd5" stroke="#9a3412" stroke-width="2"/>
+        <text x="550" y="148" text-anchor="middle" font-size="14" fill="#9a3412">Rank 1 · PIM</text>
+        <text x="550" y="172" text-anchor="middle" font-size="12" fill="#57534e">AE 线性 + 本地 RoPE</text>
+        <text x="550" y="192" text-anchor="middle" font-size="12" fill="#78716c">时序：Ramulator2</text>
+
+        <rect x="700" y="40" width="200" height="140" fill="#faf7f2" stroke="#e7e0d4" stroke-width="2"/>
+        <text x="800" y="75" text-anchor="middle" font-size="13" fill="#1c1917">8× LPDDR5X-8533</text>
+        <text x="800" y="100" text-anchor="middle" font-size="12" fill="#57534e">16× x16 通道</text>
+        <text x="800" y="122" text-anchor="middle" font-size="12" fill="#57534e">峰值 273 GB/s</text>
+        <text x="800" y="148" text-anchor="middle" font-size="12" fill="#57534e">273 GFLOPS BF16/包</text>
+      </svg>
+    </div>
+    <p class="figcap">图示：Rank 分区与评估口径（示意，非原文插图）</p>
+
+    <div class="grid-2">
+      <div class="tile">
+        <h4>内存配置</h4>
+        <p>8 × LPDDR5X-8533（如 Micron MT62F2G32D4DS）；每包 quad-die、双通道、双 rank；合计 16 条独立 x16 通道，峰值 <strong>273 GB/s</strong>。每 PIM rank：4 BG × 4 bank = 16 bank。</p>
+      </div>
+      <div class="tile">
+        <h4>每 bank PIM 资源</h4>
+        <p>一个 16×BF16 MAC（FP32 累加）、专用 RoPE 单元、1 KiB 输入缓冲、2 KiB 输出缓冲，以及 BG/rank 级层次化累加器。每包约 <strong>273 GFLOPS BF16</strong>（对照 Samsung LPDDR5X-PIM 的 307 GFLOPS，由其 INT8 折合 BF16）。</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 微架构、指令扩展与 DQ 感知数据流</h2>
+
+    <h3>4.1 输入预加载</h3>
+    <p>在每个 bank 增加 row buffer → input buffer 直连通路，把输入传输集中到算子开头，从而在 PIM 计算阶段留给 GPU 一段长而连续的 DQ 窗口，MC 不再需要细粒度仲裁。</p>
+    <p>总线间隙分析（LPDDR5X-8533：RL=23，WL=12，BL/nmin=2）：两次 PIM burst 之间插入一次 GPU 访问的最小间隙为 Eq.(1)。两 rank 保持 WCK 同步时间隙 <strong>4–14 CK</strong>；目标 rank 需 WCK 重同步时 <strong>24–40 CK</strong>（Eq.2）。流式输入且保持 WCK 同步时，Ramulator 结果显示约 <strong>50.6%</strong> 的间隙窄到放不下一个 GPU 读/写。C/A 侧：PIM 计算窗口只占用约 <strong>13.5%</strong> C/A；即便有冲突，总延迟也只升 <strong>0.51%</strong>。</p>
+
+    <h3>4.2 PIM 命令接口 / ISA</h3>
+    <p>在 JEDEC LPDDR5X（JESD209-5C）上扩展专用 PIM 模式：初始化时用 MRW 配置功能行（模式切换行、输入缓冲行）；ACT 到模式切换行即可在 DRAM/PIM 间切换。PIM 模式下每次 RD/WR 覆盖全部 16 bank，4 位 BG/BA 改作 opcode。论文称扩展命令保持 JEDEC 时序与引脚语义，可对接标准 MC——但仍是非标扩展。</p>
+    <table>
+      <thead><tr><th>方向</th><th>BG/BA</th><th>Opcode</th><th>功能</th></tr></thead>
+      <tbody>
+        <tr><td>RD</td><td>0000–0101</td><td>MAC / MAC_INIT / MAC_*_RED</td><td>累加、初始化、点积+规约（含 K 维半车道变体）</td></tr>
+        <tr><td>RD</td><td>0110–1000</td><td>RD_ROPE / RD_ROPE_Q / RD_ROPE_K</td><td>加载 sin/cos；旋转 Q/K</td></tr>
+        <tr><td>WR</td><td>0000 / 0001 / 0011</td><td>WB_ACC / WB_MAC / WB_OBUF</td><td>写回累加器 / MAC 旁路 / 输出缓冲</td></tr>
+      </tbody>
+    </table>
+
+    <h3>4.3 DQ-aware 数据流与协同调度</h3>
+    <ul>
+      <li>采用 <strong>token-wise</strong> 布局而非 feature-wise：每层每去噪步的注意力外部 DQ 流量从 <strong>1552 KiB → 936 KiB（−39.7%，−616 KiB）</strong>。</li>
+      <li>Prefix KV 在全部 10 个去噪步只读，其 RoPE 在 VLM 前向完成；Suffix KV 每层每步重算，RoPE 跨越 <strong>10 步 × 18 层</strong>。</li>
+      <li>In-bank RoPE：sin/cos 预计算为 DRAM 阵列中的静态 BF16 查找表；pair-major 映射使相邻元素落在同一 bank，再省 <strong>128 KiB/层/步（2.1%）</strong>。</li>
+      <li>AE 总 DQ 流量：<strong>6096 → 5224 KiB（−14.3%）</strong>。</li>
+      <li>DQ 总线所有权按 <strong>kernel 粒度</strong>分配。π0.5 每次 rank 切换都重同步 WCK 时，跨 rank 切换从 <strong>1184.5 万 → 2.88 万（411× 更少）</strong>；PIM 计算期间 GPU 占用的 DQ 份额再升 <strong>34%</strong>。Fig.6：单去噪步内完成的 VLM 内核从 15 个增到 19 个。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 实验怎么做的（实测 vs 仿真）</h2>
+    <div class="callout navy">
+      <strong>口径必须拆开：</strong>
+      <ul style="margin-bottom:0">
+        <li><strong>NVIDIA Thor 实测：</strong>各 VLM 内核时长与 DRAM 流量、AE 非线性算子延迟、单 GPU 基线与能量、AE chunk 能量。</li>
+        <li><strong>Ramulator2 周期精确仿真：</strong>把测得的 VLM DRAM 流量与 PIM 命令重放到同一 MC；内核完成时刻取“实测时长”与“最后一次访存”的较晚者；DRAM 时序按 JESD209-5C 的 LPDDR5X-8533 speed bin。</li>
+        <li><strong>能量估计：</strong>PIM 逻辑功耗来自 ASAP7 @ <strong>533 MHz</strong> 综合；DRAM 功耗来自 Micron IDD 模型；再叠加 GPU 功耗代理。</li>
+      </ul>
+    </div>
+
+    <h3>工作负载与基线</h3>
+    <ul>
+      <li><strong>π0.5：</strong>OpenPI PyTorch，BF16，batch 1，H=16，10 去噪步，三路相机，200 text tokens。评测用 <strong>MHA8</strong> 变体（非默认 MQA），建模能力更强但 KV 流量更大；即便如此，VLA-PIM（77.68 ms）仍优于单 GPU MQA 基线（串行 118.00 ms / 双流 117.15 ms）。</li>
+      <li><strong>GR00T N1.6：</strong>三路 640×480，H=15，4 去噪步。</li>
+      <li><strong>耦合模式（同帧 VLM + 上一帧 KV 的 AE chunk）：</strong>a-s 单 GPU 串行 141.29 ms；a-d 单 GPU 双流 137.07 ms。</li>
+      <li><strong>解耦模式：</strong>VLM 与 AE 独立循环；含单 Thor 解耦双流、双 Thor（每环一卡）。</li>
+      <li><strong>消融：</strong>b 仅把 AE 线性算子下到 PIM；c 加 rank 分区并发；d 加 DQ-aware 布局 + 流式输入；e 再加输入预加载（完整 VLA-PIM）。</li>
+    </ul>
+    <p><strong>面积：</strong>Synopsys Design Compiler + 7 nm ASAP7 综合后缩放到 1z-nm DRAM 工艺（相对同特征尺寸逻辑工艺约密 10×）。16 个 PIM bank/die 时，额外逻辑 <strong>12.25 mm²</strong>，占 <strong>60.92 mm²</strong> 的 16 Gb LPDDR5 die 的 <strong>20.11%</strong>。</p>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 结果怎么读</h2>
+
+    <h3>推理周期与能量（Fig. 7）</h3>
+    <table>
+      <thead><tr><th>模型</th><th>a-s</th><th>a-d</th><th>b</th><th>c</th><th>d</th><th>e（完整）</th></tr></thead>
+      <tbody>
+        <tr><td>π0.5（ms，图标签取整）</td><td>141</td><td>137</td><td>123</td><td>87</td><td>84</td><td>78</td></tr>
+        <tr><td>GR00T N1.6（ms）</td><td>104</td><td>98</td><td>105</td><td>78</td><td>78</td><td>74</td></tr>
+      </tbody>
+    </table>
+    <p>正文精确值：π0.5 完整设计 <strong>77.68 ms（12.87 Hz）</strong>，相对串行 <strong>1.82×</strong>、双流 <strong>1.76×</strong>；GR00T N1.6 <strong>74.41 ms（13.44 Hz）</strong>，相对串行 <strong>1.40×</strong>。最大收益来自 rank 分区并发（c）；DQ-aware（d）与输入预加载（e）继续加压。</p>
+    <p>能量：π0.5 估计 <strong>5.32 J</strong> vs 实测串行 <strong>13.42 J</strong>，约 <strong>2.52×（60.4%）</strong> 下降；GR00T N1.6 图上约 7.8 J → 4.2 J（约 <strong>1.9×</strong>）。</p>
+
+    <h3>解耦执行（π0.5，Hz）</h3>
+    <table>
+      <thead><tr><th>模式</th><th>AE</th><th>VLM</th></tr></thead>
+      <tbody>
+        <tr><td>解耦双流 · 单 Thor</td><td>5.07</td><td>10.14</td></tr>
+        <tr><td>双 GPU（Thor × 2）</td><td>13.57</td><td>14.97（独立速率）</td></tr>
+        <tr><td>VLA-PIM</td><td>≈14.57</td><td>≈12.56</td></tr>
+      </tbody>
+    </table>
+    <p>VLA-PIM 的 AE 速率是解耦双流的 <strong>2.87×</strong>，高于双 GPU；VLM 刷新比双 GPU 低 <strong>16.1%</strong>，比解耦双流高 <strong>23.9%</strong>。</p>
+    <div class="callout teal">耦合下预加载（e）严格快于流式（d）：77.68 vs 83.57 ms。解耦下流式 AE 可达 17.60 Hz，但 VLM 被压到 10.45 Hz；预加载则更偏向 VLM 刷新。数据流选择在“上下文新鲜度”和“动作频率”之间权衡。</div>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 落地可能性</h2>
+    <p>方向贴合真实边缘约束：商用 LPDDR 没有逻辑 die，NeuPIMs 式 bank 改造又太贵；用 rank 分区 + 标准 MC 可接受的命令扩展，去打 VLA 这种“一半算力、一半带宽”的异构负载，工程叙事是清楚的。设计算力对齐 Hot Chips 38（2026-08）上的 Samsung LPDDR5X-PIM。</p>
+    <ul>
+      <li><strong>JEDEC 协议：</strong>需要专用 PIM 模式与片上命令解码状态机。作者强调时序/引脚兼容标准 MC，但仍然是非标扩展，需内存厂商与 SoC MC 协同。</li>
+      <li><strong>硬件面积：</strong>每 die 额外 12.25 mm²（20.11%）。输入缓冲直连、RoPE 单元、层次累加器都落在 DRAM 工艺上，工艺缩放假设（逻辑→DRAM 密度约 10×）会影响真实面积。</li>
+      <li><strong>容量分区：</strong>一半 rank 给 MEM、一半给 PIM；论文未量化容量损失对多相机 / 长上下文 KV 的影响。</li>
+      <li><strong>软件栈：</strong>需要把 AE 线性算子下放到 PIM ISA、配置功能行、按 kernel 粒度拥有 DQ；AE 归一化/softmax 仍在 GPU，意味着跨设备传输与驱动协同。代码承诺发表后开源，目前未见可复现栈。</li>
+      <li><strong>适用边界：</strong>π0.5 评测用 MHA8 而非默认 MQA；解耦依赖特定 action fine-tuning 算法。不存在 VLA-PIM 硅片。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 局限</h2>
+    <ul>
+      <li><strong>PIM 半边是仿真。</strong> 只有 Thor/GPU 侧是实测；能量是综合 + IDD + 功耗代理的估计。</li>
+      <li><strong>非标 JEDEC 扩展</strong>与 die 内电路改动（面积约 20%）仍需量产路径。</li>
+      <li><strong>Rank 容量对半切</strong>的影响未量化；非线性算子留在 GPU。</li>
+      <li><strong>模型选择偏差：</strong>π0.5 用 MHA8，放大了 PIM 可吃掉的 KV 流量。</li>
+      <li><strong>单位与会议未写明</strong>；硅片就绪度取决于 LPDDR-PIM 产品化，而非本文单独可交付。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s9">
+    <h2>9. 数字速查</h2>
+    <table>
+      <thead><tr><th>项目</th><th>数字</th><th>对照与条件</th></tr></thead>
+      <tbody>
+        <tr><td>π0.5 Thor 串行 / 双流</td><td>141.29 / 137.07 ms</td><td>实测；双流仅 1.03×</td></tr>
+        <tr><td>完整 VLA-PIM 周期</td><td>77.68 ms（12.87 Hz）</td><td>1.82× / 1.76× vs a-s / a-d</td></tr>
+        <tr><td>GR00T N1.6</td><td>74.41 ms（13.44 Hz）</td><td>1.40× vs 串行</td></tr>
+        <tr><td>能量（π0.5）</td><td>5.32 J vs 13.42 J</td><td>估计 vs 实测；约 2.52×</td></tr>
+        <tr><td>PIM 时 GPU 可用总线</td><td>约 56.50%</td><td>共享总线争用</td></tr>
+        <tr><td>流式输入间隙过窄</td><td>约 50.6%</td><td>WCK 同步；Ramulator</td></tr>
+        <tr><td>注意力外部 DQ</td><td>1552→936 KiB（−39.7%）</td><td>每层每去噪步</td></tr>
+        <tr><td>AE 总 DQ</td><td>6096→5224 KiB（−14.3%）</td><td>含 in-bank RoPE</td></tr>
+        <tr><td>跨 rank 切换</td><td>1184.5 万 → 2.88 万（411×）</td><td>π0.5；每次切换重同步 WCK</td></tr>
+        <tr><td>峰值带宽 / 算力</td><td>273 GB/s；273 GFLOPS BF16/包</td><td>8× LPDDR5X-8533</td></tr>
+        <tr><td>面积开销</td><td>12.25 mm²（20.11%）</td><td>相对 60.92 mm² die；综合+缩放</td></tr>
+        <tr><td>解耦 AE 速率</td><td>≈14.57 Hz（2.87× vs 解耦双流）</td><td>高于双 Thor 的 13.57 Hz</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>
+    阅读笔记依据 arXiv:2612.34230v1（2026-12-21）。GPU/Thor 数字来自实机 profiling；PIM 时序与并发来自 Ramulator2；能量与面积来自综合/IDD 估计。来源为论文摘要与实验章节。
+  </footer>
+</div>
+</body>
+</html>
