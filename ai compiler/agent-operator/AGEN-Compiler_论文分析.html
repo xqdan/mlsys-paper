@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AGEN-Compiler 论文分析 | 让智能体写一次编译器，而不是每个 kernel 再搜一遍</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.AR · 2026-12-18</span>
+      <span class="badge">arXiv:2612.29913v1</span>
+      <span class="badge">AI 编译器 · 智能体元编译器</span>
+      <span class="badge ok">Stanford × NVIDIA Research</span>
+      <span class="badge warn">Trainium2 强结果靠专家引导；单核加速器</span>
+    </div>
+    <h1>AGEN-Compiler：让智能体写可复用编译器组件，共享分析核再派生后续映射</h1>
+    <p class="subtitle">An Agent-Assisted Meta-Compiler for Neural Network Accelerators</p>
+    <p class="meta">
+      <strong>论文</strong>：Zhouhua Xie、Jeffrey Yu（共同一作）、Steve Dai、Ben Keller、Priyanka Raina.
+      <em>AGEN-Compiler: An Agent-Assisted Meta-Compiler for Neural Network Accelerators</em>.
+      <a href="https://arxiv.org/abs/2612.29913">arXiv:2612.29913v1</a> ·
+      <a href="https://arxiv.org/pdf/2612.29913">PDF</a>。<br />
+      <strong>单位</strong>：Stanford University EE（Xie、Yu、Raina）；NVIDIA Research（Dai、Keller）。<br />
+      v1 标注 2026-12-18。本文是阅读笔记，不是译文；数字均取自论文原文，未另行复现。基于 Voyager；实现含 Voyager / ALPhA-Vision / Gemmini / Trainium2 四套扩展。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#takeaway">一句话结论</a></li>
+      <li><a href="#problem">问题：每个 kernel 再搜一遍太贵</a></li>
+      <li><a href="#method">方法：共享分析核 + 智能体扩展点</a></li>
+      <li><a href="#cases">四个参考实现</a></li>
+      <li><a href="#gemmini">Gemmini：整模比单核更能拉开差距</a></li>
+      <li><a href="#trainium">Trainium2：复用价值与专家引导</a></li>
+      <li><a href="#codesign">换硬件与软硬协同设计</a></li>
+      <li><a href="#deploy">落地可行性</a></li>
+      <li><a href="#numbers">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="takeaway">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">AGEN-Compiler 把智能体的工作从“每个 kernel 再优化一遍”改成“为新加速器写一次硬件相关编译器组件与性能模型”。共享分析核负责选 tile、排缓冲、做映射；智能体只填 Table I 里的扩展点。Gemmini 上，单次自治 run 生成的编译器跑 ResNet-18，比直接由智能体写代码平均快 1.40×（RTL cycle）。Trainium2 上，专家引导的编译器在 14 个 NKIBench kernel 中有 12 个超过已发布 AccelOpt 核，28 个未见形状全部可编译且无需再调，Llama-3.1-8B / Qwen3-8B 达到厂商 NxDI 库的 0.90–1.13×。同面积预算下，用 AGEN-Compiler 协同设计出的加速器比“智能体手写映射”几何平均快 1.4×（0.8 mm²）和 1.9×（1.6 mm²）。</p>
+    <div class="kpi">
+      <div><div class="n">1.40×</div><div class="k">Gemmini ResNet-18：AGEN 相对直接写代码（几何平均，RTL）</div></div>
+      <div><div class="n">0.90–1.13×</div><div class="k">Trainium2：两款 8B LLM 相对 NxDI 厂商库</div></div>
+      <div><div class="n">28/28</div><div class="k">未见形状全通过（专家引导编译器）；AccelOpt/per-kernel 各仅 6</div></div>
+      <div><div class="n">1.4–1.9×</div><div class="k">同面积协同设计相对智能体手写映射</div></div>
+    </div>
+  </section>
+
+  <section class="card" id="problem">
+    <h2>2. 问题：每个 kernel 再搜一遍太贵</h2>
+    <p>定制加速器要靠编译器选 tiling、张量放置和数据搬运；BackendBench 对 155 个模型的 PyTorch 算子与输入参数统计出 18,208 种不同组合，模型和硬件一变还会继续涨。Autocomp、AccelOpt 一类智能体能把单个点搜到很快，但形状、量化、硬件一变就要重跑；作者检查 14 个已发布 AccelOpt 核，其中 11 个把形状相关维度写死。硬件生成器（Gemmini、Voyager）只覆盖自家模板；ACT 能从 ISA 描述生成后端，但 fusion/tiling 仍在上游；Zomboss 复用后端语义，每个 workload 的映射仍要再搜一次。</p>
+    <div class="callout navy">观察：智能体找到的许多优化其实落在结构化空间里——双缓冲、重叠搬运、加大 tile、算子特化算法——可以用分析性能模型系统搜索，而不是每次从代码补丁开始。</div>
+  </section>
+
+  <section class="card" id="method">
+    <h2>3. 方法：共享分析核 + 智能体扩展点</h2>
+    <p>给定加速器及其注入点（软件/硬件栈接受编译器输出的接口），智能体做 <strong>target registration</strong>：写硬件描述，并在 Table I 的扩展点实现组件与性能模型。缺算子、量化或布局时走 <strong>workload binding</strong>：预处理与量化后，用代表输入对原始 PyTorch 输出做数值参考核对。</p>
+    <h3>三阶段编译流（Fig. 1）</h3>
+    <div class="grid-3">
+      <div class="tile">
+        <h4>Model transformation</h4>
+        <p>输入预处理 / 量化（含 PT2E）、合法化、归一化策略（布局与可融合流水线）、算子 lowering 到显式语义节点。</p>
+      </div>
+      <div class="tile">
+        <h4>Mapping &amp; allocation</h4>
+        <p>每个匹配实现生成候选核；GEMM/conv 用 Interstellar 搜 tile，elementwise/归约/池化维向搜索，attention 用专用 tiler。选最低估计延迟，近平手看数据搬运；共享分配器在存储细化约束下贪心放置。</p>
+      </div>
+      <div class="tile">
+        <h4>Encoding</h4>
+        <p>写入 bufferized IR；plan encoder 补加速器记录；若注入点不接受 bundle，再由 code generator 展开命令——它不做映射决策。</p>
+      </div>
+    </div>
+    <p>智能体侧有三套任务指南（target registration、workload binding、hardware co-design）和 18 份角色指南，把“可复用 vs 写死某次 workload”写进流程。校验从合法性/容量，到数值回放，再到 RTL 或真机计时；若实测排序与模型矛盾，指南要求测同节点可比方案，用一部分样本拟合校正、剩余样本验证。</p>
+    <div class="callout teal">和“智能体直接写核”的分界线：智能体写的是编译器扩展与性能模型；之后形状和资源变化由共享搜索派生映射。新算子/量化/硬件能力仍可能要再开智能体任务，但产出的是可复用支持，不是一次性核。</div>
+  </section>
+
+  <section class="card" id="cases">
+    <h2>4. 四个参考实现</h2>
+    <p>Section IV：智能体在无约束环境多会话开发；仅 Trainium2 有专家介入（约三天，提供工具、设备证据与中间 NKI 编译结果）。Python 实现（不含空行注释）约：Voyager 2.5K、ALPhA-Vision 15.0K、Gemmini 2.7K、Trainium2 8.4K，外加共享代码 36K 行。</p>
+    <table>
+      <thead>
+        <tr><th>目标</th><th>要证明的能力</th><th>要点</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Voyager</td><td>一族硬件复用</td><td>阵列与 scratchpad 参数进硬件描述；归一化策略列出向量单元可融合流水线；计划编码器即可。十配置×五模型（ResNet-18 到 Llama prefill/decode），阵列 4×8–64×64、四种数值格式，复现原 Voyager 编译器输出。</td></tr>
+        <tr><td>ALPhA-Vision</td><td>特殊量化与片上存储</td><td>INT4 + 每 32 值一个 INT8 scale；量化扩展占实现 41%。legalization 4.9K、算子语义 2.5K。测试实现上配置记录复现已发表 YOLOv5 kernel 延迟。</td></tr>
+        <tr><td>Gemmini</td><td>分析搜索选执行模式</td><td>Autocomp lean：16×16 INT8、256 KiB scratchpad、64 KiB accumulator。硬件 loop vs 显式 load/compute/store 各有实现与模型；planner 按形状选更低估计延迟。</td></tr>
+        <tr><td>Trainium2</td><td>闭源 NKI 编译器行为建模</td><td>硬件描述来自厂商文档；设备测量校准开销。14 个 NKIBench 核上延迟估计平均相对误差 8.2%、MAE 0.44 ms。代码生成占实现 33%。</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="card" id="gemmini">
+    <h2>5. Gemmini：整模比单核更能拉开差距</h2>
+    <p>评测用 OpenAI Codex + GPT-6.1-Sol（high reasoning）；每次 run 是无人工干预的自治会话；加速比为几何平均；周期来自 RTL。对照：direct（可复用 Gemmini 库）、from-scratch（只给 ISA/RoCC）、AGEN base / guided。每配置重复两次。核级正确性要求 RTL 输出逐字节匹配；网络级在 5 个固定输入上要求相对 FP32 参考 logits 余弦相似度 ≥0.99、相对 L2 ≤0.15。</p>
+    <table>
+      <thead>
+        <tr><th>结果</th><th>数字</th><th>口径</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>核级相对 Exo 手写</td><td>各方法 1.41–1.42×</td><td>与 Autocomp 早先报告的 1.26× 对比；说明单核上各方接近</td></tr>
+        <tr><td>ResNet-18：AGEN vs direct / from-scratch</td><td>1.40× / 1.11×</td><td>四次 AGEN run 平均</td></tr>
+        <tr><td>MobileNetV2：最快 AGEN vs 最快 direct / from-scratch</td><td>1.40× / 1.58×</td><td>最快 AGEN 把周期从 2.91M 降到 1.14M</td></tr>
+        <tr><td>固定量化后仍保留优势</td><td>1.09× vs direct；1.07× vs from-scratch</td><td>Fig. 4b lean；说明不全是量化策略差异</td></tr>
+        <tr><td>编译器复用</td><td>2,065 形状可编译，1,775 RTL 正确</td><td>BackendBench traces；单量化方案。八种量化下正确形状对应 11,415 个核</td></tr>
+        <tr><td>成本外推</td><td>建编译器约 $20 vs 按核外推约 $2.7K</td><td>按 direct 基线每 Autocomp 核 $0.24 外推该集合</td></tr>
+      </tbody>
+    </table>
+    <div class="callout warn">核级大家都能到约 1.4× Exo；AGEN 的主张主要在整模映射、量化空间探索，以及“写一次编译器覆盖长尾形状”。</div>
+  </section>
+
+  <section class="card" id="trainium">
+    <h2>6. Trainium2：复用价值与专家引导</h2>
+    <p>单 Trainium2 核；智能体读离线厂商文档、发 NKI ISA、在设备上测延迟。direct 有 all-kernel 与 per-kernel 两种；guided 编译器另有三次 follow-up，要求用设备测量 refining 性能模型并探索算子改写。</p>
+    <table>
+      <thead>
+        <tr><th>结果</th><th>数字</th><th>口径</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>自治 guided：三次 follow-up 后</td><td>距 direct all-kernel 约 16%；仍比 direct per-kernel 慢 2.9×</td><td>Fig. 5a；说明纯自治还追不上按核精调</td></tr>
+        <tr><td>专家引导</td><td>距 per-kernel 约 12%；14 核中 12 个超过 AccelOpt</td><td>Fig. 5a / Section V-A2</td></tr>
+        <tr><td>指南与 refining</td><td>初始 guided 比 base 快 1.38×；三次 follow-up 再 1.67×</td><td>MAE 从 7.2 ms 降到 4.2 ms；follow-up 后仍比专家慢 2.6×（几何平均）</td></tr>
+        <tr><td>28 个未见形状</td><td>专家 28/28；follow-up guided 25；AccelOpt / per-kernel 各 6</td><td>同算子、其他模型形状，无再调；失败主因是硬编码形状</td></tr>
+        <tr><td>未见形状上相对速度</td><td>专家相对 all-kernel 1.9×、相对 refined guided 2.1×；在 per-kernel 支持的 6 个形状上距其约 14%</td><td>仅在各基线支持的形状上比较</td></tr>
+        <tr><td>LLM 端到端</td><td>Llama-3.1-8B / Qwen3-8B 为 NxDI 的 0.90–1.13×</td><td>仅 5.6% 行特化为这两模；16 个数值检查全过。direct 两次尝试只过 10/14 点，过的点上仅 0.14× / 0.28× NxDI</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="card" id="codesign">
+    <h2>7. 换硬件与软硬协同设计</h2>
+    <p><strong>Re-targeting（Fig. 4b）</strong>：固定量化映射 ResNet-18 到 lean、32×32 阵列、带宽 8 与 4 B/cycle 四配置。一份 guided 编译器服务全部；改更大阵列净改 24 行，改带宽各 1 行。带宽 16/8/4 时性能模型估计周期相对 RTL 误差 1.4% / 2.2% / 5.8%。4 B/cycle 时第一层还需额外改写（权重常驻 scratchpad），该层从 1.73M 降到 0.76M cycle；direct / from-scratch 每个配置都要新开 run，且常把硬件常数写进搜索循环。</p>
+    <p><strong>Co-design（Fig. 6）</strong>：TSMC 16 nm、100 MHz，最小化网络总 cycle；新 RTL 或 Gemmini ×（手写映射 / AGEN base / guided），六组合各三 run。0.8 mm² 跑 ResNet-18 + MobileNetV2；1.6 mm² 再加 YOLOv5n-face，可用保持 95% 精度的任意 block-scaled INT8。</p>
+    <ul>
+      <li>guided 相对智能体手写映射：几何平均 1.4×（0.8 mm²）、1.9×（1.6 mm²）。</li>
+      <li>0.8 mm²：guided Gemmini 都选 32×32，比最快无 AGEN 设计快 1.47–1.54×。</li>
+      <li>1.6 mm²：最快 guided 比最快无 AGEN 快 1.17×，且面积少 33%。</li>
+      <li>guided 相对 base：0.8 mm² 上 1.6×，1.6 mm² 上 4.5×。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="deploy">
+    <h2>8. 落地可行性</h2>
+    <p><strong>落地收益</strong>：适合“新加速器 / 新模板要上线一整条编译栈，而不是只优化几个热核”的团队。证据最强的是：(1) Gemmini 整模与长尾形状复用；(2) Trainium2 未见形状与 LLM 相对厂商库的竞争力；(3) 协同设计里映射质量会扭曲架构结论——没有好编译器，好架构会被判慢。</p>
+    <p><strong>前提条件</strong>：要有清晰注入点；能写硬件描述与性能模型；数值参考与 RTL/真机测量可用；Voyager 式共享核心或等价分析栈。Trainium2 级别要接近 per-kernel 调优，论文自己写明仍需专家引导与设备测量校准。</p>
+    <ul>
+      <li><strong>范围是单核加速器。</strong>结论写明扩展到多核 / 多芯片是未来工作。</li>
+      <li><strong>商业闭源栈上自治不够。</strong>Trainium2 上 follow-up guided 仍比 per-kernel 慢 2.9×；专家把差距收到约 12%。</li>
+      <li><strong>Agent 成本与方差。</strong>图中给出 API 价格总成本；配置重复两次，协同设计有未完成 run（1.6 mm² 两组手写映射未完成）。</li>
+      <li><strong>性能模型依赖校准。</strong>NKI 调度行为部分靠测量拟合；带宽极低时仍可能要额外改写。</li>
+      <li><strong>公开产物。</strong>正文未见独立开源代码声明；落地需自建扩展点与指南。</li>
+    </ul>
+    <div class="callout">对仓库读者：把它读成“把智能体产出从一次性核换成可复用编译器资产”的元编译框架，而不是又一个 KernelBench 刷分系统。能用的结论是——形状/资源变化应由分析搜索派生；不能用的结论是——无专家介入也能在闭源商业栈上稳定打过按核精调。</div>
+  </section>
+
+  <section class="card" id="numbers">
+    <h2>9. 数字速查</h2>
+    <table>
+      <thead>
+        <tr><th>条目</th><th>数字</th><th>口径</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>BackendBench 组合数</td><td>18,208</td><td>155 模型的算子×输入参数</td></tr>
+        <tr><td>AccelOpt 硬编码形状</td><td>14 个已发布核中 11 个</td><td>作者人工检查</td></tr>
+        <tr><td>实现规模</td><td>2.5K / 15.0K / 2.7K / 8.4K + 共享 36K</td><td>Voyager / ALPhA / Gemmini / Trainium2（Python，去空行注释）</td></tr>
+        <tr><td>Trainium2 模型误差</td><td>相对误差 8.2%，MAE 0.44 ms</td><td>14 NKIBench 核</td></tr>
+        <tr><td>Gemmini 核级</td><td>1.41–1.42× Exo</td><td>RTL；各方接近</td></tr>
+        <tr><td>ResNet-18 / MobileNetV2</td><td>1.40× vs direct；MobileNet 最快 1.40× / 1.58×</td><td>AGEN vs direct / from-scratch</td></tr>
+        <tr><td>形状复用</td><td>2,065 编译 / 1,775 正确；11,415 核（8 量化）</td><td>BackendBench；估计 $20 vs $2.7K</td></tr>
+        <tr><td>Trainium2 未见形状</td><td>28/28（专家）；AccelOpt 与 per-kernel 各 6</td><td>无再调</td></tr>
+        <tr><td>LLM vs NxDI</td><td>0.90–1.13×；16/16 数值检查通过</td><td>Llama-3.1-8B、Qwen3-8B；prompt 512–4096</td></tr>
+        <tr><td>协同设计</td><td>1.4× / 1.9×；guided vs base 1.6× / 4.5×</td><td>0.8 / 1.6 mm²；TSMC 16 nm @100 MHz</td></tr>
+        <tr><td>Agent</td><td>Codex + GPT-6.1-Sol high</td><td>沙箱自治 run；成本按 API 计价</td></tr>
+      </tbody>
+    </table>
+    <p>本笔记根据 <a href="https://arxiv.org/abs/2612.29913">arXiv:2612.29913v1</a> 原文整理，数字均来自论文，未另行复现实验。</p>
+  </section>
+
+  <footer>AI 编译器跟踪笔记 · AGEN-Compiler · 2026-12-22 · 原文：arXiv:2612.29913v1</footer>
+</div>
+</body>
+</html>
