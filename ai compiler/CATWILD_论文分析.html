@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CATWILD 论文分析 | Google TPU 机群规模的编译器自动调优</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">MLSys 2026 · Industry Track</span>
+      <span class="badge">arXiv:2612.31406v1</span>
+      <span class="badge">AI 编译器 · TPU 机群自动调优</span>
+      <span class="badge ok">Google 生产部署 · 约 5 年运维</span>
+      <span class="badge warn">紧耦合 Google 内部栈；小规模部署 ROI 未必划算</span>
+      <span class="badge warn">数值稳定性与预测器误差是生产主风险</span>
+    </div>
+    <h1>CATWILD：在真实 TPU 机群上做编译器自动调优，并持续回流配置</h1>
+    <p class="subtitle">Compiler Autotuning for TPU Workloads in the Wild —— 离线调 XLA 图级 flag 与 op 级 tile size，再透明注入用户作业；论文自称是首个数据中心规模部署的 ML 编译器自动调优系统，日常覆盖约 70% 的 TPU 训练 chip-time。</p>
+    <p class="meta">
+      <strong>论文</strong>：Ignacio Cano、Yu Emma Wang、Mike Burrows、Ziqiang Feng、Matheus Camargo、Chao Wang、David H. Liu、Tengyu Sun、Alexander Wertheim、Arissa Wongpanich、Christof Angermueller、Hyojun Kim、Wenqi Cao<sup>*</sup>、Aleksey Orekhov<sup>*</sup>、Amit Sabne、Emma Sevastian、Mehrdad Khani、Karthik Srinivasa Murthy、Berkin Ilbeyi、Subhankar Shah、Ryan Lefever、Arjun Khare、Ankit Sinha、Peter Ma、Matthew Bierbaum、Jeremiah Wilke、Emily Donahue、Sami Abu-El-Haija<sup>*</sup>、Nikhil Sarda<sup>*</sup>、Vineetha Govindaraj、Shobha Vasudevan<sup>*</sup>、Kirill Gugaev、Idan Nachman、Jie Sun<sup>*</sup>、Jose Baiocchi Paredes、Samrat Ghosh、Domagoj Babic、Zongwei Zhou、Naveen Kumar、Phitchaya Mangpo Phothilimthana<sup>*</sup>.
+      <em>CATWILD: Compiler Autotuning for TPU Workloads in the Wild</em>.
+      <a href="https://arxiv.org/abs/2612.31406">arXiv:2612.31406</a> ·
+      <a href="https://arxiv.org/html/2612.31406">HTML</a> ·
+      <a href="https://arxiv.org/pdf/2612.31406">PDF</a>。<br />
+      <strong>单位</strong>：多数作者署 Google；脚注标明 Jeremiah Wilke 署 NVIDIA，Shobha Vasudevan 署 Amazon，Domagoj Babic / Zongwei Zhou 署 Meta，Phitchaya Mangpo Phothilimthana 署 OpenAI；标 <sup>*</sup> 者为在 Google 期间完成工作。通讯：Ignacio Cano &lt;nachocano@google.com&gt;。<br />
+      会议：第 9 届 MLSys（Bellevue, WA, USA, 2026）Industry Track。v1 标注提交日为 2026-10-31。本文是阅读笔记，不是译文；数字均取自论文原文，未另行复现。全文未见公开代码或 artifact 链接。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#takeaway">一句话结论</a></li>
+      <li><a href="#problem">问题：启发式不够，在线调又拖慢编译</a></li>
+      <li><a href="#system">系统：Profiling → Autotuner → Delivery</a></li>
+      <li><a href="#predictor">单卡性能预测器</a></li>
+      <li><a href="#results">关键实测结果</a></li>
+      <li><a href="#lessons">五年运维经验</a></li>
+      <li><a href="#deploy">落地可行性</a></li>
+      <li><a href="#numbers">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="takeaway">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">CATWILD 把 XLA 编译器自动调优做成<strong>离线、持续、可回流</strong>的机群系统：Fleet Profiling 抓图与性能，Autotuner（扩展自 XTAT）每天调数千图 / 数万 op，Fleet Delivery 把最优配置按指纹嵌入或远程下发。作者报告日常调优覆盖约 <strong>70%</strong> 的 TPU 训练 chip-time；图级 flag 调优平均加速约 <strong>5–15%</strong>，子图 tile-size 约 <strong>10–25%</strong>；按 2025 成本估算，调优节省相对成本约 <strong>8:1–30:1</strong>。</p>
+    <div class="kpi">
+      <div><div class="n">~70%</div><div class="k">每日 TPU 训练 chip-time 被选入调优覆盖</div></div>
+      <div><div class="n">5–15% / 10–25%</div><div class="k">图级 flag / 子图 tile 平均加速（相对默认）</div></div>
+      <div><div class="n">~90%</div><div class="k">Profiling 覆盖机群加速器；Symbols 图/op 约 90%/99%</div></div>
+      <div><div class="n">8:1–30:1</div><div class="k">2025 年节省相对调优成本比</div></div>
+    </div>
+    <p>对仓库读者最有用的一点：真正难的不是搜索算法本身（搜索细节指向 XTAT），而是<strong>符号采集、单卡模拟多卡、配置版本与陈旧、数值回归、嵌入 vs 远程下发</strong>这一整条生产闭环。Industry Track 论文的价值主要在这套运维经验，而不是新的调优算法。</p>
+  </section>
+
+  <section class="card" id="problem">
+    <h2>2. 问题：启发式不够，在线调又拖慢编译</h2>
+    <p>Google 的 ML 栈以 JAX / TensorFlow 写模型、XLA 编译到 TPU（也支持 CPU/GPU）。XLA 面对融合、layout、tile size 等 NP-hard 问题，固定启发式与代价模型很难覆盖异构模型与频繁换代的加速器。作者用机群加速器类型加权 footprint 说明：两年内主导芯片会从 ACC-A / ACC-D 一类切到 ACC-F 一类，启发式跟不上。</p>
+    <p>自动调优需要在巨大配置空间里搜索。生产图级 flag 搜索空间约 <code>2<sup>37</sup></code>。作者对比在线与离线：</p>
+    <ul>
+      <li><strong>在线</strong>：编译时调，基础设施简单，但直接拉长用户编译延迟。对约 20 万张图、7 天窗口的编译时间 CDF：60% 在 10 秒内，P90 约 50 秒——再加搜索不可接受。</li>
+      <li><strong>离线</strong>：可给足调优预算，用户编译保持快。三组实验（129 / 76 / 81 张图）用类遗传搜索：前 1 小时已拿到最大加速的 65–85%，但更长预算仍继续提升。</li>
+    </ul>
+    <div class="callout navy">规模化还要求：中央图/op 仓库、与 profiling 关联的高影响候选排序、配置版本与陈旧管理，以及把多卡大作业估时压到单卡可测。作业规模从 XS（少量加速器）到 XXL（≥1024 加速器）都存在，全拓扑实测调优成本过高。</div>
+  </section>
+
+  <section class="card" id="system">
+    <h2>3. 系统：Profiling → Autotuner → Delivery</h2>
+    <p>设计目标三点：透明低开销、安全可复现、可扩展且省加速器。三块子系统（论文 Figure 6）：</p>
+    <div class="grid-3">
+      <div class="tile"><h4>Fleet Profiling</h4><p>轻量 XProf 持续采样：按加速器类型找作业，每小时请求 profiling 端点，拿聚合 trace 与图/op 元数据；开销设计为对 step 时间 &lt;0.1%。编译器侧上传未优化与已优化图到 Symbols Service（Blobstore + Spanner），与 profiling 关联后按资源消耗排序。</p></div>
+      <div class="tile"><h4>Autotuner</h4><p>扩展 XTAT：客户–服务器，CPU 池编译、TPU 池执行，经内部 Pub/Sub 分发；任务沙箱隔离。本文化重点评估两类任务——图级编译 flag（融合、内存空间分配、layout 等）与 op 级 tile size。编译与执行拆开后，TPU duty cycle 提升约 2–5×。</p></div>
+      <div class="tile"><h4>Fleet Delivery</h4><p>调优结果写入 Configurations KV（图/op 指纹 → 最优配置），检入 monorepo 并嵌入用户二进制；XLA 编译时按指纹命中。Configurations Validator 在后台用最新编译器重验性能与数值，回归则失效；编译失败则回退默认配置并记日志。</p></div>
+    </div>
+    <p>指纹刻意包含拓扑、TPU 版本、编译环境等细节，以保证可复现，但也限制跨环境复用。Validator 在编译器变更导致指纹失效时会更新指纹并续超时，使配置继续命中。</p>
+  </section>
+
+  <section class="card" id="predictor">
+    <h2>4. 单卡性能预测器</h2>
+    <p>为每天调数千多卡作业，系统在尽量贴近机器码的低层 IR 上把通信 op 改写成 no-op stub，在单卡上跑出 profile，再用 ML 模型回填通信时间（训练数据来自低峰微基准与 Fleet Profiling）。作者认为预测误差应落在“运行间波动”与“配置改进幅度”之间；经验上约 <strong>5%</strong> 误差足以正确排序候选。</p>
+    <table>
+      <thead><tr><th>指标</th><th>ACC-X</th><th>ACC-Y</th><th>ACC-Z</th><th>ACC-W</th></tr></thead>
+      <tbody>
+        <tr><td>测试模型数</td><td>28</td><td>26</td><td>19</td><td>29</td></tr>
+        <tr><td>平均误差</td><td>3.5%</td><td>3.1%</td><td>4.8%</td><td>2%</td></tr>
+        <tr><td>75%-tile</td><td>3.6%</td><td>4.4%</td><td>6.6%</td><td>1.8%</td></tr>
+        <tr><td>85%-tile</td><td>5.4%</td><td>5.3%</td><td>8.5%</td><td>3.5%</td></tr>
+        <tr><td>95%-tile</td><td>14.3%</td><td>5.6%</td><td>13.5%</td><td>6.9%</td></tr>
+      </tbody>
+    </table>
+    <p class="callout warn">误差相对全拓扑 wall-clock。尾部可达 13–14%，且 stub 通信会改变 VLIW 打包/调度、掩蔽互联电压与热影响；dummy 输入也限制对 value-dependent op（如 SelectAndScatter）与新兴 Pallas kernel 的保真度。图级加速因此主要靠预测器估计，op 级 tile 则可在单卡直接实测。</p>
+  </section>
+
+  <section class="card" id="results">
+    <h2>5. 关键实测结果</h2>
+    <h3>覆盖与加速</h3>
+    <ul>
+      <li>Profiling：约 90% 加速器可采到 profile；约 10% 失败或主动关闭。Symbols：已 profile 图约 90%、op 约 99%。</li>
+      <li>每日调优：数千图、数万 op，预算约 12 小时。选中工作负载约占训练 chip-time 的 70%；约 10% 是短命/低资源长尾，约 20% 主动 opt-out（主因数值稳定性顾虑）。</li>
+      <li>图级 flag 与 op 级 tile 在多类加速器上相对默认均有正加速；ACC-I / ACC-J 图级平均加速较低，作者归因于这些平台上编译器代价模型本身更贴合、剩余空间更小。</li>
+    </ul>
+    <h3>命中与节省结构</h3>
+    <p>在 3 个月窗口上，用 profiling 的执行时间与芯片数 × (speedup − 1) 估计节省：约 <strong>80%</strong> 的总芯片节省来自图级 flag，约 <strong>20%</strong> 来自 tile 配置——尽管 tile 命中次数更多（跨图复用高）。90 天样本中，每日 flag 配置命中的 20–60% 落在 Validator 更新过的配置上，说明系统必须持续适应编译器变更。</p>
+    <div class="callout teal">作者未在正文给出绝对“节省多少颗芯片”的公开数字，只报告相对结构、覆盖率与 ROI 区间；读论文时不要自行编造绝对 chip 数。</div>
+  </section>
+
+  <section class="card" id="lessons">
+    <h2>6. 五年运维经验</h2>
+    <div class="grid-2">
+      <div class="tile"><h4>嵌入 vs 远程配置</h4><p>嵌入二进制保证版本可复现，但用户 sync 慢，摄入到部署常 1–3 周。远程配置把延迟压到 2–3 天，2025 年贡献约 36% 节省（嵌入约 64%），但破坏 hermetic 编译、侵蚀信任，且大作业运行时重编译加重排障复杂度。</p></div>
+      <div class="tile"><h4>数值风险</h4><p>tile 改变乘法累加顺序会产生浮点差异。单 op 2% 精度损失叠加后，四次改动曾导致约 20% 精度损失。关键模型走定制工作流：标准调优工具 + 模型 owner 的领域质量门，通过后才入库。</p></div>
+      <div class="tile"><h4>粗粒度优于细粒度</h4><p>调高层启发式（融合代价模型、layout pass 顺序、scratchpad 大小等）比逐节点细决策更有效、更易维护；把关键决策暴露为 flag，形成单一图级 meta-tuner。</p></div>
+      <div class="tile"><h4>回写编译器默认</h4><p>用随机森林 / ridge / Shapley 等分析 flag 重要性，某些硬件上把搜索空间缩小最多约 80000×；并把普适发现回流进默认启发式，降低长期对 per-workload 调优的依赖。</p></div>
+    </div>
+  </section>
+
+  <section class="card" id="deploy">
+    <h2>7. 落地可行性</h2>
+    <p><strong>优势</strong>：证明了“离线 FDO 闭环”在 TPU 训练机群可规模化；profiling / 符号仓库 / 配置校验 / 回退等组件可复用到其他机群效率项目；粗粒度 flag 调优维护成本可控；ROI 在 Google 规模上已划算。</p>
+    <p><strong>局限与门槛</strong>：</p>
+    <ul>
+      <li><strong>平台绑定深</strong>：Borg、XLA、monorepo、Spanner、Colossus、内部 Pub/Sub、XProf——外部无法原样搬迁，只能学蓝图。</li>
+      <li><strong>规模门槛</strong>：作者明确说小组织或 TPU footprint 有限的云客户，开销可能压过收益；更适合云厂商内部或超大规模训练集群。</li>
+      <li><strong>数值与信任</strong>：远程配置与自动改编译行为会触发 opt-out；关键 serving / 数值敏感模型仍需人工质量门。</li>
+      <li><strong>预测器维护债</strong>：图级收益依赖通信回填与 stub IR，需持续校准；对 Pallas 等 value-dependent 路径保真有限。</li>
+      <li><strong>可解释性</strong>：flag 组合难以蒸馏成稳定启发式，回流编译器默认仍需大量工程验证，怕牵一发伤一片。</li>
+    </ul>
+    <div class="callout">适用场景：已有统一 ML 编译器与机群 profiling、训练作业高度重复、能接受“默认启发式 + 离线配置缓存”的组织。不适用：想在用户编译路径上塞重搜索、或缺少符号/版本治理的零散集群。对 AI 编译器团队，可优先借鉴的是配置指纹、Validator、失败回退与粗粒度 flag 暴露，而不是照搬搜索算法。</div>
+  </section>
+
+  <section class="card" id="numbers">
+    <h2>8. 数字速查</h2>
+    <table>
+      <thead><tr><th>条目</th><th>数字</th><th>口径</th></tr></thead>
+      <tbody>
+        <tr><td>会议 / arXiv</td><td>MLSys 2026 Industry；2612.31406v1</td><td>cs.DC，标注 2026-10-31</td></tr>
+        <tr><td>运维年限</td><td>约 5 年</td><td>正文 Experiences 章节</td></tr>
+        <tr><td>调优覆盖</td><td>~70% 训练 chip-time</td><td>每日；另 ~10% 长尾、~20% opt-out</td></tr>
+        <tr><td>Profiling / Symbols</td><td>~90% / ~90% 图 · ~99% op</td><td>加速器与已 profile 符号</td></tr>
+        <tr><td>图级 / tile 加速</td><td>约 5–15% / 10–25%</td><td>摘要与 Intro；相对编译器默认</td></tr>
+        <tr><td>每日调优量</td><td>数千图、数万 op，约 12 小时</td><td>§4.2.2</td></tr>
+        <tr><td>Flag 搜索空间</td><td>~2<sup>37</sup></td><td>生产 flag tuner</td></tr>
+        <tr><td>早期收益</td><td>1 小时内获 65–85% 最大加速</td><td>三组实验 EXP1–3</td></tr>
+        <tr><td>编译时间</td><td>60% ≤10s；P90 ~50s</td><td>&gt;20 万图、7 天</td></tr>
+        <tr><td>预测器平均误差</td><td>2%–4.8%（四平台）</td><td>Table 1；95%-tile 最高 14.3%</td></tr>
+        <tr><td>节省结构</td><td>~80% 图级 / ~20% tile</td><td>3 个月 chip savings</td></tr>
+        <tr><td>Validator 命中占比</td><td>每日 20–60%</td><td>更新过的 flag 配置</td></tr>
+        <tr><td>远程 vs 嵌入节省</td><td>~36% / ~64%（2025）</td><td>§5.1</td></tr>
+        <tr><td>Profiling 开销</td><td>&lt;0.1% step time</td><td>§6.1</td></tr>
+        <tr><td>ROI</td><td>8:1–30:1</td><td>2025 成本；含历史低效调优器时取低端</td></tr>
+        <tr><td>搜索空间压缩</td><td>最高约 80000×</td><td>去掉低收益 flag 后，部分硬件</td></tr>
+        <tr><td>TPU duty cycle</td><td>提升约 2–5×</td><td>编译/执行拆池</td></tr>
+      </tbody>
+    </table>
+    <p>本笔记根据 <a href="https://arxiv.org/abs/2612.31406">arXiv:2612.31406v1</a> 原文整理，数字均来自论文，未另行复现实验。</p>
+  </section>
+
+  <footer>AI 编译器跟踪笔记 · CATWILD · 2026-12-23 · 原文：arXiv:2612.31406v1</footer>
+</div>
+</body>
+</html>

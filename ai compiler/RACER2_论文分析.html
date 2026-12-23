@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Racer2 论文分析 | 跨硬件厂商证明 AI 算子符号等价</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.SC · 2026-12-19</span>
+      <span class="badge">arXiv:2612.32508v1</span>
+      <span class="badge">AI 编译器 · 跨厂商算子等价性证明</span>
+      <span class="badge ok">PTX / AMDGPU LLVM IR / Trainium NISA MLIR</span>
+      <span class="badge warn">只证一个 schedule × 一条 concolic 路径；假定 well-synchronized</span>
+      <span class="badge warn">Exact-real 模型；不覆盖 IEEE 舍入与 bit 级 reinterpret</span>
+    </div>
+    <h1>Racer2：用共享符号表达式图，证明非 NVIDIA 加速器上的 AI 算子与 NVIDIA 参考等价</h1>
+    <p class="subtitle">Proving AI Kernels Equivalent Across Hardware Vendors —— 用 per-chip 符号执行器在 SymCore 上相遇，再用 seed 反驳 + Z3/SymPy 分裂证明器给出 Equivalent / Inequivalent（带见证）/ Unknown；在 AMD AITER 与 AWS NKI-library 上挖出 13 个新 bug。</p>
+    <p class="meta">
+      <strong>论文</strong>：Tuan Truong Vu<sup>⋆</sup>、Zhen Zhang<sup>†</sup>、Haoze Wu<sup>‡</sup>、Jun Wu<sup>†</sup>、Cheng Tan<sup>⋆</sup>.
+      <em>Racer2: Proving AI Kernels Equivalent Across Hardware Vendors</em>.
+      <a href="https://arxiv.org/abs/2612.32508">arXiv:2612.32508</a> ·
+      <a href="https://arxiv.org/html/2612.32508">HTML</a> ·
+      <a href="https://arxiv.org/pdf/2612.32508">PDF</a>。<br />
+      <strong>单位</strong>：<sup>⋆</sup>Northeastern University；<sup>†</sup>Amazon；<sup>‡</sup>Unaffiliated。License: CC BY 4.0。<br />
+      v1 标注 2026-12-19。本文是阅读笔记，不是译文；数字均取自论文原文。正文写明实现约 181K 行 Python/C++（不含测试），但未给出公开仓库链接。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#takeaway">一句话结论</a></li>
+      <li><a href="#problem">问题：跨厂商差分测试靠不住</a></li>
+      <li><a href="#scope">问题界定：等价平面上的一个 box</a></li>
+      <li><a href="#method">方法：执行器 + SymCore + 分裂证明</a></li>
+      <li><a href="#results">实验结果：13 个 bug 与覆盖率</a></li>
+      <li><a href="#deploy">落地可行性</a></li>
+      <li><a href="#numbers">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="takeaway">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">Racer2 把跨硬件正确性检查从“随机输入 + 容差”换成<strong>精确实数表达式上的符号等价</strong>：分别对 NVIDIA PTX、AMD AMDGPU LLVM IR、Trainium NISA MLIR 做 concolic 符号执行，在共享的 exact / canonical / hash-consed 图 SymCore 上比较输出；先在 seed 上反驳，再把代数骨架与超越原子拆给 Z3 与 SymPy。在 605 个生产算子、6,564 个配置上检出 <strong>13</strong> 个此前未知 bug（AITER 8、NKI 5），全部在 MI300X 或 trn2 上确认，库自带测试触发率 <strong>0/13</strong>。</p>
+    <div class="kpi">
+      <div><div class="n">13</div><div class="k">新 bug（8 AITER + 5 NKI）；9 已 upstream 确认</div></div>
+      <div><div class="n">605 / 6,564</div><div class="k">生产算子 / 配置；66.9% 有裁决</div></div>
+      <div><div class="n">71.4%</div><div class="k">500 个 AI 生成 Trainium kernel 被证 Equivalent</div></div>
+      <div><div class="n">10 s</div><div class="k">单配置中位墙钟；81% ≤1 分钟</div></div>
+    </div>
+    <p>和仓库里 TensorRace / SentryWard / TensorLean 的关系：那些工作主要在<strong>同一厂商 IR</strong>（尤其 NVIDIA PTX）上做竞争自由或等价；Racer2 的贡献是跨<strong>不兼容后降 IR</strong>，在值空间而不是指令空间相遇，并专门服务“agent 往新芯片上搬算子”的正确性闸门。</p>
+  </section>
+
+  <section class="card" id="problem">
+    <h2>2. 问题：跨厂商差分测试靠不住</h2>
+    <p>两条趋势叠加：生产服务越来越多跑在 AMD GPU、AWS Trainium、TPU、MTIA、Maia 等非 NVIDIA 芯片上；同时 agent 已在写/调这些芯片上的 kernel。非 NVIDIA 生态更不成熟，agent 产出又快又难审。差分测试是现状：两边跑同样随机输入，在容差内比输出。跨芯片时，归约顺序、exp/rsqrt 近似、量化 scale 规则都会造成良性数值差，容差必须放宽——于是小幅逻辑错被掩蔽；容差收紧则修好的正确 kernel 也会挂。</p>
+    <div class="callout navy"><strong>AITER <code>_paged_attn_decode_v2</code></strong>：奇数 block 的 padding lane 进了 softmax（Table 2 bug 5）。差分测试在序列长 6、33 上 10/10 抓到，在长度 3 上 0/10；修好后默认 <code>torch.testing</code> 容差反而会失败。Racer2 给出 Inequivalent + 具体见证输入，修好后可证 Equivalent。</div>
+    <p>作者的两个洞察：（1）当今 LLM 算子集稳定且小——matmul、attention、norm、softmax、RoPE、激活、路由、量化——几乎总能找到另一厂商参考；（2）不同芯片在<strong>算什么</strong>（精确表达式）上应对齐，差异主要在 tiling、lane 数、存储与求和顺序。逻辑 bug 会改表达式本身。</p>
+  </section>
+
+  <section class="card" id="scope">
+    <h2>3. 问题界定：等价平面上的一个 box</h2>
+    <p>输入是待检 kernel <code>K<sub>A</sub></code> 与参考 <code>K<sub>B</sub></code>（通常是 NVIDIA），外加 launch 配置、形状/类型、整数界、输出对应关系。浮点输入视为精确实数，格式转换在 exact 模型下为恒等；两 kernel 等价当且仅当对应输出条目对所有允许输入函数相等。</p>
+    <p>完整等价还依赖线程调度与控制流区域（论文 Figure 1 的“等价平面”）。Racer2 <strong>只验证一个 box</strong>：</p>
+    <ul>
+      <li><strong>调度</strong>：每芯片固定一种执行顺序（假定 well-synchronized，则所有调度算同一值；竞争检测交给 SentryWard 等工具）。</li>
+      <li><strong>控制流</strong>：用 concrete seed <code>σ</code> 做 concolic，路径条件定义区域 <code>R</code>；换 seed 可覆盖更多区域。</li>
+    </ul>
+    <p>裁决：<strong>Equivalent</strong>（该路径上精确等价）、<strong>Inequivalent</strong>（带具体见证）、<strong>Unknown</strong>（超时或无法证明）。非目标：不证同步/无竞争、不穷尽所有路径、不对照形式化规格（参考错则两边一起错）。</p>
+  </section>
+
+  <section class="card" id="method">
+    <h2>4. 方法：执行器 + SymCore + 分裂证明</h2>
+    <h3>为什么不翻译成统一 IR</h3>
+    <p>高层（PyTorch/Triton）覆盖不全，且会信任厂商 lowering。后降 IR 又互不兼容：PTX 的 32-lane warp + shared + mbarrier；AMD 的 64-lane wave + LDS；Trainium NISA 的 2D tile 引擎 + SBUF/PSUM、无线程。作者选择<strong>在值上相遇</strong>：硬件语义关在各自执行器里，只向 SymCore 吐节点。</p>
+    <div class="grid-3">
+      <div class="tile"><h4>AMD 执行器</h4><p>AMDGPU LLVM IR（gfx942 / wave64），来自 HIP / Triton / Gluon。workgroup 固定序；wave-time 推进；建模 LDS、cross-lane、φ、指针。</p></div>
+      <div class="tile"><h4>NVIDIA 执行器</h4><p>PTX（CUDA / Triton / Gluon）。CTA 固定序；线程串行到 barrier / collective；建模 shared、warp shuffle/vote、cp.async、mbarrier 完成点。</p></div>
+      <div class="tile"><h4>Trainium 执行器</h4><p>NKI 经编译器后的 NISA MLIR；按列出的引擎 op 顺序跑完。范围：单 trn2 调用、lnc=1；不执行更低层 BIR/NEFF。</p></div>
+    </div>
+    <h3>SymCore 三性质</h3>
+    <ul>
+      <li><strong>Exact</strong>：浮点运算提升为精确实运算；f32↔bf16/fp16/tf32/fp8 等转换视为恒等（并计数报告）。</li>
+      <li><strong>Canonical</strong>：和/积扁平化并按固定序排序，使不同归约顺序塌成同一节点。</li>
+      <li><strong>Hash-consed</strong>：相同子表达式只存一次；跨条目/跨 kernel 可做结构共享。</li>
+    </ul>
+    <p>默认识别一小套已审计的硬件数学 lowering（如 GPU exp 经 exp2 与舍入的 log<sub>2</sub>e），归一到精确数学函数。</p>
+    <h3>分裂证明器</h3>
+    <p>先在 <code>σ</code> 上精确/区间求值：不一致立即 Inequivalent。一致则把条目拆成代数骨架 + 极大非代数原子（exp/log/tanh/max/…）；结构相同部分零求解；原子对用 SymPy 优先证明后抽象为新鲜变量，骨架交给可动态校准 Z3-first / SymPy-first 的并行 worker 池（默认 32）。整条目无法拆时整包给 Z3。</p>
+  </section>
+
+  <section class="card" id="results">
+    <h2>5. 实验结果：13 个 bug 与覆盖率</h2>
+    <h3>语料与设置</h3>
+    <table>
+      <thead><tr><th></th><th>AMD ↔ NVIDIA</th><th>NKI ↔ NVIDIA</th><th>合计</th></tr></thead>
+      <tbody>
+        <tr><td>源算子</td><td>480（AITER）</td><td>125（NKI-library）</td><td>605</td></tr>
+        <tr><td>配置</td><td>4,672</td><td>1,892</td><td>6,564</td></tr>
+        <tr><td>NVIDIA 对侧库数</td><td>22</td><td>18</td><td>—</td></tr>
+      </tbody>
+    </table>
+    <p>对侧包括 vLLM、SGLang、TensorRT-LLM、FlashInfer、CUTLASS、PyTorch 等。每侧执行预算 600 s、比较预算 120 s；双路 Xeon Platinum 8488C（192 线程）+ 2 TB 内存，同时 64 配置、每配置 ≤64 GB；<strong>不使用 GPU/Trainium 做验证</strong>。全语料约 7 小时跑完。</p>
+
+    <h3>生产 bug（Table 2）</h3>
+    <table>
+      <thead><tr><th>类</th><th>数量</th><th>代表</th></tr></thead>
+      <tbody>
+        <tr><td>特定形状下错误值</td><td>6（全 AITER）</td><td>mask 宽度复用导致 OOB；stride 错；padding lane 进 softmax；partition 从 block 0 重启</td></tr>
+        <tr><td>未写输出 / OOB 写</td><td>3</td><td>MLA head-major 错写；NKI router_topk 拷未初始化 SBUF；topk 只写 16⌊k/16⌋</td></tr>
+        <tr><td>线程序竞争</td><td>1</td><td><code>matrixMultiplyShared</code> 缺 shared tile barrier</td></tr>
+        <tr><td>产出前失败</td><td>3（全 NKI）</td><td>错误 guard 返回 None；vocab&lt;128 除零；堆规划未对齐导致 compile OOM</td></tr>
+      </tbody>
+    </table>
+    <p>差分测试即便对准触发配置仍常漏检或抖动：例如 bug 2 在 AITER 容差 0.05 下绝对误差 0.049、相对误差 41% 仍通过；OOB 读在 MI300X 上可静默；缺 barrier 在 K=33 时 1000/1000 失败、K=1024 时 1/200、K=64/2048 时 0/1000。</p>
+
+    <h3>覆盖与 AI 生成算子</h3>
+    <ul>
+      <li>605 源算子中 405（66.9%）有裁决：Equivalent 290、Inequivalent 103、kernel bug 12（与 13 个 bug 条目因“一 kernel 多 bug / 副本”计数口径不同；Table 5 按源算子汇总为 12）。</li>
+      <li>无裁决主因：float 上的整数/bit 操作、非有限 seed、未建模指令、丢 provenance 的符号地址、async/collective 等；Trainium 覆盖（81.6%）高于 AMD（63.1%），因 NISA 更结构化。</li>
+      <li>KernelBench level-2：Claude Opus 5.5 为每题生成 1 个 Triton 参考 + 5 个 NKI，共 500 例，差分测试均过；Racer2：Equivalent 357（71.4%）、Inequivalent 20（4.0%，均为 ~10<sup>−8</sup> 常量表示伪影，非 NKI bug）、Unknown 65、无裁决 58。</li>
+    </ul>
+    <p>非 bug 的 Inequivalent：已分类 97 个 kernel 中约 2/3 是真实库约定差（如 softmax 加 10<sup>−6</sup>、FP8 scale 上限 240 vs 224、top-k 平局规则）或未覆盖的舍入常量近似。</p>
+    <h3>运行时</h3>
+    <p>6,551 有计时的配置：中位 10 s，81% ≤1 min，93% ≤10 min。有裁决案例中，符号执行占主导（NVIDIA 侧约 59%、AMD/Trainium 约 30%、编译约 7%、等价检查 &lt;4%）。在需要证明的 464 个 Equivalent 案例中，单求解器 120 s 内证不出的 hard 案例有 54 个，分裂证明器全部证出；8–16 worker 对大输出案例已足够。</p>
+  </section>
+
+  <section class="card" id="deploy">
+    <h2>6. 落地可行性</h2>
+    <p><strong>优势</strong>：直接打中“多后端 + agent 写算子”的正确性痛点；比容差差分更强（覆盖整条路径、给见证、不靠魔法阈值）；纯 CPU 可跑，便于挂进 CI；对 AI 生成 Trainium kernel 已能证明七成以上等价。</p>
+    <p><strong>局限与门槛</strong>：</p>
+    <ul>
+      <li><strong>语义契约窄</strong>：Equivalent 只保证“一条 concolic 路径 + 固定调度 + 精确实数”；不证竞争自由、调度无关、IEEE 溢出/舍入。</li>
+      <li><strong>覆盖缺口</strong>：约 1/3 生产算子无裁决；bit reinterpret、复杂 gather、async/多设备 collective 会拒绝。</li>
+      <li><strong>参考依赖</strong>：参考与待检同错则漏；Inequivalent 需人工区分 bug vs 库约定。</li>
+      <li><strong>工程体量</strong>：181K 行三后端执行器 + SymCore；新增芯片要写新执行器（但不必改 SymCore/证明器）。</li>
+      <li><strong>公开性</strong>：论文未给仓库链接；复现依赖内部引擎与 case 声明。</li>
+    </ul>
+    <div class="callout">适用场景：维护 AITER / NKI / 自研加速器库时，作为差分测试之上的第二道闸；agent 跨芯片移植流水线里用见证输入代替“再放宽容差”。与 TensorRace/SentryWard 互补：先保证同步与无竞争，再用 Racer2 证跨厂商函数等价。不要指望一次跑完就覆盖全部路径与舍入语义。</div>
+  </section>
+
+  <section class="card" id="numbers">
+    <h2>7. 数字速查</h2>
+    <table>
+      <thead><tr><th>条目</th><th>数字</th><th>口径</th></tr></thead>
+      <tbody>
+        <tr><td>arXiv</td><td>2612.32508v1</td><td>cs.SC，2026-12-19</td></tr>
+        <tr><td>代码规模</td><td>181K LOC</td><td>Python+C++，不含测试；执行器 30K/35K/29K，SymCore 45K</td></tr>
+        <tr><td>生产语料</td><td>605 算子 / 6,564 配置</td><td>AITER 480 + NKI 125</td></tr>
+        <tr><td>新 bug</td><td>13（8+5）</td><td>全硬件确认；库测试 0/13；9 已报告</td></tr>
+        <tr><td>源算子裁决率</td><td>405/605 = 66.9%</td><td>Eq 290 / Ineq 103 / bug 12</td></tr>
+        <tr><td>配置裁决率</td><td>3,844/6,564 = 58.6%</td><td>Table 5 脚注</td></tr>
+        <tr><td>AI 生成 NKI</td><td>500 例；Eq 71.4%</td><td>KernelBench L2；Ineq 4.0% 为常量伪影</td></tr>
+        <tr><td>中位墙钟</td><td>10 s</td><td>81% ≤1 min；全语料约 7 h（64 并行）</td></tr>
+        <tr><td>预算</td><td>执行 600 s/侧；比较 120 s</td><td>32 worker</td></tr>
+        <tr><td>Hard 案例</td><td>54/464</td><td>单求解器 120 s 失败；分裂全部证出</td></tr>
+        <tr><td>非 bug Ineq 分类</td><td>97 kernel / 678 case</td><td>约定差 38；近似 28；建模 17；声明错配 14</td></tr>
+      </tbody>
+    </table>
+    <p>本笔记根据 <a href="https://arxiv.org/abs/2612.32508">arXiv:2612.32508v1</a> 原文整理，数字均来自论文，未另行复现实验。</p>
+  </section>
+
+  <footer>AI 编译器跟踪笔记 · Racer2 · 2026-12-23 · 原文：arXiv:2612.32508v1</footer>
+</div>
+</body>
+</html>
