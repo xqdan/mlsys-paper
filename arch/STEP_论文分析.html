@@ -1,0 +1,536 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>STEP 论文分析 | 面向多引擎 NPU 的可组合性能建模与变换-调度耦合优化（HPCA 2027）</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="hero">
+      <div class="badge-row">
+        <span class="badge hot">HPCA 2027（IEEE 第 33 届体系结构顶会）</span>
+        <span class="badge">多引擎 NPU · AWS Trainium 2 / Google TPU v5e &amp; v6e · 软硬件协同编译</span>
+        <span class="badge ok">已开源（Apache-2.0 · GitHub: Yufan-Du/HPCA27-STEP）</span>
+        <span class="badge warn">面向给定融合骨架的核内优化；不负责图级融合发现与跨卡通信</span>
+      </div>
+      <h1>STEP：面向多引擎 NPU 的可组合性能建模与「程序变换-核内调度」耦合优化</h1>
+      <p class="subtitle">AWS Trainium、Google TPU 等多引擎 NPU 显式暴露 DMA、软件管理 Scratchpad 以及 Tensor / Vector / Scalar 异构引擎，核内调度直接决定数据搬运掩盖与引擎利用率——在 Trainium 2 上，同一程序变换的不同合法调度时延跨度可达 3.3×，且变换优劣排序会随调度策略翻转。UCLA Jason Cong 团队提出的 STEP 框架通过「一次性原语标定 + 缩减窗口 CP-SAT 调度 + 可组合性能模型 + 归因瓶颈反馈」将程序变换与核内调度耦合求解，以 859× 于真机剖析的评估速度（测试期零上机）在三款量产 NPU 上超越厂商编译器 1.3–2.1×，并使 Qwen-8B 全模型 TTFT 最高提速 2.3×、Decode 吞吐最高提升 1.8×。</p>
+      <p class="meta">
+        <strong>论文：</strong>Composable Performance Modeling for Coupled Program Transformation and Kernel Scheduling on Multi-Engine NPUs（arXiv:2612.32631v1，2026-12-19）<br />
+        <strong>作者：</strong>Yufan Du, Chengyue Wang, Zifan He, Jason Cong（University of California, Los Angeles, UCLA）<br />
+        <strong>录用会议与代码：</strong>Accepted to IEEE HPCA 2027；开源仓库：<a href="https://github.com/Yufan-Du/HPCA27-STEP" target="_blank">https://github.com/Yufan-Du/HPCA27-STEP</a>（Apache-2.0）<br />
+        <strong>分析日期：</strong>2026-12-22
+      </p>
+    </header>
+
+    <nav class="toc">
+      <h2>目录</h2>
+      <ol>
+        <li><a href="#s1">一句话结论</a></li>
+        <li><a href="#s2">问题：为何多引擎 NPU 上「变换」与「调度」必须耦合？</a></li>
+        <li><a href="#s3">形式化建模：两级分块与四维变换空间</a></li>
+        <li><a href="#s4">核心做法：CP-SAT 调度、可组合模型与缩减窗口加速</a></li>
+        <li><a href="#s5">闭环优化：归因瓶颈反馈与跨平台薄后端</a></li>
+        <li><a href="#s6">评测结果：三款量产 NPU、Qwen-8B 与 240 核盲测</a></li>
+        <li><a href="#s7">落地可行性与对国产多引擎 NPU 的工程启示</a></li>
+        <li><a href="#s8">局限与边界条件</a></li>
+        <li><a href="#s9">与相关工作及仓库已有笔记的关系</a></li>
+        <li><a href="#s10">数字速查</a></li>
+      </ol>
+    </nav>
+
+    <section class="card" id="s1">
+      <h2>1. 一句话结论</h2>
+      <p class="lead">与依赖硬件缓存和动态 Warp 发射的 GPU 不同，多引擎 NPU（Trainium / TPU / 昇腾等）采用<strong>「软件管理片上 Scratchpad + 显式 DMA + 多异构引擎显式同步」</strong>的硬件契约：这使得调度不仅是一阶性能决定因素（同变换下跨度达 <strong>3.3×</strong>），而且与分块、循环序、提升（Hoisting）、引擎映射深度耦合。STEP 抓住了一个极为漂亮的双向洞察——<strong>正是让优化变难的「显式执行契约」，反过来使无真机运行的「可组合性能建模」成为可能</strong>：它把原语实测开销按 CP-SAT 调度出的精确引擎时间线与实时 Scratchpad 活跃度进行组合，不仅以 <strong>859×</strong> 速度精确排序候选（240 个独立核盲测 ρ=0.97、平均误差 5.5%），还能把瓶颈反溯到具体阶段与变换维度，形成高效的闭环搜索。</p>
+      <div class="kpi">
+        <div>
+          <div class="n">2.1× / 1.4× / 1.3×</div>
+          <div class="k">分别超越 Trainium 2（NeuronXCC）、TPU v5e / v6e（XLA）厂商编译器的几何平均加速比</div>
+        </div>
+        <div>
+          <div class="n">2.3× TTFT / 1.8× Decode</div>
+          <div class="k">Trainium 2 上 Qwen-8B 全模型服务（4096 序列）相对 NeuronXCC 的端到端最高提速</div>
+        </div>
+        <div>
+          <div class="n">859× 加速 / 5.5% 误差</div>
+          <div class="k">相对真机剖析的候选评估提速（485–1,642×）；240 个盲测 NKI 核排序 ρ=0.97</div>
+        </div>
+        <div>
+          <div class="n">≤1.1% 误差 / 3,300× 求解</div>
+          <div class="k">缩减窗口（H*=2–4）相对全图 CP-SAT 的时延误差与最高求解加速比</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="card" id="s2">
+      <h2>2. 问题：为何多引擎 NPU 上「变换」与「调度」必须耦合？</h2>
+      <p>在传统 GPU 编译器（如 TVM/Ansor、TileFlow、Roller）中，常见范式是先用聚合标量代价模型或上机剖析搜出一组程序变换 <code>X</code>，再交给硬件缓存、动态 Warp 调度器或局部软件流水线去执行。论文在 Section II 通过 Trainium 2 与 NVIDIA H100 的受控对比实验，给出三组硬证据说明该范式在多引擎 NPU 上失效：</p>
+      <div class="grid-3">
+        <div class="tile">
+          <h4>证据 ①：调度是一阶变量</h4>
+          <p>固定 Attention 算法与所有程序变换，仅将跨 Tile 软件重叠深度从 1 调到 4：H100 时延仅变化 <strong>1.3×</strong>（计算活跃度约 40%）；而 Trainium 2 时延跨度高达 <strong>3.3×</strong>，Vector Engine 活跃度从 <strong>~30% 飙升至 ~90%</strong>。</p>
+        </div>
+        <div class="tile">
+          <h4>证据 ②：变换与调度强耦合</h4>
+          <p>双因素方差分析（ANOVA）表明，Trainium 2 上「变换 × 调度」交互项远高于 H100。粗粒度 Memory Tile 提升数据复用却挤占 Scratchpad 导致无法多 Tile 重叠；细粒度 Tile 暴露重叠却引入额外 DMA 与发射开销。最优点位于可行域内部（Fig. 7）。</p>
+        </div>
+        <div class="tile">
+          <h4>证据 ③：标量模型丢失排序保真度</h4>
+          <p>现有聚合模型将核内调度 <code>σ</code> 折叠为单一标量，忽略多引擎细粒度排程与时变 Scratchpad 活跃度。在 Trainium 2 Attention 排序测试中，LLMCompass 的 Spearman ρ 仅 <strong>0.67</strong>（Roofline / Ansor 更低），而 STEP 达到 <strong>0.97</strong>。</p>
+        </div>
+      </div>
+
+      <div class="callout navy">
+        <strong>核心架构矛盾：</strong>若将变换 <code>X</code> 与调度 <code>σ</code> 解耦，按标量分先定 <code>X</code> 再做调度（类似 Twill 的固定变换调度），会导致 <strong>1.3×</strong> 的性能损失（Fig. 14 消融）；若暴力上机剖析所有 <code>(X, σ)</code> 组合，每次候选都要经历代码生成、编译与设备执行，4,792 次评估需耗费 <strong>9.6 小时</strong>，面对高达 2,330 万的搜索空间完全不可行。
+      </div>
+    </section>
+
+    <section class="card" id="s3">
+      <h2>3. 形式化建模：两级分块与四维变换空间</h2>
+      <p>STEP 抽象出主流多引擎 NPU（Google TPU、AWS Trainium、Qualcomm Cloud AI 100、Huawei Ascend）的共同硬件契约：<strong>Tensor / Vector / Scalar 异构计算引擎 + 显式 DMA + 严格容量上限的软件管理 Scratchpad</strong>，并将优化目标精确界定在自定义 Kernel 层。</p>
+
+      <h3>3.1 两级分块层级（Two-Level Tile Hierarchy）</h3>
+      <ul>
+        <li><strong>Compute Tile（硬件固定单位）：</strong>严格匹配芯片 ISA 原语尺寸（如 Trainium 2 的 128×128×512 矩阵乘原语、TPU v5e 的 128×128 / v6e 的 256×256 MXU），所有对比方法均保持一致。</li>
+        <li><strong>Memory Tile（编译器决策单位）：</strong>由多个 Compute Tile 组合而成，直接定义 DMA 传输粒度、Scratchpad 缓冲分配以及相邻阶段间生产者-消费者的数据实例。</li>
+      </ul>
+
+      <h3>3.2 四维程序变换空间与耦合优化目标</h3>
+      <p>给定包含阶段 <code>i = 1, ..., n</code> 的融合算子骨架 <code>P</code>，STEP 将物理变换空间定义为 <code>X = {x_i}</code>，每个阶段 <code>x_i = (g_i, p_i, h_i, m_i)</code>：</p>
+      <table>
+        <thead>
+          <tr>
+            <th>变换维度</th>
+            <th>符号</th>
+            <th>物理含义与对调度的影响</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Memory Tile 形状</strong></td>
+            <td><code>g_i</code></td>
+            <td>决定 DMA/计算操作粒度、数据局部性与单个中间缓冲占用；直接权衡「复用率」与「并发在途 Tile 数」。</td>
+          </tr>
+          <tr>
+            <td><strong>循环遍历顺序</strong></td>
+            <td><code>p_i</code></td>
+            <td>控制 Tile 生成次序，并隐式决定相邻融合阶段间的生产者-消费者对齐度；对齐差会拉长中间缓冲生命周期。</td>
+          </tr>
+          <tr>
+            <td><strong>操作数提升（Hoisting）</strong></td>
+            <td><code>h_i</code></td>
+            <td>将可复用权重或中间结果提到内层循环外常驻 Scratchpad，大幅削减 DMA 流量，但显著拉长缓冲驻留时间。</td>
+          </tr>
+          <tr>
+            <td><strong>引擎映射（Mapping）</strong></td>
+            <td><code>m_i</code></td>
+            <td>将归约或窄算子分配到 Tensor / Vector / Scalar 等兼容引擎，决定跨引擎并发与单引擎饱和竞争。</td>
+          </tr>
+        </tbody>
+      </table>
+      <p>变换 <code>X</code> 经下降（Lowering）实例化出操作 DAG <code>G_X = (V_X, A_X, B_X)</code>（节点为 DMA/计算/同步原语，边为阶段内/跨阶段/跨 Tile 依赖，<code>B_X</code> 为带生命周期的 Scratchpad 缓冲集合）。不同变换产生不同的 DAG 和不同的合法调度集合 <code>Σ(G_X)</code>，因此 STEP 求解的是联合最优化问题：</p>
+      <div class="callout teal">
+        <code>min_{X, σ} L̂_H(X, σ)   s.t.   σ ∈ Σ(G_X)</code><br />
+        闭环流转：<code>X → G_X —(CP-SAT 调度)→ σ —(可组合模型 M_H)→ (L̂, {U_k(t)}, R(t), b) → X'</code><br />
+        其中每个操作与缓冲均保留其源阶段和变换维度溯源信息（Provenance），使瓶颈状态 <code>b</code> 能直接定位需要修改的 <code>(g_i, p_i, h_i, m_i)</code>。
+      </div>
+    </section>
+
+    <section class="card" id="s4">
+      <h2>4. 核心做法：CP-SAT 调度、可组合模型与缩减窗口加速</h2>
+
+      <h3>4.1 硬约束 CP-SAT 多引擎核内调度</h3>
+      <p>对固定变换实例化出的 <code>G_X</code>，每个操作 <code>v ∈ V_X</code> 有归属引擎 <code>k(v)</code>、模型标定时长 <code>ℓ_v</code>、起始时刻 <code>s_v</code> 与占用区间 <code>I_v = [s_v, s_v + ℓ_v)</code>。STEP 用 CP-SAT 求解器最小化总完工时间 <code>T</code>，同时编码三类硬约束：</p>
+      <ol>
+        <li><strong>依赖先后约束：</strong>对所有边 <code>(u, v) ∈ A_X</code>，满足 <code>s_v ≥ s_u + ℓ_u</code>。</li>
+        <li><strong>同引擎互斥约束：</strong>凡归属同一 Tensor / Vector / Scalar / DMA 引擎的操作 <code>k(u) = k(v)</code>，区间互不重叠 <code>I_u ∩ I_v = ∅</code>。</li>
+        <li><strong>时变 Scratchpad 硬容量约束：</strong>每个缓冲 <code>b</code> 从生产者启动 <code>s_{p(b)}</code> 存活至最后一个消费者结束 <code>r_b</code>，任意时刻 <code>t</code> 必须满足 <code>R(t) = Σ_{s_{p(b)} ≤ t &lt; r_b} size(b) ≤ C_spad</code>。</li>
+      </ol>
+
+      <h3>4.2 一次性原语标定表 H 与可组合性能模型</h3>
+      <p>STEP 利用多引擎 NPU 的两大特性——<strong>严格 ISA 形状约束使原语耗时高度规律</strong>、<strong>软件显式控制减少硬件动态干扰</strong>——将性能建模拆分为「一次性离线标定 + 搜索期零上机组合」：</p>
+      <ul>
+        <li><strong>紧凑平台表 H（Table I）：</strong>记录合法原语形状、引擎亲和性、Scratchpad/累加器容量、同步规则以及拟合后的原语代价模型（每类 ISA/DMA 原语仅实测 2–4 个合法尺寸，拟合「固定启动开销 + 尺寸线性项」）。</li>
+        <li><strong>标定成本极低且完全冻结：</strong>在 Trainium 2 上仅需 <strong>151 个微基准测试、耗时 8 分钟</strong>即可覆盖全部支持原语（含 BF16/FP32）。标定不使用任何评测负载或候选 DAG，构建后彻底冻结，搜索与评测期<strong>零上机拟合、零设备查询</strong>。</li>
+        <li><strong>为什么必须按调度组合而非串行累加？</strong>在 240 个独立 NKI 核的硬件 Trace 中，平均同时有 <strong>2.22 个引擎并行忙碌</strong>；若把原语耗时简单串行相加会高估时延 <strong>2.2×</strong>，而 STEP 结合依赖、互斥与 DMA-计算重叠组合后的平均相对误差仅 <strong>5.5%</strong>。</li>
+      </ul>
+
+      <h3>4.3 缩减窗口调度（Reduced-Window Scheduling）：提速最高 3,300×</h3>
+      <p>面对动辄 32–256 个 Tile、7–18 个融合阶段的大核，全图 CP-SAT 求解单次可达 60 秒。STEP 观察到主流 ML 算子内部 Tile 流水线具有重复性（仅有有限长度的 Prologue / Epilogue 与稳态交替逻辑缓冲相位）：</p>
+      <ul>
+        <li><strong>自适应最小稳态窗口 H*：</strong>STEP 仅对连续若干个 Tile 迭代做 CP-SAT 求解，逐步放大窗口直至「关键引擎、单迭代 Makespan、逻辑缓冲相位、峰值 Scratchpad 驻留」全部稳定，记最小窗口为 <code>H*</code>。</li>
+        <li><strong>稳态外推公式：</strong>设稳态段处理 <code>N_ss</code> 个 Tile 耗时 <code>T_ss</code>，均摊单 Tile 增量 <code>Δ_ss = T_ss / N_ss</code>，则 <code>N</code> 个 Tile 的全核时延组合为：<code>L̂(N) = T(H*) + (N - H*) · Δ_ss</code>。</li>
+        <li><strong>精度与速度实测（Table VII）：</strong>在 5 个代表性负载上，<code>H*</code> 仅需 <strong>2–4 个迭代</strong>即可稳定，相对全图 CP-SAT 误差为 <strong>0.0%–1.1%</strong>，求解耗时从 0.03–60.2 s 骤降至 <strong>0.007–0.021 s</strong>（Norm+QKProj 从 60.2 s 降到 0.018 s，提速约 <strong>3,344×</strong>）。</li>
+      </ul>
+    </section>
+
+    <section class="card" id="s5">
+      <h2>5. 闭环优化：归因瓶颈反馈与跨平台薄后端</h2>
+
+      <h3>5.1 归因瓶颈驱动的规则反馈（Table II）</h3>
+      <p>STEP 以硬件对齐的合法配置初始化候选池（过滤不可下降的非法组合），在每轮中对候选执行「下降 → 缩减窗口 CP-SAT → 组合建模」，并利用保留的溯源信息把诊断出的瓶颈直接映射为局部变换修改（同时保留少量随机变异防早熟）：</p>
+      <table>
+        <thead>
+          <tr>
+            <th>诊断瓶颈</th>
+            <th>调度时间线证据</th>
+            <th>定向变换更新动作</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Scratchpad 峰值压力</strong></td>
+            <td>峰值时刻活跃的缓冲集合</td>
+            <td>缩小涉事 Tile 维度或撤销拉长生命周期的 Hoisting</td>
+          </tr>
+          <tr>
+            <td><strong>关键路径 DMA</strong></td>
+            <td>缺乏计算重叠的裸露搬运</td>
+            <td>通过 Hoisting 或调整循环序提升操作数复用</td>
+          </tr>
+          <tr>
+            <td><strong>单一引擎饱和</strong></td>
+            <td>关键路径集中在忙碌引擎</td>
+            <td>将兼容阶段重映射到空闲引擎或调整遍历序</td>
+          </tr>
+          <tr>
+            <td><strong>碎片化短操作</strong></td>
+            <td>某阶段拆出大量极短原语</td>
+            <td>粗化该阶段 Memory Tile 粒度以压低发射开销</td>
+          </tr>
+          <tr>
+            <td><strong>Tile 并发受限</strong></td>
+            <td>长寿命缓冲阻挡新 Tile 启动</td>
+            <td>改 Tile 形状、循环序或 Hoisting 缩短缓冲驻留</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h3>5.2 Trainium 2 MatMul 闭环演化实录（Fig. 12）</h3>
+      <p>以 <code>X[2048,4096] × W[4096,4096]^T</code> 为例，STEP 在 4 轮中动态追踪迁移的瓶颈，硬件实测与模型预测在每一步都严格保序：</p>
+      <table>
+        <thead>
+          <tr>
+            <th>轮次与动作</th>
+            <th>诊断出的当前瓶颈</th>
+            <th>实测 / 预测时延（µs）</th>
+            <th>DMA 活跃（µs）</th>
+            <th>Tensor 忙碌率</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>初始配置</strong></td>
+            <td>DMA 关键路径（W 权重重复加载）</td>
+            <td>1884.0 / 2060.9</td>
+            <td>1859.7</td>
+            <td>60.6%</td>
+          </tr>
+          <tr>
+            <td><strong>1. 交换 M/N 循环 &amp; Hoist W</strong></td>
+            <td>DMA 仍为关键路径（转向 X 加载）</td>
+            <td>1034.8 / 1088.7</td>
+            <td>985.7</td>
+            <td>88.5%</td>
+          </tr>
+          <tr>
+            <td><strong>2. M Tile ×2</strong></td>
+            <td>DMA（X 加载）继续主导</td>
+            <td>1003.3 / 1068.6</td>
+            <td>935.3</td>
+            <td>91.2%</td>
+          </tr>
+          <tr>
+            <td><strong>3. M Tile ×2</strong></td>
+            <td>DMA 不再是瓶颈，转向碎片化 Tensor 流</td>
+            <td>926.1 / 971.6</td>
+            <td>831.2</td>
+            <td>96.4%</td>
+          </tr>
+          <tr>
+            <td><strong>4. K Tile ×2（紧致化连续 MatMul）</strong></td>
+            <td>Tensor 接近饱和，最终轮改进仅 0.13% 终止</td>
+            <td><strong>918.6</strong> / 913.8（<strong>2.1×</strong>）</td>
+            <td>716.4</td>
+            <td><strong>97.4%</strong></td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h3>5.3 共享优化核 + 薄代码生成后端</h3>
+      <p>搜索、CP-SAT 调度、可组合建模与瓶颈归因全部在<strong>共享核心</strong>中完成；移植到新 NPU 只需替换平台表 <code>H</code>、原语语义约束与薄代码生成后端：在 Trainium 2 上输出 <strong>NKI</strong>（通过依赖与 <code>no_reorder</code> 区域表达 Prologue/Steady-State/Epilogue 流水线），在 TPU v5e/v6e 上输出 <strong>Pallas</strong>（通过分块循环、流水线与异步拷贝表达）。物理地址分配与精确回收周期交由厂商工具链完成，但表 IV 的硬件 Trace 证明 STEP 的缓冲与并发策略在 <strong>87%–96%</strong> 的时间分箱中完整保留到了真机执行阶段。</p>
+    </section>
+
+    <section class="card" id="s6">
+      <h2>6. 评测结果：三款量产 NPU、Qwen-8B 与 240 核盲测</h2>
+      <p>评测覆盖 <strong>AWS Trainium 2</strong>、<strong>Google TPU v5e（128×128 MXU）</strong> 与 <strong>TPU v6e（256×256 MXU）</strong> 三款量产芯片，以及 10 个代表性算子：RoPE、LayerNorm、MHA、GQA、QKV Projection、Norm+QKProj、QKNorm、SwiGLU FFN、MatMul+ReLU、Mamba SSM（TPU 评测 9 个，因 Pallas 缺少 Scan 风格下降未含 Mamba SSM）。所有生成核未经人工改写，数值误差均 &lt;0.2%，所有优化器均给予 30 分钟/核的统一调优预算。</p>
+
+      <h3>6.1 算子级性能对比（Fig. 13 &amp; 消融 Fig. 14）</h3>
+      <table>
+        <thead>
+          <tr>
+            <th>平台与对比基线</th>
+            <th>STEP 几何平均加速比</th>
+            <th>关键原因解读</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Trainium 2 vs. 厂商/专家</strong>（NeuronXCC 2.27 / NKIPy / Expert NKI）</td>
+            <td><strong>2.1×</strong> / <strong>1.7×</strong> / <strong>1.2×</strong></td>
+            <td>跨引擎重叠与 Scratchpad 驻留联合寻优，在 MHA/GQA/Norm+QKProj/Mamba 等复杂异构融合上优势最显著。</td>
+          </tr>
+          <tr>
+            <td><strong>Trainium 2 vs. 学术优化器</strong>（Ansor / TileFlow / Twill / Roller / Autocomp）</td>
+            <td><strong>1.4×</strong> / <strong>1.4×</strong> / <strong>1.2×</strong> / <strong>2.0×</strong> / <strong>2.5×</strong></td>
+            <td>Ansor/TileFlow 缺乏核内多引擎调度；Twill 固定变换无反馈；Roller 缺循环序/Hoisting/映射；Autocomp（Opus 4.7）无显式性能模型，大量预算消耗在编译失败或错误核上。</td>
+          </tr>
+          <tr>
+            <td><strong>TPU v5e / v6e vs. XLA</strong>（JAX 0.6.2 / libtpu 0.0.17）</td>
+            <td><strong>1.4×</strong>（v5e） / <strong>1.3×</strong>（v6e）</td>
+            <td>在 MHA/GQA 上同时超越手调 Pallas FlashAttention，说明固定变换无法跨代适配 128×128 与 256×256 两代 TPU。</td>
+          </tr>
+          <tr>
+            <td><strong>核心消融</strong>（固定变换 / 去跨 Tile 重叠 / 去引擎映射 / 同预算去反馈）</td>
+            <td>退化 <strong>1.3×</strong> / <strong>2.3×</strong> / <strong>1.1×</strong> / <strong>1.3×</strong></td>
+            <td>证明「耦合变换-调度」「跨 Tile 重叠」「瓶颈反馈」三者缺一不可。</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h3>6.2 全模型 Qwen-8B 端到端推理（Trainium 2 vs. NeuronXCC，Table III）</h3>
+      <p>36 层 Transformer，FP16 权重与计算 + FP32 RMSNorm；Prefill Top-1 一致率 &gt;99.8%，Decode 128 样本 100% 一致且最大 Logit 误差 &lt;0.1%：</p>
+      <table>
+        <thead>
+          <tr>
+            <th>序列 / KV 长度</th>
+            <th>Prefill TTFT (B=1)：STEP vs. NeuronXCC</th>
+            <th>TTFT 加速比</th>
+            <th>Decode 吞吐 (B=128)：STEP vs. NeuronXCC</th>
+            <th>Decode 加速比</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>512</td>
+            <td>117.3 ms vs. 137.8 ms</td>
+            <td>1.2×</td>
+            <td>1,681 tok/s vs. 1,173 tok/s</td>
+            <td>1.4×</td>
+          </tr>
+          <tr>
+            <td>1024</td>
+            <td>243.8 ms vs. 367.1 ms</td>
+            <td>1.5×</td>
+            <td>1,253 tok/s vs. 968 tok/s</td>
+            <td>1.3×</td>
+          </tr>
+          <tr>
+            <td>2048</td>
+            <td>503.3 ms vs. 891.8 ms</td>
+            <td>1.8×</td>
+            <td>854 tok/s vs. 634 tok/s</td>
+            <td>1.4×</td>
+          </tr>
+          <tr>
+            <td><strong>4096</strong></td>
+            <td><strong>1,137.9 ms vs. 2,648.8 ms</strong></td>
+            <td><strong>2.3×</strong></td>
+            <td><strong>504 tok/s vs. 274 tok/s</strong></td>
+            <td><strong>1.8×</strong></td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h3>6.3 模型保真度、硬件 Trace 对齐与搜索开销（Tables IV–VI）</h3>
+      <ul>
+        <li><strong>跨负载盲测泛化：</strong>作者用 Opus 4.7 在完全不接触 STEP 的情况下独立生成了 <strong>240 个通过正确性校验的 NKI 核</strong>作为盲测集，STEP 未做任何测试期再标定即取得 <strong>Spearman ρ = 0.97</strong>、<strong>平均绝对相对误差 5.5%</strong>，并在 <strong>233/240（97.1%）</strong> 的核上准确命中硬件实测最忙引擎（10 个主评测负载内命中率 <strong>98%</strong>）。</li>
+        <li><strong>物理资源细粒度对齐（Table IV）：</strong>在 Tensor 瓶颈（MatMul）、DMA 瓶颈（QKV Proj）和 Scalar 瓶颈（SwiGLU）三类典型核上，DMA 请求次数 100% 精确一致（1584/1056/528），Scratchpad 流量误差仅 −0.01% 至 −0.02%，150 分箱的 Scratchpad 占用曲线重合度达 <strong>96% / 93% / 87%</strong>，整核时延误差分别为 −0.2% / +3.6% / −4.0%。</li>
+        <li><strong>归因敏感度验证（Table V）：</strong>在 6 个中间搜索状态下，将 STEP 归因出的瓶颈资源服务速率提升 10% 可使模型时延下降 <strong>7.4%–8.9%</strong>，而提升任何其他非瓶颈资源 10% 最多只降 <strong>0.9%</strong>，证实归因指向的是真正决定关键路径的敏感资源。</li>
+        <li><strong>搜索效率（Table VI）：</strong>单候选评估比硬件剖析快 <strong>485–1,642×（几何平均 859×）</strong>；重放 10 个负载共 4,792 次评估，STEP 仅需 <strong>54.9 秒（0 次上机）</strong>，而硬件剖析需 <strong>9.6 小时（4,792 次上机）</strong>，缩减 <strong>630×</strong>（即使把一次性 8 分钟标定全额计入也仅 8.9 分钟）。</li>
+      </ul>
+    </section>
+
+    <section class="card" id="s7">
+      <h2>7. 落地可行性与对国产多引擎 NPU 的工程启示</h2>
+      <div class="callout teal">
+        <strong>总体落地判断：工程可行性很高，且开源代码直接可复现。</strong>论文不仅给出了完整数学建模与硬件 Trace 验证，还在 <code>Yufan-Du/HPCA27-STEP</code> 开源了 Apache-2.0 代码，打通了 PyTorch → NKI（Trainium 2）与 PyTorch → Pallas（TPU v6e）两条端到端路径，是近期软硬件协同编译方向含金量极高的顶会工作。
+      </div>
+      <ul>
+        <li><strong>高度契合国产 AI 芯片（如昇腾 Ascend、各类 Cube+Vector+Scalar+MTE 架构 NPU）：</strong>论文在 Section III-A 直接点名华为昇腾（Ascend）与高通 Cloud AI 100 共享相同的软件管理多引擎契约。国产 NPU 同样面临「算子工程师手写双缓冲/流水线成本极高、硬件代际升级后 Tile 与搬运策略全盘失效」的痛点。按 STEP 的设计，芯片厂商只需维护一份几百行级别的原语标定表 <code>H</code>（约 150 个微基准、10 分钟内自动跑完）和薄后端（如对接 Ascend C / Triton-Ascend / 自研 MLIR），即可复用整套搜索、CP-SAT 调度与瓶颈归因核心。</li>
+        <li><strong>把「性能模型」做成「可解释诊断器」而非黑盒打分器：</strong>这对芯片公司内部的算子自动化平台和 LLM 写 Kernel（Agentic Kernel Generation）极具启发。论文对比 Autocomp 时点出了当前 LLM 写 NPU Kernel 的核心短板——缺乏显式性能模型导致试错慢、盲目改代码；把 STEP 的可组合模型与归因反馈接入 LLM Agent 作为快速评估与诊断工具，是极具潜力的下一代算子生成路线。</li>
+        <li><strong>芯片架构设计（DSE）前移价值：</strong>由于表 <code>H</code> 把引擎速率、DMA 带宽、Scratchpad 容量解耦成了显式参数，芯片架构团队在流片前完全可以拿 STEP 做「软件调度感知的架构探索」——评估增加 Scratchpad 容量、扩宽 DMA 或改变 Cube/Vector 算力比在真实最优软件流水下的真实收益，避免静态 Roofline 误判。</li>
+      </ul>
+    </section>
+
+    <section class="card" id="s8">
+      <h2>8. 局限与边界条件</h2>
+      <ul>
+        <li><strong>不负责算法改写与图级融合发现：</strong>STEP 优化的是「给定融合算子骨架 <code>P</code> 如何高效执行」，不自动发明新的算法等价变换（如 FlashAttention 的在线 Softmax 数学重构）或跨大图的算子融合切分策略，需与上游图编译器或融合发现框架配合。</li>
+        <li><strong>缩减窗口依赖规则重复流水结构：</strong>Section VI-C 明确指出，只有当 Tile-Stage 模式重复且窗口指标收敛时，<code>H* = 2–4</code> 的稳态外推才成立；对于不规则稀疏、动态路由（如极不均衡 MoE）或非重复图结构，必须退回全图 CP-SAT 求解，求解开销会显著上升。</li>
+        <li><strong>冻结原语表 H 的覆盖边界：</strong>所有发射出的原语、数据类型、内存路径与同步模式都必须落在表 <code>H</code> 已标定范围内；若引入新量化格式（如 FP4/MXFP）、硬件压缩或存在强动态争用（如共享总线/L2 Bank 冲突剧烈）的执行态，需扩展标定表甚至补充争用建模。</li>
+        <li><strong>受限于目标平台底层编程栈能力：</strong>后端表达力依赖厂商暴露的接口（例如 TPU 评测中因 Pallas 缺少 Scan 风格下降而无法支持 Mamba SSM），且物理内存分配仍由厂商工具链接管——若厂商分配器出现严重碎片或违背逻辑缓冲生命周期，真实性能可能偏离模型预测（SwiGLU 的 Scratchpad 曲线对齐率已从 MatMul 的 96% 降至 87%）。</li>
+        <li><strong>聚焦单核/核内层级：</strong>当前建模针对单 NPU 核内的异构引擎与 DMA 调度，尚未把多芯粒/多卡集合通信（AllReduce/AllToAll）或片上 NoC 拥塞纳入统一耦合求解。</li>
+      </ul>
+    </section>
+
+    <section class="card" id="s9">
+      <h2>9. 与相关工作及仓库已有笔记的关系</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>对比维度</th>
+            <th>STEP（HPCA 2027，本篇）</th>
+            <th>AIEHalide（PACT '26，仓库已有）</th>
+            <th>GPU 调度工作（Twill / Tawa 等）</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>目标硬件</strong></td>
+            <td>多引擎 NPU（AWS Trainium 2、Google TPU v5e/v6e）</td>
+            <td>二维空间数据流阵列（AMD XDNA / XDNA 2）</td>
+            <td>NVIDIA GPU（硬件缓存 + 动态 Warp 调度 + 异步 TMA/WGMMA）</td>
+          </tr>
+          <tr>
+            <td><strong>核心建模手段</strong></td>
+            <td>一次性原语标定 + 缩减窗口 CP-SAT + 时变 Scratchpad 可组合模型</td>
+            <td>Halide Lowered IR 截获 + C1–C6 硬约束剪枝 + 解析代价模型</td>
+            <td>面向 Warp 角色特化与异步软件流水线编排</td>
+          </tr>
+          <tr>
+            <td><strong>变换-调度关系</strong></td>
+            <td>强耦合闭环：调度结果反溯瓶颈，定向更新四维变换</td>
+            <td>硬约束可行域内批量剪枝排序（150 ms 筛 12 万候选）</td>
+            <td>多在固定变换下做调度，或依赖 GPU 硬件仲裁缓冲交互</td>
+          </tr>
+          <tr>
+            <td><strong>开源与大模型验证</strong></td>
+            <td>Apache-2.0 开源；端到端 Qwen-8B（TTFT 2.3×、Decode 1.8×）</td>
+            <td>依赖开源 mlir-aie/Peano；43 个视觉/ML 算子，尚未含大模型融合流水</td>
+            <td>聚焦 GPU 算子级（GEMM/Attention）</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section class="card" id="s10">
+      <h2>10. 数字速查</h2>
+      <ul>
+        <li><strong>调度敏感度对比（Attention，软件重叠深度 1–4）：</strong>Trainium 2 时延跨度 <strong>3.3×</strong>（Vector 活跃度 ~30%→~90%）vs. H100 <strong>1.3×</strong>（~40%）。</li>
+        <li><strong>成本模型排序保真度（Trainium 2 Attention）：</strong>STEP <strong>ρ = 0.97</strong> vs. LLMCompass <strong>ρ = 0.67</strong>；5 负载抽样排序 <strong>ρ = 0.99–1.00</strong>，峰值 Scratchpad <strong>ρ = 0.92–0.99</strong>。</li>
+        <li><strong>240 独立 NKI 核盲测：</strong>排序 <strong>ρ = 0.97</strong>、平均绝对相对误差 <strong>5.5%</strong>（串行叠加高估 <strong>2.2×</strong>，实测平均 <strong>2.22</strong> 引擎并发）、瓶颈引擎命中 <strong>233/240（97.1%）</strong>。</li>
+        <li><strong>一次性标定与评估提速：</strong>Trainium 2 标定 <strong>151</strong> 原语耗时 <strong>8 分钟</strong>；搜索期单候选评估提速 <strong>859×</strong>（485–1,642×）；4,792 候选重放 <strong>54.9 s（0 上机）</strong> vs. <strong>9.6 h（4,792 上机）</strong>（<strong>630×</strong>）。</li>
+        <li><strong>缩减窗口 CP-SAT：</strong><code>H* = 2–4</code>，误差 <strong>0.0%–1.1%</strong>，求解时间 <strong>0.007–0.021 s</strong> vs. 全图 <strong>0.03–60.2 s</strong>（最高 <strong>3,300×</strong>）。</li>
+        <li><strong>算子与整机加速比：</strong>Trainium 2 超 NeuronXCC <strong>2.1×</strong>、NKIPy <strong>1.7×</strong>、Expert NKI <strong>1.2×</strong>、Ansor <strong>1.4×</strong>、TileFlow <strong>1.4×</strong>、Twill <strong>1.2×</strong>、Roller <strong>2.0×</strong>、Autocomp <strong>2.5×</strong>；TPU v5e/v6e 超 XLA <strong>1.4× / 1.3×</strong>；Qwen-8B（4096）TTFT <strong>2.3×</strong>、Decode <strong>1.8×</strong>。</li>
+      </ul>
+    </section>
+
+    <footer>
+      基于 arXiv:2612.32631v1（IEEE HPCA 2027 录用论文）与官方仓库 Yufan-Du/HPCA27-STEP 整理 · 仅上传分析文档，不含论文 PDF · 2026-12-22
+    </footer>
+  </div>
+</body>
+</html>
