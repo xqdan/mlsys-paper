@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Multi-Cell Flash PIM 论文分析 | 面向 Flash 存内计算的多单元表示与信道联合优化</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      border-bottom: none; padding-bottom: 0;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.9em; background: #f5f0e6; padding: 1px 5px; border-radius: 4px;
+    }
+    footer {
+      margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center;
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    @media (max-width: 760px) {
+      .wrap { padding: 20px 14px 50px; }
+      header.hero, section.card { padding: 24px 20px; }
+      nav.toc ol { columns: 1; }
+      .grid-2, .grid-3 { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="hero">
+      <div class="badge-row">
+        <span class="badge hot">Flash PIM / 存储信道联合优化</span>
+        <span class="badge ok">无需 ECC 与重训练</span>
+        <span class="badge">arXiv:2612.21506</span>
+        <span class="badge warn">信道噪声仿真与模型推理评估（非硅片实测）</span>
+      </div>
+      <h1>Joint Optimization of Multi-Cell Representation and Flash Channels for Processing-in-Memory</h1>
+      <p class="subtitle">在多单元 Flash PIM 中联合优化量化器、索引映射与非对称写/读电压余量，在强噪声信道下免 ECC、免重训练保住 ResNet-18 与 Llama 3.2-1B 推理精度</p>
+      <div class="meta">
+        <strong>论文：</strong>Joint Optimization of Multi-Cell Representation and Flash Channels for Processing-in-Memory &nbsp;|&nbsp;
+        <strong>作者：</strong>Donggyun Ryu, Yuval Cassuto, Yongjune Kim（POSTECH &amp; Technion）&nbsp;|&nbsp;
+        <strong>发表状态：</strong>arXiv:2612.21506v1（2026-12-14 提交，已投稿 IEEE 期刊）&nbsp;|&nbsp;
+        <strong>原文：</strong><a href="https://arxiv.org/abs/2612.21506" target="_blank">arxiv.org/abs/2612.21506</a>
+      </div>
+    </header>
+
+    <nav class="toc">
+      <h2>目录</h2>
+      <ol>
+        <li><a href="#summary">一句话总结与核心看点</a></li>
+        <li><a href="#problem">一、研究问题：为什么 Flash PIM 不能只优化 BER？</a></li>
+        <li><a href="#method">二、做法：MSE 准则下的三变量交替联合优化</a></li>
+        <li><a href="#eval">三、数值模拟与 AI 推理评估（ResNet-18 &amp; Llama 3.2-1B）</a></li>
+        <li><a href="#feasibility">四、落地可行性、硬件代价与局限判断</a></li>
+      </ol>
+    </nav>
+
+    <section class="card" id="summary">
+      <h2>一句话总结与核心看点</h2>
+      <p class="lead">
+        Flash 存内计算（Flash PIM）常把一个高精度 AI 权重切分存放在 <code>K</code> 个低比特闪存单元（如 4 个 2-bit MLC 单元表示 8-bit / 256 级权重）中，但传统闪存为了最小化原始误码率（BER）而平均分配阈值电压余量，忽视了<strong>不同单元、不同比特出错对权重数值重构误差（MSE）的危害天差地别</strong>。本文以<strong>权重重构 MSE</strong> 为统一目标，推导出基于主导单单元错误事件的一阶凸代理目标，实现<strong>信道感知量化（CAQ）+ 索引分配（BSA）+ 单元级写/读电压余量（Write/Read Margin）</strong>的交替联合优化；无需片上 ECC 解码、也无需重训练模型，就能在强噪声 Flash 信道下显著保住 ResNet-18 与 Llama 3.2-1B 的推理精度。
+      </p>
+      <div class="grid-3">
+        <div class="tile">
+          <h4>理论突破：非凸余量转可分离凸代理</h4>
+          <p>多单元联合转移概率呈乘积形式导致余量优化高度非凸；本文用单单元主导错误一阶近似配合聚合超额失真权重，将子问题拆解为逐单元凸优化，导出闭式解与一维求根解。</p>
+        </div>
+        <div class="tile">
+          <h4>ResNet-18（4×MLC，15 dB）</h4>
+          <p>在原始 BER ≈ 2×10<sup>&minus;3</sup> 的强噪声下，均匀量化精度损失从传统 BER 最优基线的约 <strong>26%</strong> 压降至 <strong>2%</strong>（公共余量变体 <strong>4%</strong>）。</p>
+        </div>
+        <div class="tile">
+          <h4>Llama 3.2-1B（4×MLC，12 dB）</h4>
+          <p>非均匀量化下 WikiText-2 困惑度从传统基线的约 <strong>2.5×10<sup>4</sup></strong>（彻底崩溃）压降至约 <strong>11</strong>（接近 FP 全精度 8.51）；ARC-Easy 精度从 <strong>0.26</strong> 恢复至 <strong>0.54</strong>（FP 约 0.59）。</p>
+        </div>
+      </div>
+      <div class="callout warn">
+        <strong>证据边界提示：</strong>本文属于信息论/存储信道与算法协同设计工作，全部结果基于 <strong>高斯噪声闪存阈值电压信道模型上的数值仿真与权重重构后软件推理</strong>，不包含 Flash 阵列 SPICE 电路仿真或真实 NAND/NOR Flash PIM 芯片实测，也不评估阵列能耗与面积。
+      </div>
+    </section>
+
+    <section class="card" id="problem">
+      <h2>一、研究问题：为什么 Flash PIM 不能只优化 BER？</h2>
+      <p>
+        在面向 AI 推理的 Flash-based PIM 架构（如将 LLM 投影权重或 CNN 卷积权重常驻于高密度非易失 Flash 阵列）中，单个闪存单元的可靠状态数 <code>L</code> 有限（如 MLC 仅 <code>L=4</code> 态），因此实际常将单个高精度权重（如 8-bit、256 级）联合编码到 <code>K</code> 个闪存单元上（如 <code>K=4</code> 个 MLC 单元）。
+      </p>
+      <p>
+        闪存在长期保持（retention）、读干扰（read disturb）和编程噪声下会出现阈值电压漂移。传统存储系统采用 ECC 纠错或“最小化原始 BER”的均匀电压余量分配，但在 Flash PIM 场景下存在两个根本错配：
+      </p>
+      <ul>
+        <li><strong>ECC 在存内计算路径上代价过高：</strong>PIM 要求直接在存储阵列内并行读出/乘加，逐权重跑传统 BCH/LDPC ECC 会摧毁吞吐与能效优势。</li>
+        <li><strong>BER 最优 ≠ 推理精度最优：</strong>对神经网络权重而言，MSB（高位单元）或浮点指数/符号位发生 1 比特翻转会造成灾难性数值偏差，而 LSB（低位单元）翻转影响微弱。只优化等权 BER 会浪费宝贵的阈值电压窗口 <code>W</code>，而忽略权重分布不均与不同单元的失真敏感度差异。</li>
+      </ul>
+    </section>
+
+    <section class="card" id="method">
+      <h2>二、做法：MSE 准则下的三变量交替联合优化</h2>
+      <p>
+        给定源权重分布 <code>f<sub>X</sub>(x)</code>、每单元 <code>L</code> 态与 <code>K</code> 个单元，每个单元的总阈值电压窗口受限于 <code>&Vert;&Delta;<sup>(k)</sup>&Vert;<sub>1</sub> &le; W</code>（相邻状态间共有 <code>2(L&minus;1)</code> 个非对称写/读余量）。论文将总重构 MSE 严格分解为两项（Lemma 1）：纯量化失真项 + 依赖信道转移概率 <code>P<sub>&pi;(v<sub>j</sub>)|&pi;(v<sub>i</sub>)</sub></code> 的信道失真项 <code>J(&Delta;, &pi;, u, v)</code>，并通过交替优化联合求解三组变量：
+      </p>
+      <div class="grid-3">
+        <div class="tile">
+          <h4>1. 写/读余量优化（&Delta;）</h4>
+          <p>原始目标是 <code>K</code> 单元转移概率乘积（非凸）。论文基于<strong>主导单单元相邻状态错误</strong>构造一阶代理目标，并用“聚合超额失真权重”按单元完全解耦：权重非负时严格凸，直接给出<strong>单元专属余量的闭式解</strong>，以及便于硬件统一实现的<strong>全单元公共余量（common margin）一维求根解</strong>。</p>
+        </div>
+        <div class="tile">
+          <h4>2. 多单元索引分配（&pi;）</h4>
+          <p>采用二进制交换算法（BSA）优化从量化码字到 <code>K</code> 维多单元状态向量 <code>(s<sub>1</sub>,...,s<sub>K</sub>)</code> 的映射，把高频且误差敏感的量化级排布在物理电压状态邻域内，使大失真跳变需要跨越多单元或多个电压态。</p>
+        </div>
+        <div class="tile">
+          <h4>3. 信道感知量化（CAQ）</h4>
+          <p>在给定信道转移矩阵与索引分配下更新量化阈值 <code>u</code> 与重构值 <code>v</code>（支持非均匀与均匀量化两种模式）；若候选更新破坏阈值单调性或增大 MSE 则自动拒绝并回退。</p>
+        </div>
+      </div>
+
+      <div class="callout teal">
+        <strong>面向真实神经网络的“张量均衡混合分布”技巧：</strong>
+        ResNet-18 与 Llama 3.2-1B 包含 <code>T</code> 个尺寸与分布迥异的权重张量。若按参数量直接池化，大张量会淹没小而关键的层（如首尾层/特定投影层）。论文构造等权混合密度 <code>f<sub>X</sub>(x) = (1/T) &Sigma; f<sub>X</sub><sup>(t)</sup>(x)</code>，使优化目标等价于所有张量 MSE 的无权平均，且全网共享同一套量化器、索引表与电压余量，不增加每层独立硬件配置负担。
+      </div>
+    </section>
+
+    <section class="card" id="eval">
+      <h2>三、数值模拟与 AI 推理评估（ResNet-18 &amp; Llama 3.2-1B）</h2>
+      <h3>1. 高斯源重构消融（L=4, K=3, 64 级非均匀量化，Table III）</h3>
+      <table>
+        <thead>
+          <tr>
+            <th>信道信噪比 1/&sigma;&sup2; (dB)</th>
+            <th>Init.</th>
+            <th>IA only</th>
+            <th>&Delta; only</th>
+            <th>IA + &Delta;</th>
+            <th>Proposed（全联合）</th>
+            <th>相对初始增益</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>13 dB（强噪声）</td>
+            <td>14.387 dB</td>
+            <td>15.094 dB</td>
+            <td>14.941 dB</td>
+            <td>21.752 dB</td>
+            <td><strong>22.752 dB</strong></td>
+            <td>+8.365 dB</td>
+          </tr>
+          <tr>
+            <td>14 dB</td>
+            <td>17.500 dB</td>
+            <td>18.192 dB</td>
+            <td>18.027 dB</td>
+            <td>24.395 dB</td>
+            <td><strong>25.289 dB</strong></td>
+            <td>+7.789 dB</td>
+          </tr>
+          <tr>
+            <td>15 dB</td>
+            <td>21.203 dB</td>
+            <td>21.847 dB</td>
+            <td>21.689 dB</td>
+            <td>27.197 dB</td>
+            <td><strong>27.792 dB</strong></td>
+            <td>+6.589 dB</td>
+          </tr>
+          <tr>
+            <td>16 dB</td>
+            <td>25.334 dB</td>
+            <td>25.878 dB</td>
+            <td>25.732 dB</td>
+            <td>29.616 dB</td>
+            <td><strong>29.944 dB</strong></td>
+            <td>+4.610 dB</td>
+          </tr>
+          <tr>
+            <td>18 dB（弱噪声）</td>
+            <td>31.083 dB</td>
+            <td>31.169 dB</td>
+            <td>31.146 dB</td>
+            <td>31.563 dB</td>
+            <td><strong>31.781 dB</strong></td>
+            <td>+0.698 dB</td>
+          </tr>
+        </tbody>
+      </table>
+      <p>
+        消融结果非常直观：<strong>单独优化 IA 或单独优化 &Delta; 在 13 dB 下仅带来不到 0.8 dB 提升，但 <code>IA + &Delta;</code> 联合立刻跃升 +7.37 dB</strong>，再叠加 CAQ 达到 +8.37 dB——说明“让索引分配把大误差集中到少数特定状态跃迁，再把电压窗口集中砸在这些关键余量上”才是核心协同效应。
+      </p>
+
+      <h3>2. 下游 AI 推理评估（256 级量化，4 个 MLC 单元，免 ECC / 免重训练）</h3>
+      <table>
+        <thead>
+          <tr>
+            <th>模型与任务</th>
+            <th>参考噪声点</th>
+            <th>量化模式</th>
+            <th>Full Precision</th>
+            <th>Natural + BER-opt</th>
+            <th>Proposed（公共余量变体）</th>
+            <th>Proposed（单元专属余量）</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>ResNet-18（ImageNet-1k Top-1 精度损失）</td>
+            <td>15 dB（原始 BER &approx; 2×10<sup>&minus;3</sup>）</td>
+            <td>非均匀</td>
+            <td>~0.70（基准）</td>
+            <td>掉点 ~14%</td>
+            <td>掉点 ~6%</td>
+            <td><strong>掉点 ~4%</strong></td>
+          </tr>
+          <tr>
+            <td>ResNet-18（ImageNet-1k Top-1 精度损失）</td>
+            <td>15 dB（原始 BER &approx; 2×10<sup>&minus;3</sup>）</td>
+            <td>均匀</td>
+            <td>~0.70（基准）</td>
+            <td>掉点 ~26%</td>
+            <td>掉点 ~4%</td>
+            <td><strong>掉点 ~2%</strong></td>
+          </tr>
+          <tr>
+            <td>Llama 3.2-1B（WikiText-2 Perplexity，越低越好）</td>
+            <td>12 dB（强噪声）</td>
+            <td>非均匀</td>
+            <td>8.51</td>
+            <td>~2.5×10<sup>4</sup>（崩溃）</td>
+            <td>~52</td>
+            <td><strong>~11</strong></td>
+          </tr>
+          <tr>
+            <td>Llama 3.2-1B（ARC-Easy 准确率）</td>
+            <td>12 dB（强噪声）</td>
+            <td>非均匀</td>
+            <td>~0.59</td>
+            <td>0.26</td>
+            <td>高于基线</td>
+            <td><strong>0.54</strong></td>
+          </tr>
+        </tbody>
+      </table>
+      <p>
+        论文同时对比了 <code>FP8 (E4M3) + Gray 码 + BER-optimized</code> 基线：由于固定 FP8 格式中符号位或指数位一旦受闪存噪声翻转就会导致数值量级暴涨，FP8 基线在强噪声区退化最为剧烈。
+      </p>
+    </section>
+
+    <section class="card" id="feasibility">
+      <h2>四、落地可行性、硬件代价与局限判断</h2>
+      <div class="callout navy">
+        <strong>总体判断：数学建模扎实、对 Flash/非易失权重存储的容错思路极具启发，但直接用于“真·模拟存内 MAC”仍有硬件映射缺口，更易先落地在“近存数字读出 / 查表解量化”型 Flash PIM。</strong>
+      </div>
+      <ul>
+        <li><strong>最现实的落地形态（公共余量变体）：</strong>如果要求每个单元 <code>k=1..K</code> 配置各自不同的写/读阈值电压余量，Flash 控制器与字线参考电压生成器（V<sub>ref</sub>）复杂度会显著增加；论文专门给出的<strong>公共余量（common margin）一维求根解</strong>让所有单元共享同一组参考电压，在 ResNet-18（15 dB 均匀量化仅掉 4%）上已保留绝大部分收益，硬件改造成本大幅降低。</li>
+        <li><strong>与“模拟存内乘加”的兼容性缺口：</strong>经过任意索引分配 <code>&pi;(&middot;)</code> 和非均匀量化后，多单元状态向量不再满足传统位切片（bit-slicing）的线性加权和关系（例如 <code>4 s<sub>1</sub> + s<sub>2</sub></code>）。这意味着该方案<strong>无法直接做位线模拟电流累加的位切片 MAC</strong>，而需要先把 <code>K</code> 个单元读出后经数字查表（LUT）还原权重再做近存计算（PNM / near-bank 数字 MAC）。论文并未评估 LUT 解码与非均匀量化对硬件面积、延迟和能效的额外开销。</li>
+        <li><strong>信道假设偏理想：</strong>论文采用对称高斯阈值电压噪声模型，尚未纳入真实 3D NAND/NOR Flash 中的非对称电荷泄漏（retention drift 往往单向漂移）、单元间串扰（cell-to-cell interference）、编程次数（P/E cycle）老化与温度漂移等动态效应；在真实器件中，固定离线优化的余量可能需要随老化阶段定期刷新。</li>
+        <li><strong>对 LLM 的部署价值：</strong>Llama 3.2-1B 实验将全部投影矩阵（Q/K/V/O/Gate/Up/Down）放在 Flash 中，验证了免 ECC、免重训练即可在 12 dB 强噪声下维持可用推理，对未来基于 3D NAND / 闪存近存的端侧大模型权重常驻架构（如 Flash-PNM）提供了清晰的编码与参考电压调优指南。</li>
+      </ul>
+    </section>
+
+    <footer>
+      分析整理自 arXiv:2612.21506v1（Multi-Cell Flash PIM） · 所有数据均来自原文信道仿真与软件推理实验 · 2026-12-18
+    </footer>
+  </div>
+</body>
+</html>
