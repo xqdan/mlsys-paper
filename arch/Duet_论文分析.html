@@ -1,0 +1,438 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Duet 论文分析 | 面向 LLM 解码的「可裂变脉动阵列 + 块内流水线」软硬件协同设计（HPCA 2027）</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    .diagram {
+      background: #faf7f2; border: 1px solid var(--line); padding: 16px; margin: 16px 0;
+      font-family: "Cascadia Code", Consolas, monospace; font-size: 13px; line-height: 1.55;
+      overflow-x: auto; white-space: pre;
+    }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="hero">
+      <div class="badge-row">
+        <span class="badge hot">HPCA 2027（IEEE 第 33 届体系结构顶会）</span>
+        <span class="badge">LLM 解码加速器 · 可裂变脉动阵列 · 软硬件协同设计</span>
+        <span class="badge ok">28 nm 综合面积 11.57 mm²（小于二维重构基线 SAGAR）</span>
+        <span class="badge warn">面向 PD 分离解码节点（Batch ≥ 32 启用流水）；暂未见开源代码仓</span>
+      </div>
+      <h1>Duet：用「可裂变脉动阵列 + 块内流水线」在同一芯片上调和 LLM 解码的算力与带宽需求</h1>
+      <p class="subtitle">在生产级连续批处理（Continuous Batching）与 Prefill–Decoding 分离（PDD）架构下，Transformer 解码块内的两类算子对 Batch 增大呈现完全相反的响应：共享权重的 FC 层迅速转为算力受限（带宽闲置），而私有 KV 的 Attention 层始终受制于内存带宽（算力闲置）。顺序执行会让双方互相制造气泡，而拆成两颗异构专用芯片又无法动态共享闲置资源。Duke University 与 Meta 联合提出的 Duet，通过一维行向「可裂变脉动阵列」、四阶段「块内微批次流水线」与 2 次幂对齐的非均匀裂变线协同搜索，仅用 24 条裂变线（全灵活阵列的约 1/5）即在单一阵列上并行运行 FC 与 KV，在四款主流 LLM 上相对传统脉动阵列和 SAGAR 分别提速 13.29× 与 1.73×、能耗降低 70.25% 与 25.99%，在 Mooncake 生产 Serving Trace 上更将平均单 Token 时延（TPOT）压低 12.5×。</p>
+      <p class="meta">
+        <strong>论文：</strong>Duet: Harmonizing Compute and Memory Demands for LLM Decoding（arXiv:2612.35933v1，2026-12-21，16 页）<br />
+        <strong>作者与机构：</strong>Cong Guo*†, Xuanzeng Song*, Bowen Duan, Haoxuan Shan, Chiyue Wei, Yuzhe Fu, Hai “Helen” Li, Yiran Chen（Duke University）；Adnan Aziz（Meta）<br />
+        <strong>分析日期：</strong>2026-12-23
+      </p>
+    </header>
+
+    <nav class="toc">
+      <h2>目录</h2>
+      <ol>
+        <li><a href="#sec1">一句话结论</a></li>
+        <li><a href="#sec2">问题：为何 LLM 解码块内存在天然互补的算力与带宽气泡？</a></li>
+        <li><a href="#sec3">软件侧：块内四阶段微批次流水线（Inner-Block Pipeline）</a></li>
+        <li><a href="#sec4">硬件侧：一维行向可裂变输出固定脉动阵列</a></li>
+        <li><a href="#sec5">软硬件协同搜索：为何必须非均匀布局与 2 次幂对齐（Duet-O）？</a></li>
+        <li><a href="#sec6">评测结果：多模型、消融、面积功耗与 Mooncake 生产 Trace</a></li>
+        <li><a href="#sec7">泛化能力：异构双芯对比、投机解码与 Diffusion LLM</a></li>
+        <li><a href="#sec8">落地可行性与工程边界审视</a></li>
+        <li><a href="#sec9">与相关工作及仓库已有笔记的关系</a></li>
+        <li><a href="#sec10">数字速查</a></li>
+      </ol>
+    </nav>
+
+    <section class="card" id="sec1">
+      <h2>1. 一句话结论</h2>
+      <p class="lead">
+        <strong>Duet</strong> 不再把 LLM 解码中的算力受限 FC 层与带宽受限 KV 注意力层拆到两套独立硬件上，也不在单一脉动阵列上让它们串行空等，而是用<strong>仅 24 条非均匀排布的一维行向裂变线</strong>，把一块 128×128 输出固定脉动阵列动态切成「若干窄碎片跑每请求 KV GEMV/小 GEMM + 一块高碎片跑批处理 FC GEMM」，再配合<strong>块内四阶段微批次流水线</strong>让不同微批次的 FC 与 KV 在同一颗核上时空重叠，将单块耗时从 <code>T<sub>FC</sub> + T<sub>KV</sub></code> 压向 <code>max(T<sub>FC</sub>, T<sub>KV</sub>)</code>。
+      </p>
+      <div class="kpi">
+        <div>
+          <div class="n">13.29× / 1.73×</div>
+          <div class="k">四模型平均 Decode 加速（vs. 脉动阵列 SA / 二维重构 SAGAR）</div>
+        </div>
+        <div>
+          <div class="n">-70.25% / -25.99%</div>
+          <div class="k">总能耗降幅（vs. SA / SAGAR；面积 11.57 mm² 小于 SAGAR）</div>
+        </div>
+        <div>
+          <div class="n">12.5× 更低 TPOT</div>
+          <div class="k">Mooncake Conversation 真实 Trace（均值 0.15 s vs. SAGAR 1.83 s）</div>
+        </div>
+        <div>
+          <div class="n">24 条裂变线 (~1/5)</div>
+          <div class="k">保留 95.9%–99.7% 全灵活性能，SRAM 访问削减 5×</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="card" id="sec2">
+      <h2>2. 问题：为何 LLM 解码块内存在天然互补的算力与带宽气泡？</h2>
+      <p>
+        在现代生产推理系统中，<strong>连续批处理（Continuous Batching）</strong>把数十到数百个并发用户请求打包进同一步 Decode，而<strong>PD 分离（Prefill–Decoding Disaggregation）</strong>让解码节点独立执行纯 Decode 负载。作者指出，此时不应按「Attention vs. FFN」的传统结构划分算子，而应按<strong>操作数是否跨请求共享</strong>重新分类：
+      </p>
+      <div class="grid-2">
+        <div class="tile">
+          <h4>共享权重算子（FC 层：QKV / Out / FFN）</h4>
+          <p>所有请求共享同一份权重矩阵，Batch 增大直接提升权重复用率，迅速演变为<strong>算力受限（Compute-bound）</strong>——PE 阵列吃满，但大部分 HBM/DRAM 带宽处于闲置气泡。</p>
+        </div>
+        <div class="tile">
+          <h4>私有 KV 算子（Attention：Q·K<sup>⊤</sup> 与 S·V）</h4>
+          <p>每个请求流式读取自己独有的动态 KV Cache，跨请求零复用，无论 Batch 多大都始终是<strong>带宽受限（Memory-bound）</strong>——带宽打满，但绝大多数 PE 处于闲置气泡。</p>
+        </div>
+      </div>
+
+      <h3>两条现有路线的死胡同</h3>
+      <ul>
+        <li><strong>同构单阵列顺序执行</strong>：单块耗时为 <code>T<sub>FC</sub> + T<sub>KV</sub></code>，两类算子轮流浪费对方最急需的资源。即便是传统块级流水（Block-wise Pipeline），也只是让不同核跑不同层的整个 Block，单个核在任意时刻仍只跑 FC 或只跑 KV，无法消除核内气泡。</li>
+        <li><strong>异构双芯片/双引擎拆分</strong>（例如一套高算力 FC 引擎 + 一套高带宽 KV 引擎）：算力与带宽被物理焊死在各自芯片里，无法随模型结构（MHA/GQA）、上下文长度、动态 Batch 大小重新调配，必须各自按峰值超配，且每阶段还要承担跨芯片激活通信开销。</li>
+      </ul>
+      <div class="callout">
+        <strong>实现「单阵列双算子并行」必须同时解决三个耦合难题：</strong><br />
+        <strong>C1（依赖序）：</strong>块内算子严格串行，且 KV 层夹在 FC 层中间（QKV Proj 在前、Out Proj 与 FFN 在后）；<br />
+        <strong>C2（单数据流限制）：</strong>传统脉动阵列只支持一种映射形状，无法同时跑大 GEMM 和大量细碎 GEMV；<br />
+        <strong>C3（硬件代价 vs. 流水平衡）：</strong>每行都可切分的全灵活阵列代价不可承受，而均匀切分又会直接破坏流水线收益。
+      </div>
+    </section>
+
+    <section class="card" id="sec3">
+      <h2>3. 软件侧：块内四阶段微批次流水线（Inner-Block Pipeline）</h2>
+      <p>
+        为了在单个计算核内部把时间上的串行依赖转化为空间上的并行重叠，Duet 将每个 Transformer Block 拆解为四个显式阶段，并把当前服务 Batch 切分为多个微批次（Micro-batch，如 Batch=64 拆为 4 个 MB=16）交错推进：
+      </p>
+      <div class="diagram">Transformer Block 四阶段拆解（严格保持 RAW 依赖 S0 → S1 → S2 → S3）：
+  S0: QKV Projection  [FC 层 · 算力受限]
+  S1: Attention KV    [KV 层 · 带宽受限]   ← 夹在 FC 中间！
+  S2: Output Proj     [FC 层 · 算力受限]
+  S3: Feed-Forward    [FC 层 · 算力受限]
+
+微批次交错调度示意（稳态每拍同一核上同时跑 1 个 KV 阶段 + 1 个 FC 阶段）：
+  Step:    T0      T1      T2      T3      T4      T5      T6      T7 ...
+  KV 区:   --    MB0:S1  MB0:S1  MB0:S1  MB1:S1  MB1:S1  MB1:S1  MB2:S1 ...
+  FC 区: MB0:S0    --      --    MB1:S0  MB0:S2  MB0:S3  MB2:S0  MB1:S2 ...</div>
+      <ul>
+        <li><strong>时间压缩原理</strong>：进入稳态后，单步流水间隔收敛至 <code>T<sub>pipe</sub> = max(T<sub>FC</sub>, T<sub>KV</sub>)</code>；在两阶段完美平衡的理想情况下，无需增加任何总算力或总带宽，即可凭空回收最高 <strong>2×</strong> 的气泡收益。</li>
+        <li><strong>为何 GPU 上的软件级微批次重叠（如 NanoFlow）效果有限？</strong> GPU 的所有 SM 规格完全同构，相当于后文所述的均匀切分阵列（Duet-U），无法把细碎的每请求 KV GEMV 紧密装进小粒度计算切片，导致流水重叠几乎无法释放可用算力。</li>
+        <li><strong>小 Batch 门控策略</strong>：微批次切分会导致 FC 权重每微批次重载一次，且 Batch 过小时流水线填不满、FC 算术强度下降。因此 Duet 仅在 <strong>Batch ≥ 32</strong> 时开启块内流水，小 Batch 自动回退为顺序执行。</li>
+      </ul>
+    </section>
+
+    <section class="card" id="sec4">
+      <h2>4. 硬件侧：一维行向可裂变输出固定脉动阵列</h2>
+      <p>
+        Duet 的硬件底座是一块 <strong>128×128 输出固定（Output-Stationary, OS）脉动阵列</strong>，权重/KV 从顶部流式灌入，输入激活从左侧广播进入，各列在 PE 内原地累加部分和，块计算完成后底部统一排入向量处理单元（VPU，负责 Softmax、激活、归一化、量化），外挂 1 TiB/s DRAM（如 HBM）。
+      </p>
+
+      <h3>核心机制：行向裂变线（Row-wise Fission Lines）与碎片（Fragments）</h3>
+      <ul>
+        <li><strong>仅做一维行向切分</strong>：在相邻行之间布置可选的裂变线（Fission Line）。通过运行时 1-bit/线的<strong>裂变掩码（Fission Mask）</strong>，被置位的裂变线将上下两行断开，把阵列切分为多个独立且更矮的 OS 子阵列（Fragments）；未置位则合并为更高的子阵列。物理裂变线位置在芯片设计期固定，运行时只需在解码迭代边界（Batch 变化时的块同步点）切一次掩码，零重新布线开销、对模型完全透明。</li>
+        <li><strong>为什么刚好只需要行向切分？</strong>
+          <ul>
+            <li><strong>KV 层映射</strong>：单个 Attention Head（或 GQA 组）是 <code>M × 128</code> 的 Query 乘以 <code>128 × S</code> 的 K 矩阵。MHA 下 <code>M = 1</code>（纯 GEMV），GQA-G 下 <code>M = G</code>（如 2 或 4）。它只需要 <strong>1 行或 G 行高</strong>的窄碎片，再高只会白白闲置 PE。</li>
+            <li><strong>FC 层映射</strong>：多请求输入激活沿 Batch 维堆叠，形成 <code>M = b</code> 的大 GEMM，正好映射到一个高碎片，充分保持权重跨行复用。</li>
+          </ul>
+        </li>
+        <li><strong>输出带宽零膨胀</strong>：得益于 Output-Stationary 数据流，各碎片原地累加，仅在 Tile 结束时向底部排一次结果，裂变不会增加输出流量或额外排水通路；VPU 只需根据裂变掩码区分来自 KV 碎片还是 FC 碎片的输出并执行对应后处理。</li>
+        <li><strong>远轻于二维重构方案（SAGAR）</strong>：SAGAR 用 1,024 个 4×4 小单元做行+列二维重构，布线与控制复杂；Duet 只做一维行向裂变，综合面积与片上功耗反而比 SAGAR 更低。</li>
+      </ul>
+    </section>
+
+    <section class="card" id="sec5">
+      <h2>5. 软硬件协同搜索：为何必须非均匀布局与 2 次幂对齐（Duet-O）？</h2>
+
+      <h3>5.1 内存带宽给出活跃碎片数硬上限</h3>
+      <p>
+        每条活跃的裂变碎片都需要一条独立的顶部数据供给通路（喂 FC 权重或 KV Cache；左侧输入激活全阵列共享广播，流量可忽略）。在带宽 <code>BW</code>、频率 <code>f</code>、单碎片每周期消耗 <code>ρ = n<sub>col</sub> · w</code> 字节下，系统最多同时供养：
+      </p>
+      <div class="callout navy">
+        <strong>m = ⌊BW / (f · ρ)⌋</strong><br />
+        在论文配置（<code>n<sub>col</sub> = 128</code>，INT8 即 <code>w = 1 B</code>，<code>ρ = 128 B/cycle</code>，<code>f = 500 MHz</code>，<code>BW = 1 TiB/s</code>）下，<strong>m = 16</strong>。也就是说，硬件即便给 128 行全装裂变线（Duet-128），同一时刻也最多只有 16 个活跃碎片能被内存喂饱。
+      </div>
+
+      <h3>5.2 为何均匀切分（Duet-U）惨败？</h3>
+      <p>
+        既然 <code>m = 16</code>，直觉会把 128 行均分为 16 个 8 行碎片（<strong>Duet-U</strong>）。但评测显示，<strong>Duet-U 会丢失高达 97.76% 的流水线增益！</strong>原因很直白：每个 Attention Head 必须独占一个供给通路，MHA（<code>M=1</code>）塞进 8 行碎片时利用率只有 <strong>1/8</strong>（7 行空转），导致 KV 侧碎片严重饥饿、FC 侧行数过剩，两阶段根本无法平衡。
+      </p>
+
+      <h3>5.3 Algorithm 1 协同搜索与 2 次幂跨模型对齐（Duet-O）</h3>
+      <p>
+        为了用尽可能少的裂变线同时服务 MHA（<code>G=1</code>）、GQA-2（<code>G=2</code>）和 GQA-4（<code>G=4</code>），作者统一用 <code>M × K × N</code> 描述两类算子（只有行维 <code>M</code> 决定布局匹配：<code>h = M</code> 时利用率 100%），并设计了仿真驱动的协同搜索（Algorithm 1）：
+      </p>
+      <ol>
+        <li>固定 KV 碎片在阵列上方、FC 碎片在下方；对给定注意力变体（组大小 <code>G</code>），枚举 KV 占用的行数 <code>A ∈ {G, 2G, …, min(H, (m-1)G)}</code>，分配 <code>k<sub>KV</sub> = A/G</code> 个碎片给 KV、剩余 <code>k<sub>FC</sub> = m - k<sub>KV</sub></code> 个预算划分给 FC 的 <code>n - A</code> 行。</li>
+        <li>全栈仿真器在目标上下文长度集合 <code>S</code> 与微批次集合 <code>B</code> 上跑精确流水线与内存供给模拟，按几何平均耗时选出各变体最优布局（如 MHA 需 13 个 KV + 3 个 FC 碎片；GQA-2 需 9 + 7；GQA-4 需 8 + 8）。</li>
+        <li><strong>2 次幂集合约束（核心精简技巧）</strong>：直接对三种变体最优布局取边界并集会产生 <strong>36 条</strong>裂变线，且 FC 区出现 6、9、10 等不规则碎片（例如 34 行无法对齐 Batch=32）。将允许的物理碎片高度约束到 2 次幂集合 <strong>A = {1, 2, 4, 8, 16}</strong>（运行时可自由合并相邻碎片，如 16+16=32）后，得到的最终布局 <strong>Duet-O</strong>：
+          <ul>
+            <li>仅需 <strong>24 条裂变线</strong>（全灵活 Duet-128 的约 1/5）；</li>
+            <li>较无约束并集减少 <strong>1.5×</strong> 内存占用，较 Duet-128 削减 <strong>5×</strong> SRAM 访问；</li>
+            <li>在四款模型上保留了 Duet-128 <strong>98.79% / 95.90% / 96.01% / 99.66%</strong> 的性能！</li>
+          </ul>
+        </li>
+      </ol>
+    </section>
+
+    <section class="card" id="sec6">
+      <h2>6. 评测结果：多模型、消融、面积功耗与 Mooncake 生产 Trace</h2>
+
+      <h3>6.1 硬件综合配置与面积/功耗对比（28 nm，500 MHz，128×128 PE，3 MiB Buffer，1 TiB/s DRAM）</h3>
+      <table>
+        <thead>
+          <tr>
+            <th>架构</th>
+            <th>重构机制</th>
+            <th>面积 (mm²)</th>
+            <th>片上功耗 (W)</th>
+            <th>端到端加速 (vs. SA)</th>
+            <th>总能耗相对 SA</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Systolic Array (SA)</strong></td>
+            <td>固定 128×128 不可重构</td>
+            <td>10.236</td>
+            <td>7.768</td>
+            <td>1.00×</td>
+            <td>100%</td>
+          </tr>
+          <tr>
+            <td><strong>Planaria</strong></td>
+            <td>16 个 32×32 粗粒度子阵列</td>
+            <td>13.803</td>
+            <td>15.602</td>
+            <td>4.35×</td>
+            <td>相对 Duet-O 高（Duet-O 省 40.70%）</td>
+          </tr>
+          <tr>
+            <td><strong>SAGAR</strong></td>
+            <td>1,024 个 4×4 单元二维重构</td>
+            <td>11.732</td>
+            <td>18.004</td>
+            <td>7.68×</td>
+            <td>相对 Duet-O 高（Duet-O 省 25.99%）</td>
+          </tr>
+          <tr>
+            <td><strong>Duet-O（本文）</strong></td>
+            <td>24 条非均匀一维行向裂变线 + 块内流水</td>
+            <td><strong>11.574</strong></td>
+            <td><strong>15.883</strong></td>
+            <td><strong>13.29×</strong>（1.73× vs. SAGAR）</td>
+            <td><strong>29.75%（-70.25%）</strong></td>
+          </tr>
+        </tbody>
+      </table>
+      <p>
+        电路级功耗拆解进一步印证了本文的架构判断：Duet-O 算力与 SRAM 占 11.57 mm² 面积的约 98%，但总功耗 <strong>38.83 W</strong> 中，<strong>DRAM 独占 20.38 W（超一半）</strong>，计算占 15.88 W，其余模块合计不足 3 W——说明解码瓶颈确在片外访存而非算术面积。
+      </p>
+
+      <h3>6.2 消融实验：非均匀布局与块内流水必须共生</h3>
+      <p>
+        在 Batch=256（Llama-2-7B 3,050 上下文 / Llama-3.1-8B 8K 上下文）的消融对比中（归一化到无流水 SAGAR = 1.00×）：
+      </p>
+      <ul>
+        <li><strong>关闭块内流水线（w/o P）</strong>：Duet-U 与 Duet-O 仅靠一维细粒度裂变，平均均可达到 SAGAR 的 <strong>1.45×</strong>。</li>
+        <li><strong>开启块内流水线（w/ P）</strong>：SAGAR 毫无提升（1.00×），均匀布局 Duet-U 同样原地踏步（1.00× 增量）；<strong>唯有非均匀布局的 Duet-O 从 1.45× 跃升至 1.87×</strong>（单看 Batch=256 跨四模型相对 SAGAR 达 1.86× / 2.11× / 1.69× / 1.67×）。</li>
+      </ul>
+
+      <h3>6.3 真实生产 Serving Trace：平均 TPOT 狂降 12.5×</h3>
+      <p>
+        作者在 <strong>Mooncake ToolAgent</strong>、<strong>Mooncake Conversation</strong>（真实到达时间戳与输入输出长度）与 <strong>Arxiv</strong> 三套 Serving Trace 上重放连续批处理，模型涵盖 Llama-2-7B、Qwen3-1.7B、Llama-3.1-8B 与 MoE 模型 <strong>Mixtral-8×7B</strong>：
+      </p>
+      <ul>
+        <li><strong>总完工时间提速</strong>：Duet-O 平均超越 SA <strong>14.85×</strong>、Planaria <strong>3.17×</strong>、SAGAR <strong>1.67×</strong>；在 Mixtral-8×7B 上相对 SAGAR 提速 <strong>1.46–1.60×（均值 1.54×）</strong>、相对 Duet-U 提速 1.16×。</li>
+        <li><strong>排队放大效应带来 12.5× TPOT 暴降</strong>：在 Llama-3.1-8B 跑 Mooncake Conversation 时，Duet-O 总完工时间早 1.79×（7,119 s vs. 12,717 s）；更重要的是，由于 SAGAR 每步迭代太慢导致队列雪球式积压，SAGAR 平均活跃 Batch 高达 <strong>592</strong>（每迭代 1.36 s），而 Duet-O 仅积压 <strong>84</strong>（每迭代 0.11 s，且 88% 时间 Batch &gt; 40 足以填满流水线），最终将<strong>平均 TPOT 从 1.83 s 压到 0.15 s（12.5× 降低），P99 TPOT 从 2.03 s 压到 0.28 s</strong>！</li>
+      </ul>
+
+      <h3>6.4 权重重载、Batch、上下文与跨模型敏感性</h3>
+      <ul>
+        <li><strong>微批次权重重载代价极小</strong>：在 Mooncake ToolAgent（Batch=128，MB=32）上，FC 权重访存量虽增至 3.89×，但由于 KV Cache 占绝对大头（权重原仅占总 DRAM 流量 ~5%），DRAM 动态能耗仅增 ~15%，且双缓冲长突发预取（经 DRAMSim3 验证）完全隐藏在流水步内，使 Duet-O 相对 Duet-U 的<strong>总能耗仅多 2.04%</strong>，换来 <strong>1.30×</strong> 加速。</li>
+        <li><strong>Batch 与上下文长度</strong>：Batch ≥ 48 即可维持 &gt;90% 峰值吞吐；上下文越长 KV 越重，MHA（Llama-2-7B）在 2.6K 即达 2.05× 平衡点，GQA-4（Llama-3.1-8B）因 KV 复用强，加速随上下文从 1.16× 一路爬升至 16K 的 1.81×。</li>
+        <li><strong>跨 GQA 组大小通用性</strong>：专为 Llama-2-7B 调优的布局搬到 Qwen3-1.7B / Llama-3.1-8B 只剩 68.9% / 63.1% 性能；而统一布局 <strong>Duet-O</strong> 在三款模型上分别保持了 <strong>92.8% / 94.2% / 98.9%</strong> 的各自最优性能。</li>
+      </ul>
+    </section>
+
+    <section class="card" id="sec7">
+      <h2>7. 泛化能力：异构双芯对比、投机解码与 Diffusion LLM</h2>
+      <div class="grid-3">
+        <div class="tile">
+          <h4>完胜同资源异构双引擎（+34%）</h4>
+          <p>与总资源完全相同的「32×128 + 768 GiB/s KV 引擎 + 96×128 + 256 GiB/s FC 引擎」对比，即便不计异构双芯的跨片互联与封装代价，Duet-O 仍比带流水线的异构方案快 <strong>1.28–1.42×（平均 1.34×）</strong>。</p>
+        </div>
+        <div class="tile">
+          <h4>投机解码（Speculative Decoding）</h4>
+          <p>Qwen1.5-1.8B Draft 4 步 + Qwen1.5-14B Verify 4 tokens（Mooncake ToolAgent），Duet-O 在 Draft / Verify 阶段分别超越 SAGAR <strong>1.95× / 1.67×</strong>（注：候选 token 更多时 Verify 趋近 GEMM，增益会收窄）。</p>
+        </div>
+        <div class="tile">
+          <h4>Diffusion LLM 解码</h4>
+          <p>在 SDAR-1.7B-Chat（4-token block，4 次去噪步，Batch 128–192，8K–20K 缓存前缀）上，Duet-O 相对 SAGAR 取得 <strong>1.31×</strong> 几何平均加速。</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="card" id="sec8">
+      <h2>8. 落地可行性与工程边界审视</h2>
+      <div class="callout teal">
+        <strong>总体落地判断：对脉动阵列型 AI 推理芯片（如 TPU MXU、自研 Decode 专用 NPU/ASIC）具有极高的架构采纳价值；对通用 GPU 难以直接套用，但思想清晰指明了为何 GPU 软件级重叠存在天花板。</strong>
+      </div>
+      <ul>
+        <li><strong>高度可落地的工程优点</strong>：
+          <ol>
+            <li><strong>硬件改动克制且无 DRAM 协议侵入</strong>：相比二维重构（SAGAR）或定制 DRAM 接口，一维行向裂变仅增加 13% 阵列面积（11.57 vs 10.24 mm²），直接复用标准 DRAM/HBM，对量产 NPU 的前端数据通路改造成本可控。</li>
+            <li><strong>2 次幂非均匀布局极易工程固化</strong>：<code>A = {1, 2, 4, 8, 16}</code> 与主流 Transformer 的 Head/GQA 组数及微批次大小天然对齐，一套硬件掩码就能覆盖多代模型，不必为单个模型定制硅片。</li>
+            <li><strong>命中 PDD 解码集群的真实痛点</strong>：在真实生产队列下，降低单步迭代时间带来的「去积压」乘数效应（12.5× TPOT 降幅）远比静态离线 Batch 下的 1.73× 更具商业 SLA 价值。</li>
+          </ol>
+        </li>
+        <li><strong>局限与工程落地注意事项</strong>：
+          <ol>
+            <li><strong>工艺与规模外推风险</strong>：论文 RTL 综合基于 28 nm / 500 MHz / 128×128 INT8 / 1 TiB/s 的单核学术规模；若放到现代 3–5 nm、1.5–2 GHz、256×256 或多核 + HBM3E/HBM4（8+ TB/s）大芯片上，需按 <code>m = ⌊BW/(fρ)⌋</code> 重新标定裂变线数量，并严格评估高宽比数据分发树与时钟偏斜的物理收敛。</li>
+            <li><strong>强依赖高并发连续批处理（Batch ≥ 32）</strong>：低并发、端侧单请求（Batch 1–16）场景下无法启用块内流水，只能吃到一维裂变对 KV GEMV 的静态映射红利，收益显著收窄。</li>
+            <li><strong>MoE 负载不均与新型注意力演变</strong>：论文对 Mixtral-8×7B 假设专家均匀激活，真实生产中热门/冷门专家极度倾斜，冷门专家退化为小 Batch GEMV 会削弱 FC 侧算力复用；此外，DeepSeek MLA（矩阵吸收后算术强度提高）或 GQA-8/16 与稀疏注意力并存时，KV/FC 平衡点会大幅漂移，设计期需把更大 <code>G</code> 纳入搜索空间。</li>
+            <li><strong>纯仿真验证且暂未开源</strong>：当前结果基于自建全栈仿真器 + DRAMSim3 + 28 nm 综合，尚缺 FPGA/流片实测与开源代码复现。</li>
+          </ol>
+        </li>
+      </ul>
+    </section>
+
+    <section class="card" id="sec9">
+      <h2>9. 与相关工作及仓库已有笔记的关系</h2>
+      <p>
+        与仓库中已有或同期分析的架构笔记相比，Duet 占据一个非常清晰的生态位：
+      </p>
+      <ul>
+        <li><strong>与同日分析的 <code>arch/VG-HBM_论文分析.html</code>（HPCA 2027）互补</strong>：VG-HBM 从 <strong>HBM4 内存接口层</strong>出发，通过 128 B–4 KB 可变粒度消除稀疏注意力过取并扩容通道；Duet 从 <strong>片上脉动阵列微架构与调度层</strong>出发，通过行向裂变与块内流水把现有内存带宽和算力气泡吃干抹净。两者位于系统栈上下两层，在理论上可以正交叠加。</li>
+        <li><strong>与 <code>arch/STEP_论文分析.html</code>（HPCA 2027）对比</strong>：STEP 面向已有量产多引擎 NPU（Trainium 2 / TPU v6e）做纯编译期「程序变换-核内调度」耦合建模；Duet 则是直接改动 NPU 脉动阵列硬件结构，从微架构层面解锁 FC 与 KV 的同核并发。</li>
+        <li><strong>与 <code>arch/SystolicAttention_论文分析.html</code> 等对比</strong>：Duet 的独特贡献在于不只优化单一 Attention 算子，而是抓住 PD 分离 + 连续批处理下 FC 与 KV 的互补性，通过 24 条非均匀裂变线实现跨算子时空重叠。</li>
+      </ul>
+    </section>
+
+    <section class="card" id="sec10">
+      <h2>10. 数字速查</h2>
+      <table>
+        <thead>
+          <tr><th>项目</th><th>数值</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>论文发表</td><td>HPCA 2027（arXiv:2612.35933v1，2026-12-21，16 页，Duke University &amp; Meta）</td></tr>
+          <tr><td>硬件基准配置</td><td>28 nm，500 MHz，128×128 OS 脉动阵列，INT8，3 MiB Buffer，1 TiB/s DRAM</td></tr>
+          <tr><td>活跃碎片带宽上限 m</td><td>m = ⌊BW / (f·ρ)⌋ = 16（ρ = 128 B/cycle）</td></tr>
+          <tr><td>Duet-O 裂变线数量与开销</td><td>24 条（vs. Duet-128 的 128 条 ≈1/5）；SRAM 访问 -5×；保留 95.90%–99.66% 性能</td></tr>
+          <tr><td>28 nm 综合面积 / 功耗</td><td>11.574 mm²（SA 10.236 / SAGAR 11.732）；片上 15.883 W + DRAM 20.38 W = 38.83 W</td></tr>
+          <tr><td>离线四模型平均加速 / 节能</td><td>13.29× (SA) / 3.05× (Planaria) / 1.73× (SAGAR)；能耗 -70.25% / -40.70% / -25.99%</td></tr>
+          <tr><td>消融验证（Batch=256 vs. SAGAR）</td><td>无流水：Duet-U/O 均 1.45×；加流水：Duet-U 零增益，Duet-O 升至 1.87×</td></tr>
+          <tr><td>生产 Trace 总加速 / TPOT</td><td>平均 14.85× (SA) / 1.67× (SAGAR)；Mooncake Conv 平均 TPOT 降 12.5×（0.15 s vs. 1.83 s）</td></tr>
+          <tr><td>同资源异构双芯对比</td><td>比带流水的 32×128 KV + 96×128 FC 异构方案快 1.28–1.42×（平均 1.34×）</td></tr>
+          <tr><td>微批次权重重载代价</td><td>权重流量 3.89×（原仅占总流量 ~5%），总能耗相对 Duet-U 仅 +2.04%；Batch &lt; 32 关闭流水</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <footer>
+      分析整理：AI芯片顶会跟踪 · 参考风格：<code>llm inference/FLINT_论文分析.html</code> · 仅上传分析文档，不上传论文 PDF
+    </footer>
+  </div>
+</body>
+</html>
