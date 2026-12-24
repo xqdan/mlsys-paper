@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sluice 论文分析 | 多卡节点上把主机内存当作可调度资源加速 KV Cache 重载</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      border-bottom: none; padding-bottom: 0;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">KV Cache 分层与重载</span>
+      <span class="badge ok">8×B300 + vLLM/LMCache 实测</span>
+      <span class="badge warn">未开源</span>
+      <span class="badge">arXiv:2612.36934</span>
+    </div>
+    <h1>Sluice：多卡节点上把主机内存当作可调度资源来加速 KV Cache 重载</h1>
+    <p class="subtitle">Sluice: Scheduling Host Memory for KV-Cache Reloads on Multi-GPU Nodes</p>
+    <div class="meta">
+      <strong>作者与机构：</strong>Achref Rebai, Marco Canini（KAUST） &nbsp;|&nbsp;
+      <strong>发布日期：</strong>2026-12-22 &nbsp;|&nbsp;
+      <strong>代码状态：</strong>论文未公开代码仓库 &nbsp;|&nbsp;
+      <strong>链接：</strong><a href="https://arxiv.org/abs/2612.36934">arXiv:2612.36934</a>
+    </div>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：为什么多路径 PCIe 聚合会撞上「主机内存墙」</a></li>
+      <li><a href="#s3">Sluice 的三个核心机制</a></li>
+      <li><a href="#s4">工程实现：嵌入 LMCache 的无守护进程方案</a></li>
+      <li><a href="#s5">实验设置与结果怎么读</a></li>
+      <li><a href="#s6">局限与落地可行性</a></li>
+      <li><a href="#s7">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">
+      在 PCIe 直连的 8 卡 Blackwell B300 服务器上，长上下文多轮对话从主机内存重载 KV cache 已占到 TTFT 的 <strong>64%–95%</strong>。前人通过借用空闲同节点 GPU 的 PCIe 链路再走 NVLink 转发（Multipath）试图聚合带宽，但在 8 路聚合时卡死在 <strong>254.8 GB/s</strong>（仅用满 442 GB/s 链路总带宽的 58%）。<strong>Sluice</strong> 证明真正卡脖子的是<strong>单 Socket DDR5 DRAM 带宽与读写半双工争用</strong>，而非互连；它在 KV 管理层（LMCache）内部把 pinned KV 池跨 NUMA Socket 切分、按本地链路路由并让高优 reload 暂停后台 offload，把聚合带宽推到 <strong>428.0 GB/s（理论 97%）</strong>，在 8 实例多轮 trace 回放中将重载请求的 TTFT 中位数比直传压低 <strong>4.3–4.4×</strong>、比忽略放置的多路径方案再降 <strong>1.48–1.86×</strong>。
+    </p>
+    <div class="kpi">
+      <div><div class="n">428.0 GB/s</div><div class="k">8 路聚合带宽（8×55.3 GB/s 的 97%）</div></div>
+      <div><div class="n">4.3–4.4×</div><div class="k">重载请求中位 TTFT 降幅（对比 Direct）</div></div>
+      <div><div class="n">1.48–1.86×</div><div class="k">中位 TTFT 再降幅（对比 Multipath，p90 达 1.99×）</div></div>
+      <div><div class="n">6.2–6.7×</div><div class="k">按需冷启动模型加载 TTFT 降幅</div></div>
+    </div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：为什么多路径 PCIe 聚合会撞上「主机内存墙」</h2>
+    <p>
+      四代 GPU 演进下来（V100 → B300），单卡算力涨了 <strong>18×</strong>，NVLink 涨到单向 <strong>900 GB/s</strong>，而 PCIe 主机链路只涨了 <strong>4×</strong>（B300 虽然 GPU 端支持 Gen6，但现有服务器 CPU 根端口仍为 Gen5，单卡 H2D 实测仅 <strong>55.3 GB/s</strong>，NVLink 是主机链路的 14×）。算力与主机带宽的剪刀差让多轮长上下文 KV reload 成为绝对主导：16k–112k token 重载时占 TTFT 的 64%–95%。
+    </p>
+    <p>
+      更关键的是，8 卡节点上大多数链路其实闲着：即使在高重载负载下（82% 请求需要从主机重载），平均同一时刻也只有 <strong>2.9 个引擎</strong>在重载，<strong>至少 5 条链路在 64% 的时间里空闲</strong>，8 卡同时重载只占 0.06%。因此用空闲 GPU 的 PCIe 帮忙拉数据再走 NVLink 转发（如 MMA、TurboBus、DeepPlan）听起来很自然，但实测在 4 卡之后几乎不再扩展（从 4 路的 217.6 GB/s 到 8 路只多出 37 GB/s，停在 254.8 GB/s）。
+    </p>
+
+    <div class="fig">
+      <svg viewBox="0 0 880 280" width="880" height="280" xmlns="http://www.w3.org/2000/svg" font-family="Segoe UI, PingFang SC, sans-serif">
+        <rect x="10" y="10" width="415" height="260" rx="6" fill="#fff7ed" stroke="#fdba74"/>
+        <text x="218" y="34" text-anchor="middle" font-size="14" font-weight="700" fill="#9a3412">传统 Multipath：单 Socket 池撞上 DRAM 墙</text>
+        <rect x="35" y="52" width="170" height="62" rx="4" fill="#ffedd5" stroke="#c2410c"/>
+        <text x="120" y="75" text-anchor="middle" font-size="12" font-weight="700" fill="#7c2d12">Socket 0 DRAM (全部 KV 池)</text>
+        <text x="120" y="96" text-anchor="middle" font-size="11" fill="#9a3412">读上限 255.8 GB/s · 半双工争用</text>
+        <rect x="235" y="52" width="170" height="62" rx="4" fill="#f5f5f4" stroke="#d6d3d1"/>
+        <text x="320" y="75" text-anchor="middle" font-size="12" fill="#78716c">Socket 1 DRAM (闲置)</text>
+        <text x="320" y="96" text-anchor="middle" font-size="11" fill="#78716c">跨 Socket 互联 183 GB/s</text>
+        <line x1="205" y1="83" x2="235" y2="83" stroke="#9a3412" stroke-width="2" stroke-dasharray="4 3"/>
+        <rect x="35" y="155" width="170" height="44" rx="4" fill="#fff" stroke="#a8a29e"/>
+        <text x="120" y="182" text-anchor="middle" font-size="12" fill="#1c1917">GPU 0–3 (4×55.3 GB/s)</text>
+        <rect x="235" y="155" width="170" height="44" rx="4" fill="#fff" stroke="#a8a29e"/>
+        <text x="320" y="182" text-anchor="middle" font-size="12" fill="#1c1917">GPU 4–7 (跨 Socket 读 S0)</text>
+        <line x1="120" y1="114" x2="120" y2="155" stroke="#c2410c" stroke-width="2"/>
+        <line x1="320" y1="114" x2="320" y2="155" stroke="#c2410c" stroke-width="2" stroke-dasharray="4 3"/>
+        <text x="218" y="232" text-anchor="middle" font-size="12.5" font-weight="700" fill="#9a3412">瓶颈：min(442, 255.8, 221+183) = 254.8 GB/s</text>
+        <text x="218" y="252" text-anchor="middle" font-size="11.5" fill="#57534e">85–89% reload 与后台 offload 重叠，进一步抢占同 Socket DRAM</text>
+
+        <rect x="455" y="10" width="415" height="260" rx="6" fill="#f0fdfa" stroke="#5eead4"/>
+        <text x="662" y="34" text-anchor="middle" font-size="14" font-weight="700" fill="#0f766e">Sluice：NUMA 切分 + 本地路由 + 读写仲裁</text>
+        <rect x="480" y="52" width="170" height="62" rx="4" fill="#ccfbf1" stroke="#0f766e"/>
+        <text x="565" y="75" text-anchor="middle" font-size="12" font-weight="700" fill="#115e59">Socket 0 DRAM (50% KV 池)</text>
+        <text x="565" y="96" text-anchor="middle" font-size="11" fill="#0f766e">仅服务 GPU 0–3 (221 GB/s)</text>
+        <rect x="680" y="52" width="170" height="62" rx="4" fill="#ccfbf1" stroke="#0f766e"/>
+        <text x="765" y="75" text-anchor="middle" font-size="12" font-weight="700" fill="#115e59">Socket 1 DRAM (50% KV 池)</text>
+        <text x="765" y="96" text-anchor="middle" font-size="11" fill="#0f766e">仅服务 GPU 4–7 (221 GB/s)</text>
+        <rect x="480" y="155" width="170" height="44" rx="4" fill="#fff" stroke="#0f766e"/>
+        <text x="565" y="182" text-anchor="middle" font-size="12" fill="#1c1917">GPU 0–3 本地 PCIe + NVLink</text>
+        <rect x="680" y="155" width="170" height="44" rx="4" fill="#fff" stroke="#0f766e"/>
+        <text x="765" y="182" text-anchor="middle" font-size="12" fill="#1c1917">GPU 4–7 本地 PCIe + NVLink</text>
+        <line x1="565" y1="114" x2="565" y2="155" stroke="#0f766e" stroke-width="2.5"/>
+        <line x1="765" y1="114" x2="765" y2="155" stroke="#0f766e" stroke-width="2.5"/>
+        <line x1="650" y1="177" x2="680" y2="177" stroke="#1e3a5f" stroke-width="3"/>
+        <text x="662" y="232" text-anchor="middle" font-size="12.5" font-weight="700" fill="#0f766e">实测 428.0 GB/s（引擎内 408 GB/s，理论 97%）</text>
+        <text x="662" y="252" text-anchor="middle" font-size="11.5" fill="#57534e">reload 期间暂停后台 offload（上限 25 ms），保护读带宽</text>
+      </svg>
+    </div>
+    <p class="figcap">图 1：B300 双路服务器上的主机资源账本与 Sluice 架构对比（数据来自论文 Table 1 与 §3.4）。</p>
+
+    <div class="callout">
+      <strong>为什么透明拷贝层（MMA / TurboBus）做不到？</strong> 论文指出决定瓶颈的是「字节放在哪个 Socket」和「哪条传输在等用户」，而透明拷贝层既不分配 KV 内存（改不了 NUMA 放置），也分不清哪个 copy 是阻塞 TTFT 的 reload、哪个是后台异步 offload。只有 <strong>KV 管理层</strong>同时握有内存分配权与语义信息。
+    </div>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. Sluice 的三个核心机制</h2>
+    <div class="grid-3">
+      <div class="tile">
+        <h4>1. 跨 NUMA 池切分与本地路由</h4>
+        <p>把每个引擎的 pinned 主机 KV 池按 50/50 切分到两个 CPU Socket；chunk 按层或块切给各 helper 时，保证每条 helper PCIe 链路<strong>只读自己所连 Socket 的 DRAM</strong>，彻底绕开单 Socket DRAM 255.8 GB/s 天花板和跨 Socket 互联。</p>
+      </div>
+      <div class="tile">
+        <h4>2. 纯 Copy Engine 协作中继</h4>
+        <p>每张卡预留 <strong>192 MiB</strong> 显存缓冲（64 MiB 给自身 offload，128 MiB 分 4 个 32 MiB relay 槽位导出共享）。helper 只动 DMA copy engine、不占 SM 算力；用 <code>cudaMemcpyBatchAsync</code> 批量下发，并在 chunk 边界检查原卡主人是否要收回链路。</p>
+      </div>
+      <div class="tile">
+        <h4>3. 方向感知仲裁（Reload 优先）</h4>
+        <p>DDR5 通道半双工，读写共享同一 227.7 GB/s 预算。节点级共享内存 FCFS ticket lock 串行化大 reload，并在 reload 在途时暂停后台 offload（设 <strong>25 ms</strong> 暂停预算）。因为 offload 中位仅 20 ms（最长 81 ms），且生产 trace 中不到 0.002% 的下一轮请求会在 25 ms 内到达，暂停几乎零副作用。</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 工程实现：嵌入 LMCache 的无守护进程方案</h2>
+    <ul>
+      <li><strong>零重依赖：</strong>传输引擎是纯 C++/CUDA 库，通过 pybind11 编译进 LMCache 原生扩展，<strong>不依赖 MPI、NCCL 或特权守护进程</strong>。</li>
+      <li><strong>跨 chunk 批量检索：</strong>单次 retrieve 跨多个 512-token chunk 时保持已借用的 helper、轮转游标和 staging buffer 状态，只在最后一个 chunk 结束后 drain 流并归还 helper，避免逐 chunk 反复握手；同时保留每 chunk 边界的归还检查。</li>
+      <li><strong>异步写回与一致性：</strong>offload 由后台 store worker 发起，暂停时绝不卡住主引擎步进；引擎保留已完成请求的 GPU block 直到 store 完成，保证 read-after-write 正确性，主引擎 reload 与后台 store 通过单线程门控在 chunk 边界让权。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 实验设置与结果怎么读</h2>
+    <p>
+      <strong>硬件与软件栈：</strong>8× NVIDIA Blackwell B300 节点（双路 Intel Xeon 6776P，每 Socket 4 卡、每卡独立 PCIe Gen5 switch/root port、全互联 NVLink），vLLM（源码编译）+ PyTorch + CUDA 13.0 + FlashInfer + LMCache。每卡 1 个引擎跑 <strong>Gemma3-27B（FP8 权重、半精度 KV 508 kB/token，512-token chunk，190 GiB 主机层）</strong>，上下文与轮次取自 LongMemEval（中位输入 53k token），到达时间取自生产 serving trace（80% 引擎利用率，7,576 条请求）。
+    </p>
+    <table>
+      <thead>
+        <tr>
+          <th>场景 / 负载</th>
+          <th>Direct（原版 vLLM+LMCache）</th>
+          <th>Multipath（类 TurboBus，8 路单 Socket）</th>
+          <th>Sluice</th>
+          <th>关键解读</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>微基准 8 路 H2D 带宽</td>
+          <td>55.3 GB/s（单路）</td>
+          <td>254.8 GB/s</td>
+          <td><strong>428.0 GB/s</strong></td>
+          <td>达 8×55.3=442 GB/s 的 97%，单 Socket DRAM 上限 255.8 GB/s 是 Multipath 卡死原因</td>
+        </tr>
+        <tr>
+          <td>单请求 123k context + 256 query TTFT</td>
+          <td>1,314 ms（重载占 1,246 ms）</td>
+          <td>310 ms（248 GB/s）</td>
+          <td><strong>208 ms（408 GB/s，重载 157 ms）</strong></td>
+          <td>相对 Direct 降 <strong>6.3×</strong>，相对 Multipath 降 <strong>1.49×</strong>（纯来自放置）</td>
+        </tr>
+        <tr>
+          <td>8 引擎 trace 低重载（27% reload）中位 TTFT</td>
+          <td>~460 ms</td>
+          <td>158 ms（等效）</td>
+          <td><strong>107 ms</strong></td>
+          <td>比 Direct 降 4.3×，比 Multipath 降 <strong>1.48×</strong>（p90 1.58×）；引擎平均请求 TTFT 162→56 ms</td>
+        </tr>
+        <tr>
+          <td>8 引擎 trace 中重载（52% reload）中位 TTFT</td>
+          <td>~525 ms</td>
+          <td>194 ms（等效）</td>
+          <td><strong>121 ms</strong></td>
+          <td>比 Direct 降 4.3×，比 Multipath 降 <strong>1.60×</strong>（p90 1.79×）；平均 TTFT 301→82 ms</td>
+        </tr>
+        <tr>
+          <td>8 引擎 trace 高重载（82% reload）中位 TTFT</td>
+          <td>~665 ms</td>
+          <td>283 ms（等效）</td>
+          <td><strong>152 ms</strong></td>
+          <td>比 Direct 降 4.4×，比 Multipath 降 <strong>1.86×</strong>（p90 <strong>1.99×</strong>）；高负载下 Multipath 逼近单 Socket 254.8 GB/s 排队恶化</td>
+        </tr>
+        <tr>
+          <td>暂停 offload 消融（1/2/3 个并发 offload）</td>
+          <td>—</td>
+          <td>不暂停：398→368/356/334 GB/s（-8/-11/-16%）</td>
+          <td>暂停（25 ms 预算）：<strong>389/378/363 GB/s（仅 -2/-5/-9%）</strong></td>
+          <td>高并发 offload 时能挽回 6–7 个百分点的读带宽</td>
+        </tr>
+        <tr>
+          <td>冷启动按需加载模型（19-token prompt）</td>
+          <td>Llama-3-8B: 289.6 ms<br/>Llama-2-13B: 468.3 ms</td>
+          <td>68.7 ms / 105.8 ms</td>
+          <td><strong>47.1 ms / 70.3 ms</strong></td>
+          <td>比 Direct 快 <strong>6.15× / 6.66×</strong>，比 Multipath 快 <strong>1.46× / 1.51×</strong></td>
+        </tr>
+      </tbody>
+    </table>
+    <div class="callout teal">
+      <strong>为什么高负载下相对 Multipath 优势反而更大？</strong> 低/中/高三档对节点提出 53 / 111 / 205 GB/s 的平均重载需求。Multipath 单 Socket 上限只有 254.8 GB/s，高负载已跑到 80% 容量开始严重排队，有效带宽从 231 掉到 140 GB/s；Sluice 引擎内上限 408 GB/s，高负载仍处于半载，有效带宽稳定在 375 / 376 / 364 GB/s。
+    </div>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 局限与落地可行性</h2>
+    <div class="grid-2">
+      <div class="tile">
+        <h4>适用前提与边界</h4>
+        <p><strong>1. 硬件拓扑依赖：</strong>强依赖 PCIe 直连多卡 + 宽 NVLink（NVLink ≫ PCIe）。作者在 §7 明确排除 Grace-Blackwell / Vera-Rubin 这类一致性芯片直连平台。<br/>
+        <strong>2. 张量并行（TP）衰减：</strong>主实验是 1 卡 1 引擎。若跑 TP=8，8 卡同时重载各自 KV 分片，已没有空闲 peer 链路可借（论文测了 2 卡 TP Llama-3.1-405B 借 6 张空闲卡仍能到 384 GB/s vs Direct 102 GB/s）。<br/>
+        <strong>3. 显存与 KV 格式：</strong>实验用 BF16 KV（508 kB/token）；若切到 FP8 KV 或 MLA 压缩架构，重载体量减半/骤降，链路占比会相应缩小。</p>
+      </div>
+      <div class="tile">
+        <h4>落地可行性评估</h4>
+        <p><strong>工程落地价值高（中高）：</strong>核心改动全部落在 KV 管理层（LMCache / SGLang HiCache），无需改内核驱动、无需特权守护进程、也不改模型算子，每卡仅需 192 MiB staging buffer。<br/>
+        <strong>短期障碍：</strong>论文尚未开源代码，复现需自行实现跨进程 IPC 槽位导出、NUMA 绑定分配器（<code>mbind</code>/<code>numa_alloc_onnode</code>）及共享内存 ticket lock；此外生产环境常多租户混布，需考虑隔离策略。</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 数字速查</h2>
+    <table>
+      <thead><tr><th>指标</th><th>数值</th><th>条件 / 备注</th></tr></thead>
+      <tbody>
+        <tr><td>单卡 PCIe Gen5 H2D / D2H 带宽</td><td>55.3 / 56.8 GB/s</td><td>B300 + Xeon 6776P，32 MiB 拷贝</td></tr>
+        <tr><td>单 Socket DDR5 DRAM 带宽</td><td>读 255.8 / 写 231.6 / 1:1 混合 227.7 GB/s</td><td>CPU STREAM 48 线程，半双工共享</td></tr>
+        <tr><td>跨 Socket 互联带宽</td><td>单向 183.0 / 双向各 4 路 160.8 GB/s</td><td>4 路跨 Socket 实测</td></tr>
+        <tr><td>Sluice 聚合带宽（微基准 / 引擎内）</td><td>428.0 GB/s / 408 GB/s</td><td>理想 8×55.3=442 GB/s 的 97% / 92%</td></tr>
+        <tr><td>8 引擎重载中位 TTFT（低/中/高）</td><td>107 / 121 / 152 ms</td><td>Gemma3-27B FP8，53k 中位上下文</td></tr>
+        <tr><td>每卡显存开销</td><td>192 MiB</td><td>64 MiB offload + 4×32 MiB relay 槽位</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>整理自 arXiv:2612.36934（2026-12-22）· LLM 推理跟踪笔记</footer>
+</div>
+</body>
+</html>
