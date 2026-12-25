@@ -1,0 +1,448 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Chiplet GPU LLM Serving 论文分析 | 芯粒 GPU 上 LLM 服务的刻画与优化（arXiv 预印本）</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="hero">
+      <div class="badge-row">
+        <span class="badge hot">arXiv 预印本（未见录用信息）</span>
+        <span class="badge">Chiplet GPU · AMD MI300X · PD 分离 · vLLM 0.28.1 · ROCm 7.2.4</span>
+        <span class="badge warn">未提供本文代码链接</span>
+        <span class="badge ok">8 卡 MI300X 真机实测</span>
+      </div>
+      <h1>Characterizing and Optimizing LLM Serving on Chiplet GPUs：芯粒 GPU 上 LLM 服务的刻画与优化</h1>
+      <p class="subtitle">芯粒 GPU 把多个计算芯粒、I/O 芯粒与 HBM 封装在一起，却仍以“单个逻辑 GPU”的形式暴露给软件。威斯康星大学麦迪逊分校与加州大学戴维斯分校的团队在 8 卡 MI300X 服务器上系统刻画了计算与通信并发时的性能异常，归纳出四个架构根因：跨芯粒同步、共享 I/O 争用、物理链路不对称、芯粒级隔离不足。据此提出三条面向芯粒的服务设计准则——按物理数据通路选择传输方式、按硬件调度域协调执行、按物理资源边界做放置与划分——并在 vLLM 上实现原型。真机 PD 分离服务中，Qwen3-30B 上最高达到未优化 PD 分离的 2.11×、同置（colocated）服务的 5.08× 吞吐，p95 TPOT 相对同置服务最高降低 16.3×。</p>
+      <p class="meta">
+        <strong>论文：</strong>Characterizing and Optimizing LLM Serving on Chiplet GPUs（arXiv:2612.39729v1 [cs.DC]，2026-12-23 提交；备注 12 pages, 12 figures）<br />
+        <strong>作者：</strong>Chihan Cui, Yang Zhou, Ming Liu<br />
+        <strong>机构：</strong>University of Wisconsin–Madison（Chihan Cui、Ming Liu）；University of California, Davis（Yang Zhou）<br />
+        <strong>录用状态与代码：</strong>arXiv 预印本，备注中无会议录用信息；论文未给出本文原型代码链接（正文中的 GitHub 链接均为第三方项目：ROCm/mori、ai-dynamo/nixl、AMD-AGI/Primus、ROCm/TheRock）<br />
+        <strong>分析日期：</strong>2026-12-25
+      </p>
+    </header>
+
+    <nav class="toc">
+      <h2>目录</h2>
+      <ol>
+        <li><a href="#s1">一句话结论</a></li>
+        <li><a href="#s2">背景：MI300X 芯粒结构与“一个逻辑 GPU、多个物理芯粒”</a></li>
+        <li><a href="#s3">四类经验性性能异常</a></li>
+        <li><a href="#s4">刻画方法</a></li>
+        <li><a href="#s5">根因一：跨 XCD 同步</a></li>
+        <li><a href="#s6">根因二：共享 IOD 争用</a></li>
+        <li><a href="#s7">根因三：物理链路不对称</a></li>
+        <li><a href="#s8">根因四：芯粒级隔离不足</a></li>
+        <li><a href="#s9">三条设计准则与 vLLM 集成</a></li>
+        <li><a href="#s10">评测：端到端 PD 分离服务</a></li>
+        <li><a href="#s11">消融与扩展性</a></li>
+        <li><a href="#s12">落地可行性、局限与相关工作</a></li>
+        <li><a href="#s13">数字速查</a></li>
+      </ol>
+    </nav>
+
+    <section class="card" id="s1">
+      <h2>1. 一句话结论</h2>
+      <p class="lead">现有 LLM 服务系统默认每块 GPU 是<strong>资源统一、通信路径均匀、计算与通信可隔离</strong>的单体设备，这些假设在芯粒 GPU 上不成立。论文最醒目的现象是：在 MI300X 上，通过单条 50 GB/s xGMI 链路（仅约为聚合 HBM 带宽的 1%）<strong>拉取（Pull）</strong>数据，当传输并发跨过 16–24 个线程块的窄拐点后，并发的分页注意力最多变慢 <strong>15.5×</strong>；而跨四个对端以 198 GB/s <strong>推送（Push）</strong>数据只让注意力变慢 7%。干扰大小不只取决于占用了多少带宽，更取决于软件以何种方向、并发度、同步粒度和物理位置使用底层芯粒结构。论文的价值在于把这些“性能悬崖”归因到可操作的硬件机制，并给出<strong>无需改硬件</strong>的软件准则。</p>
+      <div class="kpi">
+        <div>
+          <div class="n">15.5×</div>
+          <div class="k">单对端 CU-Pull 并发 128 线程块时，分页解码注意力的最大变慢</div>
+        </div>
+        <div>
+          <div class="n">5.08× / 16.3×</div>
+          <div class="k">Qwen3-30B 16K 上下文：A6 相对同置 DP4+EP4 的吞吐提升 / p95 TPOT 降低倍数</div>
+        </div>
+        <div>
+          <div class="n">2.11×</div>
+          <div class="k">同一设置下 A6 相对未优化 PD 分离（A1）的吞吐提升（77.2k vs 36.6k tok/s）</div>
+        </div>
+        <div>
+          <div class="n">54.2%</div>
+          <div class="k">Qwen3-235B（TP2 PD）上 A6 相对 A1 的 p95 TPOT 降幅，且消除了观测到的崩溃</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="card" id="s2">
+      <h2>2. 背景：MI300X 芯粒结构与“一个逻辑 GPU、多个物理芯粒”</h2>
+      <h3>2.1 MI300X 的物理组织</h3>
+      <ul>
+        <li>每块 GPU 集成 <strong>8 个加速器复合芯粒（XCD）</strong>、<strong>4 个 I/O 芯粒（IOD）</strong>和 <strong>8 个 HBM3 堆栈</strong>。</li>
+        <li>每个 XCD 含 38 个计算单元（CU）、独立的硬件命令调度器（MEC）和私有 4 MiB L2 缓存。</li>
+        <li>每个 IOD 连接 2 个 XCD 与 2 个 HBM 堆栈，含 64 MiB 共享末级缓存（MALL）切片和 4 个 SDMA 引擎，并引出外部 I/O 链路。</li>
+        <li>整卡：304 个 CU、256 MiB 末级缓存、192 GiB HBM、16 个 SDMA 引擎。</li>
+        <li>8 卡服务器中，每卡通过全互连 xGMI 连接 7 个对端；链路在 4 个 IOD 上的分布为 <code>{1, 2, 2, 2}</code>；IOD 0 通过 PCIe Gen5 ×16 连接主机。</li>
+      </ul>
+      <h3>2.2 带宽层级</h3>
+      <table>
+        <thead><tr><th>层级</th><th>聚合带宽</th></tr></thead>
+        <tbody>
+          <tr><td>L1 缓存（8 个 XCD）</td><td>38.6 TB/s</td></tr>
+          <tr><td>L2 缓存（8 个 XCD）</td><td>25.5 TB/s</td></tr>
+          <tr><td>XCD–IOD 互连</td><td>6.2 TB/s</td></tr>
+          <tr><td>IOD–MEM 互连</td><td>4.4 TB/s</td></tr>
+          <tr><td>IOD–IOD 互连</td><td>2.4 TB/s</td></tr>
+          <tr><td>单条外部 xGMI 链路（单向有效载荷）</td><td>约 50 GB/s</td></tr>
+        </tbody>
+      </table>
+      <p>本地访存与外部传输共享 IOD 内部数据通路，而 xGMI 带宽比聚合 HBM 带宽低两个数量级，这是后文争用的物理基础。</p>
+      <h3>2.3 服务负载为何更敏感</h3>
+      <p>PD 分离需要在 Prefill 与 Decode GPU 之间搬 KV cache，MoE 推理把专家计算与 All-to-All 重叠，张量并行（TP）把计算与集合通信交错。通信可由生产者发起（Push）或消费者发起（Pull）；生产级 PD 系统（vLLM 的 NIXL 连接器、Mooncake）采用消费者发起的 Pull。与训练相比，LLM 服务经常让<strong>短小、访存受限的解码 kernel</strong>与细粒度通信重叠，且有严格时延 SLO，因此更容易暴露芯粒引起的异常。</p>
+    </section>
+
+    <section class="card" id="s3">
+      <h2>3. 四类经验性性能异常</h2>
+      <table>
+        <thead><tr><th>问题</th><th>现象</th><th>关键数据</th></tr></thead>
+        <tbody>
+          <tr>
+            <td>共享 IOD 争用</td>
+            <td>远端读（Pull）并发跨过阈值后出现性能悬崖，且方向相关</td>
+            <td>单对端 Pull 并发从 16 增至 24 线程块：解码注意力在 24 线程块时 +92.2%，128 线程块时最多慢 15.5×，HBM 带宽下降 93.6%，xGMI 吞吐保持 50 GB/s；四对端 Push 198 GB/s 仅 1.07× 变慢；七对端时拐点前移到每对端 8–16 线程块，聚合 xGMI 吞吐下降 41%</td>
+          </tr>
+          <tr>
+            <td>跨 XCD 同步与隔离</td>
+            <td>SPX 模式下 8 个 XCD 作为一块 304-CU GPU，跨流同步与硬件队列受限</td>
+            <td>即使没有数据搬运，跨流事件等待使计算停顿从 CPX 的 3.3 µs 增至 SPX 的 23.2 µs（7×）；SPX 下对称预留 CU 给通信使并发 GEMM 慢 11.0–17.8×，CPX 下把通信隔离到一个 XCD 仅慢 2.5%</td>
+          </tr>
+          <tr>
+            <td>异构 IOD 端口</td>
+            <td>名义相同的 xGMI 链路因端口类型不同而干扰不同</td>
+            <td>16 线程块远端 CU-Pull 下，Odd 链路（L1/L3/L5/L7）使本地 HBM 带宽下降 9.1–12.7%，Even 链路（L2/L4/L6）下降 25.4–36.4%</td>
+          </tr>
+          <tr>
+            <td>跨 GPU 连接与放置</td>
+            <td>逻辑等价的 GPU 连接对应不同物理端口组合</td>
+            <td>8 卡底板 28 条物理 xGMI 连接中，14 条 Odd–Odd、4 条混合、10 条 Even–Even；未修改的 vLLM PD 分离中，对端放在 Even 出口链路使 8 卡 Qwen3-235B Decode p95 TPOT 增加 15.8%（35.00 → 40.52 ms），跨次运行 TPOT 95% CI 宽度扩大 5.1–7.5×</td>
+          </tr>
+        </tbody>
+      </table>
+      <div class="callout navy">
+        <strong>为什么需要根因刻画：</strong>硬件规格与聚合带宽无法预测芯粒资源之间的相互作用。论文指出 PingPoint 等芯粒网络剖析工具可用于排查，但无法定位这些根因；NanoFlow、Flux 等基于流水与计算划分的重叠优化也只作用于逻辑资源。
+      </div>
+    </section>
+
+    <section class="card" id="s4">
+      <h2>4. 刻画方法</h2>
+      <ul>
+        <li><strong>平台：</strong>8 卡 MI300X 服务器，ROCm 7.2.4，Linux 6.8，1.5 TiB 主机内存。</li>
+        <li><strong>负载组合：</strong>LLM kernel（BF16 GEMM、MoE grouped GEMM、分页解码注意力、RMSNorm）与通信操作（SDMA、CU 驱动的 P2P 传输、RCCL 集合通信）并发运行；另开发微基准分别施压 L2、MALL、HBM 与硬件命令队列。</li>
+        <li><strong>架构控制：</strong>执行（队列分配、流同步、CU 分配）、数据搬运（方向、拷贝引擎、请求并发）、放置（XCD 分配、物理 xGMI 端口、对端连接）；通过 SPX/CPX 切换区分芯粒内行为与跨芯粒交互。</li>
+        <li><strong>归因手段：</strong>移除资源依赖以排除替代解释；用共享硬件墙钟对各 XCD 打点，重建分布式执行；沿数据通路采集硬件性能计数器追踪争用与反压。每组实验重复 5 次，报告均值与 95% 置信区间。</li>
+      </ul>
+    </section>
+
+    <section class="card" id="s5">
+      <h2>5. 根因一：跨 XCD 同步</h2>
+      <p>MI300X 每个 XCD 有 4 个硬件命令调度器（MEC 管道），多个活跃队列共享同一管道时按命令边界时间片轮转。SPX 下 kernel 跨多个 XCD 执行，完成需要跨参与 XCD 同步，因此<strong>一个 XCD 上的调度延迟会拖住整卡</strong>，即使没有计算或内存争用。ROCm 把软件流按轮询映射到每个优先级的 4 个硬件队列，更多队列仍共享这 4 个 MEC 管道，所以“不同流”或“独立队列”都不保证调度独立。</p>
+      <ul>
+        <li>在 Pipe 0 上阻塞一个等待对端事件的通信流：碰撞管道上的调度停顿从 CPX 的 3.29 µs 增至 SPX 的 23.17 µs（7.0×，独立队列），共享队列时从 4.99 µs 增至 24.52 µs（4.9×）；独立管道几乎无影响（±0.01 µs）。</li>
+        <li>MEC 调度器在 kernel 边界以约 95 µs 的量子切换队列。8 个连续 200 µs kernel 的追踪显示，到 k2 时 5 个 XCD 立即启动，3 个额外延迟 95.0–95.9 µs。按独立调度延迟建模，遇到停顿的概率从单 XCD 的约 3.5% 升至 8 个 XCD 的约 24.5%，预测放大 7.1×，与实测 7.0× 吻合。</li>
+        <li>七对端 SDMA 通信配合逐传输事件时，碰撞管道上解码注意力慢 34–36%，独立管道仅慢 3%；事件导致的串行化使超过三个对端后聚合 SDMA 吞吐被限制在 134.4–139.5 GB/s。</li>
+        <li>硬件队列别名带来稳定性问题：vLLM 面向 Qwen3-235B 的 PD Push 连接器使用 64 个通信流，触发 HSA 队列提交竞态（SIGSEGV），作者用直接 HIP 调用复现。</li>
+      </ul>
+      <div class="grid-2">
+        <div class="tile">
+          <h4>减少同步依赖</h4>
+          <p>去掉逐传输事件记录后，聚合 SDMA 吞吐恢复到 328.4 GB/s（2.4×），管道相关的注意力变慢消失，各管道开销一致为 14.5–15.0 µs。</p>
+        </div>
+        <div class="tile">
+          <h4>增加逻辑队列</h4>
+          <p>把硬件队列上限提到 16 只恢复到 215.0 GB/s，并在原本不受影响的 Pipe 3 与 Pipe 2 上引入 46.6 µs 与 156.0 µs 的调度停顿。</p>
+        </div>
+      </div>
+      <div class="callout teal"><strong>建议 #1：</strong>按物理调度域而非逻辑硬件队列管理通信流；把逐传输事件合并为粗粒度同步，把后台通信流隔离到专用的非计算 MEC 管道，并通过硬件队列探测验证隔离。</div>
+    </section>
+
+    <section class="card" id="s6">
+      <h2>6. 根因二：共享 IOD 争用</h2>
+      <p>Push 通过 xGMI 向目标 HBM 发出 posted write；远端 Pull 产生的读响应要先经过源 GPU 的 IOD，再经 50 GB/s 的 xGMI 链路流出。远端读响应可能在共享 IOD 队列中堆积，阻塞其他 XCD 的本地访存。SDMA 卸载只分离了执行资源，IOD 通路仍然共享；CU 驱动通信的请求并发随线程块数增长，超过链路带宽时延积（BDP）后只会拉长队列。</p>
+      <h3>按方向与引擎的争用（论文表 1，节选）</h3>
+      <table>
+        <thead><tr><th>受害负载</th><th>基线</th><th>SDMA Push</th><th>SDMA Pull</th><th>CU-Pull 16b O/E</th><th>CU-Pull 64b 1p</th><th>CU-Pull 64b 7p</th></tr></thead>
+        <tbody>
+          <tr><td>MoE Grouped（179.7 µs）</td><td>—</td><td>+0.3%</td><td>+135.7%</td><td>+26/+73%</td><td>+1,856%</td><td>+2,524%</td></tr>
+          <tr><td>RMSNorm 256M（322.0 µs）</td><td>—</td><td>+5.4%</td><td>+51.1%</td><td>+5/+18%</td><td>+1,003%</td><td>+1,195%</td></tr>
+          <tr><td>Prefill GEMM（166.4 µs）</td><td>—</td><td>+11.2%</td><td>+76.5%</td><td>+26/+63%</td><td>+1,570%</td><td>+1,892%</td></tr>
+          <tr><td>Paged Attn 4K（158.9 µs）</td><td>—</td><td>+7.0%</td><td>+50.1%</td><td>+3/+23%</td><td>+868%</td><td>+968%</td></tr>
+          <tr><td>HBM Read 512M（4.48 TB/s）</td><td>—</td><td>−5.7%</td><td>−42.6%</td><td>−12/−33%</td><td>−91.6%</td><td>−92.0%</td></tr>
+          <tr><td>MALL 128M（4.97 TB/s）</td><td>—</td><td>−9.2%</td><td>−37.5%</td><td>−15/−32%</td><td>−90.8%</td><td>−92.1%</td></tr>
+        </tbody>
+      </table>
+      <ul>
+        <li>七对端 SDMA Push 最高 340.4 GB/s，kernel 仅慢 0.3–11.2%；SDMA Pull 吞吐略低（303.6–309.6 GB/s），却让 kernel 慢 50.1–135.7%。工作集 1 MiB、完全驻留私有 L2 的注意力几乎不受影响（&lt;1%），说明干扰位于经过共享 IOD 的访存。</li>
+        <li>50 GB/s 链路、约 600 ns 往返时延，BDP 仅约 30 KiB。七对端、每对端 8 线程块的 Pull 达到 296.0 GB/s，注意力仅慢 4.7%；越过拐点后，单对端 xGMI 饱和在 50.16 GB/s（仅占聚合 HBM 带宽 1.1%），本地 HBM 带宽却下降 57.8%。七对端时 MoE grouped GEMM 最多慢 26.2×。</li>
+        <li>计数器显示越过拐点后外部读时延增加 5.35×，L2 tag 流水停顿增加 12.2×，CU wavefront 等待增加 9.56×；一致性探测未出现，L2 命中率稳定在 8.91–9.03%，绕过 L2/MALL 几乎无改善，排除缓存污染为主因。论文将其描述为类似队头阻塞，但 IOD 内部队列占用不可直接观测。</li>
+        <li>同样 64 线程块配置下，从 CU-Pull 改为 Push，注意力变慢限制在 9.9%，七对端达到 337.9 GB/s。</li>
+      </ul>
+      <div class="callout teal"><strong>建议 #2：</strong>与计算重叠的大块传输优先 Push 而非 Pull；必须使用 CU-Pull 时，把并发限制在争用拐点以下（MI300X 上单对端约 12 线程块，七对端每对端约 8 线程块）。</div>
+    </section>
+
+    <section class="card" id="s7">
+      <h2>7. 根因三：物理链路不对称</h2>
+      <p>每个 IOD 有两个 ×16 外部端口：可配置的 combo 端口（Port 0，Even，支持 PCIe Gen5 或 xGMI）与专用 xGMI 端口（Port 1，Odd）。IOD 0 的 Port 0 留给主机 PCIe，因此链路分布不均。论文通过 xGMI 写遥测映射全部 56 个有向 GPU 对。</p>
+      <ul>
+        <li>16 线程块 CU-Pull、三个数据提供 GPU（0、1、5）：Odd 出口端口在 8 个 XCD 上平均 HBM 变慢 7.4–8.6%，Even 端口 29.0–34.4%，xGMI 吞吐相近。</li>
+        <li>LLM kernel：Even 与 Odd 端口下，分页注意力变慢 22.1–23.4% vs 3.2–4.1%，MoE grouped GEMM 73.2% vs 25.7%，RMSNorm 18.4% vs 5.1%。</li>
+        <li>在三条混合 Odd–Even 链路上反转 Pull 方向：吞吐相近（49.0–49.7 GB/s），Odd 出口使本地 HBM 带宽下降 5.4–8.1%，Even 出口下降 26.8–28.3%。SDMA Pull 下同样存在，远端 Push 下基本消失。</li>
+        <li>链路时延不能解释：GPU 5 上往返 499 ns 的 Even 链路 HBM 变慢 30.7%，往返 594 ns 的 Odd 链路仅 8.6%。论文推测是端口内部仲裁不对称。</li>
+        <li>Even 出口把 CU-Pull 争用拐点从 16 线程块提前到 12–14；64 线程块时拥塞跨 IOD 传播，IOD 1 的 HBM 带宽下降 92%，IOD 0 与 3 下降 74–86%。</li>
+        <li>可构造全 Odd 的四卡环 <code>{0,4,6,1}</code> 与全 Even 环 <code>{0,5,1,7}</code>；SDMA Pull 在 Even/Odd 对端组上变慢 44.6%/24.5%，SDMA Push 下两者都降到 6.2%。</li>
+      </ul>
+      <div class="callout teal"><strong>建议 #3：</strong>通信规划要考虑 IOD 连接与端口不对称；把基于 Pull 的 PD 对和不满网格的集合通信环映射到 Odd xGMI 端口；放置受限时改用 Push 或按端口限制 Pull 并发。</div>
+    </section>
+
+    <section class="card" id="s8">
+      <h2>8. 根因四：芯粒级隔离不足</h2>
+      <p>SPX 模式下，CU 掩码在 8 个 XCD 上对称生效，软件无法把一个 XCD 专门留给通信，只能在每个 XCD 内做相同划分（如 34+4 或 30+8），导致计算与通信共享每个 XCD 的私有 4 MiB L2。</p>
+      <table>
+        <thead><tr><th>配置</th><th>GEMM 变慢</th><th>L2 访问变慢</th></tr></thead>
+        <tbody>
+          <tr><td>SPX 共享 CU</td><td>11.5×</td><td>26.9×</td></tr>
+          <tr><td>SPX 34+4 划分</td><td>11.0×</td><td>8.0×</td></tr>
+          <tr><td>SPX 30+8 划分</td><td>17.8×（另有 72.3% 单独运行的 wave 量化损失）</td><td>—</td></tr>
+          <tr><td>CPX 同置一个 XCD</td><td>11.8×</td><td>32.4×</td></tr>
+          <tr><td>CPX 分离到不同 XCD</td><td>2.5%</td><td>−0.1%</td></tr>
+        </tbody>
+      </table>
+      <p>8 卡 RCCL All-to-All（128 MiB，198 GB/s）与 GEMM 重叠时，计算与通信时延分别增加 54.1% 与 53.3%，并发执行比顺序执行慢 6%。限制 RCCL 通道会使通信带宽下降 76–92%，对称 CU 掩码牺牲 36–53% 且不能隔离 L2。与前三个问题不同，<strong>芯粒级隔离无法仅靠 SPX 下的软件配置实现</strong>；可行替代是把通信卸载到 SDMA，或在负载分片能放进单个 XCD 时使用 CPX。</p>
+      <div class="callout teal"><strong>建议 #4：</strong>SPX 下避免按 CU 切分的计算-通信重叠；优先 SDMA Push，或在支持时通过 CPX / 非对称按 XCD 掩码实现隔离。</div>
+    </section>
+
+    <section class="card" id="s9">
+      <h2>9. 三条设计准则与 vLLM 集成</h2>
+      <div class="grid-3">
+        <div class="tile">
+          <h4>准则 1：选择资源高效的传输</h4>
+          <p>把缓冲区所有权与传输发起方解耦。PD 连接器中保留 Decode 侧 KV 槽分配，握手时返回目标偏移与 IPC 句柄，由 Prefill 通过零 CU 的 <code>hipMemcpyAsync</code> Push 逐层发送 KV。MoE 场景同理倾向 SDMA Push。</p>
+        </div>
+        <div class="tile">
+          <h4>准则 2：跨芯粒协调执行</h4>
+          <p>用一个单线程 HW_ID kernel 探测计算流所在 MEC 管道（TP=1 为 Pipe 3，TP=2/4 为 Pipe 0），保留不与计算共享管道的队列给通信流；限制 CU-Pull 并发；利用 FIFO 顺序在请求边界合并事件。</p>
+        </div>
+        <div class="tile">
+          <h4>准则 3：尊重物理资源边界</h4>
+          <p>节点启动时探测物理 xGMI 连接，向路由暴露拓扑图；TP/EP 实例把不满网格的集合通信环映射到全 Odd 链路；PD 分离时对齐 Prefill–Decode 对端，使 Pull 尽量走 Odd 出口。</p>
+        </div>
+      </div>
+      <p>准则 2 以算法 1（Compute-Isolated KV Stream Placement）实现为 vLLM KV 传输连接器中的轻量 HIP/Python 钩子，<strong>不修改 vLLM 核心引擎或 ROCm 驱动</strong>。初始化为 O(M)，每请求轮询分配为 O(1)；每个对端的全部 L 层 KV 在同一流上按 FIFO 顺序传输，之后只记录一个可复用、关闭计时的事件，事件屏障减少 48–94×，并保持逐位一致的生成结果。</p>
+    </section>
+
+    <section class="card" id="s10">
+      <h2>10. 评测：端到端 PD 分离服务</h2>
+      <h3>10.1 设置与口径</h3>
+      <div class="callout teal"><strong>数据口径：</strong>全部为 <strong>8 卡 MI300X 节点真机实测</strong>（默认频率，SPX/NPS1），使用官方 ROCm 7.2.4 vLLM 0.28.1 容器，开启 HIP Graphs，关闭前缀缓存。除特别说明外每组运行 5 轮；两个 8 卡模型运行 3 轮。</div>
+      <table>
+        <thead><tr><th>模型</th><th>结构</th><th>部署</th><th>并发</th></tr></thead>
+        <tbody>
+          <tr><td>Qwen3-30B-A3B-FP8</td><td>48 层，128 专家，GQA-MoE</td><td>4 卡 3P+1D</td><td>c=24</td></tr>
+          <tr><td>Llama-3.3-70B-Instruct-FP8-KV</td><td>80 层，68 GiB，稠密</td><td>4 卡 3P+1D</td><td>c=24</td></tr>
+          <tr><td>Qwen3-235B-A22B-FP8</td><td>94 层，128 专家，223 GiB</td><td>8 卡 3P(TP2)+1D(TP2)</td><td>c=32</td></tr>
+          <tr><td>DeepSeek-V3-0324</td><td>671B，61 层，256 专家，MLA-MoE，642 GiB</td><td>8 卡 1P(TP4)+1D(TP4)</td><td>c=16</td></tr>
+        </tbody>
+      </table>
+      <p>每请求生成 64 个输出 token。PD 运行使用 vLLM 内置 MoRIIOConnector，经 xGMI 以 Pull（READ）或 Push（WRITE）模式传输。六种配置：A1（Even+Pull，基线）、A2（Even+Push）、A3（Odd+Pull）、A4（Odd+Push）、A5（Even+Pull + 管道隔离/事件合并）、A6（Odd+Push + 管道隔离/事件合并，全部准则）。同置基线为官方非分离 vLLM 配置（TP4+EP4、DP4+EP4、DP4）。</p>
+      <h3>10.2 端到端结果（论文表 2，节选）</h3>
+      <table>
+        <thead><tr><th>模型与设置</th><th>配置</th><th>总吞吐 (tok/s)</th><th>TTFT p50 (p95) ms</th><th>TPOT p50 (p95) ms</th></tr></thead>
+        <tbody>
+          <tr><td rowspan="3">Qwen3-30B，2K→64</td><td>官方 TP4+EP4</td><td>48,635 ± 276</td><td>443.4 (676.9)</td><td>9.53 (13.14)</td></tr>
+          <tr><td>A1</td><td>41,365 ± 9,043</td><td>699.3 (771.0)</td><td>8.66 (15.06)</td></tr>
+          <tr><td>A4</td><td>50,428 ± 3,159</td><td>323.4 (661.6)</td><td>8.22 (8.59)</td></tr>
+          <tr><td rowspan="5">Qwen3-30B，8K→64</td><td>官方 DP4+EP4</td><td>46,001 ± 8,514</td><td>2,104.1 (3,597.5)</td><td>33.33 (60.16)</td></tr>
+          <tr><td>A1</td><td>58,961 ± 12,630</td><td>2,470.3 (2,849.5)</td><td>13.33 (35.05)</td></tr>
+          <tr><td>A5</td><td>62,643 ± 9,916</td><td>2,134.1 (2,723.4)</td><td>13.24 (35.33)</td></tr>
+          <tr><td>A4</td><td>80,375 ± 11,347</td><td>1,477.0 (2,305.9)</td><td>8.24 (9.08)</td></tr>
+          <tr><td>A6</td><td><strong>87,894 ± 8,715</strong></td><td>1,245.9 (2,057.8)</td><td>8.40 (9.19)</td></tr>
+          <tr><td rowspan="5">Llama-3.3-70B，2K→64</td><td>官方 DP4</td><td>13,373 ± 626</td><td>1,726.2 (2,424.2)</td><td>26.34 (51.63)</td></tr>
+          <tr><td>A1</td><td>8,857 ± 1,486</td><td>2,794.1 (4,255.1)</td><td>40.74 (59.89)</td></tr>
+          <tr><td>A5</td><td>9,461 ± 385</td><td>2,662.9 (3,619.6)</td><td>38.28 (57.17)</td></tr>
+          <tr><td>A4</td><td>9,738 ± 124</td><td>2,864.2 (3,445.0)</td><td>33.77 (35.22)</td></tr>
+          <tr><td>A6</td><td>11,409 ± 493</td><td>1,960.8 (2,857.1)</td><td>30.32 (34.90)</td></tr>
+          <tr><td rowspan="4">Qwen3-235B，8K→64</td><td>A1</td><td>28,613 ± 264</td><td>6,401.8 (8,467.4)</td><td>27.02 (40.52)</td></tr>
+          <tr><td>A3</td><td>28,691 ± 311</td><td>6,516.1 (8,577.0)</td><td>25.78 (35.00)</td></tr>
+          <tr><td>A4</td><td>崩溃</td><td>崩溃</td><td>崩溃</td></tr>
+          <tr><td>A6</td><td>28,915 ± 235</td><td>6,752.4 (8,344.3)</td><td>17.57 (18.57)</td></tr>
+          <tr><td rowspan="3">DeepSeek-V3，8K→64</td><td>A1</td><td>9,613 ± 463</td><td>11,551.3 (12,615.0)</td><td>15.87 (21.80)</td></tr>
+          <tr><td>A4</td><td>8,907 ± 889</td><td>13,612.1 (20,404.6)</td><td>15.68 (24.58)</td></tr>
+          <tr><td>A6</td><td>9,650 ± 42</td><td>12,134.3 (12,232.3)</td><td>15.68 (15.89)</td></tr>
+        </tbody>
+      </table>
+      <ul>
+        <li>Qwen3-30B 2K：未优化 PD（A1）吞吐比官方 TP4+EP4 低 14.9%；A4 比 A1 提升 21.9%，p95 TPOT 比官方 TP4+EP4 低 34.6%。</li>
+        <li>Qwen3-30B 8K：A6 达 87,894 tok/s，比 A1 高 49.1%，为官方 DP4+EP4 的 1.91×，p95 TPOT 低 6.5×。</li>
+        <li>Llama-3.3-70B：A6 比 A1 吞吐高 28.8%，p95 TPOT 比官方 DP4 低 32.4%，但吞吐低 14.7%。</li>
+        <li>Qwen3-235B：A6 保持 28,915 tok/s，未出现未协调 Push（A4）的崩溃，p95 TPOT 比 A1 低 54.2%。</li>
+        <li>DeepSeek-V3：A6 吞吐与 A1 相当，p95 TPOT 低 27.1%，吞吐 CI 宽度缩小 11×。</li>
+      </ul>
+    </section>
+
+    <section class="card" id="s11">
+      <h2>11. 消融与扩展性</h2>
+      <h3>11.1 传输选择（准则 1）</h3>
+      <p>Qwen3-30B 8K 上，A1 → A4 吞吐从 58,961 升至 80,375 tok/s，p95 TPOT 从 35.05 降至 9.08 ms。Even+Push 与 Odd+Push 在四个模型上吞吐相近（0.97–1.02×），说明 Push 降低了对端口不对称的敏感性。但单独换传输并不保证有效：DeepSeek-V3 上未协调的 Push 比 Pull 吞吐低 7.3–8.6%，A4 下 Prefill 侧 64 流争用使 p95 TTFT 增加 61.7% 至 20.4 s；Qwen3-235B 上未协调 Push 触发 HSA 队列别名 SIGSEGV。</p>
+      <h3>11.2 执行协调（准则 2）</h3>
+      <ul>
+        <li>保留 Pull 与 Even 放置时（A1 vs A5），Llama-3.3-70B 与 Qwen3-30B 吞吐分别提升 6.8% 与 6.2%，但 Pull 争用限制了尾时延改善。</li>
+        <li>Push 下（A6 vs A4），Llama-3.3-70B 吞吐提升 17.2%，p50/p95 TTFT 降低 31.5%/17.1%。仅做管道隔离、保留 80 个事件的版本达到 11,330 ± 478 tok/s，约占吞吐提升的 95%；把 80 个事件合并为 1 个再使 p50 TTFT 降低 8.4%。</li>
+        <li>DeepSeek-V3：把通信流从计算 Pipe 0 移到非计算 Pipe 3，并每请求记录一个事件，相对 A4 吞吐提升 8.3%，吞吐 CI 宽度缩小 21×，p95 TTFT 与 TPOT 分别降低 40.1% 与 35.4%。</li>
+        <li>Qwen3-235B：A6 相对 A1 的 p50/p95 TPOT 降低 35.0%/54.2%，未观测到崩溃。</li>
+      </ul>
+      <h3>11.3 物理放置（准则 3）</h3>
+      <p>Pull 下 Odd 端口放置使 Qwen3-30B 与 Qwen3-235B 的 TPOT CI 宽度缩小 2.1–9.8×。Qwen3-235B 上交换两个 Decode TP rank（GPU 1 与 3），把 6 个 Decode KV 传输端口全部从 Even 改为 Odd，这是<strong>零代码改动</strong>（A1 → A3），p95 TPOT 降低 13.6%，p95/p50 TPOT CI 宽度缩小 7.5×/5.1×。追踪显示约 95% 的 Decode 步没有活跃 KV Pull，中位时延几乎相同（18.94 vs 18.91 ms），而所有超过 40 ms 的客户端 token 间时延都与活跃 Pull 的步重叠。但超过 100 ms 的极端事件池回绕停顿基本不变（393 vs 391 次）。</p>
+      <h3>11.4 上下文扩展（Qwen3-30B，2K–16K，c=8）</h3>
+      <p>每请求 KV 量从 0.19 GiB 增至 1.50 GiB。16K 时：官方 DP4+EP4 为 15.2k tok/s、p95 TPOT 121.5 ms；A1 饱和在 36.6k tok/s，p95 TPOT 在 4K 之后上升 4.7× 至 34.1 ms；A4 达 69.7k tok/s；A6 达 <strong>77.2k tok/s</strong>（A1 的 2.11×、DP4+EP4 的 5.08×），并把各上下文的 p95 TPOT 保持在 7.21–7.75 ms，16K 时 7.45 ms（比 DP4+EP4 低 16.3×）。</p>
+    </section>
+
+    <section class="card" id="s12">
+      <h2>12. 落地可行性、局限与相关工作</h2>
+      <div class="grid-3">
+        <div class="tile">
+          <h4>改动面小</h4>
+          <p>原型是 vLLM 连接器上的 HIP/Python 钩子，不改核心引擎与驱动；端口放置甚至可以零代码改动，只需调整 rank 与 GPU 的对应关系。</p>
+        </div>
+        <div class="tile">
+          <h4>依赖运行时细节</h4>
+          <p>MEC 管道分配随运行时与 TP 配置变化，需要启动时探测；争用拐点（12/8 线程块）是 MI300X 上的经验值，换平台需重新刻画。</p>
+        </div>
+        <div class="tile">
+          <h4>收益形态随规模变化</h4>
+          <p>小模型主要提升吞吐；大模型 + TP 下吞吐基本持平（A6 与 A1 相差 1.1% 以内），收益集中在尾时延与稳定性。</p>
+        </div>
+      </div>
+      <h3>局限（论文自述 + 本文归纳）</h3>
+      <ul>
+        <li>论文明确：只评估了<strong>单节点 PD 分离服务</strong>，多节点以及与 MoE/TP 集合通信的重叠留作未来工作。</li>
+        <li>刻画集中在 MI300X；Even/Odd 端口不对称等具体表现依赖架构，MI350X、Blackwell 等平台需要重新验证。</li>
+        <li>SPX 下无法实现芯粒级隔离，论文提出的非对称按 XCD 划分、IOD 遥测属于未来软硬件协同方向。</li>
+        <li>部分端到端配置的吞吐置信区间很宽（如 Qwen3-30B 8K 的 A1 为 58,961 ± 12,630），解读单项提升时需注意波动。</li>
+        <li>论文与 arXiv 页面未提供本文原型代码链接。</li>
+      </ul>
+      <h3>与仓库已有笔记的关系</h3>
+      <p>仓库 <code>llm inference/</code> 中有 MoRI_UMBP_NVMe_KV 分析与分离式服务相关资料，MoRI 正是本文 PD 传输所用 MoRIIOConnector 的来源；<code>collective communication/</code> 下的集合通信笔记关注跨卡通信库本身，本文则揭示通信与本地计算在芯粒内部的相互干扰。<code>arch/GPU/</code> 下有 AMD CDNA 架构资料，可作为 MI300X 芯粒组织的背景。</p>
+    </section>
+
+    <section class="card" id="s13">
+      <h2>13. 数字速查</h2>
+      <ul>
+        <li><strong>硬件：</strong>MI300X 8 XCD × 38 CU = 304 CU；4 IOD；8 HBM3 堆栈，192 GiB；16 SDMA；xGMI 约 50 GB/s/链路；链路分布 {1,2,2,2}。</li>
+        <li><strong>同步：</strong>跨流事件等待停顿 3.3 µs（CPX）→ 23.2 µs（SPX），7×；MEC 切换量子约 95 µs；去事件后 SDMA 328.4 GB/s（2.4×）。</li>
+        <li><strong>IOD 争用：</strong>单对端 Pull 最多使注意力慢 15.5×，HBM 带宽下降 93.6%；七对端 MoE grouped GEMM 最多慢 26.2×；BDP 约 30 KiB。</li>
+        <li><strong>端口不对称：</strong>Odd 出口 HBM 变慢 7.4–8.6%，Even 出口 29.0–34.4%；28 条连接 = 14 Odd–Odd + 4 混合 + 10 Even–Even。</li>
+        <li><strong>隔离：</strong>SPX 对称划分 GEMM 慢 11.0–17.8×；CPX 分离 XCD 仅慢 2.5%；RCCL All-to-All 与 GEMM 并发比顺序慢 6%。</li>
+        <li><strong>端到端：</strong>Qwen3-30B 8K A6 87,894 tok/s（A1 的 1.491×，DP4+EP4 的 1.91×）；16K、c=8 时 A6 77.2k tok/s（2.11× / 5.08×），p95 TPOT 7.45 ms（低 16.3×）。</li>
+        <li><strong>大模型：</strong>Qwen3-235B p95 TPOT −54.2%；DeepSeek-V3 p95 TPOT −27.1%；A6 吞吐与 A1 相差 1.1% 以内。</li>
+      </ul>
+    </section>
+
+    <footer>
+      基于 arXiv:2612.39729v1（arXiv 预印本）HTML 全文整理 · 仅上传分析文档，不含论文 PDF · 2026-12-25
+    </footer>
+  </div>
+</body>
+</html>
