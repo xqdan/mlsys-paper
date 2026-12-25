@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TensorBridge 论文分析 | 把 NVFP4 权重桥到 Hopper FP8 Tensor Core</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">SIGOPS ATC 2026 · arXiv 2026-12-23</span>
+      <span class="badge">arXiv:2612.39491v1</span>
+      <span class="badge">LLM Serving · NVFP4 · Hopper 算子</span>
+      <span class="badge ok">HKUST(GZ) · 开源 vLLM 后端</span>
+      <span class="badge warn">面向无原生 NVFP4 的 Hopper；数值为 FPMA 近似</span>
+    </div>
+    <h1>TensorBridge：不改 NVFP4 checkpoint，在寄存器里把微缩放 FP4 权重桥成 FP8 WGMMA 操作数</h1>
+    <p class="subtitle">Bridging Microscaled FP4 Weights to FP8 Tensor Cores for LLM Serving</p>
+    <p class="meta">
+      <strong>论文</strong>：Jiaxiang Zou, Yonghao Chen, Rui Meng, Ruilong Wu, Xinyu Chen（通讯作者）. <em>TensorBridge: Bridging Microscaled FP4 Weights to FP8 Tensor Cores for LLM Serving</em>.
+      <a href="https://arxiv.org/abs/2612.39491">arXiv:2612.39491v1</a>
+      · <a href="https://arxiv.org/html/2612.39491">HTML</a>
+      · <a href="https://arxiv.org/pdf/2612.39491">PDF</a>。<br />
+      <strong>单位</strong>：The Hong Kong University of Science and Technology (Guangzhou)。会议：The 2026 ACM SIGOPS Annual Technical Conference（2026-11-15–18，Hong Kong）。DOI 10.1145/3828523.3857032；License CC BY 4.0。<br />
+      代码：<a href="https://github.com/CLab-HKUST-GZ/atc26-tensorbridge">CLab-HKUST-GZ/atc26-tensorbridge</a>。本文是阅读笔记，不是译文；数字均取自论文原文。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#takeaway">一句话结论</a></li>
+      <li><a href="#problem">问题：NVFP4 存得下，Hopper 吃不进</a></li>
+      <li><a href="#method">做法：FPMA 寄存器桥 + WGMMA 流水线</a></li>
+      <li><a href="#setup">评测环境</a></li>
+      <li><a href="#accuracy">精度结果</a></li>
+      <li><a href="#perf">Kernel 与 Serving 性能</a></li>
+      <li><a href="#deploy">落地可行性</a></li>
+      <li><a href="#numbers">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="takeaway">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">NVFP4（E2M1 payload + group-16 E4M3 scale，约 4.5 bit/weight）正在成为可发布的 FP4 checkpoint 格式，但 Hopper（H100/H200）的 WGMMA 只吃 FP8-class 操作数。TensorBridge 不把权重离线扩成 FP8，也不退回 W4A16：它在加载时做一次轻量 recode，在寄存器里用 FPMA（浮点乘法近似）把 E2M1×E4M3 变成整数 shift-and-add，直接构造 FP8 WGMMA 操作数，从而走出一条软件定义的 <strong>NVFP4A8</strong> 服务路径。</p>
+    <div class="kpi">
+      <div><div class="n">71.98%</div><div class="k">平均零样本准确率（BF16 72.26%，−0.28；W4A8 71.39%，+0.59）</div></div>
+      <div><div class="n">1.15× / 2.62×</div><div class="k">Kernel 几何平均：相对 vLLM CUTLASS W4A8 / NVFP4A16 Marlin</div></div>
+      <div><div class="n">1.13× / 1.35×</div><div class="k">vLLM offline serving 几何平均：相对 W4A8 / Marlin</div></div>
+      <div><div class="n">≤1 ULP</div><div class="k">normal payload 误差上界；真零精确</div></div>
+    </div>
+  </section>
+
+  <section class="card" id="problem">
+    <h2>2. 问题：NVFP4 存得下，Hopper 吃不进</h2>
+    <p>生产 serving 里，checkpoint→硬件映射决定你能不能用同一份权重覆盖多代 GPU。Blackwell / Rubin 有原生 NVFP4 Tensor Core；Hopper 没有。目标工作点是 <strong>NVFP4A8</strong>：权重仍是发布态 NVFP4，激活走 FP8——这既不是 Blackwell 原生 W4A4，也不是现成的 W4A16 / 整数 W4A8。</p>
+    <div class="callout warn">论文原话级别的判断：现有 Hopper 路径无法在保持 4-bit 权重流量的同时，用 FP8-class Tensor Core 直接服务原生 NVFP4 checkpoint。</div>
+    <h3>2.1 三种有损回退</h3>
+    <div class="grid-3">
+      <div class="tile"><h4>留 checkpoint → A16</h4><p>Quant-LLM / Marlin 一类走 W4A16；vLLM 的 NVFP4 Marlin 后端是 NVFP4A16，不是 NVFP4A8。</p></div>
+      <div class="tile"><h4>离线转 FP8</h4><p>恢复 FP8 GEMM，但权重变 8-bit，流量翻倍；文中写 4.5-bit NVFP4 比 8-bit FP8 约小 44%。</p></div>
+      <div class="tile"><h4>整数 W4A8 再量化</h4><p>丢掉 E2M1 codebook 与 group-16 E4M3，牺牲 NVFP4 精度优势。</p></div>
+    </div>
+    <p>LUT 也不行：group-16 上预计算 8×8 表要额外 4 bit/weight，payload+table=8 bit，等同存 FP8。Decode 中 GEMM 约占 70%–85%；H100/H200 的 FP8 Tensor Core 吞吐约为 FP16 的 2×（989 vs 1979 TOPS）。</p>
+  </section>
+
+  <section class="card" id="method">
+    <h2>3. 做法：FPMA 寄存器桥 + WGMMA 流水线</h2>
+    <p>关键 insight：把 NVFP4→FP8 翻译从“checkpoint 转换 / 权重材料化”挪到“寄存器级 WGMMA 操作数构造”。五段机制链：</p>
+    <ol>
+      <li><strong>FPMA bridge</strong>：廉价构造 FP8 操作数；防 E4M3 overflow；修复 zero / subnormal。</li>
+      <li><strong>WGMMA-oriented mapping</strong>：CTA 内算 <code>Yᵀ = W Xᵀ</code>，权重放寄存器侧 A 操作数（B 只能来自 SMEM）。</li>
+      <li><strong>Overlap pipeline</strong>：后续 fragment 准备与异步 WGMMA 重叠（issue-first；最多 3 组 in flight）。</li>
+      <li><strong>Dual-MMA preinterleaved layout</strong>：离线排列，一次 128-bit SMEM 读供 2 次 WGMMA。</li>
+      <li><strong>Workload-aware backend</strong>：data-parallel vs Stream-K（H100 上 S=132）。</li>
+    </ol>
+    <h3>3.1 执行契约</h3>
+    <ul>
+      <li><strong>Checkpoint</strong>：发布 NVFP4 不变，不产生第二份产物。</li>
+      <li><strong>Execution encoding</strong>：加载时 recode（prefold + nibble permute），仍约 4.5 bit/weight，不写回。</li>
+      <li><strong>Numerics</strong>：逼近式 (2)；normal ≤1 E4M3 ULP；真零精确；过小 scale flush to zero（测试 checkpoint 中 &lt;1%）。</li>
+    </ul>
+    <h3>3.2 FPMA 与溢出安全预折叠</h3>
+    <p>Hopper CUDA core 没有 FP8 multiplier。FPMA 对正常浮点把乘法近似成编码整数加：<code>R = X + Y − B</code>。E2M1 左移 2 bit 对齐 E4M3 后与 scale 字节相加；一条 32-bit 加可出 4 个 FP8 操作数。</p>
+    <p>最大 E4M3 scale 448 × 最大 E2M1 6.0 = 2688，远超 E4M3 范围。解决办法是寄存器中表示 <code>s_FP8 · q_w / 6</code>，全局尺度 <code>s'_FP32 = 6 s_FP32</code>；离线偏移 <code>Δ = 0x1C</code>（range prefold <code>0x14</code> + FPMA bias <code>0x08</code>），安全尺度码区间 <code>[0x1C, 0x7E]</code>。H100 上预处理 Qwen3-14B（10.5 GB，280 个 NVFP4 linear）耗时 0.50 s，相对加载+拷 GPU 的 2.06 s 可接受。</p>
+    <h3>3.3 SNC 与误差</h3>
+    <p>Subnormal 0.5 与 zero 各占 E2M1 非符号码的 1/4，不能直接进 byte add。离线 SNC：0.5 → magnitude <code>000</code>；真零 → marker <code>001</code>。穷举 normal 域：预处理后进 FPMA 的 1584 对中，1092 完全一致，484 差 1 ULP；所有 normal E2M1 在 1 ULP 内。±0.5 的 198 对中，8 对超 1 ULP（2–4 ULP），均落在最小有效 scale <code>0x1C</code>–<code>0x1F</code>。</p>
+    <div class="callout teal">下溢比例（Table 1）：Llama-2/3-8B 与 Gemma-4-31B 为 0%；Llama-3.3-70B 0.82%；Qwen3-8B 为 7.47×10⁻³%；Nemotron-3-120B 0.115%。</div>
+  </section>
+
+  <section class="card" id="setup">
+    <h2>4. 评测环境</h2>
+    <ul>
+      <li><strong>实现</strong>：CUDA + PTX；融入 vLLM v0.20.2（commit bc150f5）作 drop-in GEMM backend。</li>
+      <li><strong>硬件 / 栈</strong>：一节点 8×H100；PyTorch 2.11.0；CUDA 12.8。默认 NVFP4 weight + per-token FP8 activation。</li>
+      <li><strong>精度</strong>：W4A8（group 128）与 NVFP4A8 用 GPTQ（llmcompressor）；NVFP4 / MXFP4 用 round-to-nearest；校准 128 条 WikiText2。Qwen3.6-35B-A3B 的 routers 与 linear-attention 保持 BF16。</li>
+      <li><strong>Kernel 形状</strong>：来自 Qwen3-8B / Llama3-70B / DeepSeek-V3 共 10 个形状；M∈{16,128,512,4096} → 40 配置；报告中位延迟。</li>
+      <li><strong>Serving</strong>：offline 输入 1024 / 生成 512，batch∈{1,4,16,64,256}；Llama-3.3-70B TP=2；online 用 ShareGPT。全部 FP8 KV cache；prefill chunk offline 16384 / online 8192。</li>
+      <li><strong>对照</strong>：cuBLAS BF16/FP8；vLLM CUTLASS W4A8 / FP8；QServe W4A8；TensorRT-LLM FP8/W4A8/W4A16（v1.0.0）；vLLM NVFP4A16 Marlin。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="accuracy">
+    <h2>5. 精度结果</h2>
+    <h3>5.1 WikiText2 perplexity（Table 3）</h3>
+    <table>
+      <thead>
+        <tr><th>Method</th><th>Llama2-7B</th><th>Llama3-8B</th><th>Qwen3-8B</th><th>Qwen3-14B</th><th>Qwen3.6-35B-A3B</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>BF16</td><td>5.47</td><td>6.14</td><td>9.73</td><td>8.65</td><td>6.76</td></tr>
+        <tr><td>W4A8</td><td>5.64</td><td>6.66</td><td>9.92</td><td>8.87</td><td>6.89</td></tr>
+        <tr><td>NVFP4A16</td><td>5.56</td><td>6.41</td><td>9.85</td><td>8.77</td><td>6.81</td></tr>
+        <tr><td>NVFP4A8 (Exact)</td><td>5.57</td><td>6.44</td><td>9.87</td><td>8.80</td><td>6.82</td></tr>
+        <tr><td>Ours w/o SNC</td><td>5.64</td><td>6.64</td><td>9.78</td><td>9.20</td><td>6.88</td></tr>
+        <tr><td><strong>Ours</strong></td><td><strong>5.56</strong></td><td><strong>6.42</strong></td><td><strong>9.80</strong></td><td><strong>8.79</strong></td><td><strong>6.83</strong></td></tr>
+      </tbody>
+    </table>
+    <p>Ours 与 exact NVFP4A8 相差 ≤0.07；5 模型中 4 个更好；相对 W4A8 改善 0.06–0.24。去掉 SNC 时 Qwen3-14B PPL 可升 0.41。</p>
+    <h3>5.2 零样本平均准确率（Table 4）</h3>
+    <table>
+      <thead>
+        <tr><th>Method</th><th>L2-7B</th><th>L3-8B</th><th>Q3-8B</th><th>Q3-14B</th><th>Q3.6-35B-A3B</th><th>Avg.</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>BF16</td><td>68.62</td><td>72.80</td><td>71.56</td><td>74.97</td><td>73.34</td><td>72.26</td></tr>
+        <tr><td>W4A8</td><td>68.38</td><td>71.25</td><td>69.77</td><td>74.39</td><td>73.18</td><td>71.39</td></tr>
+        <tr><td>NVFP4A8 Exact</td><td>68.39</td><td>71.63</td><td>71.19</td><td>74.37</td><td>72.90</td><td>71.70</td></tr>
+        <tr><td><strong>Ours</strong></td><td><strong>68.29</strong></td><td><strong>71.90</strong></td><td><strong>71.68</strong></td><td><strong>74.40</strong></td><td><strong>73.62</strong></td><td><strong>71.98</strong></td></tr>
+      </tbody>
+    </table>
+    <p>相对 BF16 −0.28；相对 Exact NVFP4A8 +0.28；相对 W4A8 +0.59。w/o SNC 平均再掉 0.17。</p>
+  </section>
+
+  <section class="card" id="perf">
+    <h2>6. Kernel 与 Serving 性能</h2>
+    <h3>6.1 Kernel 几何平均加速（相对各 baseline）</h3>
+    <table>
+      <thead>
+        <tr><th>Baseline</th><th>Geo-mean</th><th>Baseline</th><th>Geo-mean</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>cuBLAS BF16</td><td>1.91×</td><td>TensorRT-LLM FP8</td><td>1.37×</td></tr>
+        <tr><td>cuBLAS FP8</td><td>1.30×</td><td>TensorRT-LLM W4A8</td><td>1.45×</td></tr>
+        <tr><td>vLLM CUTLASS W4A8</td><td>1.15×</td><td>TensorRT-LLM W4A16</td><td>1.86×</td></tr>
+        <tr><td>QServe W4A8</td><td>2.26×</td><td>NVFP4A16 Marlin</td><td>2.62×</td></tr>
+      </tbody>
+    </table>
+    <p>相对 cuBLAS BF16，按 M=16/128/512/4096 的几何平均分别为 2.4× / 1.9× / 1.7× / 1.7×。</p>
+    <h3>6.2 Offline serving</h3>
+    <p>几何平均吞吐：相对 BF16 1.64×、FP8 1.09×、W4A8 1.13×、Marlin 1.35×。随模型变大相对 BF16 从 Llama3-8B 1.40× 到 Llama-3.3-70B 2.33×；图注最大加速 1.53× / 1.58× / 1.83× / 4.02×。batch=256 时 Ours 约为最佳 W4A8 的 0.98–0.99×；高 batch 相对 Marlin 仍 1.90×–2.41×。</p>
+    <h3>6.3 Online serving</h3>
+    <p>饱和吞吐（requests/s）：73.1 / 66.7 / 44.6 / 19.5（Llama-3-8B、Qwen3-8B、Qwen3-14B、Llama-3.3-70B）。峰值相对 BF16 1.16×–1.63×，相对 Marlin 1.82×–2.18×；相对 W4A8 差距仅 2.6–6.5%。低负载 70B 上 p90 TPOT：Ours 20.4 ms vs W4A8 22.4 ms。Marlin 在 Qwen3-14B、28 req/s 时 p90 TPOT 已 &gt;100 ms。</p>
+    <h3>6.4 消融（Figure 14）</h3>
+    <ul>
+      <li>Prefill 代表形状 (4096, 24576, 4096)：Full 时 Tensor Core 78.8%、ALU 36.8%；去掉 issue-first → TC 74.4%；去掉 preinterleaved → TC 61.7%、ALU 44.0%。</li>
+      <li>Decode 代表形状 (16, 8192, 28672)：TC 仅 7.1%；无 Stream-K 时 DRAM 利用率 58.8%→36.5%（同形状 vLLM CUTLASS W4A8 为 39.7%）。132 SM 上仅 64 个 output tiles，必须 Stream-K。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="deploy">
+    <h2>7. 落地可行性</h2>
+    <p>对仍以 H100/H200 为主力、又想统一用 NVFP4 发布权重的团队，这条路径很务实：开源 vLLM 后端、不拆 checkpoint、加载时 0.50 s 预处理相对 2.06 s 加载可忽略。Blackwell 原生 NVFP4 出来后，同一 checkpoint 仍可走硬件路径，避免硬件专用权重碎片。</p>
+    <ul>
+      <li><strong>仅补 Hopper 缺口</strong>：Blackwell 已有原生 NVFP4；本文明确面向 pre-Blackwell 机队。</li>
+      <li><strong>数值是近似</strong>：normal ≤1 ULP；少数 subnormal 可达 2–4 ULP；&lt;0x1C 的 scale 被 flush 为零。</li>
+      <li><strong>Hopper 特有布局需移植时重做</strong>：<code>Yᵀ=WXᵀ</code>、warp-specialized pipeline、preinterleaved layout、H100 132 SM 阈值；可迁移的是“寄存器桥接 / FPMA / 离线 format repair”三原则。</li>
+      <li><strong>后端阈值经验性</strong>：f 阈值 0.85/0.75 与 R_max“empirical…not claimed to be globally optimal”。</li>
+      <li><strong>大 batch 边界</strong>：offline batch=256 时 W4A8 吞吐可略高（0.98–0.99×），精度优势仍在 NVFP4。</li>
+      <li><strong>系统对比范围</strong>：端到端主要在 vLLM 内；kernel 含 TensorRT-LLM / QServe，但未声称覆盖全部商业栈。</li>
+    </ul>
+    <div class="callout">结论句对应的工程含义：TensorBridge 让同一份 NVFP4 checkpoint 在 Hopper FP8 Tensor Core 上可服务，而不必为每代 GPU 再导出一份权重。</div>
+  </section>
+
+  <section class="card" id="numbers">
+    <h2>8. 数字速查</h2>
+    <table>
+      <thead>
+        <tr><th>条目</th><th>数字</th><th>口径</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>零样本 Avg.</td><td>71.98%</td><td>vs BF16 −0.28；vs W4A8 +0.59</td></tr>
+        <tr><td>Kernel vs W4A8 / Marlin</td><td>1.15× / 2.62×</td><td>几何平均</td></tr>
+        <tr><td>Offline vs W4A8 / Marlin</td><td>1.13× / 1.35×</td><td>几何平均吞吐</td></tr>
+        <tr><td>Offline vs BF16</td><td>1.64× geo；70B 最大 4.02×</td><td>图注最大加速</td></tr>
+        <tr><td>Online 饱和吞吐</td><td>73.1 / 66.7 / 44.6 / 19.5 req/s</td><td>8B / 8B / 14B / 70B</td></tr>
+        <tr><td>预处理</td><td>0.50 s vs 加载 2.06 s</td><td>Qwen3-14B，10.5 GB</td></tr>
+        <tr><td>数值</td><td>normal ≤1 ULP；真零精确</td><td>SNC 修复 0.5 / zero</td></tr>
+      </tbody>
+    </table>
+    <p>本笔记根据 <a href="https://arxiv.org/html/2612.39491">arXiv:2612.39491v1</a>（2026-12-23）原文整理，数字均来自论文，未另行复现实验。</p>
+  </section>
+
+  <footer>AI 编译器跟踪笔记 · TensorBridge · arXiv:2612.39491</footer>
+</div>
+</body>
+</html>
