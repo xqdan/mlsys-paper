@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AutoKernel 论文分析 | 越过 TPU opaque custom-call 墙的双层边界优化</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.AR · 2026-12-22</span>
+      <span class="badge">arXiv:2612.38023v1</span>
+      <span class="badge">AI 编译器 · TPU · 算子边界选择</span>
+      <span class="badge ok">PayPal AI · Cloud TPU v7x 实测</span>
+      <span class="badge warn">单芯；StaticCache decode，非 paged serving</span>
+    </div>
+    <h1>AutoKernel：先决定要不要越过 opaque custom-call 墙，再去做补救式 kernel</h1>
+    <p class="subtitle">Crossing the Opaque Custom-Call Wall via HLO-Boundary-Aware Bi-Level Optimization on Cloud TPU v7x</p>
+    <p class="meta">
+      <strong>论文</strong>：Rabimba Karanjai. <em>AutoKernel: Crossing the Opaque Custom-Call Wall via HLO-Boundary-Aware Bi-Level Optimization on Cloud TPU v7x</em>.
+      <a href="https://arxiv.org/abs/2612.38023">arXiv:2612.38023v1</a>
+      · <a href="https://arxiv.org/html/2612.38023">HTML</a>
+      · <a href="https://arxiv.org/pdf/2612.38023">PDF</a>。<br />
+      <strong>单位</strong>：PayPal AI（rkaranjai@paypal.com）。系统版本 <code>autokernel</code> v0.3.2；License CC BY-NC-ND 4.0。<br />
+      本文是阅读笔记，不是译文；数字均取自论文原文，未另行复现。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#takeaway">一句话结论</a></li>
+      <li><a href="#problem">问题：孤立加速在整图 XLA 上会翻号</a></li>
+      <li><a href="#method">做法：HLO 边界感知的双层优化</a></li>
+      <li><a href="#kernels">四类补救 kernel（K1–K4）</a></li>
+      <li><a href="#setup">评测环境与基线</a></li>
+      <li><a href="#results">结果怎么读</a></li>
+      <li><a href="#deploy">落地可行性</a></li>
+      <li><a href="#numbers">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="takeaway">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">在 Cloud TPU v7x 上，把“更快的 Pallas custom kernel”直接塞进 <code>torch.compile</code> 整图，往往会因为 opaque <code>tpu_custom_call</code> 切断 MXU epilogue fusion、触发 tile retiling，以及让代价模型看不见真实 FLOPs/流量，反而把端到端变慢。AutoKernel 的核心不是再写一个更狠的 kernel，而是<strong>先在 HLO 边界上做外层选择</strong>：只对“过墙划算”的算子族开内层补救，其余保留原生 XLA 融合。</p>
+    <div class="kpi">
+      <div><div class="n">1.206× / 1.822×</div><div class="k">N=6 配对中位 decode 加速（Gemma-4 / Qwen3-4B，AK_gated）</div></div>
+      <div><div class="n">1.599×</div><div class="k">held-out Llama-3.2 decode：K1+K3 共激活（K3 单独 1.468×）</div></div>
+      <div><div class="n">−2.987 GiB</div><div class="k">Gemma-4 LoRA 峰值 HBM 节省（延迟约打平）</div></div>
+      <div><div class="n">1.57×–8.86×</div><div class="k">相对 Tokamax CE 的加速（三模型）</div></div>
+    </div>
+    <p>作者的判断很硬：孤立 micro-benchmark 测的是错误目标函数；在整图 XLA 上，边界决策对端到端 <code>T_step</code> 是不可分的。</p>
+  </section>
+
+  <section class="card" id="problem">
+    <h2>2. 问题：孤立加速在整图 XLA 上会翻号</h2>
+    <p>Cloud TPU 上的 PyTorch 路径（<code>torch.compile</code> + torch_tpu / PJRT）依赖 XLA 跨整步做 epilogue fusion、HBM/VMEM 驻留选择和 2D tile 布局。一旦插入 Pallas Mosaic custom kernel，XLA 会把它降成 opaque custom-call，整图全局优化被切断。</p>
+    <div class="grid-3">
+      <div class="tile"><h4>Epilogue 切断</h4><p>原生 kOutput 融合被拆开；NEG_tiled 在 Gemma-4 / Llama prefill 上额外带来 6.018 ms / 3.556 ms opaque 时间，下游 HBM 流量分别 +25.0% / +76.2%。</p></div>
+      <div class="tile"><h4>Tile 失配</h4><p>custom call 边界常见 <code>T(8,128)</code> ↔ <code>T(16,128)</code> retiling；HBM-resident 时 formatting 可达 5.4×、HBM eviction 24.7×（Gemma-4 有 242 个 norm 边界）。</p></div>
+      <div class="tile"><h4>代价模型失明</h4><p>opaque call 被记成 0 FLOPs / 0 bytes，还与 65,472 KiB VMEM 争抢；未 tiling 的 MLP 4/4 编译直接 <code>e1001</code> OOM。</p></div>
+    </div>
+    <div class="callout warn">标志性反例：Pallas RMSNorm（K1）孤立配对加速 1.139×（VALU 95%），但编译 prefill 上 Gemma-4-E2B 变成 0.957×（−4.3%）、Qwen3-4B 变成 0.910×（−9.0%）。同一 kernel，目标函数一换号就反了。</div>
+    <p>现成库也不救命。Tokamax 缺少 RMSNorm / gated-MLP / single-token GQA 等关键 kernel；其 CE 在非 2<sup>n</sup> 词表上相对 B1 慢 8.9×～12.7×（Qwen3 达 12.65×），且缺 softcapping（Gemma 上 +9.342 nats）。把 scoped-VMEM 抬到 60 MiB，训练 step 反而 +7.9%～+16.3%（叠加 Pallas 时 &gt;20%）。</p>
+    <p>即便完全不用 custom call，B1 仍有三大瓶颈：128× FlashAttention padding 浪费约 99.2% MXU rows，占 active TensorCore 时间 46.4%～70.8%；StaticCache 的 Python-int 路径打碎成 3,408 个 micro-module（77.17 ms/step，88.1% idle）；logits+grads 可达 3.0 GiB（<code>B·S=2048, V=262144</code>），Gemma 的 35 个 PLE 表占 4.48 GiB。</p>
+  </section>
+
+  <section class="card" id="method">
+    <h2>3. 做法：HLO 边界感知的双层优化</h2>
+    <p>外层 <code>plan_outer_search</code> 在五个算子族 <code>{mlp_gated, rmsnorm, decode_sdpa, lm_head_ce, ple_embedding_bwd}</code> 上选边界策略 <code>z</code>；内层只对幸存目标做最低开销补救。作者明确写：在合成更快 kernel 之前，优化器必须先决定“过墙划不划算”。</p>
+    <h3>3.1 外层签名与规则</h3>
+    <p>每个族用签名 <code>σ_f = (s_f, κ_f, c_f, m_f, ρ_pad, τ_tile, B_hbm)</code>，影响阈值 <code>s_min = 1.5%</code>。</p>
+    <table>
+      <thead>
+        <tr><th>规则</th><th>触发条件与动作</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Rule 1 Epilogue</td><td><code>κ_f=True</code>（切断 epilogue）→ <code>prune_epilogue</code>（记 −100）</td></tr>
+        <tr><td>Rule 1b Layout</td><td>HBM-resident rmsnorm（<code>τ≥1.5</code>）直接剪；训练侧仅当 <code>s̄≥0.045%</code> 且 <code>φ≥4.0</code> 才留（Qwen3: 0.055% / 6.78× 留；Gemma 0.036%、Llama 0.011% 剪）</td></tr>
+        <tr><td>Rule 2 Decode pad</td><td><code>ρ≥8</code> 且 <code>s≥1.5%</code> → 选 K3；打分 <code>1.125s + 0.1 min(ρ,128)</code>；部署策略 <code>AK_gated</code> 共激活 K1+K3</td></tr>
+        <tr><td>Rule 3–4</td><td>低影响跳过；CE 打分 <code>0.45s + 0.875 B/256</code>；PLE 打分 <code>0.90s + B/512</code></td></tr>
+      </tbody>
+    </table>
+    <h3>3.2 两种部署策略</h3>
+    <ul>
+      <li><strong>AK_gated</strong>：HBM-resident 的 prefill / LoRA 剪掉 K1；VMEM-resident decode 共激活 K1+K3。主部署策略。</li>
+      <li><strong>AK_full</strong>：无条件开 K1；对应 Algorithm 1 在 Qwen3-4B LoRA 上的选择。</li>
+    </ul>
+    <div class="callout teal">held-out Llama-3.2 上阈值零改动迁移：decode 上单独 K1 是 0.956×，K3 是 1.468×，共激活变成 1.599×，超加性交互 +0.752 ms——这正是“边界决策不可分”的实证。</div>
+  </section>
+
+  <section class="card" id="kernels">
+    <h2>4. 四类补救 kernel（K1–K4）</h2>
+    <div class="grid-2">
+      <div class="tile">
+        <h4>K1 · RMSNorm</h4>
+        <p>1D-weight、FP32-staged 的 Pallas RMSNorm；消掉 227 次 reshape / 477.14 μs。内层搜索最优迭代为 Iter 3：26.09 μs、1.139×、VALU 95.0%、535 spills（优于零 spill 的 Iter 4）。</p>
+      </div>
+      <div class="tile">
+        <h4>K2 · lm_head + CE</h4>
+        <p><code>jax.lax.scan</code> 分块 CE（chunk 512/128；vocab chunk ≤32768），避免整表 logits 材料化。</p>
+      </div>
+      <div class="tile">
+        <h4>K3 · Decode SDPA</h4>
+        <p>去掉 128× padding 的 FP32-score GQA decode，绕开 Mosaic FlashAttention；greedy 一致性 97.66%～99.22%。</p>
+      </div>
+      <div class="tile">
+        <h4>K4 · PLE embedding bwd</h4>
+        <p>冻结 PLE 表（4.48 GiB）；训练侧与 K2 组合可进一步压 HBM。</p>
+      </div>
+    </div>
+    <p>另有 StaticCache 无分支 patch 与 embedding scale guard。硬件侧（单芯 TPU v7x / Ironwood）：dual 128×128 MXU，bf16 峰值 1028.75 TFLOP/s，VMEM 65,472 KiB，HBM 94.74 GiB @ 3433.23 GiB/s，ridge point 279.085 FLOP/byte。</p>
+  </section>
+
+  <section class="card" id="setup">
+    <h2>5. 评测环境与基线</h2>
+    <ul>
+      <li><strong>软件栈</strong>：torch 2.13.0+cpu，torch_tpu 0.2.0，jax 0.11.2，libtpu 0.0.50，transformers 5.17.0，tokamax，xprof 2.24.2；57/57 pytest 通过。</li>
+      <li><strong>模型</strong>：<code>google/gemma-4-E2B-it</code>（4.63B / 35 层 / 242 RMSNorm / V=262144，softcap=30）、<code>Qwen/Qwen3-4B</code>（4.02B / 36 / 145 / V=151936）、held-out <code>unsloth/Llama-3.2-3B-Instruct</code>（3.21B / 28 / 57 / V=128256）。</li>
+      <li><strong>数据</strong>：WikiText-2-raw-v1；128-prompt PPL；100-step LoRA（r=16, α=32, lr=2e-4）。</li>
+      <li><strong>基线</strong>：B0 DeferAndFuse；B1 <code>torch.compile(backend="tpu")</code>（主对照）；B2 scoped_vmem ∈ {49152, 61440} KiB；B3 Tokamax；K1_fwd；NEG_tiled。</li>
+      <li><strong>统计</strong>：N=6 AB/BA 配对，共 96 subprocess；<code>p_min=0.03125</code>。Llama 无 N=6（nodepool scaled to zero）。共 42 格消融矩阵。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="results">
+    <h2>6. 结果怎么读</h2>
+    <h3>6.1 部署表（Table 5 要点）</h3>
+    <table>
+      <thead>
+        <tr><th>场景</th><th>策略</th><th>关键结果（相对 B1）</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Prefill</td><td>保留 B1（剪 K1 / NEG）</td><td>K1 在 Gemma / Qwen 上分别为 0.957× / 0.910×，被正确剪掉</td></tr>
+        <tr><td>Decode · Gemma</td><td>AK_gated</td><td>4.019 ms，1.192×（孤立消融中位）</td></tr>
+        <tr><td>Decode · Qwen3</td><td>AK_gated</td><td>6.421 ms，1.794×</td></tr>
+        <tr><td>Decode · Llama*</td><td>AK_gated（K1+K3）</td><td>4.590 ms，1.599×；K3 单独 1.468×</td></tr>
+        <tr><td>LoRA · Gemma</td><td>AK_gated</td><td>1.002× 延迟，峰值 HBM −2.987 GiB</td></tr>
+        <tr><td>LoRA · Qwen3</td><td>AK_full</td><td>0.973×，HBM −1.175 GiB</td></tr>
+        <tr><td>LoRA · Llama*</td><td>AK_gated</td><td>0.979×，HBM −0.965 GiB</td></tr>
+      </tbody>
+    </table>
+    <h3>6.2 N=6 配对（Table 6）</h3>
+    <p>Gemma decode：配对中位 <strong>1.206×</strong>（geomean 1.201×，95% CI [1.149, 1.247]，Wilcoxon p=0.03125）。Qwen decode：<strong>1.822×</strong>（geomean 1.813×，CI [1.764, 1.854]）。Qwen prefill 上 K1 0.907×、NEG 0.938× 均被剪。LoRA 延迟打平，HBM 分别 −11.5% / −4.2%。</p>
+    <h3>6.3 相对 Tokamax CE（Table 3）</h3>
+    <table>
+      <thead>
+        <tr><th>模型</th><th>B1 / Tokamax / AutoKernel CE（ms）</th><th>相对 Tokamax</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Gemma-4</td><td>8.56 / 22.67 / 14.47</td><td>1.57×</td></tr>
+        <tr><td>Qwen3-4B</td><td>6.92 / 87.55 / 9.88</td><td>8.86×</td></tr>
+        <tr><td>Llama-3.2*</td><td>7.50 / 24.49 / 9.84</td><td>2.49×</td></tr>
+      </tbody>
+    </table>
+    <h3>6.4 数值保真与 XProf</h3>
+    <p>AK_gated 在 128-prompt WikiText-2 prefill 上三位模型均保持 bit-exact val_ppl（0.0000 PPL drift，top-1=1.0000）。128-step greedy decode 一致性：Gemma 97.66%（125/128），Qwen / Llama 99.22%（127/128），mean KL ≤0.00166。100-step LoRA 损失轨迹相对 B1 偏差 0.00068～0.00598 nats。</p>
+    <p>Llama decode 的 3-step XProf：去掉全部 28 次 FlashAttention custom call（6.302→0 ms）、85 次 pad、57 次 mask broadcast；active TensorCore 时间 17.312→9.194 ms（1.883×）；HBM roofline 效率 32.22%→45.57%。</p>
+  </section>
+
+  <section class="card" id="deploy">
+    <h2>7. 落地可行性</h2>
+    <p>形态上这是一个 Python 库层的边界选择器，不改 transformers 源码，但强依赖 torch_tpu + Pallas + XProf 反馈。对 TPU 上的 <code>torch.compile</code> 工作流有直接参考价值：先量 HLO 边界签名，再决定是否发 custom call。</p>
+    <ul>
+      <li><strong>硬件边界</strong>：全部结果来自<strong>单芯</strong> TPU v7x；多芯、v5e/v6e 未测。</li>
+      <li><strong>服务形态</strong>：decode 评测是 Hugging Face StaticCache，不是 vLLM / SGLang 的 paged continuous-batching；未来工作明确点出 ragged paged serving。</li>
+      <li><strong>阈值校准</strong>：Rule 1b 频率在 Gemma/Qwen 上校准，held-out 只零样本验证了一个 Llama 族；Llama 无 N=6 配对。</li>
+      <li><strong>剩余瓶颈</strong>：作者写 INT8/INT4 decode GEMM 现占 span 的 60.4%；每步 392 次 LoRA <code>tt_jit_add</code> 占 host 25.8%——这些还不在当前选择器里。</li>
+      <li><strong>分析下限</strong>：opaque call 记 0 FLOPs，模型级 XProf 无 LLO，roofline 是保守下界。</li>
+      <li><strong>许可</strong>：CC BY-NC-ND 4.0，商业复用需额外注意。</li>
+    </ul>
+    <div class="callout">和同目录算子生成笔记不同：AutoKernel 几乎不做“从自然语言写 kernel”，而是回答一个更上游的问题——在整图编译器里，什么时候该引入 opaque 边界。这对任何会打断 fusion 的 custom op 路径都通用。</div>
+  </section>
+
+  <section class="card" id="numbers">
+    <h2>8. 数字速查</h2>
+    <table>
+      <thead>
+        <tr><th>条目</th><th>数字</th><th>口径</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>孤立 K1</td><td>1.139× / VALU 95% / 26.09 μs</td><td>micro-benchmark；整图 prefill 变 0.957× / 0.910×</td></tr>
+        <tr><td>Decode N=6</td><td>Gemma 1.206×；Qwen 1.822×</td><td>AK_gated vs B1；p=0.03125 / 极显著</td></tr>
+        <tr><td>Llama decode</td><td>K3 1.468×；K1+K3 1.599×</td><td>超加性 +0.752 ms</td></tr>
+        <tr><td>LoRA HBM</td><td>Gemma −2.987 GiB</td><td>延迟约 1.002×</td></tr>
+        <tr><td>vs Tokamax CE</td><td>1.57× / 8.86× / 2.49×</td><td>Gemma / Qwen / Llama</td></tr>
+        <tr><td>XProf Llama</td><td>active TC 1.883×；roofline 32.22%→45.57%</td><td>消掉 28 次 FlashAttn</td></tr>
+        <tr><td>硬件</td><td>TPU v7x 单芯；VMEM 65472 KiB；HBM 94.74 GiB</td><td>bf16 1028.75 TFLOP/s</td></tr>
+      </tbody>
+    </table>
+    <p>本笔记根据 <a href="https://arxiv.org/html/2612.38023">arXiv:2612.38023v1</a>（2026-12-22）原文整理，数字均来自论文，未另行复现实验。</p>
+  </section>
+
+  <footer>AI 编译器跟踪笔记 · AutoKernel · arXiv:2612.38023</footer>
+</div>
+</body>
+</html>
