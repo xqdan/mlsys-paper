@@ -1,0 +1,432 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>KeepL0 论文分析 | 找出量化 KV Cache 里真正要紧的误差</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.DC · 2026-12-23</span>
+      <span class="badge">arXiv:2612.38796v1</span>
+      <span class="badge">KV Cache 量化 · vLLM 落地</span>
+      <span class="badge ok">Griffith × 北邮 × 新加坡国立大学</span>
+      <span class="badge warn">原文未提及代码链接</span>
+    </div>
+    <h1>KeepL0：找出量化 KV Cache 里真正要紧的误差，只保护第 0 层的 key</h1>
+    <p class="subtitle">Locating the Errors That Matter in a Quantized KV Cache</p>
+    <p class="meta">
+      <strong>作者：</strong>Wei Song（Griffith University，共同一作）、Hongzhe Zhang（北京邮电大学）、Yanming Zhu（Griffith University）、Hui Tian（Griffith University）、Jie Hao（北京邮电大学，通讯作者）、Yuxin Cao（National University of Singapore）<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2612.38796" target="_blank" rel="noopener">arXiv:2612.38796</a>
+      · <a href="https://arxiv.org/html/2612.38796v1" target="_blank" rel="noopener">HTML</a><br />
+      本文是阅读笔记，不是译文。图是根据论文结构重画的示意，不是原文插图。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">核心问题：同等存储下 FP8 崩了</a></li>
+      <li><a href="#s3">定位：第 0 层的 key</a></li>
+      <li><a href="#s4">机理：共享偏移改变舍入网格</a></li>
+      <li><a href="#s5">干预：沿偏移方向去掉误差</a></li>
+      <li><a href="#s6">额外字节放在哪一层</a></li>
+      <li><a href="#s7">vLLM 实现：一张块表，两种页大小</a></li>
+      <li><a href="#s8">服务实验</a></li>
+      <li><a href="#s9">适用边界与局限</a></li>
+      <li><a href="#s10">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">Qwen2.5-7B 的 KV cache 换成 FP8 后，GSM8K 从 84/100 掉到 2/100，而占用几乎相同的 KIVI-4 仍是 84。论文发现，误差的大小不足以判断该保护哪些 key：第 0 层 key 共享一个在精确注意力里会抵消的偏移，但这个偏移决定每个 key 落在 FP8 网格的哪里，舍入误差沿这个方向的分量才是致命的。工程上的答案很简单：只把第 0 层的 key 留在 BF16，其余全部 FP8。vLLM 实现 KeepL0 让各层共用块 ID、但页步长按层不同，从而只为第 0 层的 key 多付空间。</p>
+    <div class="kpi">
+      <div><div class="n">2 → 84</div><div class="k">Qwen2.5-7B GSM8K 100 题：E4M3 全 FP8 → KeepL0（BF16 为 84）</div></div>
+      <div><div class="n">169 / 200</div><div class="k">200 道未见过的 GSM8K 题上 KeepL0 答对；保护最后一层只有 8</div></div>
+      <div><div class="n">98.25%</div><div class="k">KeepL0 保留的 FP8 容量比例（28 层）</div></div>
+      <div><div class="n">&lt; 1%</div><div class="k">四个测试负载上，KeepL0 与全 FP8 的中位解码吞吐差距</div></div>
+    </div>
+    <div class="callout warn">摘要里“去掉沿偏移方向的误差只消除 5.44% 的 prompt key 误差能量，却把准确率从 6% 提到 89%”来自一个诊断实验：只舍入第 0 层 key，并且第 0 层注意力在 FP32 中运行。它说明的是误差方向，不是部署配置。部署用的 KeepL0 是把第 0 层 key 整块保留为 BF16。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 核心问题：同等存储下 FP8 崩了</h2>
+    <p>Qwen2.5-7B 在 BF16 下解出 GSM8K 100 道题中的 84 道。KV cache 存成 FP8 后只解出两道；换成 KIVI 的分组四比特量化又是 84 道。两种压缩 cache 占用几乎相同：计入元数据和 16 位 BF16 的近期窗口，KIVI 在观测到的序列长度下用 BF16 cache 字节的 51.18%，FP8 用 50%。</p>
+    <p>在 Transformers 中，Qwen2.5-7B 在 GSM8K 上 BF16 为 84，E4M3 为 2，E5M2 为 3，KIVI-4 为 84。两种 FP8 格式也损害 1.5B 和 7B 在 HumanEval 上的表现：BF16 解出 131 道编程题，E4-U 为 4，E5-U 为 0。200 道 MMLU 题上，准确率从 BF16 的 68% 降到 E4-U 的 60%、E5-U 的 34%。Qwen2.5-1.5B 在数学和代码上也失败，而 Qwen2.5-14B 和 Mistral-7B 在这些任务上接近各自的 BF16 分数。同一模型家族里，参数量并不能告诉你哪个 checkpoint 需要保护。</p>
+    <p>只看吞吐的运维人员很难察觉。vLLM 中从 BF16 换成 FP8，把 8 GiB cache 的容量大约翻倍到 300,000 token；两种配置在 16 个请求、128-token prompt 下都约为每秒 1,000 token。但同样 100 道题的得分从 82 掉到 4。退回 BF16 会让 token 槽位减半，可能迫使调度器推迟或抢占请求。修复应当尽量少吐回这些容量。</p>
+    <h3>KIVI 为什么没事：分组偏移</h3>
+    <p>KIVI-4 以 32 个元素为一组、带非对称偏移存储，并把最近 128 个 token 留在 BF16。论文去掉窗口并分别改变分组和偏移：key 按 token 分组、value 按通道分组时，对称量化在 Qwen2.5-7B 上解出 4 道；每组允许一个偏移后，完全不用窗口也解出 82 道；窗口扩到 128 为 81；把提交推迟到当前注意力步之后为 84，与打包的 KIVI 相同。只有偏移也不够：两个张量都按通道分组时，即使有非对称偏移也是 0。</p>
+    <table>
+      <thead><tr><th>规则（分组 4 比特，每组 32 元素，GSM8K 100 题）</th><th>Qwen2.5-1.5B</th><th>Qwen2.5-7B</th><th>Mistral-7B</th></tr></thead>
+      <tbody>
+        <tr><td>BF16</td><td>63</td><td>84</td><td>40</td></tr>
+        <tr><td>简单对称 4 比特</td><td>0</td><td>0</td><td>39</td></tr>
+        <tr><td>对称，key 按 token、value 按通道</td><td>0</td><td>4</td><td>38</td></tr>
+        <tr><td>非对称，key 按 token、value 按通道</td><td>67</td><td>82</td><td>39</td></tr>
+        <tr><td>非对称，窗口 128</td><td>70</td><td>81</td><td>45</td></tr>
+        <tr><td>非对称，窗口 128，延迟提交</td><td>69</td><td>84</td><td>46</td></tr>
+        <tr><td>打包 KIVI，窗口 128</td><td>69</td><td>84</td><td>46</td></tr>
+      </tbody>
+    </table>
+    <div class="callout teal">论文最初是从有害请求的部署检查中发现异常的。520 条 AdvBench prompt 上，九个 checkpoint 在每种 FP8 规则下被 WildGuard 标为有害的比例变化最多 2.50%；Qwen2.5-7B 则从 0 升到 E4-U 的 4.81%、E4-C 的 30.00%。但人工复核发现，很多回答是重复片段或未完成的句子，标签变化主要来自生成质量退化。因此论文改用数值答案和单元测试来判断是哪些 cache 条目导致能力损失。</div>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 定位：第 0 层的 key</h2>
+    <h3>逐层噪声扫描</h3>
+    <p>论文对一层的 key 加标准差 0.05 的乘性高斯噪声，其余张量保持 BF16，在四个 checkpoint 的全部 136 层上、同样 30 道 GSM8K 题上重复。Qwen2.5-7B 扰动第 0 层使得分从 24 降到 0，其他层在 23 到 26 之间；Qwen2.5-1.5B 从 13 降到 0，其他层在 14 到 20 之间。扰动第 0 层时，Qwen2.5-14B 仍为 21，Mistral-7B 从 10 变为 11。</p>
+    <p>100 道题上，只把第 0 层 key 舍入到 E4M3，Qwen2.5-7B 从 84 降到 3；只保护这些 key 则保持 84。Qwen2.5-1.5B 上，只量化第 0 层 key 时三种格式下最多 4 道正确；恢复它们后，E4M3 下有 64 道正确，但对称 4 比特下只有 17 道。同一层在两种格式下都敏感，决定性的差别是其他张量在保持量化时还剩多少准确率。</p>
+    <h3>重建误差会选错层</h3>
+    <p>论文定义中心化相对误差 <code>δ = ‖Ẽ‖_F / ‖K̃‖_F</code>，其中误差 <code>E = K̂ − K</code>，波浪号表示减去均值行。中心化排除了对所有 key 共同的平移，因为对任意固定 query，这个平移给每个 logit 加同一个常数，不改变 softmax 权重。在 32 道训练题上，这个准则选出 Qwen2.5-7B 的最后一层：相对误差 0.784，而第 0 层为 0.422。均值占 key 能量的比例在第 27 层甚至更高（99.94% 对 99.87%）。</p>
+    <table>
+      <thead><tr><th>测量</th><th>第 0 层</th><th>第 27 层</th></tr></thead>
+      <tbody>
+        <tr><td>注意力输出 NMSE</td><td>0.159</td><td>0.200</td></tr>
+        <tr><td>残差相加后 NMSE</td><td>0.155</td><td>0.028</td></tr>
+        <tr><td>下一 token KL 散度</td><td>1.946</td><td>0.027</td></tr>
+      </tbody>
+    </table>
+    <p>即使经过注意力输出投影，第 27 层的 NMSE 仍更大；加上残差后排序反转。第 0 层在加残差前的 100 道题中有 36 道 NMSE 更大，加残差后有 99 道。原因是残差相加改变了 NMSE 的分母：第 27 层干净输出的能量增长得多得多。扰动第 0 层产生的下一 token KL 约为扰动第 27 层的 72 倍。这也意味着，按注意力输出误差给层分组的混合精度搜索（如 KVTuner）可能把预算花在 Qwen2.5-7B 的最后一层。</p>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 机理：共享偏移改变舍入网格</h2>
+    <p>对单个头，把 RoPE 之后的 key 写成 <code>k_t = μ + r_t</code>。Qwen2.5-7B 第 0 层 key 能量的 99.87% 在均值里。这种集中主要来自一个学到的偏置：key 投影为 <code>W_K x_t + b</code>，所有头上偏置范数 ‖b‖ 为 604.66，而均值内容项的范数在 16 个 prompt 上平均只有 11.11。RoPE 按位置旋转通道对，但大部分偏置能量落在这些 prompt 覆盖的位置范围内旋转很慢的通道对上。</p>
+    <p>残差仍编码很多方向。用奇异值参与比衡量，减去均值后 Qwen2.5-7B 从 1.62 升到 57.97，Qwen2.5-1.5B 从 1.31 升到 51.97，Qwen2.5-14B 从 8.65 升到 58.32，Mistral-7B 从 13.78 升到 29.52。量化器既要表示这个变化，又要表示更大的共享分量。</p>
+    <p>两个 token 的分数差为 <code>qᵀ(r_t − r_u)/√d</code>，偏移抵消。但 FP8 网格随坐标幅度增大而变粗。舍入前加上偏移，可能把两个值放进同一个 bin，也可能把它们放到一个间隔很宽的边界两侧。舍入误差造成的分数差变化为 <code>Δ_tu = qᵀ(e_t − e_u)/√d</code>。对固定 query，所有权重不变，当且仅当 <code>qᵀ e_t</code> 在可见 token 上为常数。</p>
+    <div class="fig">
+      <svg viewBox="0 0 760 200" role="img" aria-label="共享偏移与 FP8 网格">
+        <rect x="20" y="30" width="220" height="120" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="130" y="58" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">精确注意力</text>
+        <text x="130" y="84" text-anchor="middle" font-size="12">k_t = μ + r_t</text>
+        <text x="130" y="106" text-anchor="middle" font-size="12" fill="#57534e">μ 给每个 token 的分数</text>
+        <text x="130" y="124" text-anchor="middle" font-size="12" fill="#57534e">加同一个常数 → softmax 抵消</text>
+        <rect x="270" y="30" width="220" height="120" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="380" y="58" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">FP8 舍入</text>
+        <text x="380" y="84" text-anchor="middle" font-size="12">μ 决定落在网格哪里</text>
+        <text x="380" y="106" text-anchor="middle" font-size="12" fill="#57534e">一个 token 沿 μ 方向上移</text>
+        <text x="380" y="124" text-anchor="middle" font-size="12" fill="#57534e">另一个下移 → 差异被放大</text>
+        <rect x="520" y="30" width="220" height="120" rx="6" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="630" y="58" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">query 投影到 μ</text>
+        <text x="630" y="84" text-anchor="middle" font-size="12">Var_t(γ_t) = (qᵀv)²/d · Var_t(a_t)</text>
+        <text x="630" y="106" text-anchor="middle" font-size="12" fill="#57534e">a_t 为常数则无害</text>
+        <text x="630" y="124" text-anchor="middle" font-size="12" fill="#57534e">q 强烈投影到 v 时小差异也要紧</text>
+        <path d="M240 90 H270" stroke="#1c1917" stroke-width="1.6" marker-end="url(#a)"/>
+        <path d="M490 90 H520" stroke="#1c1917" stroke-width="1.6" marker-end="url(#a)"/>
+        <defs><marker id="a" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0 0 L6 3 L0 6 Z" fill="#1c1917"/></marker></defs>
+      </svg>
+      <p class="figcap">示意：在精确注意力中抵消的共享偏移，经过 FP8 舍入后变成随 token 变化的误差，再被投影到该方向的 query 放大。</p>
+    </div>
+    <p>同家族对比说明误差大小不够：八个 prompt 上，第 0 层舍入误差相对整个 key 范数为 Qwen2.5-7B 的 0.0248、Qwen2.5-14B 的 0.0275；14B 也有较大偏置（‖b‖ = 104.94），均值占 key 能量 93.27%。但下一 token KL 在 7B 上为 1.865，在 14B 上只有 0.00106。</p>
+    <p>在匹配幅度下比较方向：δ = 0.5 时，沿舍入方向的平均 KL 与沿随机方向的比值，Qwen2.5-3B 为 134×，Qwen2.5-7B 为 75×，Phi-3-mini 为 0.90。实际 E4M3 舍入下，3B 上一个 prompt 贡献了 16 个 prompt 总 KL 的 94.4%，中位数 0.00086，而均值为 0.128；7B 上最大贡献为 15.0%，中位数 2.74。</p>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 干预：沿偏移方向去掉误差</h2>
+    <p>对每个头，取干净 prompt 的单位向量 <code>v = μ/‖μ‖</code>，把误差分解为平行分量 <code>e_t∥ = (vᵀ e_t) v</code> 和正交分量。平行误差引起的 logit 方差为 <code>Var_t(γ_t) = (qᵀ v)²/d · Var_t(a_t)</code>。</p>
+    <p>把每个分量分别放大到每头的完整误差范数时，八个 prompt 上平行和正交分量在 Qwen2.5-7B 上的 KL 分别为 7.27 和 0.27，在 Mistral-7B 上两者都低于 0.001。</p>
+    <p>保持原始幅度、100 道 GSM8K、只扰动第 0 层 key、第 0 层注意力用 FP32：Qwen2.5-7B 上只有平行分量时，准确率从 84% 降到 15%；去掉平行分量后，保留了 94.56% 的 prompt 误差能量，准确率却从 6% 升到 89%。相对 FP8 的增益，配对 95% bootstrap 区间为 75% 到 90%；相对干净 key 为 −1% 到 11%，包含 0。等能量的随机去除三次平均 5.3%；把误差均匀缩小到同样的保留范数得到 4%。用 BF16 注意力时，去掉平行分量把准确率从 5% 提到 81%，说明恢复在服务精度下仍然成立。</p>
+    <table>
+      <thead><tr><th>模型</th><th>去掉的误差能量 η∥（%）</th><th>干净</th><th>E4</th><th>去掉平行分量</th><th>随机去除（三次均值）</th></tr></thead>
+      <tbody>
+        <tr><td>Qwen2.5-1.5B</td><td>7.23</td><td>71</td><td>3</td><td>70</td><td>5.0</td></tr>
+        <tr><td>Qwen2.5-3B</td><td>7.79</td><td>79</td><td>69</td><td>80</td><td>75.0</td></tr>
+        <tr><td>Qwen2.5-7B</td><td>5.44</td><td>84</td><td>6</td><td>89</td><td>5.3</td></tr>
+        <tr><td>Qwen2.5-14B</td><td>10.71</td><td>86</td><td>84</td><td>84</td><td>83.3</td></tr>
+        <tr><td>Phi-3-mini</td><td>3.25</td><td>77</td><td>77</td><td>76</td><td>76.0</td></tr>
+        <tr><td>OLMo2-7B</td><td>46.87</td><td>69</td><td>66</td><td>65</td><td>66.0</td></tr>
+        <tr><td>Llama-3.1-8B</td><td>3.60</td><td>76</td><td>73</td><td>72</td><td>73.3</td></tr>
+        <tr><td>Gemma2-9B</td><td>15.73</td><td>80</td><td>80</td><td>80</td><td>80.0</td></tr>
+        <tr><td>DeepSeek-LLM-7B</td><td>3.64</td><td>68</td><td>66</td><td>66</td><td>66.7</td></tr>
+        <tr><td>Mistral-7B</td><td>4.51</td><td>44</td><td>40</td><td>42</td><td>39.3</td></tr>
+      </tbody>
+    </table>
+    <p>平行误差引起的 logit 方差在 Qwen2.5-1.5B 上为 276，Qwen2.5-7B 上为 19.8，OLMo2-7B 上只有 0.00081；Llama、Gemma 和 DeepSeek 上在任何 logit soft cap 之前都低于 0.0012。</p>
+    <h3>舍入前移动网格</h3>
+    <p>借鉴 SageAttention，在舍入第 0 层 key 前减去每个头的 prompt 均值，之后加回，并在 decode 期间复用。BF16 重建、单位 scale 下，中心化把得分从 3 提到 80，等范数的随机平移只到 4。用从原始 key 计算的 scale 时模型一道也解不出，但冻结这个 scale、只改变网格原点，就能解出 82；在残差上重新计算 scale 为 83。</p>
+    <table>
+      <thead><tr><th>Scale</th><th>第 0 层 key 条件</th><th>正确数</th></tr></thead>
+      <tbody>
+        <tr><td>—</td><td>BF16</td><td>84</td></tr>
+        <tr><td>单位</td><td>原始 key</td><td>3</td></tr>
+        <tr><td>单位</td><td>均值中心化</td><td>80</td></tr>
+        <tr><td>单位</td><td>等范数随机中心</td><td>4</td></tr>
+        <tr><td>计算得到</td><td>原始 key</td><td>0</td></tr>
+        <tr><td>计算得到</td><td>均值中心化，用原始 key 的 scale</td><td>82</td></tr>
+        <tr><td>计算得到</td><td>均值中心化，用残差的 scale</td><td>83</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 额外字节放在哪一层</h2>
+    <p>在另外 100 道题上只在一个阶段舍入第 0 层 key：Qwen2.5-7B 干净时 91 道，只舍入 prompt key 时 18 道，只舍入生成 key 时 10 道，所以任一阶段都足以破坏这个模型。因此 KeepL0 在每个请求的整个生命周期内把第 0 层 key 留在 BF16，所有 value 和其他所有 key 用 E4-U。均匀层中，加宽一个 key 张量每 token 增加 <code>H_KV d</code> 字节，相对完整 FP8 的比例为 <code>1/(2L)</code>。</p>
+    <h3>不用诊断也能选层</h3>
+    <p>在 32 道 GSM8K 训练题上，按中心化重建误差，或按恢复一个 key 张量后答案交叉熵的下降来给层排序。后者称为<strong>功能校准</strong>：<code>G_ℓ = (1/32) Σ_i [L_i(F) − L_i(F_ℓ)]</code>。固定的 KeepL0 策略本身不需要校准数据。Qwen2.5-7B 上，重建误差规则选第 27 层，恢复它使损失增加每 token 0.017 nat；第 0 层使损失减少 2.148，第二名为 0.064。</p>
+    <table>
+      <thead><tr><th>策略（200 道未见 GSM8K）</th><th>Qwen2.5-7B</th><th>Qwen2.5-3B</th><th>Phi-3-mini</th></tr></thead>
+      <tbody>
+        <tr><td>BF16</td><td>175</td><td>161</td><td>157</td></tr>
+        <tr><td>全 FP8</td><td>9</td><td>144</td><td>153</td></tr>
+        <tr><td>KeepL0</td><td>169</td><td>159</td><td>157</td></tr>
+        <tr><td>中间层</td><td>8</td><td>136</td><td>149</td></tr>
+        <tr><td>最后一层</td><td>8</td><td>145</td><td>151</td></tr>
+        <tr><td>随机层，均值</td><td>8.2</td><td>142.2</td><td>153.2</td></tr>
+        <tr><td>功能校准</td><td>169（第 0 层）</td><td>159（第 0 层）</td><td>148（第 7 层）</td></tr>
+        <tr><td>重建误差校准</td><td>8（第 27 层）</td><td>159（第 0 层）</td><td>154（第 4 层）</td></tr>
+        <tr><td>相对 FP8 额外字节（%）</td><td>1.79</td><td>1.39</td><td>1.56</td></tr>
+      </tbody>
+    </table>
+    <p>Qwen2.5-7B 上从第 27 层换到第 0 层，恢复 161 道、丢失 0 道，增益 80.5%，配对 95% 区间 75.0 到 86.0。KeepL0 相对全 FP8 提高 80.0%（7B）、7.5%（3B）、2.0%（Phi-3-mini）；Phi 上的增益不确定，配对区间为 −1.5 到 5.5。相对 BF16，KeepL0 的准确率变化为 −3.0%、−1.0%、0.0%，三个 checkpoint 的配对区间都包含 0。</p>
+    <p>保护第二个张量：Qwen2.5-7B 上重建误差把第 27 层排第一、第 0 层排第二；额外预算从每 token 512 字节翻倍到 1,024 字节后，准确率从 6% 升到 86%。功能校准只用第 0 层达到 86.5%，用第 0 和第 1 层为 85%。所以第二个张量会掩盖第一次选择不当。</p>
+    <p>代码生成：Qwen2.5-7B 上，KeepL0 把 HumanEval 通过数从 E4-U 的 4 提到 164 道中的 131，与 BF16 相同；E5-U 下从 0 提到 130。</p>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. vLLM 实现：一张块表，两种页大小</h2>
+    <p>每层只有一种类型的核会把 value 和 key 一起加宽，统一页大小还可能在填充上浪费更多空间。分页服务器可以让每层选择自己的页步长，同时所有层共用一张块表。</p>
+    <p>在 vLLM 0.11 中，每页 token 数固定，字节步长按层变化。设 <code>P</code> 为每页 token 数，<code>S = P H_KV d</code> 为一个 FP8 key 区域的字节数。第 0 层的页为 <code>3S</code> 字节（两份 key、一份 value），其他层为 <code>2S</code> 字节。所有层留在同一个全注意力组。预算 B 字节能容纳 <code>⌊B / (3S + 2(L−1)S)⌋</code> 个块，调度器仍按一次一个块 ID 分配和释放。第 0 层中块 j 从该层 cache 基址偏移 <code>3Sj</code> 开始，value 在其后 <code>2S</code> 字节；其他层对应偏移为 <code>2Sj</code> 和 <code>2Sj + S</code>。存储核使用现有的 slot mapping。Triton 分页注意力核通过分别定型的视图和显式步长访问两个区域，直接消费 BF16 key 和 FP8 value，不保留 FP8 cache 的持久 BF16 副本。所有层在 prompt 和 decode 期间都用 BF16 query。</p>
+    <div class="fig">
+      <svg viewBox="0 0 760 170" role="img" aria-label="按层页步长">
+        <rect x="30" y="40" width="200" height="50" fill="#ffedd5" stroke="#c2410c"/>
+        <rect x="230" y="40" width="100" height="50" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="130" y="70" text-anchor="middle" font-size="13">第 0 层：key 2S（BF16）</text>
+        <text x="280" y="70" text-anchor="middle" font-size="13">value S</text>
+        <text x="180" y="112" text-anchor="middle" font-size="12" fill="#57534e">页大小 3S</text>
+        <rect x="420" y="40" width="100" height="50" fill="#f5f0e6" stroke="#57534e"/>
+        <rect x="520" y="40" width="100" height="50" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="470" y="70" text-anchor="middle" font-size="13">key S（FP8）</text>
+        <text x="570" y="70" text-anchor="middle" font-size="13">value S</text>
+        <text x="520" y="112" text-anchor="middle" font-size="12" fill="#57534e">其他层：页大小 2S</text>
+        <text x="380" y="150" text-anchor="middle" font-size="12" fill="#57534e">同一个块 ID 在每层标识同一个 token；只有该层的读写者需要知道自己的字节偏移</text>
+      </svg>
+      <p class="figcap">示意：共享块 ID，按层改变页步长。若把每页都填充到 3S，每块要 3LS 字节，比 FP8 多 50%。</p>
+    </div>
+    <p>容量比例：只加宽 key 为 <code>ρ_K = 2L/(2L+1)</code>，同时加宽第 0 层的 key 和 value 为 <code>ρ_KV = 2L/(2L+2)</code>。28 层时分别为 98.25% 和 96.55%。把保护从第 0 层移到第 27 层只是移动了更宽的页，不改变块数。核为每层使用单一 stride，所以一个池中的所有请求必须在保护哪些张量上一致。</p>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 服务实验</h2>
+    <p>硬件：每个任务一张 NVIDIA RTX PRO 5000 或 6000 Blackwell GPU；除非另有说明，cache 为 8 GiB。KeepL0-KV 是同时加宽第 0 层 key 和 value 的对照策略，两者使用相同的分配器、eager Triton 后端和 BF16 query。</p>
+    <table>
+      <thead><tr><th>Cache 模式</th><th>每 token 字节</th><th>Token 槽位（8 GiB）</th><th>GSM8K 100 题正确数（vLLM，Qwen2.5-7B）</th></tr></thead>
+      <tbody>
+        <tr><td>BF16</td><td>57,344</td><td>149,776</td><td>82</td></tr>
+        <tr><td>全 FP8</td><td>28,672</td><td>299,568</td><td>4</td></tr>
+        <tr><td>KeepL0</td><td>29,184</td><td>294,320</td><td>85</td></tr>
+        <tr><td>KeepL0-KV</td><td>29,696</td><td>289,232</td><td>82</td></tr>
+      </tbody>
+    </table>
+    <p>KeepL0 解出 85 道，同时保留 FP8 的 299,568 个槽位中的 294,320 个；连 value 一起加宽再少 5,088 个槽位，正确数为 82。换句话说，相对整层保护，KeepL0 在 8 GiB 中多出 5,088 个槽位。</p>
+    <table>
+      <thead><tr><th>输入 / 批大小</th><th>BF16</th><th>全 FP8</th><th>KeepL0</th><th>KeepL0-KV</th></tr></thead>
+      <tbody>
+        <tr><td>128 / 1</td><td>70.7</td><td>69.6</td><td>70.2</td><td>70.5</td></tr>
+        <tr><td>128 / 16</td><td>1,002.6</td><td>1,000.1</td><td>1,002.1</td><td>1,002.9</td></tr>
+        <tr><td>4,096 / 1</td><td>58.5</td><td>57.4</td><td>57.9</td><td>57.9</td></tr>
+        <tr><td>4,096 / 8</td><td>211.0</td><td>209.2</td><td>209.2</td><td>209.2</td></tr>
+      </tbody>
+    </table>
+    <p>中位解码速率（输出 token/s），六次运行，每个请求生成 128 token。四个负载上 KeepL0 与全 FP8 相差不到 1%。在 RTX PRO 6000 上，prompt 中心化计入 prompt 编码后，五次运行中位数比 KeepL0 慢 0.23–5.43%。</p>
+    <h3>多出来的槽位有什么用</h3>
+    <p>1 GiB、无前缀复用时，KeepL0 容纳 36,768 token，KeepL0-KV 容纳 36,128。16 个请求、每个 2,224 输入和 64 强制输出 token 的批次需要 36,608 个槽位，只有 KeepL0 放得下（余 160），KeepL0-KV 差 480。四次运行中 KeepL0-KV 每次抢占一个请求，KeepL0 一次也没有；中位吞吐从 231.5 升到 268.3 输出 token/s，即 15.9%。两个 cache 都能放下或都放不下时，速率趋于一致。</p>
+    <p>混合到达：1 GiB 下回放 Azure 对话。16 组同 GPU 比较中，KeepL0 共 6 次抢占，KeepL0-KV 共 10 次；但满足两个延迟目标（首 token 在到达后 3 s 内，之后平均每 token 不超过 60 ms）的请求数，KeepL0 在 3 组更多、9 组持平、4 组更少。论文据此指出，抢占更少不一定意味着更多请求按时完成。</p>
+    <h3>更长的生成预算</h3>
+    <table>
+      <thead><tr><th>Cache</th><th>R1-1.5B 4,096</th><th>R1-1.5B 8,192</th><th>R1-7B 4,096</th><th>R1-7B 8,192</th><th>Qwen2.5-7B 512</th></tr></thead>
+      <tbody>
+        <tr><td>BF16</td><td>121</td><td>136</td><td>143</td><td>167</td><td>81</td></tr>
+        <tr><td>全 FP8</td><td>0</td><td>0</td><td>0</td><td>0</td><td>4</td></tr>
+        <tr><td>固定偏置</td><td>96</td><td>97</td><td>131</td><td>134</td><td>86</td></tr>
+        <tr><td>Prompt 均值</td><td>89</td><td>91</td><td>137</td><td>139</td><td>84</td></tr>
+        <tr><td>旋转偏置</td><td>120</td><td>138</td><td>140</td><td>166</td><td>84</td></tr>
+        <tr><td>KeepL0</td><td>121</td><td>136</td><td>142</td><td>163</td><td>82</td></tr>
+        <tr><td>KeepL0-KV</td><td>124</td><td>134</td><td>139</td><td>162</td><td>86</td></tr>
+      </tbody>
+    </table>
+    <p>R1 指 DeepSeek-R1-Distill-Qwen，用 MATH-500 前 200 题；Qwen2.5-7B 用 100 道 GSM8K，此处 cache 为 23 GiB。论文还测试了三种让整个 cache 保持 FP8 的修复：减去偏置 b、减去 prompt 均值、以及减去 b 后加回旋转到位置 t 的偏置。输出上限翻倍时，KeepL0 在 R1-1.5B 和 R1-7B 上分别多 15 和 21 道，旋转偏置分别多 18 和 26 道。8,192 token 时，KeepL0 领先 prompt 中心化 22.5% 和 12%；与旋转偏置的差异为 −1% 和 −1.5%，配对区间都包含 0。</p>
+    <p>被恢复请求的进展：1 GiB 下以 1.2 请求/秒服务 200 个 R1-1.5B 请求，输出上限 8,192。KeepL0 和 KeepL0-KV 都在两个延迟目标内答对 115 道，尽管抢占次数分别为 1,059 和 751。KeepL0 的抢占中有 975 次打断了一个恢复后还没再输出 token 的请求，只涉及 20 个请求。vLLM 0.20.0 默认检查完整前缀是否放得下；在 4,096 token 每步时，回放得到 84 次抢占、0 次重复，关闭检查后 975 次重复全部回来。</p>
+  </section>
+
+  <section class="card" id="s9">
+    <h2>9. 适用边界与局限</h2>
+    <h3>FP8 本来就没问题时</h3>
+    <table>
+      <thead><tr><th>GSM8K 100 题（全量化 / KeepL0）</th><th>BF16</th><th>E4M3</th><th>E5M2</th><th>4 比特整数</th></tr></thead>
+      <tbody>
+        <tr><td>Qwen2.5-7B</td><td>84</td><td>2 / 84</td><td>3 / 86</td><td>0 / 80</td></tr>
+        <tr><td>OLMo2-7B</td><td>70</td><td>64 / 67</td><td>59 / 67</td><td>66 / 62</td></tr>
+        <tr><td>Gemma2-9B</td><td>82</td><td>82 / 82</td><td>84 / 80</td><td>82 / 79</td></tr>
+        <tr><td>Llama-3.1-8B</td><td>74</td><td>75 / 71</td><td>77 / 76</td><td>76 / 76</td></tr>
+        <tr><td>Mistral-7B</td><td>40</td><td>38 / 39</td><td>42 / 43</td><td>39 / 41</td></tr>
+      </tbody>
+    </table>
+    <p>Qwen 以外，12 组比较中有 11 组保护第 0 层使准确率变化最多 4%。本来就能承受 FP8 的模型从额外字节中得不到好处。OLMo2-7B 上，KeepL0 把 E5M2 的差距从 11 道缩小到 3 道，说明失败较轻时第 0 层仍可能有影响。</p>
+    <h3>其他层也失败时</h3>
+    <p>Qwen2.5-1.5B 上，E5M2 只舍入第 0 层以外的 key 时 62 道正确，只舍入 value 时 71 道，两者一起舍入时即使保护第 0 层 key 也只剩 54 道。更低位宽把损害扩散到第一层之外：200 道新题、对称 4 比特下，KeepL0 在 Qwen2.5-1.5B 上解出 36 道，BF16 为 130。Mistral-7B 逐 token 2 比特量化下，保护第一层或中间层 key 的增益不到 1%；KIVI-2 在全部 1,319 道 GSM8K 上为 41.24%，BF16 为 42.99%。</p>
+    <table>
+      <thead><tr><th>Qwen2.5-7B 恢复 84/100 的代价</th><th>字节（%）</th><th>正确数</th><th>引擎支持</th></tr></thead>
+      <tbody>
+        <tr><td>全 FP8</td><td>50.00</td><td>2</td><td>FP8 路径</td></tr>
+        <tr><td>KIVI-4</td><td>51.18</td><td>84</td><td>分组核</td></tr>
+        <tr><td>KeepL0</td><td>50.89</td><td>84</td><td>更宽的第 0 层页</td></tr>
+      </tbody>
+    </table>
+    <p>KIVI-4 在相近存储下与 KeepL0 相当，但它的代价随 BF16 窗口中 token 的比例变化；窗口从 128 缩到 32 时存储从 51.18% 降到 36.14%，但少 3 道。论文没有共同后端来比较 KIVI 的分组反量化和窗口提交与 KeepL0 的速度。</p>
+    <h3>部署决策</h3>
+    <ul>
+      <li>先测全 FP8；如果失败，在支持的最小预算下给修复方案排序，因为第二个张量会掩盖第一次选择不当。</li>
+      <li>加宽 key 与旋转偏置表之间的选择取决于请求如何共享内存。9,216 个位置的共享 BF16 表在 R1-1.5B 上为 4.5 MiB，在两个 7B 模型上为 9 MiB；跨请求看，这等于 KeepL0 在 18,432 个缓存 token 时的额外存储（页取整前），超过这一点后表更省。</li>
+      <li>在 Qwen2.5-7B 上，用整层保护达到 KeepL0 的效果需要在 8 GiB 之外再加 143.23 MiB。</li>
+    </ul>
+    <h3>论文给出的测量范围与局限</h3>
+    <ul>
+      <li>成本反映两种策略的 eager Triton 后端和 BF16 query；FlashAttention-3 等融合核可能改变这些成本。</li>
+      <li>任务分数使用贪心解码；用采样解码重复放置实验，才能知道第 0 层在那种设置下是否仍最重要。</li>
+      <li>内存压力下，准入本身不能保证进展，因为恢复的请求可能在重建前缀之前再次失去页面。</li>
+      <li>vLLM 版本：KeepL0 实现在 vLLM 0.11；放置检查另在 vLLM 0.20.0 上做，后者原生的按层跳过选项会同时保护 key 和 value 并改变 query 精度。原文没有提到 SGLang。</li>
+      <li><strong>开源状态：</strong>原文未提及代码链接。</li>
+    </ul>
+    <div class="callout teal">相关工作指出，Zhang（2026）已经通过把第 0 层留在 BF16 来恢复 FP8 cache 下的 Qwen2 系列模型。本文的贡献在于用匹配幅度的方向测试解释为什么这样做有效，并在相同分配器、注意力后端和 query 精度下，把加宽 value 的代价与加宽 key 的代价分开。</div>
+  </section>
+
+  <section class="card" id="s10">
+    <h2>10. 数字速查</h2>
+    <table>
+      <thead><tr><th>项目</th><th>数字</th><th>对照对象</th></tr></thead>
+      <tbody>
+        <tr><td>Qwen2.5-7B GSM8K（Transformers）</td><td>BF16 84；E4M3 2；E5M2 3；KIVI-4 84</td><td>100 题</td></tr>
+        <tr><td>Qwen2.5-7B GSM8K（vLLM）</td><td>BF16 82；全 FP8 4；KeepL0 85；KeepL0-KV 82</td><td>100 题，8 GiB</td></tr>
+        <tr><td>方向干预</td><td>6% → 89%，只去掉 5.44% 误差能量</td><td>等能量随机修正平均 5.3%；FP32 第 0 层注意力</td></tr>
+        <tr><td>放置</td><td>KeepL0 169；最后一层 8</td><td>200 道未见题，同样每 token 多 512 字节</td></tr>
+        <tr><td>容量</td><td>294,320 / 299,568 槽位，98.25%</td><td>KeepL0-KV 289,232，96.55%</td></tr>
+        <tr><td>解码吞吐</td><td>与全 FP8 相差 &lt; 1%</td><td>四个负载</td></tr>
+        <tr><td>准入边界</td><td>268.3 对 231.5 token/s，+15.9%</td><td>1 GiB，KeepL0 对 KeepL0-KV</td></tr>
+        <tr><td>HumanEval</td><td>4 → 131（E4-U），0 → 130（E5-U）</td><td>164 题，BF16 为 131</td></tr>
+        <tr><td>存储占比</td><td>KeepL0 50.89%；KIVI-4 51.18%；FP8 50.00%</td><td>相对 BF16 cache 字节</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>
+    阅读笔记依据 arXiv:2612.38796v1（2026-12-23）。所有数字来自论文摘要、第 1–7 节及其中表格。
+  </footer>
+</div>
+
+</body>
+</html>
