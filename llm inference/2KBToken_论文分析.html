@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>The 2KB Token 论文分析 | 跨层共享 KV 压到 2 KB 并直接在压缩态做注意力</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.LG · 2026-12-24</span>
+      <span class="badge">arXiv:2612.40502v1</span>
+      <span class="badge">LLM 推理 · 跨层 KV 压缩 · Decode</span>
+      <span class="badge ok">Hashgrid × University of Bucharest</span>
+      <span class="badge ok">开源 KVBits · Hugging Face Cache</span>
+      <span class="badge warn">Hugging Face 路径，未见 vLLM / SGLang 接入</span>
+    </div>
+    <h1>The 2KB Token：把整段深度的 KV 收成 2 KB，并直接在压缩态做注意力</h1>
+    <p class="subtitle">The 2KB Token: Attending Directly to a Shared Cross-Layer KV Cache</p>
+    <p class="meta">
+      <strong>作者：</strong>Lucian Bicsi。单位为 Hashgrid 与 University of Bucharest。<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2612.40502" target="_blank" rel="noopener">arXiv:2612.40502</a>
+      · <a href="https://arxiv.org/pdf/2612.40502" target="_blank" rel="noopener">PDF</a>
+      · <a href="https://arxiv.org/html/2612.40502v1" target="_blank" rel="noopener">HTML</a>
+      · <a href="https://github.com/hashgrid-labs/kvbits" target="_blank" rel="noopener">代码（kvbits）</a><br />
+      本文是阅读笔记，不是译文。图是根据论文结构重画的示意，不是原文插图。实验数字以 arXiv v1 正文与表格为准。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：KV 把 24 GB 卡先撑满</a></li>
+      <li><a href="#s3">现有压缩为何到不了 2 KB，或到了却更慢</a></li>
+      <li><a href="#s4">做法：白化、环状分片、折叠投影、KL healing</a></li>
+      <li><a href="#s5">实验怎么做的</a></li>
+      <li><a href="#s6">结果怎么读</a></li>
+      <li><a href="#s7">消融：int4、环状扇区、位置视界</a></li>
+      <li><a href="#s8">工程落地可行性</a></li>
+      <li><a href="#s9">局限</a></li>
+      <li><a href="#s10">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">长上下文推理先被 KV cache 的容量和带宽卡住。KVBits 把一个 token 在全部层上的 key 与 value 压成一条共享的 2 KB int4 码，并用融合 Triton kernel 直接对这条码做注意力，全程不把 K/V 反解压回 bf16。每层只读码的 3/8（全局块加环状局部扇区），每层流量比 bf16 少 2.67 倍。模型权重全部冻结，只离线训练线性编解码器。在一张 24 GB L4 上，Qwen3-4B 的 32k 解码比 FlashDecoding bf16 更快，并能把并发从 bf16 放不下的 4 路扩到 64 路。</p>
+    <div class="kpi">
+      <div><div class="n">72× / 56×</div><div class="k">Qwen3-4B 上单 token 原始压缩；计入 132 个精确 sink/窗口后，32k 总 cache 为 56×</div></div>
+      <div><div class="n">99.32%</div><div class="k">Qwen3-4B 八任务 LongBench 相对精确 bf16（56.92 对 57.31）</div></div>
+      <div><div class="n">1.09–1.13×</div><div class="k">L4、32k、bf16 仍能放下的 batch 上，端到端解码相对 FlashDecoding bf16</div></div>
+      <div><div class="n">64 路 / 2.05M</div><div class="k">同一张 24 GB L4 上 Qwen3-4B 可同时服务的 32k 序列与缓存 token 数</div></div>
+    </div>
+    <div class="callout warn">摘要写“解码比 FlashDecoding bf16 更快”。正文表 3 在 Qwen3-4B、bf16 仍能跑的 B=1–3 上是 1.09–1.13×；Llama-3.1-8B 在 B=1 上是 1.05×。峰值吞吐的 2.01× / 5.25× 主要来自 bf16 已经 OOM、KVBits 还能继续加 batch。稠密地读完整条 2 KB 码时，每层流量与 Qwen3 的 bf16 相同，注意力反而略慢于 bf16；速度优势来自环状分片，来自压缩本身的容量收益要分开看。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：KV 把 24 GB 卡先撑满</h2>
+    <p>服务长上下文时，限制来自 KV cache 的显存，算力排在后面。Qwen3-4B 有 36 层，bf16 下缓存一个 token 的全部 key 与 value 要 147.5 KB（Llama-3.1-8B 为 131.1 KB）。一条 32k prompt 的 cache 约 4.7 GB。若同时服务 64 条 32k 请求，仅 KV 就要超过 300 GB。一张 24 GB GPU 在 Qwen3-4B 上 batch 到 4 就 OOM，Llama-3.1-8B 到 2 就 OOM。即便 cache 放得下，每生成一个 token 也要把这几 GB 从 HBM 扫一遍，计算单元大部分时间在等带宽。</p>
+    <p>论文把现有办法收成三类，并指出各自卡在哪：</p>
+    <div class="grid-3">
+      <div class="tile"><h4>逐层量化</h4><p>KIVI、KVQuant 把每层独立压到约 2 bit/值，加上 group scale 后大约小 5–8 倍。层与层之间的冗余完全没动，到不了 2 KB/token。</p></div>
+      <div class="tile"><h4>丢 token</h4><p>StreamingLLM、H2O、SnapKV 按预算丢掉旧 token。后面的 query 若还需要被丢掉的上下文，就找不回来。KVBits 缩小的是留下的每个 token，因此可以和驱逐叠在一起。</p></div>
+      <div class="tile"><h4>跨层压缩</h4><p>已有工作做到 20–45×，但解码变慢。KVTC 要先把熵编码 cache 解回 bf16 再注意力，只省存储。PiedPiperKV 每层现场重建 K/V，解码比 bf16 慢 1.6–2.3×。</p></div>
+    </div>
+    <p>论文要回答的问题是：一条 2 KB token 能否在精度上贴近 bf16，同时解码更快。做法是只保留前 4 个 sink token 和最近 128 个 token 为精确 bf16，其余每个 token 存一条共享 int4 码。</p>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 现有压缩为何到不了 2 KB，或到了却更慢</h2>
+    <p>逐层方法在 Qwen3-0.6B 的 32k 复制探针上，即便和 KVBits 用同一套白化坐标系，也要多花好几倍字节才能接近。共享码在计入 132 个精确 token 后约 2.5 KB/token，检索 NLL 相对 bf16 只丢 <code>Lost=0.078</code>（32k PPL 10.90 对 10.30）。同坐标系下：乘积量化在 8.5 KB/token 就崩到 <code>Lost=0.97</code>；StreamingLLM 在匹配的 2.5 KB/token 丢 0.94；Lexico 式稀疏编码在 9.4 KB/token（3.75× 总字节）仍丢 0.38；KIVI-2 要到 21.9 KB/token（8.7× 总字节）才把检索做到 <code>Lost=0.103</code>。</p>
+    <p>跨层压缩如果仍按“先还原 K/V、再 FlashDecoding”来跑，容量省下来了，注意力却更慢。论文在同样 2 KB/token 的 cache 上，用共享 bf16 潜变量（1,024 维）每层解出 <code>K<sub>ℓ</sub>, V<sub>ℓ</sub></code> 再走 FlashDecoding，作为 PiedPiperKV 风格的对照：B=1 时重建加注意力 115.9 ms，B=16 时 2,102.7 ms。直接在码上做注意力分别是 13.21 ms 与 232.61 ms，快 8.77× 与 9.04×。图注把区间写成 7.9–9.0×。</p>
+    <p>还有一处带宽陷阱。稠密的 <code>r=4,096</code> int4 码每个 token 占 2,048 B。每层为打分和取值各扫一遍，就是 4,096 B/token/层，和 Qwen3 上 bf16 的 <code>2 H<sub>kv</sub> d × 2 = 4,096</code> B 相同。所以稠密码空间注意力仍略慢于 FlashDecoding bf16；用启发式跳过低权重 32-token 块，一步 KL 可以几乎不动，自由生成时 48-token 复制相似度却从 0.830 掉到 0.688。</p>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 做法：白化、环状分片、折叠投影、KL healing</h2>
+    <p>方法分四步：把各层 K/V 放到同一尺度；把每个缓存 token 收成一条共享 2 KB 码，每层只用其中一段；把解码器折进注意力，使 K/V 永不展开；在冻结模型的输出分布上训练编解码器。</p>
+
+    <h3>4.1 编码前先去掉可预测部分</h3>
+    <p>不同层的 K/V 尺度差很多，key 还常带一个被 RoPE 旋转的常值偏置。编码前做三件事：</p>
+    <ol>
+      <li>在覆盖 <code>[0, S<sub>pos</sub>)</code> 的校准文本上估计 pre-RoPE 均值 <code>μ<sub>ℓ,h</sub></code>，编码时减去 <code>R<sub>p<sub>t</sub></sub> μ<sub>ℓ,h</sub></code>，解码时把 <code>q<sup>⊤</sup> R<sub>p<sub>t</sub></sub> μ<sub>ℓ,h</sub></code> 解析加回。</li>
+      <li>按注意力实际用到的方向加权。key 误差的期望 logit 平方由 query 二阶矩 <code>A<sub>K</sub></code> 决定，value 误差由输出投影 <code>A<sub>V</sub></code> 决定。乘上对称平方根 <code>L = A<sup>1/2</sup></code>（特征值下限 <code>10<sup>−4</sup> λ̄</code>）后，注意力加权误差变成普通欧氏距离。</li>
+      <li>每个 <code>(ℓ, K)</code> 与 <code>(ℓ, V)</code> 块再乘标量 <code>w</code> 拉到单位方差，并减去校准均值 <code>c<sub>ℓ</sub></code>。</li>
+    </ol>
+    <p>整套坐标系 <code>(μ, L, L<sup>−1</sup>, w, c)</code> 在四段 4k 校准块上约 11 秒算完。生成时，离开 128 窗口的 token 按 16 个一块刷进编码 cache，编码走批量 GEMM。</p>
+
+    <h3>4.2 全局块加环状局部扇区</h3>
+    <p>每个 token 仍占 2 KB（<code>r=4,096</code> 个 int4），但第 <code>ℓ</code> 层只读写 <code>r<sub>layer</sub> = g + b</code> 个坐标：前面 <code>g</code> 个全局坐标全层共享，后面 <code>b</code> 个局部坐标像环形缓冲一样绕剩下的 <code>r − g</code> 维转：</p>
+    <p><code>I<sub>ℓ</sub> = {0,…,g−1} ∪ { g + ((s<sub>ℓ</sub> − g + j) mod (r − g)) }<sub>j=0…b−1</sub></code>，起点 <code>s<sub>ℓ</sub></code> 按层号在环上均匀铺开，并量化到 64 的倍数，保证 GPU 加载合并。<code>g</code> 与 <code>b</code> 也都是 64 的倍数（32 字节）。</p>
+    <div class="fig">
+      <svg viewBox="0 0 760 168" role="img" aria-label="2 KB 码的全局块与环状扇区">
+        <rect x="20" y="36" width="120" height="56" rx="6" fill="#ffedd5" stroke="#c2410c"/>
+        <text x="80" y="60" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">全局 g=256</text>
+        <text x="80" y="78" text-anchor="middle" font-size="11" fill="#57534e">全层共享</text>
+        <rect x="150" y="36" width="590" height="56" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="445" y="60" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">局部环 r−g = 3,840 维，每层取连续 b=1,280</text>
+        <text x="445" y="78" text-anchor="middle" font-size="11" fill="#57534e">相邻层大部分重叠；首尾层坐标也绕回共享</text>
+        <rect x="150" y="108" width="196" height="36" rx="4" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="248" y="131" text-anchor="middle" font-size="12">层 ℓ 读 1,536 维 = 768 B</text>
+        <rect x="360" y="108" width="196" height="36" rx="4" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="458" y="131" text-anchor="middle" font-size="12">打分 + 取值各扫一遍</text>
+        <rect x="570" y="108" width="170" height="36" rx="4" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="655" y="131" text-anchor="middle" font-size="12">1,536 B/tok/层</text>
+      </svg>
+      <p class="figcap">默认配置：r=4,096、g=256、b=1,280。每层切片 768 B，扫两次共 1,536 B/token/层，比 bf16 的 4,096 B 少 2.67 倍。开区间滑窗会让首尾层几乎没有私有坐标、中间检索层被 13–14 层同时占用；绕环后每个局部坐标的共享度在 28 层模型上是均匀的 9.3。</p>
+    </div>
+    <p>编码按层流过线性矩阵 <code>E<sub>ℓ</sub></code>、<code>D<sub>ℓ</sub></code>，从不拼出完整深度的 token 向量：各层把 <code>(y<sub>t,ℓ</sub> − c<sub>ℓ</sub>) E<sub>ℓ</sub></code> scatter 到自己的切片上相加，再量化到 16 个奇数电平 <code>{−15,−13,…,15}</code>，两两打包进一个字节。默认配置下编解码器在 Qwen3-4B 上 453.8 MB（权重的 5.6%），约 3,100 个 token 后被省下的 cache 摊销掉。</p>
+    <p>初始化约 14 秒：先对全局切片和每个 128 维局部桶做随机 PCA，按单位正态的最优均匀步长量化，再对量化后的码拟合 <code>D<sub>ℓ</sub></code>。</p>
+
+    <h3>4.3 注意力直接打在码上</h3>
+    <p>解码是线性的，所以 <code>q<sup>⊤</sup> k̂<sub>t</sub> = (q<sup>⊤</sup> D<sub>K</sub><sup>⊤</sup>) z<sub>t</sub><sup>⊤</sup></code>，<code>Σ<sub>t</sub> p<sub>t</sub> v̂<sub>t</sub> = (Σ<sub>t</sub> p<sub>t</sub> z<sub>t</sub>) D<sub>V</sub></code>。Pass 1 把单个 query 投到码空间，再扫 <code>z<sub>t</sub></code>；Pass 2 按注意力权重把码加总，最后只做一次 value 投影。白化逆矩阵和尺度在离线阶段折进每个 KV 头的 <code>W<sub>K</sub></code>、<code>W<sub>V</sub></code>，运行时不再出现。RoPE 均值用三角恒等式加回，每个 64-token tile 只算 <code>d/2</code> 次正弦余弦。精确的 sink 与窗口和编码 token 用 log-sum-exp 合在一起。</p>
+    <p>融合 Triton kernel 的三处实现细节：</p>
+    <ul>
+      <li>无分支拆 nibble：4-bit 值经一次按位或写进 IEEE-754 指数、bitcast 成 fp16、再减 1,032.0，得到有符号值。</li>
+      <li>合并的扇区加载：Pass 1 用 <code>(B<sub>T</sub>=64, B<sub>K</sub>=128/256)</code> 的字节 tile，在 L4 的 300 GB/s HBM 上跑到 219 GB/s。环绕只多一次无分支折回，36 层 32k 微基准上 12.14 ms 对开区间的 12.16 ms。</li>
+      <li>batch 摊销：B&gt;1 时 <code>W<sub>K</sub></code>、<code>W<sub>V</sub></code> 用一次 grouped bmm 给全部序列共用；16-token 刷新也跨 batch 打包，编码开销从 B=1 到 B=64 维持在约 0.93 ms/步。</li>
+    </ul>
+    <p>单元测试覆盖到 S=40,000（含曾经让 fp16 溢出的平坦 softmax）、开区间与环状扇区、B=4，kernel 与 fp32 解码注意力的相对误差 ≤ 1.53×10<sup>−3</sup>。</p>
+
+    <h3>4.4 为自由生成做 KL healing</h3>
+    <p>只最小化重建 MSE 时，困惑度好看，自由生成会滑。Qwen3-0.6B、32k 上，冻结的 MSE 解码器只能完整复制 18% 的 48-token 植入片段（中位数在第 14 个 token 第一次出错）。KVBits 冻结全部 LLM 权重，只训练 <code>(E, D)</code>，让读 2 KB 码的模型去拟合精确 cache 的下一词分布：对窗口之后每个位置做 <code>D<sub>KL</sub>(p<sub>full</sub> ‖ p<sub>code</sub>)</code>。量化用直通估计。训练序列的最后四分之一重复前文 32–256 token 的片段；再加随机位置偏移和重复段前的位置空洞，覆盖到 32k 的相对距离。若 <code>S<sub>pos</sub>=32,768</code>，高于 30,720 的位置从未当过复制源，生成越过 32k 后会出现回忆悬崖，因此主实验用 <code>S<sub>pos</sub>=36,864</code>。</p>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 实验怎么做的</h2>
+    <p>三个预训练 GQA 模型：Qwen3-0.6B-Base（28 层，16 Q / 8 KV，d=128，bf16 下 114.7 KB/token）、Qwen3-4B（36 层，32 Q / 8 KV，147.5 KB/token）、Meta-Llama-3.1-8B-Instruct（32 层，无 QK-norm，分段 Llama-3 RoPE，131.1 KB/token）。三套模型共用同一配置：2 KB/token、每层 1,536 个活跃坐标、4 个精确 sink、128 精确窗口、刷新块 16。</p>
+    <p>KL healing 只用 WikiText-2 训练集和 Python 源码（Qwen3-0.6B 另加自生成文本）。主模型训 3,600 步：Qwen3-4B 序列长 4,096，单卡 L4 上 6.4 小时；Llama-3.1-8B 序列长 2,048，3.9 小时。LongBench、RULER、arXiv 全部留出。评测走 drop-in 的 Hugging Face <code>KVBitsCache</code> 和标准 <code>model.generate()</code>，不改模型代码。计时在一张 24 GB L4 上，开 CUDA graph，迭代之间冲 L2。bf16 速度基线用无 mask 的静态 cache 去调 PyTorch FlashDecoding；Hugging Face 默认 StaticCache 会带稠密 mask，把 bf16 拖慢约 4 倍到 215 ms。</p>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 结果怎么读</h2>
+    <h3>Qwen3-4B 精度</h3>
+    <p>官方 8 任务 LongBench（非思考模式，中间截断到 31,500 token，每任务 50 条，共 400 条）：2 KB token 得 56.92，精确 bf16 为 57.31，保留 99.32%。段落检索 100%，8 项里有 7 项与 bf16 相差不超过 1.4 分或更高。同预算下 StreamingLLM（4+444）掉到 40.19；SnapKV（448 token）能保住单查询检索，但均分 54.87，Qasper 少 7.70、GovReport 少 2.21、LCC 少 4.60。KIVI-2 即使用 13.5 倍更大的 cache（27.6 KB/token）也是 56.62。再叠加 50% 的跨层汇总 SnapKV 驱逐，到 1 KB/token（144×），均分 56.95，相对单独 KVBits 没有掉点。</p>
+    <table>
+      <thead><tr><th>方法</th><th>B/tok</th><th>LongBench 均分</th><th>相对 bf16</th></tr></thead>
+      <tbody>
+        <tr><td>精确 bf16</td><td>147,456</td><td>57.31</td><td>100%</td></tr>
+        <tr><td>StreamingLLM（4+444）</td><td>2,064</td><td>40.19</td><td>70.1%</td></tr>
+        <tr><td>SnapKV（448 tok）</td><td>2,064</td><td>54.87</td><td>95.7%</td></tr>
+        <tr><td>KIVI-2</td><td>27,648</td><td>56.62</td><td>98.8%</td></tr>
+        <tr><td>KVBits（2 KB/tok）</td><td>2,048</td><td>56.92</td><td>99.32%</td></tr>
+        <tr><td>KVBits + SnapKV 50%</td><td>1,024</td><td>56.95</td><td>99.37%</td></tr>
+      </tbody>
+    </table>
+    <p>32k 自由生成 RULER（每任务 10 次）：单针、多 key、多 value 都是 100%；5 跳变量追踪 40.0% 对 bf16 的 50.0%，总均分 85.0% 对 87.5%，差在一次试验。引言把总均分相对值写成 97.1%。8k 窗口后困惑度：未见过的 arXiv 为 11.563，比 bf16 的 11.394 高 1.48%；WikiText-2 测试集 11.474，比 11.775 低 2.56%，论文把它解释为 healing 用了 WikiText-2 训练集带来的轻度域内适应。</p>
+
+    <h3>解码速度与并发</h3>
+    <p>单条 32k 序列上，prefill 时间几乎一样（12.21 s 对 12.23 s），峰值 prefill 显存从 15.40 GB 降到 11.76 GB。B=1 时 KVBits 49.49 ms / 20.2 tok/s / 8.70 GB，bf16 为 53.73 ms / 18.6 tok/s / 12.87 GB。bf16 在 B=4 OOM（此前最高 33.1 tok/s）；KVBits 在 B=64、2.05M 缓存 token 时仍用 19.02 GB，吞吐 66.6 tok/s，峰值是 bf16 的 2.01 倍，并发 batch 为 21 倍（相对 bf16 的 OOM 点 B=4）。编码摊销 0.90–1.01 ms/步。</p>
+    <table>
+      <thead><tr><th>B</th><th>缓存 token</th><th>bf16 延迟 / 吞吐 / 显存</th><th>KVBits 延迟 / 吞吐 / 显存</th></tr></thead>
+      <tbody>
+        <tr><td>1</td><td>32k</td><td>53.73 ms / 18.6 tok/s / 12.87 GB</td><td>49.49 ms（1.09×） / 20.2 / 8.70 GB</td></tr>
+        <tr><td>2</td><td>64k</td><td>72.66 / 27.5 / 17.59 GB</td><td>64.66（1.12×） / 30.9 / 8.88 GB</td></tr>
+        <tr><td>3</td><td>96k</td><td>90.67 / 33.1 / 22.31 GB</td><td>80.26（1.13×） / 37.4 / 9.16 GB</td></tr>
+        <tr><td>4</td><td>128k</td><td>OOM</td><td>94.28 / 42.4 / 9.33 GB</td></tr>
+        <tr><td>64</td><td>2.05M</td><td>OOM（约需 310 GB）</td><td>961.07 / 66.6（2.01×） / 19.02 GB</td></tr>
+      </tbody>
+    </table>
+
+    <h3>Qwen3-0.6B 自由生成</h3>
+    <p>32k 真实解码从冻结 MSE 的 30.9 ms 降到 14.9 ms，比 bf16 的 21.5 ms 快 1.44×，显存 1.72 GB 对 4.96 GB。Phase A 复制相似度从冻结 MSE 的 0.523 升到 0.816，相对 bf16 增益保留 0.916。60 条配对复制探针上 0.71 slips/100、72.2% 完整片段；稠密 r=4,096 的 healed 模型是 0.87 slips/100、28.7 ms、2.36 GB。</p>
+
+    <h3>Llama-3.1-8B-Instruct</h3>
+    <p>同一套环状扇区把每个 token 压 64× 到 2 KB，折叠编解码器 403.4 MB（权重的 2.5%），约 3,075 个 token 后摊销。LongBench 在 24k 截断（为让 eager bf16 prefill 能放进 24 GB L4）上 58.39 对 59.08，保留 98.83%，高于同预算 SnapKV 的 57.24。32k RULER 均分 85.0% 对 82.5%，三项针检索都是 100%。eager 模式下 400 条 LongBench 用时 47.2 分钟，bf16 为 53.0 分钟，快 1.12×。服务上 bf16 在 B=2 OOM（B=1 为 13.0 tok/s）；KVBits 在 B=1 快 1.05×，B=32 时 68.2 tok/s、21.92 GB，峰值吞吐 5.25×，并发 32×。</p>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 消融：int4、环状扇区、位置视界</h2>
+    <p>固定码宽 <code>r=4,096</code>、<code>r<sub>layer</sub>=1,536</code> 时，int2 把 32k 复制 slips 放大 5.7 倍，完整片段从 57% 掉到 5%；int1 把 slips 放大 20 倍，完整片段 0%。反过来，在 1,024 B/token 预算下，2,048 个 int4 变量在 4k 复制相似度（0.68 对 0.48）和困惑度（12.95 对 13.32）上都强过 1,024 个 int8 变量。论文把 int4 概括为两侧夹住：<code>int1 &lt; int2 ≪ int4 &gt; int8</code>。</p>
+    <p>同一 2 KB 总 cache 下，稠密 <code>r<sub>layer</sub>=4,096</code> 的 32k 注意力 19.48 ms，只有 bf16 的 0.75× 速度，slips/100 为 1.50。分片到 1,536 后注意力快 2.7×（相对 bf16 为 2.06×），精度也更好。环状扇区相对开区间，在 <code>r<sub>layer</sub>=1,024</code> 把 slips 从 1.66 降到 1.16，在 1,536 从 1.28 降到 0.84，完整片段从 57% 升到 68.3%。默认选 1,536，是因为它落在精度拐点上（0.84 对 1,024 的 1.14）。</p>
+    <p>去掉重复复制监督后，600 步的 slips/100 从 1.50 升到 1.93。早期 <code>S<sub>pos</sub>=32,768</code> 时，Phase B（位置 32,000–32,192）相似度掉到 0.662；把同一段 prefill 挪回位置 30,000，完整回忆从 25% 升到 58%。把视界扩到 36,864 再训 400 步后，Phase B 完整回忆从 28% 升到 61%。</p>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 工程落地可行性</h2>
+    <ul>
+      <li><strong>框架。</strong>论文实现是 Hugging Face 的 drop-in Cache 后端 <code>KVBitsCache</code>，配合融合 Triton decode kernel，标准 <code>model.generate()</code> 即可，不改模型。正文没有报告 vLLM 或 SGLang 接入。</li>
+      <li><strong>开源。</strong>论文首页给出 <a href="https://github.com/hashgrid-labs/kvbits" target="_blank" rel="noopener">github.com/hashgrid-labs/kvbits</a>。仓库提供训练、折叠、评测脚本，以及 Qwen3-4B、Llama-3.1-8B-Instruct 的折叠编解码器。许可证为 MIT + NO CLAUDE（MITNC-1.0）。仓库 README 另有 Qwen3-32B 与更高并发数字，那些数字超出 arXiv v1 正文，本笔记的实验表不以 README 为准。</li>
+      <li><strong>硬件与算子。</strong>主实验在 24 GB L4（300 GB/s）。kernel 是 Triton，依赖合并加载和自定义 nibble 解码。论文写明读 <code>(W<sub>K</sub>, W<sub>V</sub>)</code> 每步 227 MB，L4 上 &lt;0.8 ms，H100 上 &lt;0.08 ms，并可跨 batch 摊销，因此 2.67× 的带宽收益可以转到 A100/H100。</li>
+      <li><strong>离线成本。</strong>坐标系约 11 秒，初始化约 14 秒，healing 在一张 L4 上 3.9–6.4 小时。推理时写入路径没有搜索。</li>
+      <li><strong>和驱逐正交。</strong>SnapKV 留下的 token 可以再存成 2 KB 码，论文在 Qwen3-4B 上做到 1 KB/token 且 LongBench 不掉点。</li>
+    </ul>
+    <div class="callout teal">对现有服务栈来说，KVBits 改的是 cache 布局和 decode 注意力，prefill 仍走精确注意力。要接到 vLLM / SGLang，需要把分页 KV、连续 batch 和这套 2 KB 码、环状切片、折叠投影对齐；论文没有给出这一层工程。</div>
+  </section>
+
+  <section class="card" id="s9">
+    <h2>9. 局限</h2>
+    <ul>
+      <li><strong>Prefill 不快。</strong>编码时仍计算精确 prefill 注意力，所以 prefill 延迟与 bf16 持平；省下的是峰值显存（Qwen3-4B 上 3.6 GB）。</li>
+      <li><strong>编解码器有固定开销。</strong>Qwen3-4B 453.8 MB（5.6%），Llama-3.1-8B 403.4 MB（2.5%）。长上下文或大批次能摊销，短于约 3k 的单条 prompt 不划算。</li>
+      <li><strong>精度绑在 healing 视界上。</strong>编码发生在 RoPE 之后，超出 <code>S<sub>pos</sub></code> 的位置没有按训练覆盖。扩到 128k 需要离线把 <code>S<sub>pos</sub></code> 设到 128k 以上。32B–70B 与推理轨迹仍是未来工作。</li>
+      <li><strong>Python 调度仍在。</strong>eager 的 <code>model.generate()</code> 还有调度开销；论文认为把 decode 循环包进内置 CUDA graph 是直接的工程。</li>
+      <li><strong>评测模型偏小。</strong>主精度与速度数字来自 0.6B / 4B / 8B，硬件是单卡 L4。更大模型和更高端 GPU 上的端到端数字，v1 没有给出。</li>
+      <li><strong>RULER 总均分并未与 bf16 持平。</strong>针检索三项是 100%，但 Qwen3-4B 的 5 跳变量追踪是 40% 对 50%，总均分 85.0% 对 87.5%。摘要里的 “matches bf16 on 32k RULER needle retrieval” 指的是针检索任务。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s10">
+    <h2>10. 数字速查</h2>
+    <table>
+      <thead><tr><th>项目</th><th>数字</th><th>对照</th></tr></thead>
+      <tbody>
+        <tr><td>单 token 体积</td><td>2 KB int4；Qwen3-4B 原始 72×，Llama-3.1-8B 原始 64×</td><td>bf16：147.5 KB / 131.1 KB</td></tr>
+        <tr><td>32k 总 cache（Qwen3-4B）</td><td>84.7 MB，56×</td><td>bf16 4.72 GB；含 132 个精确 token 共 19.5 MB</td></tr>
+        <tr><td>每层流量</td><td>1,536 B/tok/层，2.67× 低于 bf16</td><td>稠密扫完整条 2 KB 码时与 bf16 同为 4,096 B</td></tr>
+        <tr><td>LongBench</td><td>Qwen3-4B 56.92（99.32%）；Llama 58.39（98.83%）</td><td>bf16 57.31 / 59.08</td></tr>
+        <tr><td>32k RULER 针检索</td><td>两模型三项均为 100%</td><td>Qwen3-4B 总均分 85.0% 对 87.5%</td></tr>
+        <tr><td>匹配 batch 解码</td><td>Qwen3-4B 1.09–1.13×；Llama B=1 为 1.05×；0.6B 为 1.44×</td><td>FlashDecoding bf16，L4，32k</td></tr>
+        <tr><td>相对逐层重建</td><td>注意力 7.9–9.0× 更快</td><td>同为 2 KB/token，PiedPiperKV 风格重建</td></tr>
+        <tr><td>并发</td><td>Qwen3-4B：64 路、2.05M token、66.6 tok/s、2.01× 峰值</td><td>bf16 在 B=4 OOM，峰值 33.1 tok/s</td></tr>
+        <tr><td>并发（Llama）</td><td>32 路、1.02M token、68.2 tok/s、5.25× 峰值</td><td>bf16 在 B=2 OOM</td></tr>
+        <tr><td>与 SnapKV 叠加</td><td>1 KB/token，144×，LongBench 56.95</td><td>相对单独 KVBits 无掉点</td></tr>
+        <tr><td>训练</td><td>Qwen3-4B 6.4 h；Llama 3.9 h；单卡 L4</td><td>只训线性编解码器，LLM 权重冻结</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>
+    阅读笔记依据 arXiv:2612.40502v1（2026-12-24）。精度、速度与显存数字来自正文第 3–4 节表格；摘要中的区间在第 1、6、9 节按表内数字拆开。
+  </footer>
+</div>
+</body>
+</html>
