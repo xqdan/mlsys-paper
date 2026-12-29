@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>eTorch-QNN 论文分析 | ExecuTorch + QNN 开放低比特 LLM 部署</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.AR · 2026-12-24</span>
+      <span class="badge">arXiv:2612.40642v1</span>
+      <span class="badge">AI 编译器 · 端侧 NPU · 低比特部署</span>
+      <span class="badge ok">西安交大 × 极氪 · SA8797 车载实测</span>
+      <span class="badge warn">仅评估 0.8B–1.7B；深度耦合 Hexagon HVX/HMX</span>
+    </div>
+    <h1>eTorch-QNN：在高通 NPU 上用 ExecuTorch + QNN 做开放可扩展的低比特 LLM 部署</h1>
+    <p class="subtitle">eTorch-QNN: An Open and Extendable Low-Bit LLM Deployment Framework with ExecuTorch and QNN on Qualcomm NPUs</p>
+    <p class="meta">
+      <strong>作者：</strong>Runjing Song、Mengxiao Liu、Jiapeng Tang、Junfeng Bao、Bohao Xing、Ping Wu、Kuizhi Mei（西安交通大学人工智能与机器人研究所）；Yueping Wang、Mingliang Ji、Zhihui Xing、Yuzhuo Liu、Qiang Tang、Chengjun Li（上海极氪蓝新能源科技有限公司 / Shanghai ZEEKR Blue New Energy Technology Co., Ltd.）<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2612.40642" target="_blank" rel="noopener">arXiv:2612.40642v1</a>
+      · <a href="https://arxiv.org/pdf/2612.40642" target="_blank" rel="noopener">PDF</a><br />
+      本文是阅读笔记，不是译文。图是根据论文结构重画的示意，不是原文插图。数字均取自论文已核实结果，未另行复现。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：Genie 工具链对新模型与外部权重僵化</a></li>
+      <li><a href="#s3">框架：解耦前后端扩展接口</a></li>
+      <li><a href="#s4">W4 LUT 与混合 FP8 线性内核</a></li>
+      <li><a href="#s5">长上下文静态图优化</a></li>
+      <li><a href="#s6">实验配置与关键结果</a></li>
+      <li><a href="#s7">落地可行性评估</a></li>
+      <li><a href="#s8">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">eTorch-QNN 在 Meta ExecuTorch 导出/运行时接口与高通 QNN 设备执行后端之上，搭了一套<strong>开放可扩展的低比特 LLM 部署框架</strong>：直接吃社区 GPTQ W4 / GGUF FP8 压缩权重，配合面向 HVX 的 W4 查表线性核、HVX+HMX 混合 FP8 线性核，以及多容量候选静态图动态切换。在车载 SA8797 上，W4A16 Qwen3-1.7B 单进程解码达 51.83–55.32 tokens/s（相对 Genie 最高 +11.0% / +30.4%），四进程多核隔离并发达 186.47–197.88 tokens/s。</p>
+    <div class="kpi">
+      <div><div class="n">51.83–55.32</div><div class="k">W4A16 单进程 tokens/s（CL4096）</div></div>
+      <div><div class="n">186.47–197.88</div><div class="k">四进程多核隔离并发 tokens/s</div></div>
+      <div><div class="n">+11.0% / +30.4%</div><div class="k">相对带/不带原生 KV 优化的 Genie（单进程峰值）</div></div>
+      <div><div class="n">+6.7%</div><div class="k">FP8 多模态相对原生 QNN FP16（26.42→28.18 tok/s）</div></div>
+    </div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：Genie 工具链对新模型与外部权重僵化</h2>
+    <p>手机与车载高通 Hexagon NPU 部署 LLM 受限于显存容量与 decode 带宽。现有高通工具链（如 Genie）对新模型架构（多模态、新 Qwen 系列）和外部量化权重格式（GPTQ W4、GGUF FP8）支持僵化，难以扩展与复用到多模型生态。工程上需要的是：把权重导入、静态图导出/编译、自定义算子、视觉前缀输入与层级状态管理做成可复用接口，而不是每次新模型重走封闭工具链。</p>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 框架：解耦前后端扩展接口</h2>
+    <div class="fig">
+      <svg viewBox="0 0 920 210" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="eTorch-QNN 框架分层">
+        <style>
+          .bx { fill:#fff7ed; stroke:#c2410c; stroke-width:1.2; }
+          .bx2 { fill:#f0fdfa; stroke:#0f766e; stroke-width:1.2; }
+          .bx3 { fill:#f0f4f8; stroke:#1e3a5f; stroke-width:1.2; }
+          .lb { font: 13px "Segoe UI","PingFang SC","Microsoft YaHei",sans-serif; fill:#1c1917; text-anchor:middle; }
+          .sm { font: 11px "Segoe UI","PingFang SC","Microsoft YaHei",sans-serif; fill:#57534e; text-anchor:middle; }
+        </style>
+        <rect class="bx" x="20" y="30" width="200" height="70" rx="6"/>
+        <text class="lb" x="120" y="58">权重导入</text>
+        <text class="sm" x="120" y="78">GPTQ W4 / GGUF FP8</text>
+        <rect class="bx" x="240" y="30" width="200" height="70" rx="6"/>
+        <text class="lb" x="340" y="58">ExecuTorch 导出</text>
+        <text class="sm" x="340" y="78">静态图 + 自定义算子</text>
+        <rect class="bx2" x="460" y="30" width="200" height="70" rx="6"/>
+        <text class="lb" x="560" y="58">QNN 后端</text>
+        <text class="sm" x="560" y="78">HVX / HMX / HTP</text>
+        <rect class="bx3" x="680" y="30" width="220" height="70" rx="6"/>
+        <text class="lb" x="790" y="58">运行时</text>
+        <text class="sm" x="790" y="78">多核隔离 · 多容量图切换</text>
+        <rect class="bx2" x="20" y="130" width="420" height="55" rx="6"/>
+        <text class="lb" x="230" y="154">视觉前缀输入 + layer-specific state</text>
+        <text class="sm" x="230" y="172">多模态骨干与并发执行接口</text>
+        <rect class="bx" x="480" y="130" width="420" height="55" rx="6"/>
+        <text class="lb" x="690" y="154">W4 LUT 线性核 · 混合 FP8 线性核</text>
+        <text class="sm" x="690" y="172">压缩形态直接执行，避免反量化膨胀</text>
+      </svg>
+    </div>
+    <p class="figcap">示意：ExecuTorch 前端扩展 + QNN 设备后端 + 自定义低比特内核与多容量静态图。</p>
+    <p>框架提供可复用的权重导入、静态图导出与编译、自定义算子注册、统一视觉前缀输入接口，以及层级状态（layer-specific state）管理接口，支持多模态骨干与多核隔离并发执行。</p>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. W4 LUT 与混合 FP8 线性内核</h2>
+
+    <h3>面向 HVX 的 W4 查表（LUT）优化线性内核</h3>
+    <p>直接以压缩形态执行外部 GPTQ W4 权重，避免运行时反量化膨胀。五项微架构级优化：</p>
+    <table>
+      <thead><tr><th>#</th><th>优化</th><th>关键定量效果</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>1</td>
+          <td>64 宽 INT16 蝶形查表构建</td>
+          <td>256 激活阶段（64 个 4 输入子组）的符号组合向量操作从 64 条 QF32 降至 20 条 INT16（<strong>−68.8%</strong>）；每子组量化项从 16 个表项降至 4 个输入激活（<strong>−75.0%</strong>）</td>
+        </tr>
+        <tr>
+          <td>2</td>
+          <td>分组整数恢复（Groupwise Integer Combination）</td>
+          <td>针对 128 输出通道块与 128 权重分组，将 INT32 转浮点、组输出累加与权重 scale 加载均减少 <strong>75.0%</strong>，消除独立浮点位平面组合阶段</td>
+        </tr>
+        <tr>
+          <td>3</td>
+          <td>融合 2 的幂次相位缩放 + 无掩码索引提取</td>
+          <td>快路径每组缩放乘法从 32 次降至 6 次（<strong>−81.3%</strong>），消除全部 64 次冗余掩码操作</td>
+        </tr>
+        <tr>
+          <td>4</td>
+          <td>无分支 QF32 累加器初始化</td>
+          <td>规避 Hexagon 在将未归一化全零 QF32 向量转为 FP16 时、激活全零会导致一半输出通道产生 <code>Inf</code> 的硬件陷阱；同时消除循环内首组分支</td>
+        </tr>
+        <tr>
+          <td>5</td>
+          <td>HTP 调度器对齐的内存与代价注册</td>
+          <td>配合 TCM 预取使全部 8 个 HVX 硬件线程持续饱和，逼近单核访存带宽上限</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <h3>面向 HVX + HMX 的混合 FP8 线性内核</h3>
+    <p>直接执行外部 GGUF FP8（E4M3 + 128×128 块缩放）压缩权重：由 HVX 完成激活排布与块缩放迁移（activation-side block scaling），由 HMX 执行连续全 K 维矩阵累加，并与双缓冲 DMA 权重加载重叠。</p>
+    <div class="callout navy">QF32 全零初始化的 <code>Inf</code> 陷阱是典型的“只有贴着硬件手册才写得出来”的细节——也意味着内核与 QNN HTP / Hexagon 微架构深度耦合，SDK 升级时维护成本不可忽视。</div>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 长上下文静态图优化</h2>
+    <div class="grid-3">
+      <div class="tile">
+        <h4>线性投影融合</h4>
+        <p>扩大输入共享范围，减少重复搬运与投影调度开销。</p>
+      </div>
+      <div class="tile">
+        <h4>对齐 KV8 注意力重写</h4>
+        <p>两查询分组、对齐 AV 切分，贴合 NPU 友好的静态布局。</p>
+      </div>
+      <div class="tile">
+        <h4>多容量候选图切换</h4>
+        <p>离线编译多份不同上下文长度的权重共享静态图，运行时按需动态切换。</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 实验配置与关键结果</h2>
+    <p><strong>测试平台：</strong>高通 SA8797 车载 NPU。</p>
+
+    <h3>W4A16 Qwen3-1.7B 解码（静态上下文容量 CL4096，输出 128–2048 tokens）</h3>
+    <table>
+      <thead><tr><th>场景</th><th>吞吐</th><th>相对 Genie（带 / 不带原生 KV 优化）</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>单进程</td>
+          <td><strong>51.83–55.32 tokens/s</strong></td>
+          <td>最高提升 <strong>11.0% / 30.4%</strong></td>
+        </tr>
+        <tr>
+          <td>四进程多核隔离并发</td>
+          <td><strong>186.47–197.88 tokens/s</strong></td>
+          <td>最高提升 <strong>24.2% / 28.6%</strong></td>
+        </tr>
+      </tbody>
+    </table>
+
+    <h3>FP8 多模态部署（Qwen3.5-0.8B 图文推理，CL512）</h3>
+    <p>解码吞吐从原生 QNN FP16 的 <strong>26.42 tokens/s</strong> 提升至 <strong>28.18 tokens/s（+6.7%）</strong>，精度相当。</p>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 落地可行性评估</h2>
+    <div class="grid-2">
+      <div class="tile">
+        <h4>优势与适用场景</h4>
+        <p>工程落地成熟度很高：车企（极氪）与高校在量产级车载芯片 SA8797 上实测；基于 ExecuTorch + QNN 标准栈，兼容社区主流 GPTQ / GGUF 权重；支持多进程车载多任务并发。</p>
+      </div>
+      <div class="tile">
+        <h4>局限与风险</h4>
+        <p>自定义内核深度耦合 Hexagon HVX/HMX 与 QNN HTP 调度细节（如 QF32 全零 <code>Inf</code>）；多容量候选静态图需离线编译多份不同上下文长度的图；仅评估 0.8B–1.7B 端侧小模型，7B+ 在多核/片外带宽受限下的扩展性尚未验证。</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 数字速查</h2>
+    <table>
+      <thead><tr><th>指标</th><th>数值</th></tr></thead>
+      <tbody>
+        <tr><td>蝶形查表：QF32 向量操作</td><td>64 → 20 条（−68.8%）</td></tr>
+        <tr><td>每子组量化项</td><td>16 表项 → 4 激活（−75.0%）</td></tr>
+        <tr><td>组输出累加 / scale 加载</td><td>各 −75.0%</td></tr>
+        <tr><td>快路径每组缩放乘法</td><td>32 → 6 次（−81.3%）</td></tr>
+        <tr><td>W4A16 单进程吞吐</td><td>51.83–55.32 tokens/s</td></tr>
+        <tr><td>W4A16 四进程吞吐</td><td>186.47–197.88 tokens/s</td></tr>
+        <tr><td>相对 Genie（单进程，带/不带 KV 优化）</td><td>+11.0% / +30.4%</td></tr>
+        <tr><td>相对 Genie（四进程，带/不带 KV 优化）</td><td>+24.2% / +28.6%</td></tr>
+        <tr><td>FP8 多模态 vs QNN FP16</td><td>26.42 → 28.18 tokens/s（+6.7%）</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>阅读笔记 · eTorch-QNN · arXiv:2612.40642v1 · 2026-12-29</footer>
+</div>
+</body>
+</html>
