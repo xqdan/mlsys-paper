@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Chiral 论文分析 | 3.5-bit 镜像陪集格式与低比特 LLM 推理微架构</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.AR · 2026-12-26</span>
+      <span class="badge">arXiv:2612.42837v1</span>
+      <span class="badge">低比特量化 · GPU + 28 nm NPU</span>
+      <span class="badge ok">上海科技大学</span>
+      <span class="badge warn">预印本 · 未见开源仓</span>
+    </div>
+    <h1>Chiral：用镜像陪集把权重压到严格 3.50 bpw</h1>
+    <p class="subtitle">A 3.5-Bit Mirrored-Coset Format and Microarchitecture for Low-Bit LLM Inference</p>
+    <p class="meta">
+      <strong>作者：</strong>Yunxiang He*、Quanyu Chen*、Xin Lou（通信作者）；上海科技大学信息科学与技术学院<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2612.42837" target="_blank" rel="noopener">arXiv:2612.42837</a>
+      · v1，2026-12-26，16 页 / 10 图 / 8 表 · 预印本，正文未标明顶会录用，也未给出开源代码仓链接<br />
+      本文是阅读笔记，不是译文。图是根据论文结构重画的示意，不是原文插图。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：低于 4-bit 的三类痛点</a></li>
+      <li><a href="#s3">Chiral 是什么</a></li>
+      <li><a href="#s4">做法：格式、编码、GPU 核、NPU</a></li>
+      <li><a href="#s5">实验怎么做的</a></li>
+      <li><a href="#s6">结果怎么读</a></li>
+      <li><a href="#s7">落地可行性与局限性</a></li>
+      <li><a href="#s8">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">Chiral 抓住标准高斯 Lloyd–Max 质心的奇对称性，用「镜像陪集」把 32 个非对称重构电平压缩成只需 16 B 的两行查找表，再配上严格 3.50 bpw 的 14 字节块布局。同一套格式既可在现有 GPU 上用寄存器驻留 <code>prmt.b32</code> + <code>__dp4a</code> 解码，也可做成 28 nm 上仅 32 B 硬连线 LUT 的专用 Tile——在带宽受限的小批量解码里，同时压住精度损失、解码开销与硬件面积。</p>
+    <div class="kpi">
+      <div><div class="n">3.50 bpw</div><div class="k">每 32 权重一块 14 B（112-bit），严格低于 MXFP4/NVFP4 的 4.25–4.50 bpw 存储开销</div></div>
+      <div><div class="n">74.80%</div><div class="k">Qwen2.5-14B 零样本 4 任务均值；BF16-W/A8 为 74.88%，差距仅 −0.08 pp</div></div>
+      <div><div class="n">2.60–2.68×</div><div class="k">RTX 4090、B=1 上相对 BF16 cuBLAS 的端到端解码加速（Qwen2.5-7B）</div></div>
+      <div><div class="n">−72.4%</div><div class="k">500 MHz 下相对 IQ3-S 解码器面积；单 Tile 面积 −23.6%，功耗约 −16–17%</div></div>
+    </div>
+    <div class="callout warn">论文 GPU 对比只覆盖 SIMT A8 量化后端与 BF16 cuBLAS，没有和 Blackwell 原生 FP4 Tensor Core 对打。5090 上 B=1 时 Chiral 略落后于 IQ3-S 与拆分平面 4-bit 核 1.6–6.0%，优势主要落在无原生 FP4 的 Ada 世代与专用 NPU 面积/带宽账上。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：低于 4-bit 的三类痛点</h2>
+    <p>小批量自回归解码几乎完全被权重带宽卡住。4-bit 微缩放格式看起来已经够低，但 MXFP4、NVFP4 把 scale 摊进去后，实际存储开销是 <strong>4.25–4.50 bits/weight</strong>，并不是宣传意义上的「整整 4 bit」。再往下压，现有格式普遍踩到三类坑：</p>
+    <div class="grid-3">
+      <div class="tile">
+        <h4>对称码本损精度</h4>
+        <p>AMS-SYM 一类对称网格为了省表项，有效重构电平被砍到约 16 个，非对称高斯质心的精度吃亏明显。</p>
+      </div>
+      <div class="tile">
+        <h4>拆分位平面解包贵</h4>
+        <p>Q3-K 把 scale 与高低位平面拆开存，解码时要跨字节重组，软件核里解包成本抬高。</p>
+      </div>
+      <div class="tile">
+        <h4>大查找表胀面积</h4>
+        <p>IQ3-S 依赖约 2 KiB 查找表：专用硬件解码器面积膨胀，GPU 端又要打共享内存 / 常量缓存，容易串行化。</p>
+      </div>
+    </div>
+    <p>于是目标很清楚：要有接近 3.5 bpw 的存储密度，又要保住接近非对称 Lloyd–Max 的重构质量，还要让解码既能跑在商用 GPU 寄存器里，又能做成面积友好的硬连线微架构。</p>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. Chiral 是什么</h2>
+    <p>Chiral 是一套<strong>数值格式 + GPU 软件映射 + 28 nm 专用硬件</strong>的协同设计，核心叫 <strong>Mirrored-Coset（镜像陪集）</strong>。它利用标准高斯分布 32 点 Lloyd–Max 质心的奇对称性 <code>ℓ<sub>31−m</sub> = −ℓ<sub>m</sub></code>，按 rank mod 4 拆成 4 个 8 电平子集 <code>C<sub>0</sub>…C<sub>3</sub></code>，其中 <code>C<sub>3</sub> = −rev(C<sub>0</sub>)</code>、<code>C<sub>2</sub> = −rev(C<sub>1</sub>)</code>。因此硬件或软件只需存 2 行（16 B），再靠索引异或 7 与符号取反，就能覆盖全部 32 个非对称重构电平。</p>
+    <div class="fig">
+      <svg viewBox="0 0 760 200" role="img" aria-label="Chiral 镜像陪集示意">
+        <rect x="20" y="30" width="200" height="140" rx="6" fill="#fff7ed" stroke="#fdba74"/>
+        <text x="120" y="58" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700" fill="#9a3412">Lloyd–Max 32 点</text>
+        <text x="120" y="88" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">奇对称 ℓ₃₁₋ₘ = −ℓₘ</text>
+        <text x="120" y="112" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">按 rank mod 4 拆分</text>
+        <text x="120" y="144" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#9a3412">C₀ C₁ C₂ C₃</text>
+        <text x="250" y="105" font-size="22" fill="#1e3a5f" font-family="Segoe UI, sans-serif">→</text>
+        <rect x="280" y="30" width="220" height="140" rx="6" fill="#f0fdfa" stroke="#5eead4"/>
+        <text x="390" y="58" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700" fill="#115e59">只存两行（16 B）</text>
+        <text x="390" y="88" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">C₃ = −rev(C₀)</text>
+        <text x="390" y="112" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">C₂ = −rev(C₁)</text>
+        <text x="390" y="144" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#0f766e">idx⊕7 + 符号取反</text>
+        <text x="530" y="105" font-size="22" fill="#1e3a5f" font-family="Segoe UI, sans-serif">→</text>
+        <rect x="560" y="30" width="180" height="140" rx="6" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="650" y="58" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700" fill="#1e3a5f">14 B / 32 w</text>
+        <text x="650" y="88" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">32×3-bit 索引</text>
+        <text x="650" y="112" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">4×2-bit 行选择</text>
+        <text x="650" y="144" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#1e3a5f">= 3.50 bpw</text>
+      </svg>
+    </div>
+    <p class="figcap">示意：镜像陪集用两行表 + 异或/取反覆盖 32 个非对称电平，块布局严格卡在 3.50 bpw。</p>
+    <p>在 4,096 块高斯测试上，Chiral 的 SQNR 达 <strong>18.10 dB</strong>：比标量 Lloyd–Max 搜 scale 的 15.79 dB 高 2.31 dB，比对称 3.5-bit AMS-SYM (Int) 的 17.74 dB 高 0.36 dB。</p>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 做法：格式、编码、GPU 核、NPU</h2>
+
+    <h3>4.1 14 字节块布局与 scale-residue 切换</h3>
+    <p>每 32 个权重构成 1 个 <strong>14 B（112-bit）</strong>块：32×3-bit 索引、4×2-bit 组行选择器（每 8 个权重共享一个 2-bit 选择器）、1×8-bit 块 scale。当 scale 索引满足 <code>i mod 4 = 0</code> 时，零开销切到含精确零值的重尾网格；两套网格合计 LUT 仅 <strong>32 B</strong>。</p>
+    <p>离线编码用 4,096 token 校准得到的对角通道重要性 <code>𝔼[x<sub>j</sub>²]</code> 做整数编码。W3.5A8 推理中，Attention V 投影的零/重尾网格命中率达 <strong>11.9–15.9%</strong>，FFN down 投影达 <strong>8.3–10.0%</strong>。</p>
+
+    <h3>4.2 商用 GPU：寄存器驻留 PRMT 解码核</h3>
+    <p>每个线程把 6-bit 有符号表项（W=6）打包进 8 个 32-bit 寄存器，彻底去掉 IQ3-S 那类共享内存查表与常量缓存串行化。镜像行先对索引异或 7，再执行 PTX <code>prmt.b32</code>，并用 <code>__vsub4(0, z)</code> 取反；随后每 lane 两条 <code>__dp4a</code> 算 8 权重的 INT8 部分点积，再 FP32 FMA 做 scale 累加。</p>
+    <p>在 Blackwell (sm_120) 上，作者用无分支三元寄存器选择树替代 <code>constexpr</code> 数组索引，把内层展开 SASS 从 <strong>520 条降到 320 条（−38%）</strong>，其中 <code>ISETP</code> −89%、<code>MOV</code> −80%，单层投影吞吐提升 <strong>20–49%</strong>。</p>
+    <div class="callout teal">这条路径的工程含义很直接：不需要改 Tensor Core，Ada / Hopper 这类没有原生 FP4 的 GPU 也能用现有 SIMT 指令落地 3.5-bit 解码。</div>
+
+    <h3>4.3 28 nm：6 级 32-MAC 专用微架构</h3>
+    <p>统一接口覆盖 Chiral-3.5、IQ3-S、AMS-SYM (Int)、MXFP4、NVFP4 五种格式。每周期处理 32 权重 × 32 INT8 激活，外加 FP32 激活 scale：</p>
+    <ul>
+      <li><strong>Stage 1</strong>：硬连线切位 + 镜像取反 + 32 路 6×8 乘法</li>
+      <li><strong>Stage 2</strong>：五级平衡加法树，得到 18-bit 精确块和</li>
+      <li><strong>Stage 3</strong>：局部 scale 合并</li>
+      <li><strong>Stage 4a/4b</strong>：激活尾数乘法（45-bit）+ LZC 归一化与有限饱和 RNE 舍入</li>
+      <li><strong>Stage 5</strong>：双路径 FP32 累加器（不传播 NaN/Inf，饱和至 ±0x7f7fffff）</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 实验怎么做的</h2>
+    <p>评估分三层，不要混着引用：</p>
+    <ul>
+      <li><strong>模型精度</strong>：Qwen2.5-1.5B / 7B / 14B、Llama-3.1-8B，统一 block-32、A8 激活；指标含 WikiText-2 PPL 与零样本任务均值。</li>
+      <li><strong>GPU 端到端解码</strong>：RTX 4090 与 RTX 5090，对照 BF16 cuBLAS 以及多种 A8 量化后端（含 IQ3-S、Q3-K、MXFP4、NVFP4 等）。</li>
+      <li><strong>硬件 PPA 与系统仿真</strong>：商用 28 nm 单 Tile 综合（500 MHz / 1 GHz）；256-Tile NPU 系统仿真（1.5 MiB 双缓冲，8.192 TOPS@500 MHz / 16.384 TOPS@1 GHz），默认工作负载为 Qwen2.5-7B、B=1、L=1024、HBM2E-3200，并扫 LPDDR5-6400 与 DDR4-3200。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 结果怎么读</h2>
+
+    <h3>6.1 精度：几乎贴住 BF16-W/A8</h3>
+    <p>一张固定 W6 表，在 4 个模型上缩小了 IQ3-S 与 BF16 之间 <strong>17.2–39.8%</strong> 的 WikiText-2 PPL 差距。Qwen2.5-14B 零样本 4 任务均值 <strong>74.80%</strong>（BF16-W/A8 为 74.88%，差距 −0.08 pp，95% CI [−0.82, +0.66] pp）；PPL 优于 MXFP4（−0.247）和 IQ3-S（−0.297）。Llama-3.1-8B 上零样本显著领先 IQ3-S（+0.99 pp）、Q3-K（+2.06 pp）、MXFP4（+2.72 pp）。</p>
+
+    <h3>6.2 GPU：4090 上全面第一，5090 上要看 batch</h3>
+    <table>
+      <thead>
+        <tr><th>平台 / 设定</th><th>关键数字</th><th>怎么读</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>RTX 4090，B=1，L=128/1024</td>
+          <td>Qwen2.5-7B：159.26 / 154.79 tok/s（vs BF16 60.31 / 59.51，<strong>2.60–2.68×</strong>）；Llama-3.1-8B：151.25 / 147.45 tok/s</td>
+          <td>在 5 种 A8 量化后端中第一，领先其他量化格式 7.0–11.9%</td>
+        </tr>
+        <tr>
+          <td>显存（Qwen2.5-7B）</td>
+          <td>Chiral <strong>4.690 GiB</strong> vs BF16 14.185、MXFP4 5.259、NVFP4 5.449</td>
+          <td>严格 3.50 bpw 直接变成更小的权重足迹</td>
+        </tr>
+        <tr>
+          <td>RTX 5090，B=1</td>
+          <td>175.92 tok/s（1.90–1.99× vs BF16）；领先 Q3-K 18–21%</td>
+          <td>但略落后 IQ3-S 与拆分平面 4-bit 核 1.6–6.0%</td>
+        </tr>
+        <tr>
+          <td>RTX 5090，B=4</td>
+          <td>Qwen2.5-7B 达 599.26 tok/s（1.77× vs BF16）</td>
+          <td>领先 IQ3-S 4.7–5.1%</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <h3>6.3 28 nm PPA 与 256-Tile 系统</h3>
+    <p><strong>500 MHz</strong> 下相对 IQ3-S：解码器面积 −72.4%、单 Tile 面积 −23.6%、功耗 −16.2%（Whisper）/ −17.3%（Gaussian）；相对 NVFP4：面积 −6.6%、权重流量 −22.2%，仅多 0.036 pJ/MAC。<strong>1 GHz</strong> 时 Stage-1 串联查表+镜像+6×8 乘法导致时序收紧，单元大幅上调尺寸，功耗反超 AMS-SYM (Int) 约 1.7 mW。</p>
+    <p>256-Tile NPU、默认 Qwen2.5-7B（B=1, L=1024, HBM2E-3200）下，片外 HBM2E 占总能耗 <strong>94.12 / 99.2–100.7 mJ/token</strong>。Chiral-3.5 吞吐 <strong>229.1 tok/s</strong>（vs MXFP4 189.4、NVFP4 179.0），EDP 降低 30.6%（vs MXFP4）和 38.3%（vs NVFP4）。LPDDR5-6400（32.8 tok/s）与 DDR4-3200（16.7 tok/s）上比 MXFP4/NVFP4 节能 16.5–21.7%。加入串行 BF16 output-head 读取后，Qwen-7B 吞吐从 229.1 降至 166.7 tok/s，节能优势收窄为 12.3% / 16.4%。</p>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 落地可行性与局限性</h2>
+    <div class="grid-2">
+      <div class="tile">
+        <h4>可落地的部分</h4>
+        <p>无需改 Tensor Core，即可在现有 GPU（尤其是无原生 FP4 的 Ada/Hopper）用 <code>prmt.b32</code> + <code>__dp4a</code> 落地；专用 NPU 仅需 32 B 硬连线 LUT，面积与带宽收益扎实。</p>
+      </div>
+      <div class="tile">
+        <h4>主要风险</h4>
+        <p>Blackwell 及后续原生 FP4 Tensor Core 上，SIMT <code>__dp4a</code> 路径在较大 batch 下会被 Tensor Core 吞吐拉开；1 GHz 时 Stage-1 组合逻辑深度导致面积与动态功耗回升。</p>
+      </div>
+    </div>
+    <ul>
+      <li><strong>对比边界要守住。</strong>GPU 实验只比 SIMT A8 核与 BF16 cuBLAS，未与 Blackwell 原生 FP4 Tensor Core 对比。读 4090 上的「第一」时，不要外推成「对所有 4-bit 硬件路径都赢」。</li>
+      <li><strong>依赖离线校准。</strong>4,096 token 对角重要性校准关掉后（w<sub>j</sub>=1），PPL 明显上升——Qwen-7B 从 9.365 升至 9.702。</li>
+      <li><strong>证据链未闭合到硅片。</strong>未给出开源代码与 RTL；未流片，28 nm PPA 基于综合与系统仿真。</li>
+      <li><strong>高频需要拆流水。</strong>1 GHz 上功耗回升，可能要把查表与乘法拆成更多流水级，否则面积/功耗优势会被吃掉。</li>
+    </ul>
+    <div class="callout navy">和仓库里其他低比特笔记的分工可以这样看：Hopper 4-bit KV、MX/NV FP4 相关笔记回答「KV 或权重如何用原生 4-bit 硬件」；Chiral 问的是另一句话——在<strong>还没有原生 FP4</strong>、又想压到严格 3.5 bpw 时，格式与解码微架构怎样协同，才能同时保住精度、SIMT 吞吐和 NPU 面积。</div>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 数字速查</h2>
+    <table>
+      <thead><tr><th>项目</th><th>数字</th><th>对照 / 条件</th></tr></thead>
+      <tbody>
+        <tr><td>块布局</td><td>14 B / 32 weights = 3.50 bpw</td><td>32×3-bit 索引 + 4×2-bit 行选择 + 1×8-bit scale</td></tr>
+        <tr><td>SQNR（4,096 块高斯）</td><td>18.10 dB</td><td>vs Lloyd–Max 搜 scale 15.79（+2.31）；vs AMS-SYM (Int) 17.74（+0.36）</td></tr>
+        <tr><td>LUT 体积</td><td>两行 16 B；含重尾网格共 32 B</td><td>对比 IQ3-S ~2 KiB 表</td></tr>
+        <tr><td>重尾网格命中率</td><td>V 投影 11.9–15.9%；FFN down 8.3–10.0%</td><td>W3.5A8；scale 索引 i mod 4 = 0 切换</td></tr>
+        <tr><td>SASS 优化（sm_120）</td><td>520 → 320 条（−38%）；ISETP −89%；MOV −80%</td><td>单层投影吞吐 +20–49%</td></tr>
+        <tr><td>Qwen2.5-14B 零样本</td><td>74.80%</td><td>BF16-W/A8 74.88%；差距 −0.08 pp，95% CI [−0.82, +0.66]</td></tr>
+        <tr><td>RTX 4090 B=1</td><td>Qwen-7B 159.26 / 154.79 tok/s</td><td>vs BF16 60.31 / 59.51（2.60–2.68×）；权重 4.690 GiB</td></tr>
+        <tr><td>RTX 5090</td><td>B=1：175.92 tok/s；B=4：599.26 tok/s</td><td>B=1 略落后 IQ3-S / 4-bit 核 1.6–6.0%；B=4 领先 IQ3-S 4.7–5.1%</td></tr>
+        <tr><td>28 nm @500 MHz vs IQ3-S</td><td>解码器面积 −72.4%；Tile −23.6%；功耗 −16.2%/−17.3%</td><td>1 GHz 时功耗反超 AMS-SYM (Int) ~1.7 mW</td></tr>
+        <tr><td>256-Tile NPU</td><td>229.1 tok/s；EDP −30.6%/−38.3%</td><td>vs MXFP4 189.4、NVFP4 179.0；含 BF16 head 后降至 166.7 tok/s</td></tr>
+        <tr><td>无校准 PPL</td><td>Qwen-7B 9.365 → 9.702</td><td>关掉对角重要性（w<sub>j</sub>=1）</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>
+    阅读笔记依据 arXiv:2612.42837v1（2026-12-26；16 页 / 10 图 / 8 表）。预印本，正文未标明顶会录用，也未给出开源代码仓或 RTL。GPU 数字来自 RTX 4090 / 5090 墙钟；28 nm PPA 与 256-Tile 结果来自综合与系统仿真，不是流片实测。未上传论文 PDF。本页是分析笔记，不代表论文作者立场。
+  </footer>
+</div>
+</body>
+</html>

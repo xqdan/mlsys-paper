@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>From VLA to WAM 论文分析 | 具身智能端侧硬件架构再思考</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.AR · 2026-12-27</span>
+      <span class="badge">arXiv:2612.43411v1</span>
+      <span class="badge">具身智能 · 端侧架构</span>
+      <span class="badge ok">Orin / Thor 真机表征</span>
+      <span class="badge warn">预印本 · 未见开源仓</span>
+    </div>
+    <h1>From VLA to WAM：端侧芯片该跟哪条内存墙赛跑</h1>
+    <p class="subtitle">Rethinking Hardware Architecture Design for Embodied AI</p>
+    <p class="meta">
+      <strong>作者：</strong>Zeyu Guo、He Zhu、Yihang Fu、Yilai Chen、Hao Lou、Zihan Liu、Anbang Wu、Han Zhao、Tianrui Ma、Yuhui Hao、Yiming Gan、Yinhe Han、Quan Chen、Jingwen Leng、Yu Feng、Minyi Guo<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2612.43411" target="_blank" rel="noopener">arXiv:2612.43411</a>
+      · v1，2026-12-27 · 预印本，正文未标明顶会录用，也未给出开源代码仓链接<br />
+      本文是阅读笔记，不是译文。图是根据论文结构重画的示意，不是原文插图。正文未明确写出单位名称处，本笔记亦不补全。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：闭环延迟撞上不对称扩展</a></li>
+      <li><a href="#s3">做法：15 模型真机表征</a></li>
+      <li><a href="#s4">内存墙根因与算法反思</a></li>
+      <li><a href="#s5">四类硬件架构横向评估</a></li>
+      <li><a href="#s6">关键实测怎么读</a></li>
+      <li><a href="#s7">落地可行性与局限性</a></li>
+      <li><a href="#s8">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">具身智能正从视觉-语言-动作模型（VLA）走向联合预测动作与物理世界交互的世界-动作模型（WAM）。在 Jetson AGX Orin / Thor 上对 15 个代表性模型做真机剖析后，论文指出主导延迟与能耗的是 Vision + Action Backbone，根因是短 token 维度把 GEMM 推入 memory-bound；而「把 LLM 解码用的 Near-bank PIM 直接搬过来」会在权重可复用的 backbone 上反而变成 compute-bound。长期更匹配的方向，是突破 die shoreline 的 <strong>3D Hybrid Bonding（DRAM-on-Logic）</strong>。</p>
+    <div class="kpi">
+      <div><div class="n">69.1%</div><div class="k">Vision + Action Backbone 合计占端到端延迟；能耗占比 66.5%（Orin）/ 68.6%（Thor）</div></div>
+      <div><div class="n">1.3×–3.6×</div><div class="k">Thor 相对 Orin 的实测加速比（14 个可双平台运行的模型）</div></div>
+      <div><div class="n">240 / 1,300 ms</div><div class="k">VLA / WAM 在 Thor 上的延迟几何均值</div></div>
+      <div><div class="n">3D HB</div><div class="k">论文主张：混合键合 DRAM-on-Logic，覆盖差分计算后仍落在目标算术强度区间</div></div>
+    </div>
+    <div class="callout warn">最快的 SmolVLA 已接近百毫秒量级；DreamZero 在 Thor 上超过 2×10⁴ ms，在 Orin 上直接 OOM。闭环实时控制对这种延迟分布极其敏感——算力跃升换不来同比延迟下降，正是本文要解释的现象。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：闭环延迟撞上不对称扩展</h2>
+    <p>具身智能的工作负载正在从「看—说—动」的 VLA，演进到还要预测与物理世界交互的 WAM。端侧必须闭环、实时，延迟预算远比云侧 batch 服务苛刻。现有移动 SoC（NVIDIA Jetson AGX Orin / Thor）上，即便速度最快的 SmolVLA 也已接近百毫秒；更重的 WAM 可跨两个数量级，DreamZero 甚至超过 <strong>2×10⁴ ms</strong>（Orin 上 OOM）。</p>
+    <p>更棘手的是<strong>不对称扩展</strong>：模型参数规模快速增长，而 token 长度保持较短；同时端侧芯片算力增速远超片外 LPDDR 带宽增速。结果是——算力越堆，内存墙越厚。论文要回答的不是「再加多少 TOPS」，而是：随着工作负载从 VLA 向 WAM 演进，什么样的端侧芯片架构才能长期有效？</p>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 做法：15 模型真机表征</h2>
+    <p>方法栈分四层，层层递进：</p>
+    <ol>
+      <li><strong>系统级真机表征</strong>：6 个 VLA + 9 个 WAM，共 15 个代表性模型；平台为 Jetson AGX Orin 与 Jetson AGX Thor；用 CUDA Graphs 与 <code>torch.compile</code> 消除运行时开销后，剖析端到端延迟、五阶段分解（image encoding / text encoding / vision backbone / action backbone / others）与能耗，以及算子级 Roofline。</li>
+      <li><strong>扩展趋势建模</strong>：把「参数涨、token 短、算力快于带宽」写成不对称演进，解释为何下一代 SoC 加速比远小于算力比。</li>
+      <li><strong>算法优化反思</strong>：检视 Attention Sparsity、时间相关性/差分计算、量化三类主流手法，看它们是否真正缓解端侧带宽瓶颈。</li>
+      <li><strong>四类硬件架构对比</strong>：传统 2D SoC + LPDDR、Near-bank PIM、2.5D + HBM、3D Hybrid Bonding。</li>
+    </ol>
+    <div class="fig">
+      <svg viewBox="0 0 760 170" role="img" aria-label="五阶段延迟分解示意">
+        <rect x="20" y="50" width="120" height="80" rx="5" fill="#fff7ed" stroke="#fdba74"/>
+        <text x="80" y="85" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11" fill="#9a3412">Image Enc.</text>
+        <text x="80" y="105" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11" fill="#57534e">输入侧</text>
+        <rect x="155" y="50" width="120" height="80" rx="5" fill="#fff7ed" stroke="#fdba74"/>
+        <text x="215" y="85" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11" fill="#9a3412">Text Enc.</text>
+        <text x="215" y="105" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11" fill="#57534e">输入侧</text>
+        <rect x="290" y="40" width="170" height="100" rx="5" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="375" y="75" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" font-weight="700" fill="#115e59">Vision Backbone</text>
+        <text x="375" y="100" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11" fill="#57534e">与 Action 合计</text>
+        <text x="375" y="120" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#0f766e">占延迟 69.1%</text>
+        <rect x="475" y="40" width="170" height="100" rx="5" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="560" y="75" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" font-weight="700" fill="#1e3a5f">Action Backbone</text>
+        <text x="560" y="100" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11" fill="#57534e">WAM 单段 59.8%</text>
+        <text x="560" y="120" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11" fill="#57534e">主导能耗</text>
+        <rect x="660" y="50" width="80" height="80" rx="5" fill="#faf7f2" stroke="#e7e0d4"/>
+        <text x="700" y="95" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11" fill="#57534e">Others</text>
+      </svg>
+    </div>
+    <p class="figcap">示意：尽管工作流多样，Vision + Action Backbone 仍是延迟与能耗的主账本；WAM 中 Action Backbone 单独占 59.8%。</p>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 内存墙根因与算法反思</h2>
+
+    <h3>4.1 根因：M ≪ K, N 的 GEMM</h3>
+    <p>主导算子是 <code>Y<sub>M×N</sub> = A<sub>M×K</sub> W<sub>K×N</sub></code>。在 VLA/WAM 里 token 维度 <code>M ≪ K, N</code>，权重复用极低，算术强度退化为</p>
+    <p><code>I<sub>GEMM</sub> ≈ 2M / b</code>，</p>
+    <p>落入典型的 <strong>Memory-Bound</strong> 区间。于是：Thor 算力大幅跃升，14 个可运行模型相对 Orin 的加速比却只有 <strong>1.3×–3.6×</strong>；Vision + Action Backbone 合计占端到端延迟 <strong>69.1%</strong>，占总能耗 <strong>66.5%（Orin）/ 68.6%（Thor）</strong>。WAM 中 Action Backbone 单独占 <strong>59.8%</strong>，输入编码占 <strong>22.6%</strong>。</p>
+
+    <h3>4.2 三大算法优化为什么不够</h3>
+    <div class="grid-3">
+      <div class="tile">
+        <h4>Attention Sparsity</h4>
+        <p>Attention 在端到端延迟中占比很小，主导瓶颈仍是 GEMM，稀疏注意力的系统收益有限。</p>
+      </div>
+      <div class="tile">
+        <h4>时间相关性 / 差分计算</h4>
+        <p>能消减冗余计算，但往往无法按比例减少权重读取，甚至增加额外访存，进一步压低算术强度；在带宽受限硬件上可能不降反升。</p>
+      </div>
+      <div class="tile">
+        <h4>量化</h4>
+        <p>直接减少权重字节数 <code>b</code>，提升有效带宽与算术强度；但在模型持续膨胀下，仍不足以单独解决端侧 LPDDR 瓶颈。</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 四类硬件架构横向评估</h2>
+    <table>
+      <thead>
+        <tr><th>路线</th><th>论文判断</th><th>与 VLA/WAM 的匹配点</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>传统 2D SoC + 片外 LPDDR</td>
+          <td>主导 GEMM 已全面受限于带宽</td>
+          <td>不对称扩展下难以为继：算力涨得比带宽快，墙只会更厚</td>
+        </tr>
+        <tr>
+          <td>Near-bank PIM</td>
+          <td>DRAM 工艺下每单位带宽配比的算力极低，ridge point ≈ 1 FLOP/byte</td>
+          <td>适合 batch=1 LLM 解码；但 VLA/WAM 的 vision/action backbone 权重在多 token 间复用——边缘 GPU 上是 memory-bound，放到 PIM 上反而变成 <strong>compute-bound</strong>，整体延迟可能恶化</td>
+        </tr>
+        <tr>
+          <td>2.5D 集成 + HBM</td>
+          <td>高带宽 + 完整逻辑芯片算力</td>
+          <td>受限于逻辑芯片周长（die shoreline），难随算力面积同比例扩展；HBM 功耗对端侧/移动机器人过重</td>
+        </tr>
+        <tr>
+          <td><strong>3D Hybrid Bonding</strong></td>
+          <td>论文核心主张：DRAM 经混合键合垂直堆叠在逻辑上方</td>
+          <td>突破 shoreline，面内可扩展超高带宽；超短垂直互连降低寄生与每比特能耗；Roofline 上覆盖 VLA/WAM（即使叠加差分计算后）的算术强度区间</td>
+        </tr>
+      </tbody>
+    </table>
+    <div class="callout teal">最清醒的一句反直觉判断：<strong>不要把 LLM 解码用的 Near-bank PIM 直接搬到具身智能</strong>。解码时权重几乎不复用，PIM 的「高带宽、低算力密度」是匹配的；backbone 权重跨 token 复用时，同一套 PIM 会从「救带宽」变成「缺算力」。</div>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 关键实测怎么读</h2>
+    <ul>
+      <li><strong>延迟跨两个数量级。</strong>Jetson AGX Thor 上：SmolVLA &lt; 100 ms，DreamZero &gt; 2×10⁴ ms（Orin 上 OOM）。VLA 延迟几何均值 <strong>2.4×10² ms（240 ms）</strong>，WAM 几何均值 <strong>1.3×10³ ms（1,300 ms）</strong>。</li>
+      <li><strong>算力跃升换不来同比加速。</strong>Thor 相对 Orin 仅 1.3×–3.6×（14 个可双平台运行的模型），与「算力大幅提升」的宣传落差，正是 memory-bound GEMM 的系统表现。</li>
+      <li><strong>账本集中在 Backbone。</strong>Vision + Action 占延迟 69.1%、能耗约三分之二；WAM 里 Action Backbone 单独占 59.8%，输入编码另占 22.6%。优化注意力或外围算子，动不到主账。</li>
+    </ul>
+    <div class="callout navy">读这些数字时，记住实验已经用 CUDA Graphs 与 <code>torch.compile</code> 剥掉了框架开销——剩下的主要是工作负载与内存层次本身的结构问题，不是「没开图优化」。</div>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 落地可行性与局限性</h2>
+    <div class="grid-2">
+      <div class="tile">
+        <h4>架构判断的价值</h4>
+        <p>精准指出 PIM 移植陷阱，并把 3D Hybrid Bonding 放进与 VLA/WAM 算术强度匹配的长期坐标里——比单纯呼吁「更大带宽 / 更多 TOPS」更可操作。</p>
+      </div>
+      <div class="tile">
+        <h4>工程挑战</h4>
+        <p>3D DRAM-on-Logic 在移动/机器人端侧面临热管理（Logic 热直接传导至热敏感 DRAM，刷新率与良率/寿命风险）、封装成本与供应链成熟度、容量扩展（堆叠层数与键合良率）三重约束。</p>
+      </div>
+    </div>
+    <ul>
+      <li><strong>对比停留在 Roofline 级。</strong>四类架构未给出具体 3D 芯片微架构设计、热仿真或端到端周期级仿真。</li>
+      <li><strong>无开源评测基准脚本链接。</strong>正文未提供可复现的公开代码仓；真机数字目前只能对照论文复述。</li>
+      <li><strong>预印本状态。</strong>2026-12-27 arXiv v1，未标明顶会录用。</li>
+      <li><strong>3D 主张是方向，不是产品规格。</strong>热、成本、良率任一项未解，都可能把「Roofline 上刚好覆盖」变成「硅片上交不出」。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 数字速查</h2>
+    <table>
+      <thead><tr><th>项目</th><th>数字</th><th>对照 / 条件</th></tr></thead>
+      <tbody>
+        <tr><td>模型覆盖</td><td>6 VLA + 9 WAM = 15</td><td>Jetson AGX Orin / Thor；CUDA Graphs + torch.compile</td></tr>
+        <tr><td>Thor 延迟跨度</td><td>SmolVLA &lt; 100 ms；DreamZero &gt; 2×10⁴ ms</td><td>DreamZero 在 Orin 上 OOM</td></tr>
+        <tr><td>几何均值延迟</td><td>VLA 240 ms；WAM 1,300 ms</td><td>Thor；分别为 2.4×10² / 1.3×10³ ms</td></tr>
+        <tr><td>Thor vs Orin 加速比</td><td>1.3×–3.6×</td><td>14 个可双平台运行的模型</td></tr>
+        <tr><td>Vision + Action 延迟占比</td><td>69.1%</td><td>端到端；能耗 66.5%（Orin）/ 68.6%（Thor）</td></tr>
+        <tr><td>WAM 内部分解</td><td>Action Backbone 59.8%；输入编码 22.6%</td><td>相对端到端</td></tr>
+        <tr><td>GEMM 算术强度近似</td><td>I<sub>GEMM</sub> ≈ 2M / b</td><td>M ≪ K, N 时权重复用极低 → memory-bound</td></tr>
+        <tr><td>Near-bank PIM ridge</td><td>约 1 FLOP/byte</td><td>适合 batch=1 LLM 解码；VLA/WAM backbone 上可能变 compute-bound</td></tr>
+        <tr><td>主张架构</td><td>3D Hybrid Bonding（DRAM-on-Logic）</td><td>Roofline 覆盖差分计算后的目标强度区间；无具体微架构/热仿真</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>
+    阅读笔记依据 arXiv:2612.43411v1（2026-12-27）。预印本，正文未标明顶会录用，也未给出开源代码仓链接。延迟与能耗数字来自 Jetson AGX Orin / Thor 真机表征；四类架构对比为 Roofline 级分析。正文未明确写出单位名称处未自行补全。未上传论文 PDF。本页是分析笔记，不代表论文作者立场。
+  </footer>
+</div>
+</body>
+</html>
