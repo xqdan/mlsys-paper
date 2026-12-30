@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>KV-Kashin 论文分析 | 无码本的 2-bit KV Cache Key 压缩</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.LG · 2026-12-28</span>
+      <span class="badge">arXiv:2612.44913v1</span>
+      <span class="badge">LLM 推理 · 2-bit KV Key</span>
+      <span class="badge ok">AXXX × Applied AI Institute × Ligand Pro × MSU</span>
+      <span class="badge warn">论文未给出代码仓库</span>
+    </div>
+    <h1>KV-Kashin：无码本的 2-bit Key 量化，解码时直接打分</h1>
+    <p class="subtitle">KV-Kashin: Codebook-Free Two-Bit KV-Cache Compression</p>
+    <p class="meta">
+      <strong>作者：</strong>Talgat Daulbaev、Ivan Oseledets；AXXX、Applied AI Institute、Ligand Pro、莫斯科国立大学<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2612.44913" target="_blank" rel="noopener">arXiv:2612.44913</a>
+      · <a href="https://arxiv.org/html/2612.44913" target="_blank" rel="noopener">HTML</a>
+      · <a href="https://arxiv.org/pdf/2612.44913" target="_blank" rel="noopener">PDF</a><br />
+      本文是阅读笔记，不是译文。图是根据论文结构重画的示意，不是原文插图。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：2-bit Key 为何难</a></li>
+      <li><a href="#s3">现有变换量化与向量量化</a></li>
+      <li><a href="#s4">随机 DCT 符号量化</a></li>
+      <li><a href="#s5">误差感知变换与校准</a></li>
+      <li><a href="#s6">融合编码与 SGLang 打包服务</a></li>
+      <li><a href="#s7">实验怎么做的</a></li>
+      <li><a href="#s8">结果怎么读</a></li>
+      <li><a href="#s9">落地可行性与局限</a></li>
+      <li><a href="#s10">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">长上下文、大批量时，KV cache 比权重更占显存和带宽。把 Key 压到约 2 bit 能腾出大部分空间，但 Key 误差会进入之后每一次注意力点积。KV-Kashin 把每个 Key 存成固定随机 DCT 基上的两个符号向量加打包标量增益（头维 d=128 时 2.125 bit/元素），解码时把变换折进 query，直接对符号打分，不做码本查找、也不重建 Key。单卡 H200 的打包 SGLang 上，KV 容量是 BF16 的 6.91 倍；冷启动最大 batch 的 32K 墙钟吞吐最高到 BF16 的 1.33 倍，稳态解码到 2.26 倍。配上 2-bit Value 后，32K WikiText-2 困惑度在 2-bit 方法里最低，32K RULER-13 领先每个变换基线超过 7 分，并与带码本的 NOVA-KV 打平（90.8% 对 90.1%）。</p>
+    <div class="kpi">
+      <div><div class="n">2.125 bpe</div><div class="k">d=128、J=2：256 个符号位 + 16 个增益位</div></div>
+      <div><div class="n">6.91×</div><div class="k">单卡 H200、Qwen3-8B 相对 BF16 的 KV 容量</div></div>
+      <div><div class="n">2.26× / 1.54×</div><div class="k">冷启动最大 batch 稳态解码相对 BF16 / NOVA-KV</div></div>
+      <div><div class="n">90.79% vs 90.06%</div><div class="k">32K RULER-13，同配 NOVA INT2 Value，对 NOVA-KV</div></div>
+    </div>
+    <div class="callout warn">摘要里的“最高 1.3× 端到端吞吐”对应冷启动最大 batch、墙钟口径。同等 batch、无前缀缓存时，Key 编码让冷 TTFT 比 BF16 高 23%–30%，FP8 和 OSCAR 在匹配负载下更快。热前缀上，当前两级池绕过了 BF16 radix 共享，BF16/FP8 仍明显更快。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：Key 误差会进每一次后续注意力</h2>
+    <p>自回归模型为每个过去 token、每一层存一对 Key 和 Value。上下文变长、batch 变大之后，KV cache 主导 GPU 内存和带宽。Key 压到约 2 bit/元素能腾出大部分内存，但存下来的 Key 一旦有误差，之后每个注意力点积都会被扰动。</p>
+    <p>把存储 Key k 换成近似 k̂，误差 e(k) = k − k̂，缩放后的 logit z(q, k) = qᵀk / √d 被扰动 δz = qᵀe(k) / √d。沿常见 query 方向的误差，对 logit 伤害最大。GQA 下，把一个 KV 头对应的 query 头均匀池化成 P_Q，定义 query 敏感度矩阵</p>
+    <p><code>M := (1/d) E_{q∼P_Q}[q qᵀ]</code></p>
+    <p>以及期望平方 logit 误差 L_M := E[e(k)ᵀ M e(k)]。校准阶段把 q 和 k 当作独立；真实检索里二者相关，所以论文还直接测因果 logit 误差和注意力 KL。</p>
+    <p>作者把 Value 留在方法之外：Key 误差经过 softmax，Value 误差线性进入输出。旋转后的标量 INT2 在 Value 上已经损失很小。方法只替换 Key 存储，可以搭配任意 Value 量化器。</p>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 现有方法的两条路都有代价</h2>
+    <div class="grid-2">
+      <div class="tile"><h4>变换 + 逐坐标量化</h4><p>QuaRot、WUSH-KV、OSCAR、TurboQuant 对 Key 做线性变换，再独立量化坐标。变换来自 Key/Query 矩或白噪声模型，看不见量化器的真实误差。最难的 32K 多 Key 检索 mk3 上，WUSH-KV、OSCAR、TurboQuant、OptR 掉到 3%–39%，BF16 为 99%。</p></div>
+      <div class="tile"><h4>向量量化码本</h4><p>CommVQ、NOVA-KV 用学习到的码本把检索精度拉回来，解码这条内存受限路径上要付码本查找。RoPE 之后的 VQ 码本在上下文外推时会坏：DeepSeek-R1-Distill-Llama-8B 上，4K 校准、32K 评测时 NOVA-KV 的 NIAH-8 掉到 0.63%。</p></div>
+    </div>
+    <p>KV-Kashin 要同时避开这两件事：不用白噪声假设去选变换，也不在解码时查表。每个 Key 只存符号和增益；打分时把 query 变换一次，之后全是带增益的符号加减。</p>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 随机 DCT 符号量化：两个平面，没有码本</h2>
+    <p>对每个 KV 头，先用可逆矩阵 A 把 Key 映到量化坐标 y = A⁻¹k，再在 J 个固定正交基模式 P₁…P_J 上展开：</p>
+    <p><code>Q(y) = Σ_{j=1..J} c_j P_j s_j ， s_j ∈ {−1,+1}^d ， c_j ≥ 0</code></p>
+    <p>重建 Key 为 k̂ = A Q(y)。每个模式在正交 DCT-II 基 D 上做随机符号翻转：P_j = Dᵀ diag(ε_j) D，ε_j 对每个 KV 头采样一次后固定。每个对称正交的 P_j 把坐标能量摊开；与标量 INT2 每坐标 4 个独立电平不同，一个二值平面 P_j s_j 是跨全部 d 个坐标的方向码，第二个平面编码残差。默认 J=2。</p>
+    <h3>4.1 贪心初始化</h3>
+    <p>从残差 r₀ = y 出发，第 j 步取</p>
+    <p><code>s_j = sign(P_jᵀ r_{j−1}) ， c_j = ‖P_jᵀ r_{j−1}‖₁ / d ， r_j = r_{j−1} − c_j P_j s_j</code></p>
+    <p>P_j 正交时，这是 (s_j, c_j) 上精确的 ℓ₂ 最优。命题 2.1：J 步贪心后，期望平方误差按 (1 − β(U)²/2)^J 衰减。DCT-II 在 d=2^m 时衰减因子 ρ &lt; 1 − 4/π² ≈ 0.595，任意 d 时 ρ ≤ 3/4；Walsh–Hadamard 在 d=2^m 时 ρ ≤ 1/2。因此每个模式在拟合 A 之前，就能把期望平方误差砍掉超过 40.5%（Hadamard 至少 50%）。默认用 DCT-II，因为它支持任意 d，并且与 Hadamard 的困惑度差不超过 0.003。</p>
+    <h3>4.2 查询加权的符号精炼</h3>
+    <p>贪心最小化的是未加权 ℓ₂。编码器随后做五段：对偶贪心初始化、对偶 L₂ 扫描、阻尼并行 Hollow-Q 扫描、每个模式两段各 8 步的单符号翻转（Rank-1）、16-bit 增益打包以及有条件的 J×J 最小二乘重拟合。单符号翻转的代价由去掉自项的局部场决定；翻一个符号后，局部场用减一列更新，零次 GEMM。五段全部做完后，2K logit NMSE 比纯贪心低 55%，比只做 Hollow-Q 低 28%。</p>
+    <div class="fig">
+      <svg viewBox="0 0 760 168" role="img" aria-label="编码与直接打分">
+        <rect x="16" y="28" width="170" height="112" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="101" y="58" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">中心化 Key</text>
+        <text x="101" y="82" text-anchor="middle" font-size="12">减 pre-RoPE 均值 μ</text>
+        <text x="101" y="102" text-anchor="middle" font-size="12" fill="#57534e">再乘 RoPE</text>
+        <rect x="214" y="28" width="170" height="112" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="299" y="58" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">A⁻¹ 后两平面</text>
+        <text x="299" y="82" text-anchor="middle" font-size="12">s1, s2 与增益 c1, c2</text>
+        <text x="299" y="102" text-anchor="middle" font-size="12" fill="#57534e">查询加权符号精炼</text>
+        <rect x="412" y="28" width="160" height="112" rx="6" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="492" y="58" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">打包进 KV 池</text>
+        <text x="492" y="82" text-anchor="middle" font-size="12">旧 token 刷到 2-bit</text>
+        <text x="492" y="102" text-anchor="middle" font-size="12" fill="#57534e">sink/近窗仍 BF16</text>
+        <rect x="600" y="28" width="144" height="112" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="672" y="58" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">解码打分</text>
+        <text x="672" y="82" text-anchor="middle" font-size="12">q 折成 q̃_j 一次</text>
+        <text x="672" y="102" text-anchor="middle" font-size="12" fill="#57534e">对符号做加减</text>
+        <path d="M186 84 H214" stroke="#1c1917" stroke-width="1.6" marker-end="url(#a)"/>
+        <path d="M384 84 H412" stroke="#1c1917" stroke-width="1.6" marker-end="url(#a)"/>
+        <path d="M572 84 H600" stroke="#1c1917" stroke-width="1.6" marker-end="url(#a)"/>
+        <defs><marker id="a" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0 0 L6 3 L0 6 Z" fill="#1c1917"/></marker></defs>
+      </svg>
+      <p class="figcap">解码从不重建 k̂。qᵀk̂_t = Σ_j c_{t,j} q̃_jᵀ s_{t,j}，其中 q̃_j = P_jᵀ Aᵀ q。pre-RoPE 均值项 qᵀ R_t μ 按 tile 在线加上。</p>
+    </div>
+    <h3>4.3 码率</h3>
+    <p>每个 token、每个 KV 头存 J d 个符号位，外加最多 16 个打包增益位。d=128、J=2 为 2.125 bpe；J=3、4 分别为 3.117 和 4.125 bpe。J∈{3,4} 时质量距 BF16 不到 0.3 分。</p>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 误差感知变换：白噪声 A₀ 之后再走一步闭式更新</h2>
+    <p>要选的 A 最小化查询加权误差 L_M(A)。量化器对输入正齐次，Key 范数越大，量化坐标里的残差越大。作者用 Key 的 RMS 范数把残差除掉，得到无尺度误差协方差 N(A)。先前变换方法假定 N(A) 各向同性（N ∝ I）。查询加权精炼之后，残差变得强各向异性。</p>
+    <p>把尺度与方向当作不相关，得到尺度不变代理</p>
+    <p><code>J_m(A) = (1/d) tr(A⁻¹ C A⁻ᵀ) tr(Aᵀ M A N_m)</code></p>
+    <p>命题 2.2 给出 GL_d(R) 上的全局最优：把 M½ C M½ 的大特征值 γ_i 配给 N_m 的小特征值 ν_i，并按 (γ_i/ν_i)^{1/4} 缩放。N = I 时回到 WUSH-KV 的白噪声变换 A₀。一步更新 A₁ 在测得的 N(A₀) 下最小化 J₀。N(A) 会随 A 移动，所以每个头在留出集上从 {I, A₀, …, A_T} 里再选一次。</p>
+    <p>主 Qwen3-8B 跑 T=10。93% 的头选 A₁，因此实践上接近“一步修正 + 按头安全检查”。继续迭代（m≥2）会过度放大低噪声模态并振荡。一步更新在 92% 的 Qwen3-8B 头上满足事后检验。精炼前贪心误差接近各向同性（κ_med(N₀)=1.72），Rank-1 之后 κ_med=65.10。按定理 A.2，ν_i^{−1/4} 缩放贡献了留出增益的 94%、2K KL 下降的 95%。</p>
+    <h3>5.1 Pre-RoPE 中心化</h3>
+    <p>沿用 KVQuant：从原始 Key 里减掉该头很大的 pre-RoPE 均值 μ，让 2 bit 去编码 token 变化，而不是共享偏移。量化的是旋转后的残差 k_t = R_t (k̃_t − μ)；完整 Key 再加回 R_t μ。解码分数在直接打分之外加上 qᵀ R_t μ。</p>
+    <h3>5.2 校准协议</h3>
+    <p>表 1 的 KV-Kashin 在序列不相交的 32K FineWeb-Edu 上校准：96 条拟合、32 条选择，拟合约 4 分钟（不含捕获）。4K 水库与之相差不超过 0.016 PPL。OSCAR 用公开旋转；TurboQuant 2.5 的 Key 和 KIVI-2 不依赖数据。校准基线在 FineWeb-Edu 上拟合。</p>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 融合编码与打包 SGLang 服务</h2>
+    <h3>6.1 三个 GPU 核</h3>
+    <p>J=2 时，减掉 R_t μ 之后，五段编码收成三个核：（1）寄存器内的对偶初始化 / L₂ 与白化；（2）有条件的并行扫描；（3）共享内存里的 Rank-1 精炼、重拟合与打包（d=128 时 128 KB），里面放着 H_jj° 和 H_jk。预计算编码表每头 416 KiB，Qwen3-8B 共 117 MiB，不到一张 H200 的 0.1%。Triton 覆盖 d∈{64,128}；Hopper sm_90a WGMMA 加速 d=128。相对 eager PyTorch，WGMMA 把 36 层 Qwen3-8B 的编码在 prefill 上加速 26.4×（8K token 用 60.7 ms），批量 flush 上 18.2×（256 token 用 2.50 ms），Key 空间 NMSE 为 0.07187 对 0.07186。GPT-OSS-20B 的 12 个全注意力层（d=64）上，Triton 把 flush 加速 37.3× 到 0.46 ms。d=576 的 MLA 实验仍用 eager PyTorch，因为融合核目前只覆盖 64 和 128。</p>
+    <h3>6.2 两级 KV 池</h3>
+    <p>实现替换 NOVA-KV 的 BF16+INT2 池中的量化 Key 层，面向 GQA 和混合滑窗模型（Qwen3-8B、GPT-OSS-20B）。BF16 层保留注意力 sink（W_sink=64）和近窗 token（W_recent=256）。更老的 token 刷到 KV-Kashin Key（J 个符号平面 + 16-bit 增益）和打包 INT2 Value（OSCAR 的 Value 旋转）。单卡 H200 上 Qwen3-8B 容量扩到 BF16 的 6.91×。</p>
+    <p>解码核是按 GQA 分组的 split-K FlashDecoding Triton 核：每个 query 变换一次成 B_jᵀ q，再把跨步符号平面和 INT2 Value 解包成 FP16 张量核操作数，同一次 HBM 读取在 query 头之间共享，从不重建 Key。起始角和偏移表是静态的，保持 CUDA graph 安全。</p>
+    <div class="callout navy">模拟器与线上服务的窗口不同。模拟器保留 16 个 BF16 sink、128 个近窗 token，每 128 token flush 一次，并通过重建 Key 做贪心解码。SGLang 保留 64/256 的 sink/近窗，flush 间隔 8，并按式 (6) 直接对存储符号打分。</div>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 实验怎么做的</h2>
+    <p>五个开源模型、两条协议。HuggingFace 钩子模拟器评测 Qwen3-8B、Qwen3-32B、DeepSeek-R1-Distill-Llama-8B，以及 MLA 的 DeepSeek-V2-Lite-Chat。打包 SGLang 评测 Qwen3-8B 和混合模型 GPT-OSS-20B。指标是 WikiText-2 在不重叠 2K–32K 窗口上的困惑度，以及 13 任务 RULER（每任务 100 条），拆成 NIAH-8 和完整 13 任务平均。区间是未校正的配对 95% bootstrap（10,000 次重采样）。</p>
+    <p>对照包括 WUSH-KV、OSCAR-K/OSCAR、OptR、TurboQuant 2.5（不含 QJL 残差）、NOVA-KV、FP8（E4M3）、无数据的 KIVI-2（G=128）。因为 KV-Kashin 只压 Key，表 1 把它配到各主要基线自己的 Value 量化器上：QuEST-2、NOVA INT2、以及截断 INT2（T_V，clip 0.92）。</p>
+    <p>服务实验在单卡 H200、静态显存比例 0.68 上跑。容量与最大 batch 用 32K 提示、1,024 输出 token、关闭 radix cache。匹配负载冷 prefill 关闭前缀缓存、三次重复取均值。线上 32K RULER-13 与表 2 同一台服务器：FlashAttention-3 prefill、Triton decode、无 radix cache。</p>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 结果怎么读</h2>
+    <h3>Qwen3-8B 质量</h3>
+    <p>配 Clipped INT2（T_V）Value 时，KV-Kashin 在每个上下文长度上都是约 2-bit 方法里 WikiText-2 困惑度最低的。32K 为 8.1111，截断 WUSH-KV 为 8.2030（Δ=−0.092），配 NOVA INT2 的 NOVA-KV 为 8.2204（Δ=−0.109）。相对截断 WUSH-KV 的置信区间在 4K 和 16K 穿过 0。</p>
+    <p>配 NOVA INT2 Value 时，无码本的 KV-Kashin 与 NOVA-KV 打平：NIAH-8 为 98.38% 对 98.22%，RULER-13 为 90.79% 对 90.06%（Δ=+0.74，95% CI [−0.13, +1.60]）。32K 上比 OptR 高 7.78 分，比截断 WUSH-KV 高 8.89 分。配 QuEST-2 时，RULER-13 为 88.83% 对 NOVA-KV 的 89.04%，NIAH-8 为 95.84% 对 96.59%。Key 码率比 FP8 低 3.8 倍时，2-bit KV-Kashin（NOVA INT2）距 FP8 为 +0.060 PPL / −1.25 RULER-13。</p>
+    <p>分离几乎全在多 Key 任务上。32K NIAH-8、配 NOVA INT2 时，mk2/mk3 为 97%/96%，套件平均 98.38%。非 NOVA 的约 2-bit 基线在 mk2/mk3 上从 WUSH-KV（QuEST-2 Value）的 18%/3% 到截断 WUSH-KV 的 mk2 81%、OSCAR 的 mk3 39%。</p>
+    <table>
+      <thead><tr><th>Key 方法</th><th>Value</th><th>32K PPL ↓</th><th>32K NIAH-8 ↑</th><th>32K RULER-13 ↑</th></tr></thead>
+      <tbody>
+        <tr><td>BF16</td><td>BF16</td><td>8.0494</td><td>99.09</td><td>92.12</td></tr>
+        <tr><td>FP8（E4M3）</td><td>FP8</td><td>8.0593</td><td>99.03</td><td>92.04</td></tr>
+        <tr><td>KIVI-2</td><td>Per-tok INT2</td><td>8.3017</td><td>75.59</td><td>72.06</td></tr>
+        <tr><td>WUSH-KV（截断）</td><td>Clipped INT2（T_V）</td><td>8.2030</td><td>87.66</td><td>81.91</td></tr>
+        <tr><td>OptR</td><td>OptR INT2</td><td>8.3869</td><td>87.59</td><td>83.01</td></tr>
+        <tr><td>NOVA-KV（VQ-2）</td><td>NOVA INT2</td><td>8.2204</td><td>98.22</td><td>90.06</td></tr>
+        <tr><td>KV-Kashin</td><td>NOVA INT2</td><td>8.1189</td><td>98.38</td><td>90.79</td></tr>
+        <tr><td>KV-Kashin</td><td>Clipped INT2（T_V）</td><td>8.1111</td><td>97.88</td><td>90.46</td></tr>
+      </tbody>
+    </table>
+    <h3>其他结构</h3>
+    <p>Qwen3-32B 上，KV-Kashin（NOVA INT2）为 6.36 PPL / 99.56% 的 32K NIAH-8，NOVA-KV 为 6.45 / 99.53%；一步白噪声 A₀ 为 6.33 / 99.72%，BF16 为 99.84%。检索接近天花板时，一步 A₀ 比按头 N(A) 选择更稳。</p>
+    <p>DeepSeek-R1-Distill-Llama-8B、48×4K 校准：KV-Kashin 的 32K NIAH-8 为 86.03%（A₀ 为 87.28%，BF16 为 95.88%），NOVA-KV 在 8 倍长度外推下掉到 0.63%。改成 6×32K 校准后，KV-Kashin 仍领先 NOVA-KV 11.1 分（86.81% 对 75.72%）。Llama-8B 校准划分很小（4/2 篇文档）时，一步 A₀ 更安全。</p>
+    <p>GPT-OSS-20B 打包服务、严格序列不相交 24/8 校准：32K 归一化数字 RULER NIAH 为 86.7% 对 NOVA-KV 的 76.0%，64K 为 69.7% 对 69.5%。五个推理与编码任务里四项超过 NOVA-KV（含 GPQA 63.8%、LiveCodeBench 66.4%，高于 BF16），五项都在 95% CI 内与 BF16 打平。64K 上两种 2-bit 缓存都掉到约 70%（BF16 为 93.3%），因为 d=64 的头每位更少、干扰项翻倍。MATH-500 保持平坦（88.9% 对 90.3%）。</p>
+    <p>DeepSeek-V2-Lite-Chat 的 27 层 MLA：共享 d=576 的 KV 潜变量从每 token 每层 1,152 B 压到 146 B（7.89×）。查询加权 Key 误差从旋转 INT2 的 0.1146 降到 0.0235。8K WikiText-2 上 PPL 为 7.739（旋转 INT2 为 7.805，一步 A₀ 为 7.800，BF16 为 7.214）；J=3 到 7.297。</p>
+    <h3>H200 打包服务</h3>
+    <p>单卡 H200、68% 显存、关闭 radix cache：打包 KV-Kashin 持有 3,987,864 个 token，是 BF16 的 6.91 倍、FP8 的 3.45 倍，32K 最大 batch 从 BF16 的 17 升到 64。冷启动最大 batch、1,024 输出 token：墙钟 366.6 tok/s（BF16 的 1.33×、FP8 的 1.17×、NOVA-KV 的 1.14×，低于 OSCAR 的 387.9），稳态解码 985.5 tok/s（BF16 的 2.26×、FP8 的 1.95×、NOVA-KV 的 1.54×、OSCAR 的 1.22×）。三次重复的 32K 稳定性检查：KV-Kashin 墙钟 366.0±0.9、稳态 982.5±3.6 tok/s。</p>
+    <table>
+      <thead><tr><th>方法</th><th>线上 32K RULER-13</th><th>池容量（相对 BF16）</th><th>最大 B</th><th>墙钟 tok/s</th><th>稳态解码</th></tr></thead>
+      <tbody>
+        <tr><td>BF16</td><td>91.84</td><td>577,125（1.00×）</td><td>17</td><td>275.0</td><td>436.8</td></tr>
+        <tr><td>FP8</td><td>90.61</td><td>1,154,250（2.00×）</td><td>34</td><td>313.1</td><td>505.4</td></tr>
+        <tr><td>OSCAR（打包）</td><td>81.86</td><td>3,688,776（6.39×）</td><td>64</td><td>387.9</td><td>807.9</td></tr>
+        <tr><td>NOVA-KV（打包）</td><td>90.05</td><td>3,688,776（6.39×）</td><td>64</td><td>320.4</td><td>640.0</td></tr>
+        <tr><td>KV-Kashin</td><td>90.39</td><td>3,987,864（6.91×）</td><td>64</td><td>366.6</td><td>985.5</td></tr>
+      </tbody>
+    </table>
+    <p>匹配负载、32K/512、B=16：KV-Kashin 的 TTFT 15.02 s、TPOT 47.02 ms、生成 209.7 tok/s；BF16 为 11.89 s / 58.14 ms / 196.8 tok/s；NOVA-KV 为 13.74 s / 60.41 ms / 183.5 tok/s。FP8 与打包 OSCAR 在匹配负载下整体更快。512 输出 token 的解码偏重格子上，KV-Kashin 的 TPOT 和吞吐都好于 BF16 与 NOVA-KV，32K 上 TPOT 也低于 FP8。短输出（64–128 token）时 BF16 仍更快。</p>
+    <p>打开 radix cache 后，BF16 和 FP8 复用完整提示前缀（最大首 token 时间 0.50 s 与 0.96 s）。打包池目前绕过 BF16 radix 共享，仍要交错重做 prefill（TTFT 51.5–74.9 s，KV-Kashin 为 74.91 s）。热路径上 KV-Kashin 的 R_sum=620.8 tok/s（BF16 的 1.40×），R_wall=464.7 tok/s（BF16 的 1.06×、NOVA-KV 的 1.23×），R_srv=983.1 tok/s（BF16 的 2.26×）。作者把热前缀惩罚写成当前两级 SGLang 分支的工程限制：页对齐的分块 flush 本身支持 radix 复用。</p>
+    <p>线上 32K RULER-13：KV-Kashin 90.39%，与同协议模拟器 89.77% 一致，与线上 FP8 打平，与 NOVA-KV 差 +0.34（CI 含 0），比打包 OSCAR 高 8.53 分（主要由 mk3 的 94% 对 37% 拉开），比 BF16 低 1.46 分。</p>
+    <h3>消融</h3>
+    <p>A=I 时，量化器把 32K PPL 从 WUSH-KV 的 9.09 降到 8.33，RULER-13 为 82.84%，已经超过除 OptR 外的全部变换基线。A₀ 的 32K PPL 到 8.11，但 32K KL 升高 11%。一步 A₁（277/288 个头）把 32K KL 降低 45%，RULER-13 到 90.18%。T=10 的按头选择到 90.79%，相对 A₀ 为 +1.17（CI [+0.36, +2.00]），收掉 A₀ 到 BF16 缺口的 47%。限制在 T=1 时已有 90.26%。LongBench-v2 上 A₁/T=10 为 44.74%，BF16 与 A₀ 为 43.86%，WUSH-KV 为 37.72%。</p>
+    <p>A₀ 在 32K PPL 上略好于 A₁（配 NOVA INT2 时 8.07 对 8.12）。32K PPL 相对 A₀ 升高 0.04–0.05，跨域、跨 Value 都在，作者写成上下文长度上的权衡。只调 (C, M)、不用 N₀，32K KL 能接近 A₁，RULER-13 停在 A₀ 的水平（≤89.68%）。扫描 N₀ 的指数时，32K KL 在 −1/4 处最低，与命题 2.2 一致。</p>
+  </section>
+
+  <section class="card" id="s9">
+    <h2>9. 落地可行性与局限</h2>
+    <p>论文实现了融合 Triton / Hopper WGMMA 编码器和打包 SGLang 服务器，在单卡 H200 上给出容量、吞吐和线上 RULER。正文没有给出代码仓库链接；公开检索也没有找到与这篇论文对应的官方实现。接入生产 SGLang 要改分页分配器、两级 KV 池、flush 路径和解码注意力核，并维护每头校准状态（A、μ、DCT 掩码、Gram 表）。vLLM 不在本文实现范围内。</p>
+    <div class="grid-2">
+      <div class="tile"><h4>适合落地的条件</h4><p>长上下文、冷启动或前缀复用很少、batch 被 KV 容量卡住；模型头维是 64 或 128，才能用现成融合核；可以接受离线校准（Qwen3-8B 主设定约 4 分钟拟合，不含捕获）；Value 侧已有可用的 2-bit 量化器。</p></div>
+      <div class="tile"><h4>改造面</h4><p>SGLang 分页池换成 BF16 近窗 + 打包 2-bit 旧 token；prefill/flush 走融合编码器；decode 走直接符号打分核；服务启动时加载每头 A 与编码表。热前缀要另做页对齐 flush 才能接回 radix 共享。</p></div>
+    </div>
+    <ul>
+      <li><strong>范围写在局限里。</strong>固定 DCT、码率至少 2 bpe；离线截断 INT2 Value 只在 Qwen3-8B 上报告；融合 J=2 核覆盖 d∈{64,128}；d=576 的 MLA 仍是 PyTorch。CommVQ 留作未来工作。</li>
+      <li><strong>质量仍低于 BF16。</strong>32K Qwen3-8B、NOVA INT2 时 NIAH 落后 BF16 0.7 分；GPT-OSS-20B 在 64K 落后 23.6 分。Llama 与 64K 上下文上，2-bit 检索仍落后 BF16。</li>
+      <li><strong>A₀ 有时更稳。</strong>32K PPL 上 A₀ 略好于 A₁；Qwen3-32B 接近天花板、Llama-8B 校准划分很小时，一步 A₀ 更安全。</li>
+      <li><strong>服务路径还没接上热前缀。</strong>两级池跳过 warm radix 缓存，冷 TTFT 增加 23%–30%。匹配负载下 32K/512、B=16 的 TPOT 比 BF16 低 19%，但 TTFT 更差。</li>
+      <li><strong>匹配负载下速度不是第一。</strong>同等 batch 时 FP8 和打包 OSCAR 更快；OSCAR 在线上和模拟器里分别丢掉 8.5 和 10.5 个 RULER 分，并在 GPT-OSS-20B 上崩溃。要精度的 2-bit 缓存里，KV-Kashin 才同时超过 NOVA-KV 和 BF16 的解码偏重设定。</li>
+      <li><strong>编码表随头维涨。</strong>d&gt;128 时 Gram 块超过 H200 每 SM 的 228 KB SRAM，Rank-1 核需要改成从 50 MB L2 流式取列。MLA 的 d=576 目前没有融合核。</li>
+      <li><strong>校准依赖数据与划分。</strong>主结果用 FineWeb-Edu；PG19 与之匹配，并保持相对 WUSH-KV 约 1 个 PPL 的领先。序列必须与评测不相交。</li>
+    </ul>
+    <div class="callout teal">和 NOVA-KV 比，KV-Kashin 在 32K RULER-13 上打平，32K PPL 更低，解码不做码本查找，Llama 长度外推时也不依赖 RoPE 之后的 VQ 码本。容量上 6.91× 对 6.39×，因为 NOVA-KV 每 token 每头还要 8 B 的 FP32 Key 元数据（80 B 对 74 B，Value 为 40 B 打包 INT2）。</div>
+  </section>
+
+  <section class="card" id="s10">
+    <h2>10. 数字速查</h2>
+    <table>
+      <thead><tr><th>项目</th><th>数字</th><th>对照对象</th></tr></thead>
+      <tbody>
+        <tr><td>Key 码率</td><td>2.125 bpe（d=128，J=2）</td><td>256 符号位 + 16 增益位；J=3/4 为 3.117/4.125</td></tr>
+        <tr><td>32K RULER-13</td><td>90.79%（模拟器，NOVA INT2）；线上 90.39%</td><td>NOVA-KV 90.06% / 90.05%；BF16 92.12% / 91.84%</td></tr>
+        <tr><td>32K WikiText-2 PPL</td><td>8.1111（Clipped INT2 T_V）；8.1189（NOVA INT2）</td><td>BF16 8.0494；NOVA-KV+NOVA INT2 为 8.2204</td></tr>
+        <tr><td>mk3</td><td>变换基线 3%–39%；BF16 99%</td><td>KV-Kashin 配 NOVA INT2 为 96%</td></tr>
+        <tr><td>H200 容量</td><td>3,987,864 token，6.91× BF16</td><td>BF16 最大 B=17；KV-Kashin B=64</td></tr>
+        <tr><td>冷启动最大 batch</td><td>墙钟 366.6 tok/s（1.33× BF16）；稳态 985.5（2.26×）</td><td>NOVA-KV 稳态 640.0，KV-Kashin 为其 1.54×</td></tr>
+        <tr><td>匹配负载 32K/512 B=16</td><td>TTFT 15.02 s；TPOT 47.02 ms；209.7 tok/s</td><td>BF16 11.89 s / 58.14 ms / 196.8 tok/s</td></tr>
+        <tr><td>编码加速</td><td>Qwen3-8B prefill 26.4×；GPT-OSS-20B flush 37.3×</td><td>相对 eager PyTorch，单卡 H200</td></tr>
+        <tr><td>编码表</td><td>416 KiB/头；Qwen3-8B 共 117 MiB</td><td>不到一张 H200 的 0.1%</td></tr>
+        <tr><td>一步变换</td><td>32K KL 降 45%；93% 的头选 A₁</td><td>相对白噪声 A₀；T=10 选择到 90.79% RULER-13</td></tr>
+        <tr><td>符号精炼</td><td>2K logit NMSE 比贪心低 55%</td><td>比只做 Hollow-Q 低 28%</td></tr>
+        <tr><td>Llama 外推</td><td>4K 校准、32K 评测：KV-Kashin 86.03%，NOVA-KV 0.63%</td><td>DeepSeek-R1-Distill-Llama-8B NIAH-8</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>
+    阅读笔记依据 arXiv:2612.44913v1（2026-12-28）。质量、容量与吞吐数字来自论文摘要、第 4 节、表 1–3 及附录 D.3。论文未给出代码仓库。
+  </footer>
+</div>
+</body>
+</html>
