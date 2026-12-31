@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>PSD-DCIM 论文分析 | 成对符号位编码缓解 OR 近似 SRAM 数字存内计算误差</title>
+<style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+<header class="hero"><div class="badge-row"><span class="badge hot">arXiv:2612.21707</span><span class="badge ">cs.AR · SRAM DCIM · 近似加法树</span><span class="badge ok">National Taiwan University</span><span class="badge warn">硬件为 16 nm 综合结果，精度为模型级评估；无硅片</span></div>
+<h1>PSD：用成对符号位编码修复 OR 近似加法树的碰撞误差</h1><p class="subtitle">PSD: Pairwise Signed-Digit Encoding Framework for Mitigating Errors in OR-Approximated SRAM-Based Digital Compute-in-Memory</p><p class="meta"><strong>作者：</strong>Jiing-Ping Wang、An-Yeu (Andy) Wu（National Taiwan University 电子工程学研究所）<br /><strong>原文：</strong><a href="https://arxiv.org/abs/2612.21707" target="_blank" rel="noopener">arXiv:2612.21707</a> · <a href="https://arxiv.org/pdf/2612.21707" target="_blank" rel="noopener">PDF</a>（v1，2026-12-14，cs.AR）；扩展自作者的 AICAS 2026 论文，原文未写本版本的会议或期刊。<br />本文是阅读笔记，不是译文，没有复制原文插图。</p></header>
+<nav class="toc"><h2>目录</h2><ol><li><a href="#s1">一句话结论</a></li><li><a href="#s2">是否属于我们的跟踪范围</a></li><li><a href="#s3">问题：OR 近似归约省面积功耗，但“碰撞”误差毁掉精度</a></li><li><a href="#s4">做法：成对符号位编码（无损 / 有损）+ 位串行编码器</a></li><li><a href="#s5">硬件评估（综合结果）</a></li><li><a href="#s6">神经网络精度评估</a></li><li><a href="#s7">落地可行性</a></li><li><a href="#s8">局限与存疑</a></li><li><a href="#s9">数字速查</a></li></ol></nav>
+<section class="card" id="s1"><h2>1. 一句话结论</h2><p class="lead">PSD 针对 SRAM 数字存内计算（DCIM）中“把加法树第一级全加器换成 OR 门”的近似归约：OR 省面积和功耗，但两个相邻操作数在同一位上都有非零位（论文称“碰撞”）时，OR 会把两者合并而不是相加，误差可落在高位。作者提出<strong>成对符号位（pairwise signed-digit, PSD）编码</strong>：对每对相邻激活<strong>联合</strong>选择符号位表示，使非零位尽量错开。理论上证明：两数尾随零个数不同 ⇔ 存在无碰撞表示；相同时可把碰撞限制在唯一一位。由此给出<strong>无损 PSD</strong>（最多一处碰撞）和<strong>有损 PSD</strong>（把其中一个数改动 1 LSB，彻底无碰撞），并做成位串行编码器。方法免训练、无需权重更新或针对模型的硬件搜索，也不需要 SAE 那样的存内交换电路。<strong>硬件数据全部来自 TSMC 16 nm 标准单元综合（位单元用触发器模拟），精度数据来自软件层面的模型评估，没有流片或硅片测量。</strong></p><div class="kpi"><div><div class="n">0.00 / 0.50</div><div class="k">8 bit 均匀分布下位加权碰撞严重度：有损 / 无损 PSD（补码 63.75）</div></div><div><div class="n">≤ +1.18</div><div class="k">Llama-3.2 1B/3B 在 WikiText-2 上的困惑度增量（SAE 为 +22.16 / +5.29）</div></div><div><div class="n">−38.3% / −27.5%</div><div class="k">OR 近似归约树相对精确基线的面积 / 功耗降低（综合）</div></div><div><div class="n">9.9–10.4%</div><div class="k">Llama-3.2-1B 实际算子 tile 上 PE 功耗降低（SAE 7.9%，综合）</div></div></div></section>
+<section class="card" id="s2"><h2>2. 是否属于我们的跟踪范围</h2><p><strong>属于 PIM / CIM：</strong>是。对象是 SRAM 数字存内计算宏（位单元内做按位乘，外接数字归约树），研究的是归约树近似带来的误差及其编码缓解。</p>
+<p><strong>与 AI 加速的关系：</strong>直接相关。评估覆盖 CNN（ResNet-18/50/101）、ViT（DeiT-S/B、DeiT III-L）和语言模型（Llama-3.2 1B/3B），全部 W8A8。对我们的价值在于：一种“只改输入编码、不改阵列、不重训”的近似 DCIM 精度修复手段，且论文称把这类编码缓解的适用范围从仅分类任务扩展到了语言模型。</p>
+<div class="callout teal">结论：写入，标注为“SRAM DCIM / 近似加法树 / 免训练编码 / 综合 + 软件评估”。本文是作者 AICAS 2026 预备工作的扩展版，原文未写该扩展版的投稿去向。</div></section>
+<section class="card" id="s3"><h2>3. 问题：OR 近似归约省面积功耗，但“碰撞”误差毁掉精度</h2><h3>3.1 DCIM 的瓶颈在归约树</h3>
+<ul><li>文中引用 Lee et al. [29]：加法树可占 DCIM 总功耗 70% 以上；作者自己的综合结果（§VI-C）：不计位单元时，归约树占基线功耗的 90%。</li>
+<li>[29] 报告在五种基本近似中，OR 近似加法的功耗和面积降幅最大（87% 和 88%），但误差也最大。</li></ul>
+<h3>3.2 碰撞与已有缓解手段</h3>
+<ul><li>两个部分积在同一位都非零时 OR 只保留一个 1，碰撞可能出现在最高位，误差很大。</li>
+<li>已有方法 [25]–[29] 多靠针对模型的重训/微调或映射（BASER 为免重训的权重重映射），优化耗时，且验证多在 MNIST、CIFAR、TinyImageNet 上的 CNN。</li>
+<li>编码类方法 SAE [30]：把小幅值负数转成符号-幅值以稀疏化，已在大模型上验证，但面向 ViT 设计，且需要额外的存内交换（IMS）电路调换权重顺序。</li>
+<li><strong>逐个数字稀疏化不够：</strong>例 14 + 76 = 90。补码直接 OR 得 78（差 12）；各自做 CSD（非零位最少）后 OR 反而得 74（差 16），因为 CSD 把低位的 1 推到高位制造了新碰撞；成对选择 14 = (0 0 0 1 0 0 −1 0)<sub>SD</sub>、76 = (0 1 0 0 1 1 0 0)<sub>SD</sub> 则完全无碰撞。</li></ul></section>
+<section class="card" id="s4"><h2>4. 做法：成对符号位编码（无损 / 有损）+ 位串行编码器</h2><h3>4.1 理论基础（§III）</h3>
+<ul><li><strong>引理 1：</strong>两个非零整数尾随零个数都为 m，则任何符号位表示下第 m 位必碰撞（尾随零个数在所有符号位表示中不变）。</li>
+<li><strong>定理 1（最优性）：</strong>两个非零 n 位有符号整数存在无碰撞的长度 n 符号位表示对，当且仅当二者尾随零个数不同。证明是构造性的（数学归纳），核心步骤是“碰撞消解更新”（Resolve）：只改写从碰撞位到其下方第一个非零位之间的数字。</li>
+<li><strong>定理 2（最小碰撞）：</strong>尾随零个数相同时，存在只在第 m 位碰撞的表示对。</li></ul>
+<h3>4.2 两种编码</h3>
+<ul><li><strong>无损 PSD（算法 1）：</strong>递归地每次拆出最高两位，冲突时用 Resolve 消解；尾随零相同时先把不可避免的碰撞位移到更高位再递归，最后在原位补偿，保证数值精确。结果：尾随零不同则无碰撞，否则仅在第一不可避免位碰撞（但该位可能在高位，误差仍不可忽略）。</li>
+<li><strong>有损 PSD（算法 2）：</strong>若两数尾随零个数相同且非零，就给 x 加 ±1（x/|x|，对 −2<sup>n−1</sup> 单独处理），使尾随零不同，再走无损流程，彻底无碰撞；代价是输入扰动限于 1 LSB。</li></ul>
+<h3>4.3 为什么要“成对”（表 II，8 bit 均匀分布）</h3><table><thead><tr><th>方法</th><th>数字稀疏度</th><th>平均碰撞位数</th><th>位加权严重度</th></tr></thead><tbody><tr><td>补码</td><td>50.00%</td><td>2.00</td><td>63.75</td></tr><tr><td>符号-幅值</td><td>56.20%</td><td>1.75</td><td>31.75</td></tr><tr><td>CSD</td><td>65.28%</td><td>1.00</td><td>28.39</td></tr><tr><td>SAE [30]</td><td>57.57%</td><td>1.04</td><td>16.39</td></tr><tr><td>无损 PSD</td><td>59.70%</td><td>0.33</td><td>0.50</td></tr><tr><td>有损 PSD</td><td>61.09%</td><td>0.00</td><td>0.00（未计 1 LSB 输入扰动）</td></tr></tbody></table>
+<p>CSD 稀疏度最高但每次碰撞的严重度并未下降；PSD 同时压低碰撞频率和位置权重。</p>
+<h3>4.4 误差分析</h3>
+<ul><li>在假设的权重/激活分布下推导单对与整列的误差上界和期望误差（表 III），整列误差随第一级全加器数线性增长；在 q ∈ {2,4,6,8} 的均匀分布下穷举验证，实测期望误差与理论一致（表 IV）。补码的碰撞概率不随位位置衰减，误差随 q 指数增长；无损 PSD 的碰撞概率按 4<sup>−b</sup> 衰减，快于 2<sup>b</sup> 权重增长，因此收敛。</li></ul>
+<h3>4.5 位串行编码器（§VI）</h3>
+<ul><li>算法 1 的 Resolve 会回改已生成的数字，不能直接流式输出；作者改写为 LSB 优先的位串行算法 3：并行装载、每周期输出一对符号位，用传播标志 P 与状态位 S、T 实现，迭代核心只需 2 个状态位，便于与 DCIM 紧密流水。</li>
+<li>有损 PSD 只需把 T 固定为 1，状态位从 2 个减为 1 个，控制更简单。</li>
+<li>PE 中激活经编码器生成 NEG/MAG 信号送入 DCIM 列，与 SRAM 中权重按反码做乘法，OR 近似归约树求和，再跨位累加并补偿回补码。</li></ul></section>
+<section class="card" id="s5"><h2>5. 硬件评估（综合结果）</h2><ul><li><strong>方法：</strong>Synopsys Design Compiler，TSMC 16 nm 标准单元流程，<strong>SRAM 位单元用触发器模拟</strong>（作者解释：全定制宏的电路/版图选择会混淆编码本身的比较）；TT 角、标准 VT，周期固定 2 ns；PrimeTime PX 零延迟门级仿真测功耗（不含毛刺）。PE 为 W8A8、64×64 阵列。对比：补码输入 + 精确归约树（基线），以及 SAE（编码器 + 存内交换电路）。各设计流水组织相同，延迟和吞吐相同。</li>
+<li><strong>面积/功耗拆分（图 3）：</strong>OR 近似归约树相对基线面积最多降 38.3%、功耗最多降 27.5%；PSD 编码器面积是 SAE 编码器的 1.39–1.44×、基线输入缓冲的 1.90–1.96×，但相对位单元和归约树仍小；SAE 的存内交换电路开销大，基本抵消了 OR 近似的收益；PSD 不需要该电路，因此整体面积和功耗都低于基线和 SAE（原文正文没有给出总量的具体数值，只在图中给出）。</li>
+<li><strong>真实算子 tile（各取 6 层、按 MAC 数加权）：</strong>PE 功耗降低 ResNet-50 3.5–3.9%、DeiT-B 10.1–10.5%、Llama-3.2-1B 9.9–10.4%（不计位单元时 9.0–10.0%、25.9–26.6%、23.8–24.5%）；SAE 分别为 2.0%、9.3%、7.9%。ResNet-50 收益小是因为 ReLU 后激活稀疏，基线归约树翻转本来就少。</li>
+<li><strong>规模扩展（图 4，32/64/128）：</strong>归约维增大时编码器面积占比基本不变；编码器共享维增大时占比成反比下降；有损 PSD 在所有配置下功耗降幅最大（或并列），无损 PSD 差距在 1% 以内。</li></ul>
+<div class="callout warn">以上全部是综合 + 门级仿真结果，不是流片或硅片实测；位单元是触发器模拟，绝对面积/功耗与真实 SRAM DCIM 宏会有差异。</div></section>
+<section class="card" id="s6"><h2>6. 神经网络精度评估</h2><ul><li><strong>设置：</strong>全部 W8A8。CNN 用 1024 张训练图像做逐张量对称 min-max 校准；ViT 用 PTQ4ViT 的 BasePTQ 配置；Llama 用 llmcompressor 的 SmoothQuantModifier（强度 0.7）、32 条校准样本，WikiText-2 测试集 2048 token 不重叠分段测困惑度。5 个随机种子（42–46）。对 FC、卷积（im2col）、注意力中的 QK<sup>T</sup> 与 PV 都施加编码和近似归约（ViT 除 patch embedding，LLM 除首尾层）；奇数归约维补零配对。没有针对 PSD 的任何优化。这是模型级评估，不是芯片测量。</li></ul>
+<h3>6.1 表 V（ImageNet-1k Top-1 %，WikiText-2 PPL）</h3><table><thead><tr><th>模型</th><th>精确基线</th><th>补码 + OR</th><th>SAE</th><th>无损 PSD</th><th>有损 PSD</th></tr></thead><tbody><tr><td>ResNet-18</td><td>70.92</td><td>0.09</td><td>0.29</td><td>65.61（−5.31）</td><td>69.89（−1.03）</td></tr><tr><td>ResNet-50</td><td>78.46</td><td>0.11</td><td>0.19</td><td>73.83（−4.63）</td><td>76.07（−2.39）</td></tr><tr><td>ResNet-101</td><td>80.08</td><td>0.07</td><td>1.57</td><td>68.84（−11.23）</td><td>78.26（−1.81）</td></tr><tr><td>DeiT-S</td><td>77.57</td><td>0.10</td><td>71.82（−5.76）</td><td>76.70（−0.87）</td><td>75.46（−2.11）</td></tr><tr><td>DeiT-B</td><td>81.00</td><td>0.10</td><td>78.76（−2.24）</td><td>80.75（−0.25）</td><td>80.45（−0.55）</td></tr><tr><td>DeiT III-L</td><td>84.65</td><td>0.11</td><td>83.99（−0.66）</td><td>84.62（−0.03）</td><td>84.55（−0.11）</td></tr><tr><td>Llama-3.2 1B（PPL）</td><td>13.48</td><td>6.05×10⁵</td><td>35.64（+22.16）</td><td>14.65（+1.18）</td><td>13.90（+0.42）</td></tr><tr><td>Llama-3.2 3B（PPL）</td><td>10.79</td><td>4.40×10⁵</td><td>16.07（+5.29）</td><td>11.46（+0.68）</td><td>11.10（+0.32）</td></tr></tbody></table>
+<ul><li>CNN 上符号-幅值、CSD、SAE 都崩溃（精度低于 1.6%），只有 PSD 避免灾难性失败；ViT 上无损 PSD 更好，CNN 和 Llama 上有损 PSD 更好，两者没有一个全面占优。</li></ul>
+<h3>6.2 与重训方法对比（表 VI，PSD 为单次运行 seed 42）</h3><table><thead><tr><th>配置</th><th>[29] 报告的精度损失</th><th>无损 PSD</th><th>有损 PSD</th></tr></thead><tbody><tr><td>ResNet-20 @ CIFAR-10</td><td>0.44%</td><td>0.93%</td><td>0.10%</td></tr><tr><td>ResNet-20 @ CIFAR-100</td><td>0.96%</td><td>1.69%</td><td>0.32%</td></tr><tr><td>ResNet-18 @ CIFAR-100</td><td>0.99%</td><td>0.99%</td><td>0.29%</td></tr><tr><td>ResNet-18 @ Tiny-ImageNet</td><td>0.98%</td><td>0.35%</td><td>0.71%</td></tr><tr><td>ResNet-50 @ CIFAR-100</td><td>1.00%</td><td>0.82%</td><td>0.39%</td></tr><tr><td>ResNet-50 @ Tiny-ImageNet</td><td>0.97%</td><td>0.84%</td><td>1.19%</td></tr></tbody></table>
+<p>免重训的有损 PSD 在 6 组中 5 组持平或优于 [29]，无损 PSD 在 4 组中持平或更优。</p>
+<h3>6.3 CNN 退化来源（表 VII）</h3>
+<p>作者假设：逐张量量化下动态范围窄的通道被表示成小整数，碰撞误差相对更大。用“每对一个缩放因子”的 oracle 量化验证：碰撞率变化不到 0.7 个百分点、精确基线只升 0.23/0.88/0.43 pp，但有损 PSD 损失从 1.03/2.39/1.81 降到 0.24/0.54/0.25 pp，无损 PSD 从 5.31/4.63/11.23 降到 1.79/1.43/1.20 pp。作者也说明这种逐对量化与常规整数点积数据通路不直接兼容，需要额外缩放硬件，只是诊断实验。</p></section>
+<section class="card" id="s7"><h2>7. 落地可行性</h2><ul><li><strong>正面：</strong>只改激活侧输入编码，不改 SRAM 阵列，不需要存内交换电路；免训练、免权重更新、免针对模型的电路搜索；位串行编码器与 DCIM 的位串行流程天然匹配，状态只有 1–2 位；编码器可被多列共享，共享维越大摊销越好。</li>
+<li><strong>收益规模：</strong>PE 级功耗降低在实际 tile 上约 3.5–10.5%（含位单元），不计位单元时最多约 26.6%；对 Transformer/LLM 收益明显好于 CNN。</li>
+<li><strong>精度：</strong>ViT 和 Llama-3.2 1B/3B 上接近精确基线（困惑度最多 +1.18），CNN 在逐张量量化下仍掉 1–11 pp，需配合更细粒度量化。需要按模型族选无损或有损。</li>
+<li><strong>距离产品化的差距：</strong>没有全定制宏、版图或硅片；位单元用触发器模拟，零延迟功耗不含毛刺；只研究第一级 OR 近似；LLM 只到 3B、只测 WikiText-2 困惑度，没有下游任务。</li></ul></section>
+<section class="card" id="s8"><h2>8. 局限与存疑</h2><ul><li><strong>硬件数据都是综合结果：</strong>TSMC 16 nm 标准单元 + 触发器模拟位单元，作者有意如此以隔离编码影响，但这意味着绝对数值不能直接代表真实 SRAM DCIM 宏。</li>
+<li><strong>编码器面积更大：</strong>PSD 编码器是 SAE 编码器的 1.39–1.44×；整体优势依赖于省掉 SAE 的存内交换电路。</li>
+<li><strong>误差分析依赖分布假设：</strong>闭式误差假设权重关于 −0.5 对称、各分量独立同分布；真实分布下的表现由第 VII 节的模型实验给出。</li>
+<li><strong>对比面：</strong>与重训方法 [29] 只在小数据集 CNN 上比，且用 [29] 报告的数字、PSD 只跑单种子；未与其他近似加法器电路做硬件层面对比。</li>
+<li><strong>CNN 退化：</strong>无损 PSD 在 ResNet-101 上掉 11.23 pp；oracle 逐对量化能显著缓解但不实际。</li></ul></section>
+<section class="card" id="s9"><h2>9. 数字速查</h2><table><thead><tr><th>项目</th><th>数字</th><th>性质 / 出处</th></tr></thead><tbody><tr><td>碰撞严重度（8 bit 均匀）</td><td>补码 63.75 / CSD 28.39 / SAE 16.39 / 无损 0.50 / 有损 0.00</td><td>解析统计，表 II</td></tr><tr><td>OR 归约树 vs 精确基线</td><td>面积 −38.3%，功耗 −27.5%（最多）</td><td>综合，图 3</td></tr><tr><td>PSD 编码器面积</td><td>SAE 的 1.39–1.44×；基线的 1.90–1.96×</td><td>综合</td></tr><tr><td>PE 功耗降低（含位单元）</td><td>ResNet-50 3.5–3.9%；DeiT-B 10.1–10.5%；Llama-3.2-1B 9.9–10.4%</td><td>综合，SAE 为 2.0/9.3/7.9%</td></tr><tr><td>PE 功耗降低（不含位单元）</td><td>9.0–10.0%；25.9–26.6%；23.8–24.5%</td><td>综合</td></tr><tr><td>Llama-3.2 1B / 3B PPL 增量</td><td>无损 +1.18 / +0.68；有损 +0.42 / +0.32；SAE +22.16 / +5.29</td><td>软件模型评估，表 V</td></tr><tr><td>ViT 精度损失（无损）</td><td>DeiT-S −0.87；DeiT-B −0.25；DeiT III-L −0.03 pp</td><td>表 V</td></tr><tr><td>CNN 精度损失（有损）</td><td>ResNet-18/50/101：−1.03 / −2.39 / −1.81 pp</td><td>表 V</td></tr><tr><td>vs 重训方法 [29]</td><td>有损 PSD 6 组中 5 组持平或更优；无损 4 组</td><td>表 VI</td></tr><tr><td>综合条件</td><td>TSMC 16 nm，TT，2 ns 周期，W8A8，64×64</td><td>—</td></tr><tr><td>文献引用</td><td>[29]：加法树 >70% 总功耗；OR 近似功耗 −87%、面积 −88%</td><td>引用，非本文测量</td></tr></tbody></table></section>
+<footer>阅读笔记依据 arXiv:2612.21707v1（2026-12-14）。面积与功耗来自 TSMC 16 nm 标准单元综合与 PrimeTime PX 零延迟门级仿真（位单元以触发器模拟）；模型精度来自 W8A8 模型级评估；均非硅片实测。</footer>
+</div>
+</body>
+</html>
