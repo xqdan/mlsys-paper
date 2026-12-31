@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TorchInductor 动态形状融合 论文分析 | 让编译器用上它已经知道的形状事实</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.LG · 2026-12-21</span>
+      <span class="badge">arXiv:2612.35687v1</span>
+      <span class="badge">AI 编译器 · TorchInductor 动态形状融合</span>
+      <span class="badge ok">University of Michigan</span>
+      <span class="badge warn">收益强依赖「哪一维在变」与硬件</span>
+    </div>
+    <h1>Extending Kernel Fusion of Dynamic Shapes：让 TorchInductor 真正用上它已记录的形状事实</h1>
+    <p class="subtitle">Extending Kernel Fusion of Dynamic Shapes in PyTorch</p>
+    <p class="meta">
+      <strong>作者：</strong>Joshveer Grewal、Cyrus Desai、Eric Ni、Sam Desai（均 University of Michigan）<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2612.35687" target="_blank" rel="noopener">arXiv:2612.35687</a>
+      · <a href="https://arxiv.org/html/2612.35687v1" target="_blank" rel="noopener">HTML</a>
+      · <a href="https://arxiv.org/pdf/2612.35687" target="_blank" rel="noopener">PDF</a><br />
+      v1 提交于 2026-12-21。实现公开在作者的 PyTorch fork，附录链到各优化修订。本文是阅读笔记，不是译文；数字均取自原文。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#takeaway">一句话结论</a></li>
+      <li><a href="#problem">问题：动态形状往往多出一截核</a></li>
+      <li><a href="#taxonomy">四类错失融合</a></li>
+      <li><a href="#impl">实现要点</a></li>
+      <li><a href="#metal">Metal 结果</a></li>
+      <li><a href="#cuda">CUDA 结果</a></li>
+      <li><a href="#deploy">落地可行性与局限</a></li>
+      <li><a href="#numbers">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="takeaway">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">torch.compile 在动态形状下常比静态形状多生成内核，根因往往不是 ShapeEnv「不知道」，而是调度器各组件比较 extent 时没用统一、充分的形状事实。作者把修复归成四类：已记录却未用的等式、仅对部分输入成立的等式（加 Dynamo guard 并保留未融合回退）、形状事实证明为平凡的操作改写，以及缓存/索引等支撑修复。Apple M5 上 26 个形状可证改写全部减少 Metal launch，加速最高 9.17×，其中 23 个还缩短编译；NVIDIA A40 与 RTX PRO 6000 Blackwell 上，归一化后再拆 attention head 的中等输入约 1.17–1.30×，Blackwell 大输入最高约 2.32×；可选的线性批处理在 A40 / Blackwell 上分别约 1.40× / 1.60×。</p>
+    <div class="kpi">
+      <div><div class="n">26/26</div><div class="k">Category C 改写在 M5 上减少 Metal launch</div></div>
+      <div><div class="n">≤9.17×</div><div class="k">重建不连续 tile 等改写的 Metal 加速上限</div></div>
+      <div><div class="n">1.17–1.30×</div><div class="k">A40 / Blackwell 中等 split-head 动态形状</div></div>
+      <div><div class="n">2.32×</div><div class="k">Blackwell 大输入 RMSNorm split-head</div></div>
+    </div>
+  </section>
+
+  <section class="card" id="problem">
+    <h2>2. 问题：动态形状往往多出一截核</h2>
+    <p>真实负载里 batch、序列长、分辨率会变。TorchInductor 用符号整数表示动态维，ShapeEnv 在 tracing 时记录边界与关系，Dynamo 用 guard 决定能否复用已编译图。融合要求生产者与消费者能映射到同一调度，并估算省下的内存流量。动态编译却经常比静态多出内核——这些多出来的 launch 就是错失的融合，直接变成带宽与启动开销。</p>
+    <p>典型例子：softmax 后再 <code>view</code> 成 attention heads。调度器看到 reshape 前每行 <code>C</code> 个元素、reshape 后 <code>H⌊C/H⌋</code>。当 <code>H</code> 整除 <code>C</code> 时两者相等，且 tracing 往往已经记下整除约束；但旧比较只看公式是否写得一样。对 <code>H=8</code>，用上该事实后动态 Metal 前向从两个生成核降到一个。</p>
+    <div class="callout navy">与 BladeDISC 等「专门建一套形状关系分析」的路线不同：本文主张 TorchInductor 大多已经收集了事实，缺的是调度决策侧一致、充分地查询它们，再辅以对「输入相关等式」的投机 guard。</div>
+  </section>
+
+  <section class="card" id="taxonomy">
+    <h2>3. 四类错失融合</h2>
+    <p>方法是：同一负载分别按静态与动态编译，对比生成核数量；动态更多时定位拒绝融合的检查，再归类修复（Table 1）。</p>
+    <table>
+      <thead>
+        <tr><th>类型</th><th>什么挡住融合</th><th>补救</th><th>Guard 成本</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>A</td><td>等价 extent 写法不同</td><td>查询 ShapeEnv</td><td>无</td></tr>
+        <tr><td>B</td><td>等式依赖具体输入</td><td>guard 该等式，保留未融合图</td><td>可能重编译</td></tr>
+        <tr><td>C</td><td>冗余操作挡住融合</td><td>按语义改写操作</td><td>无</td></tr>
+        <tr><td>D</td><td>陈旧事实或非法索引</td><td>刷新缓存 / 修索引</td><td>无</td></tr>
+      </tbody>
+    </table>
+    <div class="grid-2">
+      <div class="tile">
+        <h4>A：已知事实未用</h4>
+        <p>五个组件曾只做结构比较：化简器、reshape 跨匹配、range 切分、FX pattern 条件、循环重排。统一走 <code>statically_known_equals</code>：先结构相等，再简化后问 ShapeEnv，再尝试把可整除符号写成 <code>k⌊s/k⌋</code> 证明差分为 0。GroupNorm 推理核从 3→2、训练从 6→5，对齐静态。</p>
+      </div>
+      <div class="tile">
+        <h4>B：条件等式 + 回退</h4>
+        <p>不同输入的动态维常被标成不同符号。若融合只差这类等式，就假定成立并 guard；失败则重编译未融合图，Dynamo 缓存两套。也用于可选的水平 matmul / linear 批处理（B2）。不对前导轴归约、切片、或需要超过四个等式的融合做投机。</p>
+      </div>
+      <div class="tile">
+        <h4>C：形状可证改写</h4>
+        <p>例如 broadcast 轴上 amax 可退化、完整 range 的搜索有已知答案、互逆变换、选择后再归约可跳过丢弃行、单位收缩维上的整数点积强度削减。依赖算子语义，需逐个添加。</p>
+      </div>
+      <div class="tile">
+        <h4>D：支撑基础设施</h4>
+        <p>形状事实更新后失效缓存的化简结果；为 Metal 边界检查发射正确索引；并为每次改动测量生成程序变化。</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="card" id="impl">
+    <h2>4. 实现要点</h2>
+    <p>核心辅助函数 <code>SizeVarAllocator.statically_known_equals</code> 按成本递增三步判断；原先能通过的结构比较仍在第一步以原代价通过。调用点包括 SIMDScheduling 归约融合、节点调度、归约宽度与 tiling 冲突检查，以及按循环计数器逐项比较读写偏移公式。接受「写法不同但可证相等」的融合后，原先假定「相等 extent 一定同形写出」的 tiling 切分例程会崩溃——作者改为在商不简化时用形状相等检查兜底。</p>
+    <p>Category B 的 guard 取自第一次编译见到的尺寸，之后不重新选择；交替相等/不等宽度的流会触发第二张图。作者在局限节测量了这种成本。</p>
+  </section>
+
+  <section class="card" id="metal">
+    <h2>5. Metal 结果</h2>
+    <ul>
+      <li><strong>Apple M5 · XSA 投影</strong>：FP32 复现中，unsqueeze 基线 7 个生成核、expand 4 个；修复后动态与静态核数对齐（unsqueeze 前向 2 / 反向 4；expand 前向 1 / 反向 2）。</li>
+      <li><strong>Apple M5 · Category C</strong>：附录 26 个改写全部减少各自推理负载的 Metal launch；重建不连续 tile 加速 1.14–9.17×；pixel shuffle 再逆变换约 0.99–1.03×。最终实现对附录中 63 组「负载×形状」的 launch 计数全部匹配；计时范围来自隔离各改写的早期实验。23 个改写还缩短编译。</li>
+      <li><strong>Apple M2 · 哪一维动态</strong>：输入固定 2×512×512。仅序列长符号化时两边都是单核，加速 1.00–1.10×。仅 hidden 宽符号化时，基线 2 核、优化后 1 核；16 对交替中位加速：softmax 7.56×、LayerNorm 5.82×、RMSNorm 6.00×。主扫到 2×2048×2048 时 softmax / LayerNorm / RMSNorm 分别为 10.55× / 10.60× / 7.57×。去掉 head split 的 softmax 对照约 0.99×。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="cuda">
+    <h2>6. CUDA 结果</h2>
+    <p>在 Great Lakes 上对 A40 与 RTX PRO 6000 Blackwell 各建 CUDA 12.8 的 PyTorch；23 个负载，静/动态形状对比。热身后续 12 次调用一块同步；CUDA 上两次调换修订顺序，取 22 块中位数。加速 = 同卡基线时间 / 优化时间。BF16 XSA 梯度两边都与 eager 不一致，故训练报 FP32。</p>
+    <p>Table 2 摘录（动态形状、暖 FP32）：</p>
+    <table>
+      <thead>
+        <tr><th>工作负载</th><th>A40</th><th>RTX PRO 6000 Blackwell</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Softmax，无 split（对照）</td><td>1.00×</td><td>0.99×</td></tr>
+        <tr><td>Softmax，中等 2×512×512</td><td>1.23×</td><td>1.30×</td></tr>
+        <tr><td>LayerNorm，中等</td><td>1.24×</td><td>1.26×</td></tr>
+        <tr><td>RMSNorm，中等</td><td>1.17×</td><td>1.21×</td></tr>
+        <tr><td>Softmax，大 2×2048×2048</td><td>1.04×</td><td>2.23×</td></tr>
+        <tr><td>LayerNorm，大</td><td>1.07×</td><td>2.09×</td></tr>
+        <tr><td>RMSNorm，大</td><td>0.98×</td><td>2.32×</td></tr>
+        <tr><td>行最大值，W=256（宽度匹配）</td><td>1.16×</td><td>1.20×</td></tr>
+        <tr><td>行最大值，W=192（不等）</td><td>0.98×</td><td>0.98×</td></tr>
+        <tr><td>Guarded linear batching</td><td>1.40×</td><td>1.60×</td></tr>
+      </tbody>
+    </table>
+    <p>中等 split-head：A40 1.17–1.24×，Blackwell 1.21–1.30×；无 split 对照两端都在 1% 内。大输入上 Blackwell 吞吐翻倍以上（RMSNorm 45.9→19.8 μs，softmax 52.2→23.4 μs）；A40 大输入主扫约 0.98–1.07×。五条共享输入的 linear 批处理：A40 152→109 μs，Blackwell 50.7→31.6 μs。XSA 训练：A40 unsqueeze / expand 前向+反向合计 1.06× / 1.04×；Blackwell 两遍结果方向不一致，无法确立稳定收益。</p>
+    <div class="callout teal">跨架构：大 softmax 上 M2 10.55×、Blackwell 2.23×、A40 1.04×。Blackwell 上「变动态」把基线从 14.9 拉到 52.2 μs，优化后回到 23.4 μs，收回约 77% 额外时间；A40 对应 128.6 / 237.2 / 229.1 μs，只收回约 7.5%。先编译大形状时 A40 曾测到 1.49×，说明编译历史也会搅进对比。</div>
+  </section>
+
+  <section class="card" id="deploy">
+    <h2>7. 落地可行性与局限</h2>
+    <p>如果你在维护或上游化 TorchInductor，这篇的价值主要是：把「动态形状融合缺口」整理成可操作的分类，并把融合比较收口到统一的形状相等查询。代码在公开 fork，附录按修订可追溯。</p>
+    <ul>
+      <li><strong>落地门槛相对低。</strong>改的是编译器内部一致性与少量调度策略，不引入新运行时；Category A/C/D 无额外 guard。需要跟进上游 Inductor API 变动。</li>
+      <li><strong>Category B 有真实成本。</strong>宽度匹配可省约 7.3 μs/调用（某 A40 负载），但第一次宽度失配触发重编译要 541–628 ms。Guard 按首次编译尺寸选定后不重访；M2 上两个竞争归约的调度选择也会因尺寸对调而保留次优选择（45→约 151 μs）。</li>
+      <li><strong>收益依赖「哪一维在变」。</strong>两层因果解码器只变序列长（64–256）、固定 hidden=256 时，暖推理加速仅约 0.998–1.010×（M2 与 A40）。Hidden 宽符号化才是 split-head 大加速的主因。</li>
+      <li><strong>覆盖面有限。</strong>Category C 依赖逐算子语义扩展；更大训练/推理负载中各类出现频率未系统统计；BF16 训练路径两边都与 eager 不一致，结论以 FP32 为主。</li>
+      <li><strong>与 agent-operator 线的关系。</strong>同目录 ARTISAN / Lightspeed 在「智能体写核」；这篇在「编译器别把已有动态形状信息浪费掉」。对动态 shape 生产部署，先修 Inductor 融合往往比再套一层 agent 更划算。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="numbers">
+    <h2>8. 数字速查</h2>
+    <table>
+      <thead>
+        <tr><th>条目</th><th>数字</th><th>口径</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>分类</td><td>A/B/C/D 四类</td><td>Table 1</td></tr>
+        <tr><td>M5 Category C</td><td>26/26 减 launch；≤9.17×</td><td>23 个还缩短编译；63 组计数匹配</td></tr>
+        <tr><td>M2 hidden 符号化</td><td>7.56 / 5.82 / 6.00×</td><td>softmax / LN / RMSNorm 中位</td></tr>
+        <tr><td>M2 大输入</td><td>10.55 / 10.60 / 7.57×</td><td>2×2048×2048</td></tr>
+        <tr><td>CUDA 中等 split-head</td><td>A40 1.17–1.24×；BW 1.21–1.30×</td><td>Table 2</td></tr>
+        <tr><td>CUDA 大 RMSNorm</td><td>A40 0.98×；BW 2.32×</td><td>动态形状暖 FP32</td></tr>
+        <tr><td>Linear batching</td><td>1.40× / 1.60×</td><td>A40 / Blackwell</td></tr>
+        <tr><td>动态惩罚回收</td><td>BW ~77%；A40 ~7.5%</td><td>大 softmax 相对静态基线</td></tr>
+        <tr><td>Guard 失配成本</td><td>541–628 ms</td><td>某 A40 负载首次重编译</td></tr>
+        <tr><td>摘要宣称 CUDA 上限</td><td>~1.4× A40；2.32× Blackwell</td><td>与结论节一致</td></tr>
+      </tbody>
+    </table>
+    <p>本笔记根据 <a href="https://arxiv.org/abs/2612.35687">arXiv:2612.35687v1</a> 原文整理，数字均来自论文，未另行复现实验。</p>
+  </section>
+
+  <footer>AI 编译器跟踪笔记 · TorchInductor Dynamic Shape Fusion · 2026-12-24 · 原文：arXiv:2612.35687v1</footer>
+</div>
+</body>
+</html>
