@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SUPACODER 论文分析 | 壁仞 T-Mode 算子生成的执行反馈 RL</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .eq {
+      background: #f8fafc; border: 1px dashed #cbd5e1; padding: 12px 16px; margin: 12px 0 16px;
+      overflow-x: auto; font-family: "Cambria Math", "Times New Roman", serif; text-align: center;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    pre {
+      background: #1c1917; color: #fafaf9; padding: 16px 18px; overflow-x: auto;
+      font-family: "Cascadia Code", Consolas, monospace; font-size: 12.5px; line-height: 1.55;
+      margin: 12px 0 18px;
+    }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.LG · 2026-12-29 公告</span>
+      <span class="badge">arXiv:2612.42596v1</span>
+      <span class="badge">AI 编译器 · 算子生成 · 国产 GPU</span>
+      <span class="badge ok">壁仞科技 · BIRENSUPA T-Mode</span>
+      <span class="badge ok">Qwen3.8-27B + LoRA + GRPO</span>
+      <span class="badge warn">无性能加速奖励；数据集与权重未开源</span>
+    </div>
+    <h1>SUPACODER：用真实硬件执行反馈，把 27B 模型训成壁仞 T-Mode 算子生成 Agent</h1>
+    <p class="subtitle">SUPACODER: A Biren GPU Kernel Agent with Execution-Feedback Reinforcement Learning</p>
+    <p class="meta">
+      <strong>论文</strong>：Yuanqing Liu、Liucheng Duan（共同一作）. <em>SUPACODER: A Biren GPU Kernel Agent with Execution-Feedback Reinforcement Learning</em>.
+      <a href="https://arxiv.org/abs/2612.42596">arXiv:2612.42596v1</a> ·
+      <a href="https://arxiv.org/pdf/2612.42596">PDF</a> ·
+      <a href="https://arxiv.org/html/2612.42596">HTML</a>。<br />
+      <strong>单位</strong>：Biren Technology（壁仞科技），Shanghai；通讯邮箱 <code>aduan@birentech.com</code>。<br />
+      v1 提交于 2026-12-26，出现在 arXiv 12 月 29 日公告批次。本文是阅读笔记，不是译文；数字均取自论文原文，未另行复现。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#takeaway">一句话结论</a></li>
+      <li><a href="#problem">痛点：CUDA/Triton 能力迁不到国产后端</a></li>
+      <li><a href="#dataset">数据集：4,000 个生产级 T-Mode 任务</a></li>
+      <li><a href="#sft">阶段一：SFT + LoRA 冷启动</a></li>
+      <li><a href="#rl">阶段二：执行反馈 GRPO</a></li>
+      <li><a href="#results">实验结果：74.38% 编译 / 46.25% 正确</a></li>
+      <li><a href="#deploy">部署可行性、局限与启示</a></li>
+      <li><a href="#numbers">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="takeaway">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">在壁仞 BIRENSUPA 的 T-Mode 上，通用大模型几乎写不出可编译、数值正确的算子；SUPACODER 用生产库抽取出的 4,000 个标准化任务，对 Qwen3.8-27B 做 LoRA SFT，再接上<strong>真实硬件编译/执行/数值校验</strong>驱动的 GRPO，把单次生成的编译通过率从 20.63% 提到 <strong>74.38%</strong>、正确率从 5.00% 提到 <strong>46.25%</strong>，并显著超过 GPT-6.1-Sol、GLM-5.2 等闭源通用模型。</p>
+    <div class="kpi">
+      <div><div class="n">4,000</div><div class="k">T-Mode 任务（3,680 / 160 / 160 划分）</div></div>
+      <div><div class="n">74.38%</div><div class="k">SUPACODER 编译通过（119/160）</div></div>
+      <div><div class="n">46.25%</div><div class="k">SUPACODER 数值正确（74/160）</div></div>
+      <div><div class="n">+10.00pp</div><div class="k">相对 SFT 冷启动的正确率增益</div></div>
+    </div>
+    <div class="callout teal">对本仓库读者最直接的信号：在专用/国产 GPU 编程模型上，<strong>后端专用数据 + 真机执行闭环 RL</strong> 比继续堆通用模型规模更有效；27B + LoRA 已足够在该后端上反超闭源通用大模型。</div>
+  </section>
+
+  <section class="card" id="problem">
+    <h2>2. 痛点：CUDA/Triton 能力迁不到国产后端</h2>
+    <p>LLM 在 CUDA、Triton 上的算子生成已有大量工作（KernelBench、AutoTriton、DRTriton、Dr. Kernel 等），但迁移到专用编程环境时会同时撞上三件事：</p>
+    <div class="grid-3">
+      <div class="tile"><h4>语料稀缺</h4><p>公开预训练几乎不见壁仞 SUPA / T-Mode 代码；模型不懂专有接口与惯用写法。</p></div>
+      <div class="tile"><h4>接口与布局约束强</h4><p>host–device 约定、内存布局、编译链接约束比通用 CUDA 更窄，错一点就编不过或跑挂。</p></div>
+      <div class="tile"><h4>缺真机闭环</h4><p>没有在目标硬件上编译、执行并做数值校验的反馈，参数更新只能靠文本似然，学不到“能不能过评测器”。</p></div>
+    </div>
+    <p>论文的对象是 BIRENSUPA 的 <strong>T-Mode</strong>：一个面向壁仞 GPU 的专用算子编程模型。目标不是再做一个 CUDA agent，而是证明——在语料极少的国产后端上，用生产库任务 + 执行反馈 RL，仍然可以把开源 27B 模型训成可用的 kernel agent。</p>
+  </section>
+
+  <section class="card" id="dataset">
+    <h2>3. 数据集：4,000 个生产级 T-Mode 任务</h2>
+    <p>数据来自生产级壁仞 GPU 加速库。流水线把真实 SUPA 实现标准化为任务：任务归一化、独立正确性参考、硬件筛选。每个任务至少包含：</p>
+    <ul>
+      <li><strong>prompt / 接口规范</strong>：说明要生成的算子语义与调用约定；</li>
+      <li><strong>独立参考实现</strong>：用于数值对比，而不是让模型直接抄训练标签里的代码就完事；</li>
+      <li><strong>编译执行评估器</strong>：解析 → 编译 → 执行 → 数值校验；</li>
+      <li><strong>变异测试（mutation tests）</strong>：故意注入常量输出、缺计算、边界错误、编译/运行失败等变体，验证评估器会拒掉无效实现、同时放行参考实现。</li>
+    </ul>
+    <table>
+      <thead><tr><th>划分</th><th>规模</th><th>用途</th></tr></thead>
+      <tbody>
+        <tr><td>训练集</td><td>3,680</td><td>SFT / RL 更新</td></tr>
+        <tr><td>checkpoint 评估集</td><td>160</td><td>选 SFT epoch、监控训练</td></tr>
+        <tr><td>最终测试集</td><td>160</td><td>固定超参后一次性评测</td></tr>
+      </tbody>
+    </table>
+    <p>三分集按<strong>语义相似度聚类</strong>划分，尽量避免近重复任务泄漏到不同 split。覆盖的算子类别包括 Attention、GEMM、MoE、Conv、Quant，以及 elementwise、reduction、normalization、fused 等常见神经网络模式；应用场景横跨大模型、自动驾驶等生产负载。</p>
+    <div class="callout navy">评估器本身被变异测试“测过”这一点很关键：国产后端 agent 评测里，假阳性（接受错实现）和假阴性（拒掉对实现）都会污染 RL 信号。先保证评测器可靠，再谈奖励设计。</div>
+  </section>
+
+  <section class="card" id="sft">
+    <h2>4. 阶段一：SFT + LoRA 冷启动</h2>
+    <p>基座是开源 <strong>Qwen3.8-27B</strong>，参数高效适配用 LoRA：</p>
+    <table>
+      <thead><tr><th>项</th><th>设置</th></tr></thead>
+      <tbody>
+        <tr><td>LoRA</td><td>rank = 8，α = 8，dropout = 0.05</td></tr>
+        <tr><td>训练</td><td>10 epochs；per-device batch 1；gradient accumulation 1；max length 8192</td></tr>
+        <tr><td>优化器</td><td>fused AdamW；lr = 5×10<sup>−5</sup>；线性衰减；100 warm-up；weight decay 0；grad clip 1.0</td></tr>
+        <tr><td>精度</td><td>BF16 + gradient checkpointing</td></tr>
+        <tr><td>硬件</td><td>8×BR166M GPU 集群（训练与评测均在此）</td></tr>
+      </tbody>
+    </table>
+    <p>选 checkpoint 时，论文同时看 <strong>eval cross-entropy</strong> 和<strong>真机编译/正确率</strong>，而不是只看 loss：</p>
+    <table>
+      <thead><tr><th>Epoch</th><th>编译通过</th><th>编译率</th><th>数值正确</th><th>正确率</th><th>备注</th></tr></thead>
+      <tbody>
+        <tr><td>1</td><td>74</td><td>46.25%</td><td>33</td><td>20.63%</td><td></td></tr>
+        <tr><td>2</td><td>87</td><td>54.38%</td><td>40</td><td>25.00%</td><td></td></tr>
+        <tr><td><strong>3</strong></td><td><strong>100</strong></td><td><strong>62.50%</strong></td><td><strong>54</strong></td><td><strong>33.75%</strong></td><td>eval loss 最低 0.0665；选为 RL 冷启动</td></tr>
+        <tr><td>4</td><td>106</td><td>66.25%</td><td>44</td><td>27.50%</td><td>编译峰值，但正确率回落</td></tr>
+        <tr><td>10</td><td>—</td><td>—</td><td>—</td><td>—</td><td>eval loss 升至 0.1079</td></tr>
+      </tbody>
+    </table>
+    <div class="callout warn">Epoch 4 编译率更高，正确率却更低；若只盯编译通过会选错冷启动。这和算子生成里“能编过 ≠ 算对”是同一类陷阱。</div>
+  </section>
+
+  <section class="card" id="rl">
+    <h2>5. 阶段二：执行反馈 GRPO</h2>
+    <p>在 epoch 3 的 SFT 权重上做 Group Relative Policy Optimization（GRPO）。每步采样 <strong>16 个任务 × 每任务 4 个候选</strong>；AdamW lr = 1×10<sup>−6</sup>；非对称裁剪区间 <code>[0.8, 1.4]</code>（ε<sub>low</sub>=0.2，ε<sub>up</sub>=0.4）；KL 系数 0.02；采样温度 1.0、top-p 0.95；prompt/response 上限 4096 / 8192。</p>
+    <h3>分段奖励</h3>
+    <p>对候选 <code>c</code>，用解析 <code>p</code>、编译 <code>k</code>、执行 <code>e</code>、数值正确 <code>o</code>、照抄参考 <code>d</code> 五个 0/1 标志定义：</p>
+    <div class="eq">
+      r(c) =
+      <span style="display:inline-block;text-align:left;margin-left:8px;">
+        0.05　若解析或编译失败<br />
+        0.40　若编译通过但执行失败<br />
+        0.55　若执行通过但数值失败<br />
+        1.40　若数值正确且非照抄<br />
+        0　　若与参考实现完全相同（copy penalty）
+      </span>
+    </div>
+    <pre>r(c) =
+  0.05  if p=0 or k=0
+  0.40  if p=k=1, e=0
+  0.55  if p=k=e=1, o=0
+  1.40  if p=k=e=o=1, d=0
+  0     if p=k=e=o=d=1   # verbatim copy of reference</pre>
+    <p>设计意图很清楚：给“往前多走一步”的部分信用，同时<strong>禁止 verbatim 抄参考实现</strong>拿满分。论文明确写了：当前实验<strong>没有加入性能/吞吐奖励</strong>，目标只覆盖可编译性、执行成功与数值正确。</p>
+  </section>
+
+  <section class="card" id="results">
+    <h2>6. 实验结果：74.38% 编译 / 46.25% 正确</h2>
+    <p>最终测试集 160 题；协议是<strong>每题只生成一个候选、不允许重试</strong>。同一套 SUPA 工具链与壁仞 GPU 评估器评所有模型。</p>
+    <table>
+      <thead><tr><th>模型</th><th>编译通过</th><th>编译率</th><th>数值正确</th><th>正确率</th></tr></thead>
+      <tbody>
+        <tr><td>Qwen3.8-27B（基座）</td><td>33/160</td><td>20.63%</td><td>8/160</td><td>5.00%</td></tr>
+        <tr><td>GLM-5.2</td><td>52/160</td><td>32.50%</td><td>17/160</td><td>10.63%</td></tr>
+        <tr><td>GPT-6.1-Sol</td><td>67/160</td><td>41.88%</td><td>28/160</td><td>17.50%</td></tr>
+        <tr><td>Qwen3.8-27B + SFT（epoch 3）</td><td>102/160</td><td>63.75%</td><td>58/160</td><td>36.25%</td></tr>
+        <tr><td><strong>SUPACODER（SFT+RL）</strong></td><td><strong>119/160</strong></td><td><strong>74.38%</strong></td><td><strong>74/160</strong></td><td><strong>46.25%</strong></td></tr>
+      </tbody>
+    </table>
+    <ul>
+      <li>相对基座：编译 +53.75pp，正确 +41.25pp。</li>
+      <li>相对 SFT：编译再 +10.63pp，正确再 +10.00pp——RL 不是点缀，而是把“编得过”继续推到“算得对”。</li>
+      <li>相对 GPT-6.1-Sol：正确率约 2.6×；说明在稀缺后端上，专用 SFT+真机 RL 可以压过闭源通用模型。</li>
+    </ul>
+    <div class="callout">读这些数字时记住口径：single-shot、无性能分、测试集 160。它回答的是“能不能写出可编译且数值正确的 T-Mode kernel”，不是“能不能替代手工调优的高性能库”。</div>
+  </section>
+
+  <section class="card" id="deploy">
+    <h2>7. 部署可行性、局限与启示</h2>
+    <h3>值得肯定</h3>
+    <ul>
+      <li><strong>闭环是真机闭环</strong>：奖励来自壁仞 GPU 上的编译/执行/数值校验，不是代理指标。</li>
+      <li><strong>工程可复制的配方</strong>：生产库抽任务 → 变异测试锁评估器 → LoRA SFT 选冷启动 → GRPO 分段奖励 + copy penalty。</li>
+      <li><strong>对国产 GPU 生态极具参考价值</strong>：证明不必等通用语料变厚，也可以用内部库数据把 27B 模型训成后端专用 agent。</li>
+    </ul>
+    <h3>需要打折扣</h3>
+    <ul>
+      <li><strong>只保正确，不保快</strong>：当前无性能加速奖励；作者在结论里也把“加入 execution-speed rewards”列为后续工作。</li>
+      <li><strong>单次生成评测</strong>：不允许重试，低估了带搜索/调试环的 agent 上限，也高估了“开箱即用一次出码”的难度。</li>
+      <li><strong>资产未开源</strong>：数据集、权重、评估器均未公开，外部难以直接复现或迁移到其他国产后端。</li>
+      <li><strong>距替代手工高性能库仍远</strong>：46.25% 正确率是重要里程碑，但还谈不上覆盖生产库全量算子与性能 SLA。</li>
+    </ul>
+    <h3>对 AI 编译器 / 算子生成研发的启示</h3>
+    <ol>
+      <li>专用后端的第一优先级是<strong>可执行的任务合约 + 可靠评估器</strong>，不是更大的基座模型。</li>
+      <li>SFT 冷启动要用<strong>硬件正确率</strong>选 epoch，不能只看 CE loss 或编译率。</li>
+      <li>奖励要分层，并显式惩罚照抄参考；否则 RL 会学会“复述训练集答案”。</li>
+      <li>下一步自然是：在正确性奖励之上加吞吐/延迟奖励，并与调试型二阶段修复器（见同目录 <em>Don't Regenerate, Debug</em>）串联。</li>
+    </ol>
+  </section>
+
+  <section class="card" id="numbers">
+    <h2>8. 数字速查</h2>
+    <table>
+      <thead><tr><th>条目</th><th>数字</th><th>口径</th></tr></thead>
+      <tbody>
+        <tr><td>任务集</td><td>4,000（3,680 / 160 / 160）</td><td>按语义相似度划分</td></tr>
+        <tr><td>基座 / 适配</td><td>Qwen3.8-27B；LoRA r=α=8, dropout=0.05</td><td>8×BR166M</td></tr>
+        <tr><td>SFT</td><td>10 epochs；lr=5e-5；BF16；max len 8192</td><td>epoch 3：loss 0.0665；编译 62.50%；正确 33.75%</td></tr>
+        <tr><td>GRPO</td><td>16 任务 × 4 候选；lr=1e-6；clip [0.8,1.4]；KL=0.02</td><td>奖励 0.05 / 0.40 / 0.55 / 1.40 / 0</td></tr>
+        <tr><td>基座 → SUPACODER</td><td>编译 20.63%→74.38%；正确 5.00%→46.25%</td><td>160 题，单次生成无重试</td></tr>
+        <tr><td>相对 SFT</td><td>编译 +10.63pp；正确 +10.00pp</td><td>SFT 为 63.75% / 36.25%</td></tr>
+        <tr><td>闭源对照</td><td>GPT-6.1-Sol 41.88%/17.50%；GLM-5.2 32.50%/10.63%</td><td>同评估器</td></tr>
+      </tbody>
+    </table>
+    <p>本笔记根据 <a href="https://arxiv.org/abs/2612.42596">arXiv:2612.42596v1</a> / <a href="https://arxiv.org/html/2612.42596">HTML</a> 整理，数字均来自论文，未另行复现实验。</p>
+  </section>
+
+  <footer>AI 编译器跟踪笔记 · SUPACODER · 2026-12-30 · 原文：arXiv:2612.42596v1</footer>
+</div>
+</body>
+</html>
