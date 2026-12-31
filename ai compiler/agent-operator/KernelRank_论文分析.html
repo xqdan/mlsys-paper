@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>KernelRank 论文分析 | 跨 GPU / PPU / NPU 的 LLM Kernel RSI 基准</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.AI · 2026-12-15</span>
+      <span class="badge">arXiv:2612.24105v1</span>
+      <span class="badge">跨平台 Kernel RSI 基准</span>
+      <span class="badge ok">浙大 × 理想汽车 × 南开 × KAUST × HiRun</span>
+      <span class="badge warn">Ascend 最难；评测 GPU 具体 SKU 论文未写清</span>
+    </div>
+    <h1>KernelRank：同一套 Hotspot-20，在 GPU / PPU / NPU 上看 LLM 怎么改核</h1>
+    <p class="subtitle">Benchmarking LLM Kernel Optimization for RSI Infrastructure across GPU, PPU, and NPU</p>
+    <p class="meta">
+      <strong>论文</strong>：Yuheng Si*、Jiacheng Lu*、Lingyi Du、Linye Lyu、Haoji Liu、Yuyue Huang、Weicheng Fang、Liangyu Wang、Kun Zhan、Nanfei Ye‡、Yu Liu‡、Cheng Zhuo、Xunzhao Yin、Yu Li†.
+      <em>KernelRank: Benchmarking LLM Kernel Optimization for RSI Infrastructure across GPU, PPU, and NPU</em>.
+      <a href="https://arxiv.org/abs/2612.24105">arXiv:2612.24105</a>
+      · <a href="https://arxiv.org/pdf/2612.24105">PDF</a>。<br />
+      <strong>单位</strong>：Zhejiang University；Li Auto Inc.；Nankai University；KAUST；HiRun。* 共同一作；‡ 项目负责人；† 通信作者 Yu Li（yu.li.sallylee@gmail.com）。v1 提交于 2026-12-15。<br />
+      本文是阅读笔记，不是译文；数字均取自原文，未另行复现。HiRun 具体对应哪位作者论文未给出。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#takeaway">一句话结论</a></li>
+      <li><a href="#problem">问题：跨硬件的 RSI 缺统一尺子</a></li>
+      <li><a href="#method">Hotspot-20 与评测协议</a></li>
+      <li><a href="#results">榜单、复测与成本前沿</a></li>
+      <li><a href="#related">与 SWE-KERNEL-BENCH / AscendInfraBench 等</a></li>
+      <li><a href="#limits">局限</a></li>
+      <li><a href="#deploy">落地可行性</a></li>
+      <li><a href="#numbers">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="takeaway">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">KernelRank 固定 20 个热点算子与 114 个测试用例，让八个 LLM 各自在 NVIDIA GPU、Zhenwu 810E（PPU）和 Ascend 950PR（NPU）上做最多 80 次计入预算的候选评测，再对最快合格实现独立复测。跨平台总分 Model N 57.83 / 100 第一；Model A 以约 40% 的 API 成本拿到接近的整体加速（1.91× vs 2.01×）。Ascend 最难（pass+timing 仅 35.6%）；语言类算子平均延迟节省高于图像与视频；收益大多出现在搜索早期。</p>
+    <div class="kpi">
+      <div><div class="n">20 / 114</div><div class="k">Hotspot-20 任务 / 用例<br>三平台共享</div></div>
+      <div><div class="n">57.83</div><div class="k">Model N 跨平台总分<br>（满分 100）</div></div>
+      <div><div class="n">2.01× / $56</div><div class="k">Model N 审计加速 / 均费<br>（Model A 1.91× / $22）</div></div>
+      <div><div class="n">480</div><div class="k">搜索轨迹<br>8 模型 × 20 题 × 3 设备</div></div>
+    </div>
+  </section>
+
+  <section class="card" id="problem">
+    <h2>2. 问题：能写核，不等于跨硬件会优化</h2>
+    <p>矩阵乘、归一化、attention 一类算子占大量运行时间；同一算子在不同加速器上的数据移动与工作划分完全不同。LLM 可以用设备反馈迭代改核：数值不匹配提示索引错，正确但慢则推动访存或调度改写。</p>
+    <p>KernelBench 建立了相对 PyTorch 参考的正确性与速度检查；K-Search 强调显式搜索；AscendGYM 开始把「花多少资源优化」写进比较。作者认为仍缺一块：<strong>同一任务集、同一反馈协议</strong>，在多种 AI 加速器上对齐比较各模型的 RSI（recursive self-improvement）能力——这里 RSI 指模型权重固定、反复改自己的 kernel 代码（§1）。</p>
+  </section>
+
+  <section class="card" id="method">
+    <h2>3. Hotspot-20 与评测协议</h2>
+    <div class="grid-3">
+      <div class="tile">
+        <h4>任务结构</h4>
+        <p>6 基础（30 用例）+ 4 复合（27）+ 10 融合（57）。语言 9 / 图像 7 / 视频 4。用例来源含 SOL-ExecBench、CANN 与本地 profile。</p>
+      </div>
+      <div class="tile">
+        <h4>三平台</h4>
+        <p>NVIDIA GPU：CUDA C++；Zhenwu 810E：SDK 兼容 CUDA C++；Ascend 950PR：Ascend C。基线均为设备本地 PyTorch eager。</p>
+      </div>
+      <div class="tile">
+        <h4>预算与复测</h4>
+        <p>每轨迹 80 次计入的候选评测；选历史最快合格源码，再在公开输入上独立复测。编译/契约/运行/错误都吃预算。</p>
+      </div>
+    </div>
+    <h3>计分（§3.4）</h3>
+    <p>单设备分 <code>S_device = 80 · L_audit + 0.75 · N_audit + 0.25 · N_first</code>（满分 100：80 性能 + 20 正确性）。主榜是三设备 <code>S_device</code> 的等权平均。计时：10 次预热，每用例 3×20 次设备事件测时取中位。</p>
+    <div class="callout warn">正文协议里的评测 GPU 只写 “NVIDIA GPU”，未给出 H100/A100 等具体 SKU；附录用 A800 做本地 profile / 校验 114 用例，不等于主评测卡型号。笔记按原文写法保留“NVIDIA GPU”。</div>
+    <h3>八个模型</h3>
+    <p>Qwen4 Max、DeepSeek V4.1 Flash、Kimi K3.1 Pro、GLM-5.3、MiniMax M4、MiniMax M3.1 Flash，以及未展开真实名称的 <strong>Model N</strong>、<strong>Model A</strong>。论文未明确写「匿名化」，但二者相对另外六个模型保持不透明标签。</p>
+  </section>
+
+  <section class="card" id="results">
+    <h2>4. 榜单、复测与成本前沿</h2>
+    <h3>4.1 跨平台综合分（Fig.1a / Figs.6–8）</h3>
+    <table>
+      <thead>
+        <tr><th>模型</th><th>NVIDIA GPU</th><th>Zhenwu 810E</th><th>Ascend 950PR</th><th>Overall</th></tr>
+      </thead>
+      <tbody>
+        <tr><td><strong>Model N</strong></td><td><strong>68.45</strong></td><td><strong>55.66</strong></td><td><strong>49.38</strong></td><td><strong>57.83</strong></td></tr>
+        <tr><td>Model A</td><td>65.01</td><td>55.24</td><td>46.62</td><td>55.62</td></tr>
+        <tr><td>Qwen4 Max</td><td>61.84</td><td>53.52</td><td>18.68</td><td>44.68</td></tr>
+        <tr><td>DeepSeek V4.1 Flash</td><td>57.10</td><td>53.60</td><td>20.08</td><td>43.59</td></tr>
+        <tr><td>Kimi K3.1 Pro</td><td>57.41</td><td>52.02</td><td>19.54</td><td>42.99</td></tr>
+        <tr><td>GLM-5.3</td><td>55.62</td><td>51.71</td><td>16.72</td><td>41.35</td></tr>
+        <tr><td>MiniMax M4</td><td>55.61</td><td>44.16</td><td>21.65</td><td>40.47</td></tr>
+        <tr><td>MiniMax M3.1 Flash</td><td>50.60</td><td>39.64</td><td>8.30</td><td>32.85</td></tr>
+      </tbody>
+    </table>
+    <p>Model N 在三个设备上都是第一；与 Model A 的正确性分只差 0.08 点。候选结局：GPU / Zhenwu / Ascend 上 pass+timing 比例为 76.7% / 79.1% / <strong>35.6%</strong>——Ascend 上编译、运行时与错误占主导。</p>
+
+    <h3>4.2 独立复测（Table 2 / Table 3）</h3>
+    <p>Model N：GPU 20/20 通过、等效加速 2.62×；Zhenwu 20/15、1.84×；Ascend 19/13、1.76×。Model A：20/20·2.42×，20/15·1.83×，20/14·1.63×。160 个模型–任务对的设备平均等效加速为 2.13× / 1.71× / 1.24×。</p>
+    <p>按工作负载的平均延迟节省（语言 / 图像 / 视频）：GPU 66.6% / 51.8% / 25.2%；Zhenwu 59.8% / 33.8% / 14.2%；Ascend 34.9% / 7.2% / 5.2%。作者强调这是<strong>算子级</strong>节省，不是端到端模型加速。</p>
+
+    <h3>4.3 成本与 token 预算（§4.2 / §4.5）</h3>
+    <p>整体审计加速：Model N 2.01× @ $56.06/task；Model A 1.91× @ $22.34（约 N 的 40%）。Pareto 上还点名 DeepSeek 1.55× @ $2.11、Qwen4 Max 1.61× @ $9.51。</p>
+    <p>前 20 次评测约贡献最终平均节省的 90%（GPU/Zhenwu）与 64%（Ascend）。Ascend 上按 token：1M 时 A 1.38× 领先 N 1.12×；7M 时 A 1.54× vs N 1.44×；跑满 80 次后 N 以 1.76× 反超 A 的 1.64×（复测 1.76× vs 1.63×）。</p>
+  </section>
+
+  <section class="card" id="related">
+    <h2>5. 与仓库相关基准笔记的关系</h2>
+    <table>
+      <thead>
+        <tr><th>基准</th><th>任务形态</th><th>硬件</th><th>和 KernelRank 的差别</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>KernelBench</td><td>250 题；相对 PyTorch</td>
+          <td>NVIDIA GPU</td>
+          <td>KernelRank 固定 20 热点、强制 80 次候选、独立复测、三平台</td>
+        </tr>
+        <tr>
+          <td>AscendGYM（同目录笔记）</td>
+          <td>Ascend 上优化资源–效果曲线</td>
+          <td>Ascend NPU</td>
+          <td>KernelRank 把 Ascend 放进与 GPU/PPU 对齐的同一协议</td>
+        </tr>
+        <tr>
+          <td>AscendInfraBench（同目录笔记）</td>
+          <td>Ascend 上更广的 LLM infra coding</td>
+          <td>Ascend NPU</td>
+          <td>范围更宽；KernelRank 专注算子级 RSI 与跨平台榜</td>
+        </tr>
+        <tr>
+          <td>SWE-KERNEL-BENCH（PR #97）</td>
+          <td>从合并性能 PR 长出的 live 任务</td>
+          <td>GPU（文中 H100）</td>
+          <td>KernelRank <strong>未点名</strong>该工作；一个追 gold PR，一个追跨硬件 RSI 曲线</td>
+        </tr>
+        <tr>
+          <td>CANNBench2 / SOL-ExecBench</td>
+          <td>厂商 / 执行基准</td>
+          <td>相关平台</td>
+          <td>Hotspot-20 用例部分取自 SOL-ExecBench（88）与 CANN（5）</td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="card" id="limits">
+    <h2>6. 局限</h2>
+    <p>论文没有单独 Limitations 节。正文与结论里能读到的边界：</p>
+    <ul>
+      <li>视频负载只有 4 题，算子覆盖有限；报告的是算子延迟，不是端到端模型加速（§4.4）。</li>
+      <li>Ascend 上反馈稀缺，编译/运行失败主导，模型间拉开主要靠「能不能跑通」。</li>
+      <li>评测 NVIDIA GPU 的具体 SKU 论文未给出；Model N / Model A 真实身份论文未给出。</li>
+      <li>任务集静态 20 题，不是 SWE-KERNEL-BENCH 那种可随合并 PR 刷新的 live 语料。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="deploy">
+    <h2>7. 落地可行性</h2>
+    <p>KernelRank 的价值首先是<strong>尺子</strong>，不是可直接投产的优化器。如果你要在 GPU 之外选模型做 Ascend / 类 CUDA PPU 的算子改写，这篇提供了少见的对齐协议：同一 20 题、同一 80 次预算、同一复测口径，并且把 API 成本画进 Pareto。</p>
+    <p>工程接入时要注意：</p>
+    <ul>
+      <li><strong>平台栈重</strong>：CUDA C++、Zhenwu SDK、Ascend C 三套工具链；复现门槛高。</li>
+      <li><strong>选模型看预算</strong>：满预算 Model N 总分高；Ascend 上 token 预算紧张时 Model A 更划算；便宜模型也能上 Pareto 前段。</li>
+      <li><strong>不能替代生产 gold</strong>：相对的是设备本地 eager，不是库内最优或已合并 PR（这点与 SWE-KERNEL-BENCH 目标不同）。</li>
+      <li><strong>早期收益大</strong>：GPU/Zhenwu 上前 20 次评测已拿约 90% 平均节省——做内部评测时可据此砍预算，但 Ascend 仍需要更长尾巴。</li>
+    </ul>
+    <div class="callout navy">对仓库读者：把它和 AscendInfraBench / AscendGYM 放在「Ascend 生态评测」货架，和 SWE-KERNEL-BENCH 放在「agent 能不能追上真实优化」货架——KernelRank 回答的是第三问：同一 RSI 协议下，跨硬件难度差多少、贵多少。</div>
+  </section>
+
+  <section class="card" id="numbers">
+    <h2>8. 数字速查</h2>
+    <table>
+      <thead>
+        <tr><th>条目</th><th>数字</th><th>口径</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Hotspot-20</td><td>20 任务，114 用例</td><td>基础 6 / 复合 4 / 融合 10；语言 9 / 图像 7 / 视频 4</td></tr>
+        <tr><td>轨迹规模</td><td>480 = 8 × 20 × 3</td><td>每轨迹最多 80 次计入的候选评测</td></tr>
+        <tr><td>榜首</td><td>Model N 57.83；设备分 68.45 / 55.66 / 49.38</td><td>等权三设备平均</td></tr>
+        <tr><td>成本前沿</td><td>N 2.01× @ $56.06；A 1.91× @ $22.34</td><td>A 约为 N 成本的 40%</td></tr>
+        <tr><td>Ascend 难度</td><td>pass+timing 35.6%</td><td>对照 GPU 76.7%、Zhenwu 79.1%</td></tr>
+        <tr><td>工作负载节省（GPU）</td><td>语言 66.6% / 图像 51.8% / 视频 25.2%</td><td>平均延迟节省；Ascend 对应 34.9 / 7.2 / 5.2</td></tr>
+        <tr><td>早期收益</td><td>前 20 次 ≈ 最终节省 90% / 90% / 64%</td><td>GPU / Zhenwu / Ascend</td></tr>
+        <tr><td>计分权重</td><td>80 性能 + 15 最终正确 + 5 首次正确</td><td>Eq.3；主榜等权三设备</td></tr>
+      </tbody>
+    </table>
+    <p>本笔记根据 <a href="https://arxiv.org/abs/2612.24105">arXiv:2612.24105v1</a> 原文整理，数字均来自论文，未另行复现实验。</p>
+  </section>
+
+  <footer>AI 编译器跟踪笔记 · KernelRank · 2026-12-17 · 原文：arXiv:2612.24105v1</footer>
+</div>
+</body>
+</html>
