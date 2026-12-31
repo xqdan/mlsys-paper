@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FLASHLight 论文分析 | 低比特投机解码里保住已被接受的前缀</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    .num { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">ICLR 2027 · arXiv cs.CL · 2026-12-29</span>
+      <span class="badge">arXiv:2612.46042v1</span>
+      <span class="badge">W4A4 草稿 · 投机解码 · 接受前缀</span>
+      <span class="badge ok">成均馆大学</span>
+      <span class="badge warn">单卡 RTX 4090；论文未给出代码仓库</span>
+    </div>
+    <h1>FLASHLight：低比特草稿要保住验证器肯接受的前缀</h1>
+    <p class="subtitle">FLASHLight: Preserving Accepted Prefixes in Low-Bit Speculative Decoding</p>
+    <p class="meta">
+      <strong>作者：</strong>Taehyun An、Dongkun Shin；Department of Electrical and Computer Engineering, Sungkyunkwan University。通讯作者 Dongkun Shin。<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2612.46042" target="_blank" rel="noopener">arXiv:2612.46042</a>
+      · <a href="https://arxiv.org/html/2612.46042v1" target="_blank" rel="noopener">HTML</a>
+      · <a href="https://arxiv.org/pdf/2612.46042" target="_blank" rel="noopener">PDF</a><br />
+      本文是阅读笔记，不是译文。图是根据论文结构重画的示意，不是原文插图。论文正文没有给出代码仓库。PDF 页眉写明 Published as a conference paper at ICLR 2027。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：草稿变便宜之后，接受长度掉下去</a></li>
+      <li><a href="#s3">量化引起的后缀衰减</a></li>
+      <li><a href="#s4">接口上的两道约束</a></li>
+      <li><a href="#s5">先校准范围，再按验证器选基</a></li>
+      <li><a href="#s6">实验怎么做的</a></li>
+      <li><a href="#s7">结果怎么读</a></li>
+      <li><a href="#s8">落地可行性</a></li>
+      <li><a href="#s9">局限</a></li>
+      <li><a href="#s10">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">目标模型已经量化到 W4A4 之后，16 比特草稿会占掉投机周期里不小的一块时间。把草稿也做成 W4A4 能再省时间，但验证器同意草稿的比例会下降，省下的时间可能被更短的接受长度吃掉。FLASHLight 把预训练的特征共享草稿，改写成「为已经部署的验证器选一种低比特表示」。目标和草稿的权重保持冻结：先校准目标–草稿接口上的激活范围，再在全精度等价的草稿基里，用验证器分布和按前缀耦合的重叠目标，选出更能保住已接受前缀的旋转。六个数据集上，贪心解码的接受长度回到同一 W4A4 目标配 16 比特草稿的 99.0–100.2%。</p>
+    <div class="kpi">
+      <div><div class="n">99.0–100.2%</div><div class="k">贪心接受长度，相对同一 W4A4 目标配 16 比特草稿。DFlash 为 100.2%，DSpark 为 99.0%</div></div>
+      <div><div class="n">+16.1–23.8%</div><div class="k">贪心平均接受长度相对 Aligned PTQ 的提升</div></div>
+      <div><div class="n">+36.2–36.7%</div><div class="k">单卡 RTX 4090、batch 1、贪心的端到端吞吐，相对 16 比特草稿</div></div>
+      <div><div class="n">+2.9–28.4%</div><div class="k">T = 1 采样下，相对 W4A16 草稿的端到端吞吐。batch 1 到 16</div></div>
+    </div>
+    <div class="callout warn">16 比特草稿是参照配置。论文写明：为已部署验证器优化低比特草稿，可能让双方更一致，因此接受长度可以达到或略超该参照。36.2–36.7% 是 batch 1 贪心、相对 16 比特草稿的均值；采样模式下相对 W4A16 的提升随 batch 和数据集变化，区间是 2.9–28.4%。评测硬件是一张 RTX 4090。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：草稿变便宜之后，接受长度掉下去</h2>
+    <p>训练后量化降低每次目标调用的代价，投机解码用一次验证收下草稿提出的多个候选，减少每个输出 token 需要的目标调用。两者叠在一起、却只把目标做成低比特时，草稿在执行时间里的占比会上升。W4A4 目标下，EAGLE-3 和 DFlash 的 16 比特草稿分别占草稿–验证核心时延的 43.9% 和 37.3%。</p>
+    <p>每个输出 token 的时间近似等于一个投机周期的时间除以有效接受长度 AL。AL 是每个投机周期实际提交的输出 token 平均数，含被接受的草稿 token，以及真正发出的纠正 token 或 bonus token：</p>
+    <div class="callout navy"><i>T</i><sub>token</sub> ≈ <i>T</i><sub>cycle</sub> / AL = (<i>T</i><sub>draft</sub> + <i>T</i><sub>verification</sub> + <i>T</i><sub>other</sub>) / AL。草稿量化要带来加速，周期时间的相对下降必须大于 AL 的相对下降。</div>
+    <p>只量化权重主要减少权重流量。W4A4 还能用上低比特 GEMM 的计算吞吐。多个候选复用同一份权重，会抬高起草和验证的算术强度，16 比特计算吞吐可能变成限制。论文在一次单独的 DFlash 精度分解里测到：相对该次运行的 16 比特草稿，W4A16 的 AL 下降 1.4%，W4A4 下降 15.1%。继续加速，需要在保住低草稿执行代价的同时，保住被接受的前缀。</p>
+    <p>特征共享草稿如 DFlash、DSpark，复用目标模型多层的隐状态，再经投影变成草稿输入，这条路径就是目标–草稿接口。已有工作把量化接到投机解码上时，分开的特征共享草稿常常仍留在更高精度，或只量化权重。本文针对 W4A4 草稿执行：激活也被量化之后，保住验证器接受的前缀更难。</p>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 量化引起的后缀衰减</h2>
+    <p>条件接受率 <i>A<sub>k</sub></i> 是：在已经接受前 <i>k</i>−1 个草稿 token、并且验证位置 <i>k</i> 的那些周期里，位置 <i>k</i> 被接受的比例。目标固定为 W4A4 时，定义</p>
+    <div class="callout navy">Δ<i>A<sub>k</sub></i> = <i>A<sub>k</sub></i><sup>16-bit draft</sup> − <i>A<sub>k</sub></i><sup>W4A4 draft</sup>。量化引起的后缀衰减，指这个差距随位置往后变大。它不要求 W4A4 草稿自己的条件接受率单调下降。</div>
+    <p>图 1 在贪心解码下测量：DFlash（Llama-3.1-8B-Instruct，<i>K</i> = 9）上，相对同一 W4A4 目标配 16 比特草稿，条件接受差距从 1.5 个百分点扩大到 18.0 个百分点；DSpark（Qwen3-4B，<i>K</i> = 7）上从 6.1 扩大到 13.3。即便使用基一致的旋转量化 Aligned PTQ，这个扩大仍然在。Aligned PTQ 会在草稿投影里计入目标特征的旋转。</p>
+    <p>只量化目标，不会出现同样的、偏向后缀的额外损失。把 Aligned PTQ 草稿配上 16 比特目标，差距仍会扩大。为了排除「后面的位置只剩更容易活下来的前缀」这种选择效应，论文做了同前缀探针：所有 DFlash 配置拿到相同的 W4A4 目标特征和相同的输入文本前缀，九个草稿槽全部评估，不按前面的提案或接受来条件化。后位置的更大退化在这个对照下仍然在。</p>
+    <table>
+      <thead><tr><th>DFlash 同前缀探针（数据集宏平均）</th><th>Top-1 一致，d=1</th><th>Top-1 一致，d=9</th><th>符号翻转，d=1</th><th>符号翻转，d=9</th></tr></thead>
+      <tbody>
+        <tr><td>16 比特草稿</td><td class="num">.837</td><td class="num">.254</td><td class="num">–</td><td class="num">–</td></tr>
+        <tr><td>Aligned PTQ</td><td class="num">.815</td><td class="num">.170</td><td class="num">.048</td><td class="num">.467</td></tr>
+        <tr><td>Range-only</td><td class="num">.825</td><td class="num">.222</td><td class="num">.035</td><td class="num">.291</td></tr>
+        <tr><td>FLASHLight</td><td class="num">.831</td><td class="num">.235</td><td class="num">.031</td><td class="num">.254</td></tr>
+      </tbody>
+    </table>
+    <p>符号翻转定义为：16 比特草稿的 logit 边际为正时，配置 <i>X</i> 的边际为负的概率。探针用了 24,799 个锚点。长接受前缀要求连续接受。在验证视野未被截断的 DFlash 周期里，九个草稿 token 全部接受的数据集平均比例，从 16 比特草稿的 10.30% 降到 Aligned PTQ 的 3.49%。只恢复第一位置的准确率，或只恢复平均张量保真度，都保证不了前缀活下来。</p>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 接口上的两道约束</h2>
+    <p>EAGLE-3、DFlash 和 DSpark 把多层目标特征拼成草稿输入。记拼接特征为 <i>H</i> = [<i>H</i><sub>1</sub> | ⋯ | <i>H<sub>m</sub></i>]，原特征投影为 <i>W<sub>c</sub></i>。<i>R̄<sub>T</sub></i> 是 W4A4 目标按源排列的正交旋转组成的块对角矩阵。草稿收到的是 <i>H̃</i> = <i>H R̄<sub>T</sub></i>。把这些特征量化到 A4、再送进特征投影的路径，就是目标–草稿接口。</p>
+    <div class="grid-2">
+      <div class="tile">
+        <h4>共享范围</h4>
+        <p>不同源的动态范围差得很开，却共用一个按 token 的 A4 网格。范围大的源会挤掉范围小的源的有效分辨率。草稿旋转发生在输入量化之后，改不了这个网格，也恢复不了已经被丢掉的信息。重训权重可以吸收基的变化，共享网格仍在。只做范围校准，同前缀探针里最后位置的符号翻转率就从 0.467 降到 0.291。FLASHLight 继续使用按 token 的 A4 和按输出通道的 W4。</p>
+      </div>
+      <div class="tile">
+        <h4>独立的草稿基</h4>
+        <p>正交旋转利用 <i>xW</i> = (<i>xR</i>)(<i>R</i><sup>⊤</sup><i>W</i>)，把集中在个别通道上的激活摊开，量化前的计算保持不变。目标已经旋转时，投影权重要吸收目标旋转的逆，使 <i>H̃ R̄<sub>T</sub></i><sup>⊤</sup> <i>W<sub>c</sub></i> = <i>H W<sub>c</sub></i>。这是 Aligned PTQ 要求的基对齐。再引入独立的草稿旋转 <i>R<sub>D</sub></i>，得到 <i>W′<sub>c</sub></i> = <i>R̄<sub>T</sub></i><sup>⊤</sup> <i>W<sub>c</sub> R<sub>D</sub></i>，于是 <i>H̃ W′<sub>c</sub></i> = <i>H W<sub>c</sub> R<sub>D</sub></i>。投影形状和 GEMM 次数都不变。</p>
+      </div>
+    </div>
+    <p>全精度下表示同一计算的不同基，量化之后可以给出不同预测。Aligned PTQ 的初始草稿基，并没有按验证器接受来选。由此得到两条设计要求。草稿基的选择代替不了接口范围校准：范围参数要单独校准，并在基优化之前固定，使训练和部署看到同一套输入条件。在全精度等价的草稿基里，再用验证器指导，朝「保住已接受前缀」去选。</p>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 先校准范围，再按验证器选基</h2>
+    <div class="fig">
+      <svg viewBox="0 0 760 156" role="img" aria-label="FLASHLight 两阶段">
+        <rect x="16" y="28" width="170" height="100" rx="6" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="101" y="58" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">冻结权重</text>
+        <text x="101" y="82" text-anchor="middle" font-size="12" fill="#57534e">W4A4 目标与草稿</text>
+        <text x="101" y="102" text-anchor="middle" font-size="12" fill="#57534e">只动可融合变换</text>
+        <rect x="214" y="28" width="170" height="100" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="299" y="58" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">范围校准</text>
+        <text x="299" y="82" text-anchor="middle" font-size="12" fill="#57534e">源缩放 S 与裁剪 c</text>
+        <text x="299" y="102" text-anchor="middle" font-size="12" fill="#57534e">张量重建目标</text>
+        <rect x="412" y="28" width="170" height="100" rx="6" fill="#ffedd5" stroke="#c2410c"/>
+        <text x="497" y="58" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">草稿基优化</text>
+        <text x="497" y="82" text-anchor="middle" font-size="12" fill="#57534e">验证器分布监督</text>
+        <text x="497" y="102" text-anchor="middle" font-size="12" fill="#57534e">QSD 前缀乘积</text>
+        <rect x="610" y="28" width="134" height="100" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="677" y="58" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">离线融合</text>
+        <text x="677" y="82" text-anchor="middle" font-size="12" fill="#57534e">写入现有权重</text>
+        <text x="677" y="102" text-anchor="middle" font-size="12" fill="#57534e">核启动次数不变</text>
+        <path d="M186 78 H214" stroke="#1c1917" marker-end="url(#a)"/>
+        <path d="M384 78 H412" stroke="#1c1917" marker-end="url(#a)"/>
+        <path d="M582 78 H610" stroke="#1c1917" marker-end="url(#a)"/>
+        <defs><marker id="a" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0 0 L6 3 L0 6 Z" fill="#1c1917"/></marker></defs>
+      </svg>
+      <p class="figcap">范围参数先定、后固定；草稿旋转在固定范围上用 W4A4 前向来学。部署时把变换熔进权重和已有的 A4 量化核，没有单独的基转换算子。</p>
+    </div>
+    <h3>5.1 接口重参数化</h3>
+    <p>记 <i>X</i> = <i>H̃</i>。源缩放 <i>S</i> = blkdiag(<i>α</i><sub>1</sub> <i>I</i><sub>d1</sub>, …, <i>α<sub>m</sub></i> <i>I</i><sub>dm</sub>)，裁剪比例为 <i>c</i>。只有正交草稿旋转集合 <i>R<sub>D</sub></i> 被优化，其中包括残差草稿旋转和随架构增加的旋转。FLASHLight 的特征投影是</p>
+    <div class="callout navy"><i>Ŷ</i>(<i>R<sub>D</sub></i>, <i>S</i>, <i>c</i>) = <i>Q<sub>A</sub></i><sup>(c)</sup>(<i>X S</i>) <i>Q<sub>W</sub></i>(<i>S</i><sup>−1</sup> <i>R̄<sub>T</sub></i><sup>⊤</sup> <i>W<sub>c</sub> R<sub>D</sub></i>)。<i>S</i> 决定共享 A4 范围如何分给各源，<i>R̄<sub>T</sub></i><sup>⊤</sup> 计入目标侧基旋转，<i>R<sub>D</sub></i> 选择草稿基。量化前，(<i>X S</i>)(<i>S</i><sup>−1</sup> <i>R̄<sub>T</sub></i><sup>⊤</sup> <i>W<sub>c</sub> R<sub>D</sub></i>) = <i>H W<sub>c</sub> R<sub>D</sub></i>。</div>
+    <h3>5.2 先做范围校准</h3>
+    <p>范围参数既影响草稿收到的特征，也影响消费这些特征的运算，例如 DFlash 的上下文 K/V 路径。FLASHLight 在初始的 Aligned PTQ 草稿旋转 <i>R</i><sub>D,0</sub> 上校准这些参数，并在随后的旋转优化和部署中保持固定。源缩放在源块一级做等价的激活/权重缩放。范围参数不用验证器监督，只最小化张量级重建误差。DFlash 和 DSpark 的目标是</p>
+    <div class="callout navy"><i>J</i><sub>proj</sub>(<i>S</i>, <i>c</i> | <i>R</i><sub>D,0</sub>) = ‖<i>Q<sub>A</sub></i><sup>(c)</sup>(<i>X S</i>) <i>Q<sub>W</sub></i>(<i>S</i><sup>−1</sup> <i>W</i><sub>b,0</sub>) − <i>X W</i><sub>b,0</sub>‖<sub>F</sub><sup>2</sup> / (‖<i>X W</i><sub>b,0</sub>‖<sub>F</sub><sup>2</sup> + <i>ε</i><sub>cal</sub>)，其中 <i>W</i><sub>b,0</sub> = <i>R̄<sub>T</sub></i><sup>⊤</sup> <i>W<sub>c</sub> R</i><sub>D,0</sub>。先在 <i>c</i> = 1 下选 <i>S</i>⋆，再在 <i>S</i>⋆ 下选 <i>c</i>⋆。</div>
+    <p>校准诊断排除开头的 attention-sink 位置：DFlash 排除位置 0–1，DSpark 排除位置 0。这几个位置会主导重建误差。在 DFlash 去掉 sink 的校准输入上，源缩放用 5 个标量，重建误差与 SmoothQuant 式按通道缩放的 20,480 个标量相当；这个比较不测量接受率。固定源缩放、初始草稿基和 W4 权重后，裁掉不到 1% 的接口激活值，会让 A4 码用得更均匀，并降低激活引起的投影 NMSE。</p>
+    <h3>5.3 验证器指导的草稿基优化</h3>
+    <p>范围参数固定之后，剩下的任务是选出能保住已部署验证器所接受前缀的草稿基。锚点是草稿预测块开始的上下文 token 位置。<i>p<sub>i,d</sub></i> 是冻结的量化验证器分布，<i>q<sub>i,d</sub></i>(·; <i>R<sub>D</sub></i>) 是 W4A4 草稿分布。两者在共享词表上的重叠为</p>
+    <div class="callout navy"><i>a<sub>i,d</sub></i> = Σ<sub>v</sub> min(<i>p<sub>i,d</sub></i>(<i>v</i>), <i>q<sub>i,d</sub></i>(<i>v</i>)) = 1 − TV(<i>p<sub>i,d</sub></i>, <i>q<sub>i,d</sub></i>)。标准投机采样下，同一上下文里 Pr(accept) = 1 − TV(<i>p</i>, <i>q</i>)。按位置的 TV 直接对准单 token 采样接受；QSD 把同一信号沿前缀耦合起来。</div>
+    <p>后面的草稿 token 只有在前面的 token 都被接受时，才能延长已接受前缀。每个锚点的有效位置构成长度为 <i>K<sub>i</sub></i> 的连续前缀。QSD 损失是</p>
+    <div class="callout navy"><i>L</i><sub>QSD</sub> = − (1/<i>N</i>) Σ<sub>i</sub> (1/<i>K<sub>i</sub></i>) Σ<sub>k=1..K<sub>i</sub></sub> Π<sub>d=1..k</sub> <i>a<sub>i,d</sub></i>。它不估计按位置的量化差距，也不给后面的位置统一更大的权重。后面位置的改进，要和到达该位置所需前缀的重叠一起被奖励。</div>
+    <p>训练时的重叠在训练上下文上计算，它们的乘积是前缀存活的替代目标，论文写明它并非解码 AL 的无偏估计。正交性用 Cayley 参数化维持，量化的反向传播用直通估计器。对照方法 FLASHLight-TV 用同样的范围校准、可训练旋转、训练数据和预算、推理后端，只把目标换成按位置的 TV。</p>
+    <h3>5.4 融合部署</h3>
+    <p>离线形成 <i>W<sub>c</sub></i><sup>FL</sup> = (<i>S</i>⋆)<sup>−1</sup> <i>R̄<sub>T</sub></i><sup>⊤</sup> <i>W<sub>c</sub> R<sub>D</sub></i>⋆，激活侧的缩放和裁剪放进已有的 A4 量化核。DFlash 和 EAGLE-3 的核启动次数与 Aligned PTQ 相同。</p>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 实验怎么做的</h2>
+    <p>主评测是 DFlash 配 Llama-3.1-8B-Instruct，以及 DSpark 配 Qwen3-4B。两个目标都用带 SpinQuant 旋转的 W4A4。DFlash 提出 <i>K</i> = 9 个 token；DSpark 提出 <i>K</i> = 7，阈值 0，不做剪枝。附录还保留 EAGLE-3 的贪心结果。草稿检查点分别是 z-lab 的 DFlash、DeepSpec 的 DSpark，以及 EAGLE-3 官方实现，上面加了本地 FLASHLight 修改。</p>
+    <p>接受长度覆盖 MT-Bench、GSM8K、ShareGPT、HumanEval、MATH-500 和 MBPP，贪心（<i>T</i> = 0）和随机采样（<i>T</i> = 1）都测。采样时，提案 token <i>x</i> ∼ <i>q</i> 以概率 min(1, <i>p</i>(<i>x</i>)/<i>q</i>(<i>x</i>)) 被接受。吞吐在同样六个数据集、两种解码模式、batch 1/2/4/8/16 上测量。对照包括 16 比特草稿、Aligned PTQ、Range-only、W4A16 GPTQ（Marlin）、FLASHLight-TV 和 FLASHLight-QSD。同一架构下，各方法共用 W4A4 验证器和提案配置。AL 计每个投机周期发出的 token 数，TPS 计端到端吞吐。匹配目标比较时，每个目标用五个训练种子，TV 与 QSD 按种子配对。</p>
+    <p>吞吐在一张 RTX 4090 上测量。原生 INT4 后端带 split-K 优化；所有 W4A4 变体用同一套优化后端，Marlin 接受共同的目标侧优化。W4A16 比较的是完整部署配置；W4A4 变体之间的比较，在共同后端下隔离接受侧的收益。</p>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 结果怎么读</h2>
+    <h3>接受长度</h3>
+    <p>表 1 报 batch 1、最多 1024 个新 token 的 AL。FLASHLight 在全部 24 个「架构–数据集–解码模式」格子里，都高于 Aligned PTQ 和 Range-only。贪心下，DFlash 的六数据集平均 AL 为 4.43，16 比特草稿为 4.42，Aligned PTQ 为 3.81，Range-only 为 4.14；DSpark 上 FLASHLight 为 4.80，16 比特为 4.85，Aligned PTQ 为 3.88，Range-only 为 4.51。采样下，平均 AL 相对 Aligned PTQ 分别提高 7.7% 和 14.6%，相对 Range-only 分别提高 5.7% 和 8.6%。</p>
+    <table>
+      <thead><tr><th>六数据集平均 AL@1024，batch 1</th><th>16 比特草稿</th><th>Aligned PTQ</th><th>Range-only</th><th>FLASHLight-TV</th><th>FLASHLight-QSD</th></tr></thead>
+      <tbody>
+        <tr><td>DFlash 贪心</td><td class="num">4.42</td><td class="num">3.81</td><td class="num">4.14</td><td class="num">4.39</td><td class="num">4.43</td></tr>
+        <tr><td>DFlash 采样</td><td class="num">2.09</td><td class="num">1.96</td><td class="num">2.00</td><td class="num">2.05</td><td class="num">2.11</td></tr>
+        <tr><td>DSpark 贪心</td><td class="num">4.85</td><td class="num">3.88</td><td class="num">4.51</td><td class="num">4.78</td><td class="num">4.80</td></tr>
+        <tr><td>DSpark 采样</td><td class="num">2.16</td><td class="num">1.94</td><td class="num">2.04</td><td class="num">2.14</td><td class="num">2.22</td></tr>
+      </tbody>
+    </table>
+    <p>QSD 相对 TV 的平均 AL 增益，在两种解码模式下的全部 12 个设置里都为正：贪心 0.05–1.21%，采样 1.44–8.21%。采样增益包括 DFlash/MATH-500 的 +3.44%（95% 区间 [+0.40, +6.48]）和 DSpark/MBPP 的 +8.21%（[+4.12, +12.30]）。采样增益在每个匹配设置里都更大。分布重叠的改善可以提高随机接受，却不一定改变贪心验证所检查的 top-1 token。</p>
+    <h3>端到端吞吐</h3>
+    <p>表 4 是六个数据集吞吐的算术平均，单位 token/s。贪心、batch 1：DFlash 上 16 比特草稿 401.0，FLASHLight-QSD 546.3，相对提升 36.2%；DSpark 上 596.3 对 815.3，相对提升 36.7%。六个工作负载上，FLASHLight-QSD 达到 16 比特草稿吞吐的 1.09–1.40 倍，并在两种解码模式、每一个测过的 batch 上超过 W4A16 GPTQ（Marlin）。采样下相对 W4A16 的提升为 2.9–28.4%，其中 batch 1 为 3.3–7.4%。在范围校准之上，FLASHLight-QSD 再把采样吞吐相对 Range-only 提高 4.3–12.3%。</p>
+    <table>
+      <thead><tr><th>宏平均 TPS，FLASHLight-QSD</th><th>B1</th><th>B2</th><th>B4</th><th>B8</th><th>B16</th></tr></thead>
+      <tbody>
+        <tr><td>DFlash 贪心</td><td class="num">546.3</td><td class="num">1009.7</td><td class="num">1640.7</td><td class="num">2448.7</td><td class="num">3271.3</td></tr>
+        <tr><td>DFlash 采样</td><td class="num">309.3</td><td class="num">563.8</td><td class="num">932.8</td><td class="num">1399.3</td><td class="num">1802.8</td></tr>
+        <tr><td>DSpark 贪心</td><td class="num">815.3</td><td class="num">1519.3</td><td class="num">2686.5</td><td class="num">4014.3</td><td class="num">5427.0</td></tr>
+        <tr><td>DSpark 采样</td><td class="num">531.2</td><td class="num">690.8</td><td class="num">1275.3</td><td class="num">2059.5</td><td class="num">2939.2</td></tr>
+      </tbody>
+    </table>
+    <p>DFlash 上 Marlin 在 B16 的吞吐，四舍五入后是 16 比特草稿的 0.93 到 1.00 倍。只量化权重减少了权重流量，算术仍是更高精度；batch 变大后，更低精度的计算更有用。W4A4 和 W4A16 都存四比特权重。DFlash 比较里，B1 到 B16 的峰值分配显存只差 0.03–0.04 GiB，测到的优势是几乎相同峰值显存下的更高吞吐。目标验证和流水线里的其他工作，限制了更快草稿核能换成的端到端收益。FLASHLight-QSD 在全部 120 个条件里给出最高的已报告 TPS，其中贪心有两次与 TV 并列。采样下，TPS 在全部 60 个条件里比 TV 高 1.0–5.8%。</p>
+    <h3>对照说明了什么</h3>
+    <p>匹配的 DFlash 对照显示：用已部署的 W4A4 验证器监督草稿旋转，并在旋转学习之前校准接口，会提高接受率。同前缀一致率可以上升，即便相对 16 比特草稿的重建变差。Range-only 已经收回 Aligned PTQ 损失的一截；验证器指导再收回一截。QSD 相对按位置 TV 的额外收益，在采样接受下更清楚，因为那时单 token 接受直接等于分布重叠。</p>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 落地可行性</h2>
+    <p>FLASHLight 改的是草稿侧的量化表示，目标和草稿的预训练权重不动。部署时把源缩放、目标旋转的逆和草稿旋转熔进现有权重，激活侧缩放和裁剪放进已有 A4 量化核。DFlash 和 EAGLE-3 的核启动次数与 Aligned PTQ 相同。论文没有给出代码仓库，也没有写已经合进 vLLM 或 SGLang。本地修改加在 DFlash、EAGLE 和 DeepSpec 的公开代码上。</p>
+    <div class="grid-2">
+      <div class="tile">
+        <h4>硬件与后端前提</h4>
+        <p>端到端数字来自一张 RTX 4090，以及带 split-K 的原生 INT4 后端。W4A4 要真正快过 W4A16，依赖低比特 GEMM 的计算吞吐，以及 batch 变大后算术强度上升。换到别的 GPU 或别的 INT4 核，吞吐排序可能变。论文写明：相对 W4A16 GPTQ 的收益取决于 batch 大小和后端。</p>
+      </div>
+      <div class="tile">
+        <h4>模型与草稿前提</h4>
+        <p>主结果是特征共享的 DFlash 和 DSpark，目标已经是 SpinQuant W4A4。方法针对预训练草稿，不做权重重训。EAGLE-3 只有贪心结果；论文写明，对 EAGLE-3，QSD 相对 LK、以及先校准范围的顺序，都还没有确立优势。训练用贪心链、验证用树时，需要树感知的目标。</p>
+      </div>
+    </div>
+    <p>接到 vLLM 或 SGLang 时，投机路径要能跑 W4A4 草稿，并且目标–草稿接口的特征布局与校准时一致。范围参数按目标–草稿对校准一次后固定；换目标量化方案、换特征层或换草稿检查点，都要重做校准和旋转学习。验证器必须是部署时真正做接受决定的那个量化目标，因为监督信号来自它的分布。</p>
+    <div class="callout teal">和仓库里的投机解码、低比特笔记并排看：那些工作多半提高草稿质量，或降低目标每次调用的代价。FLASHLight 处理的是「目标已经 W4A4、草稿也要 W4A4」时，接受长度在后缀位置上掉得更快。它优化的对象是低比特表示，权重保持冻结。</div>
+  </section>
+
+  <section class="card" id="s9">
+    <h2>9. 局限：这些百分比依赖什么假设</h2>
+    <ul>
+      <li><strong>评测覆盖面窄。</strong> 两个目标检查点、三种草稿架构，硬件是 RTX 4090。EAGLE-3 只有贪心结果。更多目标–草稿对、温度、提案策略和加速器，论文列为待做。</li>
+      <li><strong>QSD 的收益随接受规则和工作负载变化。</strong> 它不一定随 batch 或训练预算变大。采样下 QSD 相对 TV 的增益大于贪心，因为贪心只看 top-1。</li>
+      <li><strong>训练上下文上的重叠乘积是替代目标。</strong> 它近似「保住已接受前缀」。论文写明它并非解码 AL 的无偏估计。</li>
+      <li><strong>方法只动源缩放、裁剪和旋转。</strong> 更丰富的可融合变换、按硬件选择精度，都留作后续工作。</li>
+      <li><strong>相对 W4A16 的吞吐优势依赖后端。</strong> DFlash 在 B16 上，Marlin 的吞吐已经接近 16 比特草稿。低比特计算要在更大 batch 上才更有用。峰值显存在 W4A4 与 W4A16 之间几乎一样。</li>
+      <li><strong>16 比特草稿是参照配置。</strong> 读 99.0–100.2% 时，要把它理解成相对该参照的恢复比例。DFlash 贪心平均 AL 4.43，略高于参照的 4.42；DSpark 为 4.80，仍低于参照的 4.85。</li>
+      <li><strong>同前缀探针和主解码用两套协议。</strong> 探针固定目标特征和文本前缀，用来诊断后缀衰减。主表的 AL 和 TPS 来自完整的投机循环。</li>
+      <li><strong>论文未开源。</strong> 复现依赖文中的算法、检查点名称和本地修改说明。截至笔记撰写时，公开检索没有作者发布的官方代码仓库。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s10">
+    <h2>10. 数字速查</h2>
+    <table>
+      <thead><tr><th>项目</th><th>数字</th><th>对照对象</th></tr></thead>
+      <tbody>
+        <tr><td>贪心 AL 恢复</td><td>99.0–100.2%</td><td>同一 W4A4 目标配 16 比特草稿。DFlash 4.43 / 4.42；DSpark 4.80 / 4.85</td></tr>
+        <tr><td>相对 Aligned PTQ 的 AL</td><td>贪心 +16.1–23.8%；采样 +7.7–14.6%</td><td>六数据集平均。Aligned PTQ 贪心 AL 为 3.81 与 3.88</td></tr>
+        <tr><td>batch 1 贪心吞吐</td><td>+36.2–36.7%</td><td>相对 16 比特草稿。DFlash 546.3 对 401.0；DSpark 815.3 对 596.3 token/s</td></tr>
+        <tr><td>采样相对 W4A16</td><td>+2.9–28.4%；B1 为 +3.3–7.4%</td><td>batch 1–16，Marlin 后端</td></tr>
+        <tr><td>条件接受差距</td><td>DFlash 1.5→18.0 pp；DSpark 6.1→13.3 pp</td><td>Aligned PTQ 相对 16 比特草稿，贪心</td></tr>
+        <tr><td>九 token 全接受</td><td>10.30% → 3.49%</td><td>DFlash，16 比特草稿对 Aligned PTQ</td></tr>
+        <tr><td>16 比特草稿占比</td><td>EAGLE-3 43.9%；DFlash 37.3%</td><td>W4A4 目标下的草稿–验证核心时延</td></tr>
+        <tr><td>QSD 相对 TV</td><td>贪心 AL +0.05–1.21%；采样 +1.44–8.21%</td><td>五个训练种子。采样 TPS +1.0–5.8%</td></tr>
+        <tr><td>硬件</td><td>单卡 RTX 4090</td><td>原生 INT4 后端，split-K</td></tr>
+        <tr><td>发表与代码</td><td>ICLR 2027；论文未给出代码仓库</td><td>arXiv:2612.46042v1</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>
+    阅读笔记依据 arXiv:2612.46042v1（2026-12-29）及 ICLR 2027 版本页眉。AL 来自表 1，吞吐来自表 4 与第 4.3 节，同前缀探针来自图 2(c)。
+  </footer>
+</div>
+</body>
+</html>

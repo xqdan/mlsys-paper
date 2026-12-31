@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CacheSplice 论文分析 | 低比特 KV 起草，残差按需拼回</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    .num { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.DC · 2026-12-28</span>
+      <span class="badge">arXiv:2612.45583v1</span>
+      <span class="badge">长上下文 · 自投机 · 低比特 KV</span>
+      <span class="badge ok">University of Maryland, College Park</span>
+      <span class="badge warn">A100 实测；论文未给出代码仓库</span>
+    </div>
+    <h1>CacheSplice：GPU 上只留起草用的低比特 KV</h1>
+    <p class="subtitle">CacheSplice: An Efficient Self-Speculative System for Long-Context Large Language Model Inference</p>
+    <p class="meta">
+      <strong>作者：</strong>Cunyang Wei、Prajwal Singhania、Abhinav Bhatele、Yafan Huang；Department of Computer Science, University of Maryland, College Park。<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2612.45583" target="_blank" rel="noopener">arXiv:2612.45583</a>
+      · <a href="https://arxiv.org/html/2612.45583v1" target="_blank" rel="noopener">HTML</a>
+      · <a href="https://arxiv.org/pdf/2612.45583" target="_blank" rel="noopener">PDF</a><br />
+      本文是阅读笔记，不是译文。图是根据论文结构重画的示意，不是原文插图。论文正文没有给出代码仓库。PDF 使用 ACM 会议模板，页眉写 Conference’17 与 2027，正文没有写明录用会议。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：KV 同时卡住显存和速度</a></li>
+      <li><a href="#s3">现有方法各牺牲一项</a></li>
+      <li><a href="#s4">双阶段量化与稀疏验证</a></li>
+      <li><a href="#s5">注意力核与运行时</a></li>
+      <li><a href="#s6">实验怎么做的</a></li>
+      <li><a href="#s7">结果怎么读</a></li>
+      <li><a href="#s8">落地可行性</a></li>
+      <li><a href="#s9">局限</a></li>
+      <li><a href="#s10">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">长上下文解码里，KV cache 既占 GPU 显存，又要在每个新 token 上被注意力整段读一遍。CacheSplice 用目标模型自己做自投机：GPU 上只保留 2 或 4 比特的 KV 底座供起草，互补的残差比特放在主机内存。验证时只把重要条目的残差拼回 8 比特，其余上下文继续用低比特 KV。起草和验证共用同一份权重和同一份低比特底座，不另备草稿模型和另一份 KV。A100 上，相对 vLLM，GPU 上的 KV 最多缩小 5.5 倍，解码吞吐最多提高 3.3 倍，长上下文基准上的精度与全精度推理对齐。</p>
+    <div class="kpi">
+      <div><div class="n">5.5×</div><div class="k">Llama-3.1-8B、128K 时，CacheSplice-2 相对 vLLM 的 GPU KV 缩小。16.0 GiB → 2.9 GiB</div></div>
+      <div><div class="n">3.3×</div><div class="k">同一模型、A100 40 GB、128K 的峰值解码吞吐。32K / 64K 为 2.5× / 3.2×</div></div>
+      <div><div class="n">≤ 0.6 分</div><div class="k">Llama-3.1-8B 上 RULER 相对 BF16 的最大差距。LongBench 平均分差在 0.1 分以内</div></div>
+      <div><div class="n">4.8×</div><div class="k">2 比特起草注意力核相对 FlashAttention-2。相对 BitDecoding 为 1.36×</div></div>
+    </div>
+    <div class="callout warn">3.3 倍主要来自同一显存上限下能同时服务更多请求：vLLM 在 32K / 64K / 128K 只能放下 4 / 2 / 1 条 Llama-3.1-8B 请求，CacheSplice 放下 18 / 11 / 5 条。单请求时，32K 上 CacheSplice 与 vLLM 一样快，64K 和 128K 才分别快 1.1 倍和 1.3 倍。MoE 的 Qwen3-30B-A3B 在 32K 单请求上反而比 vLLM 慢 1.2 倍。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：KV 同时卡住显存和速度</h2>
+    <p>仓库级代码理解、长文档分析和智能体，一条请求就可以到几万 token。KV cache 按上下文长度和 batch 线性增长，每个生成 token 的注意力都要读完全部历史键值。论文用 Llama-3.1-8B、BF16、vLLM、一张 A100 40 GB 把这件事量出来：32K 时 KV 约 4 GB，128K 时约 16 GB，已经超过模型权重。两条 128K 请求仅 KV 就要 32 GB，40 GB 卡上放不下权重。注意力占解码时间的比例从 32K 的 25% 升到 128K 的一半以上。vLLM 在默认显存上限下，32K 能同时服务 4 条请求，128K 只能服务 1 条，解码吞吐从 159 token/s 降到 40 token/s。换成 80 GB，128K 也只能服务 3 条。</p>
+    <p>三个目标互相拉扯。解码受内存带宽限制，要快就把 KV 留在 GPU 上，能服务的请求数随之下降。把 KV 卸到主机内存能省 GPU 显存，但 CPU–GPU 带宽远低于 GPU 内存，每个 token 都取回整段 KV 会把解码拖慢。压缩或丢掉一部分 KV 可以避免这次搬运，但每个生成 token 都要看完整段上下文，丢掉的信息后面补不回来。压缩后的 KV 也不会自动变快：若注意力前先解压，内存流量并没有减少，必须有直接在压缩数据上计算的注意力核。硬件、模型和 batch 一变，三者的平衡点也变，框架还得能自适应。</p>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 现有方法各牺牲一项</h2>
+    <p>论文把现有优化按精度、每请求 GPU 显存、解码速度三列对照。标准推理精度好，显存和速度都差。KV 量化省显存，精度和速度居中。token 淘汰或选择能加快速度，精度差。卸载保住精度、省 GPU 显存，速度差。投机解码保住精度，不减目标模型的 KV，长上下文上加速有限。自投机去掉草稿模型，验证用的 KV 仍留在 GPU 上。投机加卸载能同时顾精度和显存，速度受链路限制。低比特加精炼省显存，但每一步都要修正，速度差。</p>
+    <div class="grid-3">
+      <div class="tile"><h4>压缩与选择</h4><p>128K 的 RULER 上，BF16 为 68%，KIVI-2 为 62%，InfiniGen 为 64%。Quest 默认选 256 个 token，RULER 掉 21 到 32 分，128K 的 needle 掉到 59.1%。</p></div>
+      <div class="tile"><h4>卸载</h4><p>FlexGen 一类方法把全精度 KV 放在主机，每个 token 都要走 CPU–GPU 链路。选择性取回减少流量，但没取回的条目不参加注意力，精度会掉。</p></div>
+      <div class="tile"><h4>投机</h4><p>普通投机要另备草稿模型和它的 KV，128K 请求的 GPU 占用高于标准推理。EAGLE 系列只需轻量草稿头，目标模型的全精度 KV 仍在 GPU 上。论文测到 EAGLE-3 随上下文变长甚至慢于 vLLM，因为被接受的草稿变少。</p></div>
+    </div>
+    <p>自投机让起草和验证用同一模型、不同精度的 KV。QuantSpec 用 4 比特起草、8 比特验证，两份都留在 GPU。VeriCache、SpecStream 把验证用的 KV 卸到主机，验证时再取回，batch 变大后传输争同一条链路。JetFire 一类方法在 GPU 留低比特 KV，每一步用主机上的全精度条目做修正，修正落在解码环的每一步上。</p>
+    <p>由此得到三条设计判断。验证需要的精度不必一直放在 GPU 上的起草缓存里。全上下文已经有低精度表示时，注意力稀疏可以减少高精度传输，未选中的 token 仍用低比特贡献，不必直接丢掉。低比特 KV 要变成更快的解码，注意力核必须直接在打包比特上计算，避免先解压再写回 GPU。</p>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 双阶段量化与稀疏验证</h2>
+    <div class="fig">
+      <svg viewBox="0 0 760 176" role="img" aria-label="一轮起草验证">
+        <rect x="16" y="28" width="150" height="120" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="91" y="58" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">GPU</text>
+        <text x="91" y="82" text-anchor="middle" font-size="12">低比特 KV 底座</text>
+        <text x="91" y="102" text-anchor="middle" font-size="12" fill="#57534e">2 或 4 bit</text>
+        <text x="91" y="122" text-anchor="middle" font-size="12" fill="#57534e">起草与未选中条目</text>
+        <rect x="196" y="28" width="150" height="120" rx="6" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="271" y="58" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">主机内存</text>
+        <text x="271" y="82" text-anchor="middle" font-size="12">残差 KV</text>
+        <text x="271" y="102" text-anchor="middle" font-size="12" fill="#57534e">6 或 4 bit</text>
+        <text x="271" y="122" text-anchor="middle" font-size="12" fill="#57534e">只取被选中的条目</text>
+        <rect x="376" y="28" width="176" height="120" rx="6" fill="#ffedd5" stroke="#c2410c"/>
+        <text x="464" y="58" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">起草 γ 步</text>
+        <text x="464" y="82" text-anchor="middle" font-size="12">低比特注意力核</text>
+        <text x="464" y="102" text-anchor="middle" font-size="12" fill="#57534e">暴露 pre-softmax 分数</text>
+        <text x="464" y="122" text-anchor="middle" font-size="12" fill="#57534e">选出待拼接条目</text>
+        <rect x="572" y="28" width="172" height="120" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="658" y="58" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">一次验证</text>
+        <text x="658" y="82" text-anchor="middle" font-size="12">选中条目拼成 8 bit</text>
+        <text x="658" y="102" text-anchor="middle" font-size="12" fill="#57534e">其余仍用低比特</text>
+        <text x="658" y="122" text-anchor="middle" font-size="12" fill="#57534e">贪心：首处不匹配即停</text>
+        <path d="M166 88 H196" stroke="#1c1917" marker-end="url(#a)"/>
+        <path d="M346 88 H376" stroke="#1c1917" marker-end="url(#a)"/>
+        <path d="M552 88 H572" stroke="#1c1917" marker-end="url(#a)"/>
+        <defs><marker id="a" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0 0 L6 3 L0 6 Z" fill="#1c1917"/></marker></defs>
+      </svg>
+      <p class="figcap">一轮自投机：同一套权重，起草读 GPU 上的低比特底座，验证把选中残差拼回去。草稿 token 按顺序接受，直到与验证结果第一次不一致；该位置改用验证器的预测，后面的草稿全部丢掉。</p>
+    </div>
+    <h3>4.1 双阶段量化</h3>
+    <p>低比特底座和残差合在一起，每个 KV 元素用 8 比特整数码表示。CacheSplice-2 是 2 比特底座加 6 比特残差，CacheSplice-4 是 4 加 4。对元素 <i>x</i>，码 <i>c</i> 重建为 <i>x̂</i> = <i>z</i> + <i>s c</i>。高 <i>b<sub>d</sub></i> 位 <i>c<sub>d</sub></i> 放在 GPU，低 <i>b<sub>r</sub></i> 位 <i>c<sub>r</sub></i> 放在主机：</p>
+    <div class="callout navy"><i>c</i> = 2<sup>b<sub>r</sub></sup> <i>c<sub>d</sub></i> + <i>c<sub>r</sub></i>，且 <i>b<sub>d</sub></i> + <i>b<sub>r</sub></i> = 8。起草不读残差，用残差区间的中点近似：<i>x̂<sub>d</sub></i> = <i>z</i> + <i>s</i> (2<sup>b<sub>r</sub></sup> <i>c<sub>d</sub></i> + <i>δ</i>)，其中 <i>δ</i> = (2<sup>b<sub>r</sub></sup> − 1) / 2。</div>
+    <p>键按通道量化，并让低比特重建保住组内极值。同一层、同一 KV 头里，把同一向量位置上跨 token 的键元素分成一组，把大数值通道和其他通道分开。低比特步长 <i>s<sub>d</sub></i> = (<i>M</i> − <i>m</i>) / (2<sup>b<sub>d</sub></sup> − 1)，完整步长 <i>s</i> = <i>s<sub>d</sub></i> / 2<sup>b<sub>r</sub></sup>，偏移 <i>z</i> = <i>m</i> − <i>δ s</i>。于是 <i>x̂<sub>d</sub></i> = <i>m</i> + <i>s<sub>d</sub></i> <i>c<sub>d</sub></i>，码 0 和最大码分别对应组内最小 <i>m</i> 和最大 <i>M</i>。</p>
+    <p>值先做 Hadamard 旋转，再按 token 量化。论文在 Llama-3.1-8B 上测到：不旋转时，91% 的值落到 2 比特量化器中间的两个电平上。旋转把大分量摊到各通道，旋转后的值近似关于零对称。组内最大绝对值记为 <i>a</i>，对称网格取 <i>s</i> = <i>a</i>/128、<i>z</i> = −<i>a</i>。键网格和值旋转合在一起，把 2 比特起草接受率从 88% 提到 93%。Hadamard 正交，<i>PV</i> = (<i>PVH</i>)<i>H</i><sup>⊤</sup>，因此 <i>H</i> 折进值投影、<i>H</i><sup>⊤</sup> 折进输出投影，运行时没有单独一步旋转。</p>
+    <p>32K 上，两种格式相对 BF16 的 KL 散度与 BF16 数值噪声相当。噪声是两次 BF16 运行、prefill 分块大小不同时测到的。论文据此用 8 比特重建拼接后的条目，不再保留 BF16 副本。</p>
+    <h3>4.2 稀疏验证</h3>
+    <p>验证对选中的历史条目用拼接后的 8 比特 KV，其余条目继续用低比特 KV。选择复用起草时已经算过的注意力分数，低比特起草核把 pre-softmax 分数交给选择例程。步骤分三步。第一步，对每个起草查询和查询头，把注意力权重大于最大权重某一比例的条目列为候选；比例按模型校准，比较用 pre-softmax 分数。每一步最多再选 <i>k</i> 个尚未取过的最高分候选。图 4(b) 在 <i>k</i> = 512 时，这种选择不到对全上下文直接 top-<i>k</i> 时间的三分之一。第二步，每个选中残差每轮只传一次，并在 <i>γ</i> 个起草步里留着。第三步，累积后的选择用于全部验证查询，包括没有对应起草分数的最后一个验证查询。</p>
+    <p>误差分析把稀疏验证和「全部历史 KV 都重建到 8 比特、并保留同一最近窗口」的参照相比。两者只在本轮未选中的历史条目集合 <i>U</i> 上不同。在起草状态附近展开后，选中条目的一阶项抵消，剩下</p>
+    <div class="callout navy">Δ<i>o</i><sub>lin</sub> = Σ<sub>i∈U</sub> <i>p<sub>i</sub></i><sup>(d)</sup> [ <i>ε<sub>i</sub></i> (<i>v<sub>i</sub></i><sup>(d)</sup> − <i>o<sub>d</sub></i>) + <i>η<sub>i</sub></i> ]。在零均值、跨 token 不相关的假设下，E‖Δ<i>o</i><sub>lin</sub>‖<sub>2</sub><sup>2</sup> ≤ <i>σ</i><sup>2</sup> max<sub>i∈U</sub> <i>p<sub>i</sub></i><sup>(d)</sup>。</div>
+    <p>阈值取 <i>p<sub>i</sub></i><sup>(d)</sup> ≥ <i>e</i><sup>−τ</sup> <i>p</i><sub>max</sub><sup>(d)</sup>。若该查询的全部候选都已拼接，未选中权重都低于截止，均方误差界为 <i>σ</i><sup>2</sup> <i>e</i><sup>−τ</sup> <i>p</i><sub>max</sub>。若预算用尽，留下的 <i>k</i> 个候选权重都不小于任何未选中条目，未选中权重至多 1/(<i>k</i>+1)，界为 <i>σ</i><sup>2</sup>/(<i>k</i>+1)。这个界只覆盖所述模型下的一阶误差，不含高阶效应和查询变化。与只在 top-<i>k</i> 集合上用全精度重算注意力的做法相比，CacheSplice 在整段上下文上用混合精度 KV 重算；全局 softmax 归一化会同时改写选中和未选中 token 的注意力权重，选中条目的一阶误差被完整去掉。</p>
+    <p>图 4(c) 在 Llama-3.1-8B、32K 上：<i>τ</i> = 4 时，丢掉未选中条目的注意力输出相对误差约 36%，保留它们的 2 比特 KV 后约 11%。<i>τ</i> 升到 12 时，2 比特误差降到约 1%，丢掉条目仍约 10%。4 比特格式在三个阈值上都更低。</p>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 注意力核与运行时</h2>
+    <h3>5.1 低比特起草注意力核</h3>
+    <p>起草注意力在每层每一步都跑，处在解码关键路径上。张量核要半精度操作数，核在寄存器里直接拆包，不把转换后的 KV 写回 GPU。核还要露出 pre-softmax 分数，供稀疏验证使用。打包顺序对齐张量核消费顺序。解码步里 GQA 让 <i>G</i> 个查询头共享一个 KV 头，每个 KV 头只有 <i>G</i> 行查询、却有成千上万个 token。<code>mma.sync.m16n8k16</code> 的结果是 16 行 8 列，少数查询头更适合放在列上，因此把注意力乘积转置，计算 <i>S</i><sup>⊤</sup> = <i>K Q</i><sup>⊤</sup> 和 <i>O</i><sup>⊤</sup> = <i>V</i><sup>⊤</sup> <i>P</i><sup>⊤</sup>。</p>
+    <p>写入时按 fragment-ordered 布局排列，对齐该 MMA 指令的寄存器映射。2 比特下一个 fragment 只有 16 位，于是把连续两次 MMA 的 fragment 装进一个 32 位字。偶数元素放低 16 位、奇数元素放高 16 位，使 half2 的一对码已经相隔 16 位，可以用一次移位、掩码和按位或同时变成半精度：</p>
+    <div class="callout navy"><i>r<sub>j</sub></i> = ((<i>w</i> ≫ 2<i>j</i>) &amp; 0x00030003) | 0x64006400。<i>j</i> = 0..7。0x6400 是半精度的 1024，最低尾数位权重恰好为 1，写入码 <i>e</i> 后得到 1024+<i>e</i>，不必走整数到浮点指令。</div>
+    <p>寄存器里此时是 1024+<i>e</i>。同一组 128 个 token 共享通道 <i>ℓ</i> 上的最小值 <i>m<sub>ℓ</sub></i> 和低比特步长 <i>s<sub>d,ℓ</sub></i>。把查询缩放成 <i>q′<sub>ℓ</sub></i> = <i>s<sub>d,ℓ</sub> q<sub>ℓ</sub></i> 后，点积拆成张量核上的 Σ <i>q′<sub>ℓ</sub></i> (1024+<i>e<sub>i,ℓ</sub></i>)，加上偏置 Σ <i>q<sub>ℓ</sub> m<sub>ℓ</sub></i> − 1024 Σ <i>q′<sub>ℓ</sub></i>。值一侧把按 token 的步长折进注意力权重。输出是对成千上万个 token 的加权和，1024 的偏置会截断小权重 token 的贡献，因此在每次 MMA 之前先减掉。</p>
+    <p>图 6 在 Llama-3.1-8B 上比较 2 比特注意力相对 FA2 的加速：无转置约 3.5 倍，BitDecoding-2 约 3.9–4.1 倍，CacheSplice 核 4.8 倍。正文写相对 FA2 为 4.8 倍，相对 BitDecoding 为 1.36 倍。</p>
+    <h3>5.2 混合精度验证核</h3>
+    <p>验证核在同一个 softmax 下，对拼接后的 8 比特条目和其余低比特条目做注意力。上下文拆成两趟不相交的扫描：稠密趟按底座精度扫未选中 token，稀疏趟拼接并按 8 比特计算选中 token，再把两趟部分结果合并。就地拼进低比特缓存会破坏后续起草仍要读的状态；另留一份副本会抬高显存；同一趟里按 token 精度分支会造成 warp 发散并打断连续读。online softmax 可结合，两趟可以独立算完再合并。</p>
+    <p>稠密趟复用起草核的大部分，仍按顺序扫完全部 token，选中 token 用掩码把分数打成 −∞。掩码按每个 KV 头、每个 token 一字节记录。KV 头维通常是 128，这张掩码给稠密趟多读的数据不到 2%。稀疏趟只处理选中 token：从低比特缓存取出底座，与取回的残差拼成 8 比特，写入跨层复用的小缓冲，再直接在缓冲上算注意力。选中数量随 KV 头变化，因此把每个头的 token 均匀分到它的 thread block。两趟走两条 CUDA 流并行，都结束后再按 online softmax 合并。</p>
+    <h3>5.3 流水线取回与自适应配置</h3>
+    <p>若等最后一步起草结束再取全部残差，GPU 要空等整段传输。CacheSplice 在每步起草之后立刻取新选中 token 的残差，与下一步起草重叠。连续查询往往盯着相近的 token，后面的起草步新增的选中项越来越少，最后一步之后只剩一小段传输。残差按 token 打包，每个选中 token 一次连续读。独立 GPU 流上的 gather 核只拷本轮尚未取过的 token。相对起草结束后再取，CacheSplice-2 的吞吐提高 10–18%。图 9 给出 Llama-3.1-8B 上 32K / 64K / 128K 的吞吐：起草后取回为 339 / 227 / 118 token/s，流水线为 401 / 256 / 130 token/s。</p>
+    <p>自适应配置在量化 KV 之前，用性能模型预测候选配置的吞吐，选出最好的 KV 格式和草稿长度 <i>γ</i>，以及能放进 GPU 的最大 batch。解码时按最近 64 个 token 的接受情况更新接受概率 <i>p</i>，只重选 <i>γ</i>。一批 <i>B</i> 条请求的吞吐写成</p>
+    <div class="callout navy">TP(<i>b<sub>d</sub></i>, <i>γ</i>) = <i>B</i> · (1 − <i>p</i><sup>γ+1</sup>) / (1 − <i>p</i>) · 1 / (<i>γ t<sub>d</sub></i> + <i>t<sub>v</sub></i>(<i>γ</i>))。起草步时 <i>t<sub>d</sub></i> = <i>t<sub>w</sub></i> + <i>B N a</i> / <i>W<sub>G</sub></i>(<i>b<sub>d</sub></i>) · <i>b<sub>d</sub></i>/16。显存约束为 <i>M<sub>w</sub></i> + <i>B N a b<sub>d</sub></i>/16 + <i>B M</i><sub>buf</sub> ≤ <i>M</i><sub>GPU</sub>。</div>
+    <p>长上下文和多 batch 时，注意力占起草步的大头，CacheSplice-2 吞吐更高。单请求、较短上下文时，权重时间占大头，接受率更要紧，CacheSplice-4 更高。<i>t<sub>w</sub></i>、<i>W<sub>G</sub></i>、<i>t<sub>v</sub></i> 和各格式的 <i>p</i> 对一个模型和一张 GPU 只 profile 一次。</p>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 实验怎么做的</h2>
+    <p>实验在 NERSC 的 Perlmutter 上进行。每个 GPU 节点有 AMD EPYC 7763、256 GB 内存和四张 NVIDIA A100。GPU 经 PCIe 4.0 ×16 连到 CPU，单向 32 GB/s。软件是 PyTorch 2.12，核用 CUDA 13.2 编译。</p>
+    <p>模型是 Llama-3.1-8B、Qwen3-14B 和 Qwen3-30B-A3B。精度报前两个模型，第三个放在案例研究。RULER 在 16K、32K、64K、128K 上测 13 项任务。Needle-in-a-haystack 按既有协议，每个上下文长度在 11 个插入深度上各取 10 个样本，报精确匹配，测 32K、64K、128K。LongBench 报 16 个英文任务及平均分。所有方法用贪心解码。</p>
+    <p>性能测解码吞吐：一块 GPU 上整批请求每秒生成的 token 数。提示来自 WikiText-2，长度 32K、64K、128K，每条请求生成 128 个 token。每个系统把 batch 从 1 加到该显存上限下能跑的最大 batch。性能比较里，CacheSplice 用自己的性能模型选配置。全部性能结果只计解码阶段，论文写明 prefill 与本设计正交。</p>
+    <p>对照系统：vLLM 0.32，BF16 KV，默认显存上限；BitDecoding 的 4 比特格式，GPU 占用接近 CacheSplice-4 的起草缓存；Quest 用发布实现的默认配置；InfiniGen 用默认选择规则；JetFire 测推荐的 K4V4 和 K3V2；普通投机在 vLLM 里跑，Llama-3.1-8B 配 Llama-3.2-1B，Qwen3-14B 配 Qwen3-0.6B；QuantSpec 用 8 比特 KV 的高 4 比特起草、全部 8 比特验证，两份都在 GPU。vLLM 在 A100 上的默认注意力核 FlashAttention-2，在一次验证多个 token 时不对 KV 维并行，论文给投机基线打了修正这个问题的补丁。CacheSplice 另测两个变体：Draft only 接受全部草稿、不做验证；Drop top-<i>k</i> 用与 CacheSplice-2 相同的选中 token 做验证，但丢掉其余 token。</p>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 结果怎么读</h2>
+    <h3>精度</h3>
+    <p>表 2 里，Llama-3.1-8B 的 BF16 在 RULER 16K / 32K / 64K / 128K 上为 86.1 / 82.0 / 76.6 / 68.3。CacheSplice-4 为 86.2 / 81.8 / 76.4 / 68.4，CacheSplice-2 为 86.3 / 81.6 / 77.1 / 68.9，每个长度与 BF16 的差距最多 0.6 分。LongBench 平均分 BF16 为 49.7，CacheSplice-4 为 49.7，CacheSplice-2 为 49.8，单项差距不超过 0.5 分。Needle 在三个长度上与 BF16 相同：32K 和 64K 为 100.0，128K 为 98.2。Qwen3-14B 上，两种变体在每个长度的 RULER 上与 BF16 相差不超过 1.0 分，LongBench 平均分相差不超过 0.1 分；needle 三个长度都与 BF16 相同。</p>
+    <p>BitDecoding-4 接近 BF16，RULER 最多掉 1.3 分，LongBench 平均最多掉 0.4 分。Quest 在 Llama 上 LongBench 平均掉 2.9 分。InfiniGen 在每个长度的 RULER 上掉 2 到 5 分。JetFire 在 Llama-3.1-8B 上能对齐 BF16；在 Qwen3-14B 上，K4V4 的 RULER 最多掉 4.9 分，K3V2 最多掉 7.8 分，K4V4 的 LongBench 掉 2.4 分。</p>
+    <p>Draft only 随上下文变长而掉分：RULER 在 32K 掉 3.3 分、128K 掉 8.9 分，LongBench 掉 9.5 分。Drop top-<i>k</i> 在 128K 的 RULER 上掉 2.6 分，MuSiQue 掉 5.0 分，TREC 掉 2.5 分。只靠起草比特，或只靠选中 token，都对不齐全精度；CacheSplice 两样都要。</p>
+    <h3>吞吐</h3>
+    <p>Llama-3.1-8B 跑在 A100 40 GB 上，Qwen3-14B 跑在 A100 80 GB 上。单条 Llama 请求：32K 上 CacheSplice 与 vLLM 一样快，64K 快 1.1 倍，128K 快 1.3 倍。32K、四条请求时已经快 1.2 倍。32K 上只有一两条请求时，普通投机快于 CacheSplice，但超过三条请求就显存不够。QuantSpec 的起草步长于 vLLM 的一步解码，32K 和 64K 上分别比 vLLM 慢 2.8 倍和 3.6 倍。</p>
+    <p>峰值吞吐：vLLM 在 32K / 64K / 128K 只能放下 4 / 2 / 1 条 Llama 请求，CacheSplice 放下 18 / 11 / 5 条，峰值吞吐分别高 2.5 / 3.2 / 3.3 倍。投机系统放下的请求比 vLLM 更少；普通投机和 QuantSpec 在 40 GB 卡上都服务不了 128K 请求。Qwen3-14B 上，CacheSplice 放下的请求是 vLLM 的 3 到 5 倍，峰值吞吐在 32K / 64K / 128K 上高 1.4 / 1.7 / 2.1 倍。</p>
+    <p>JetFire 每个生成 token 都在 CPU 上用主机里的 BF16 副本修正。CacheSplice 每轮 <i>γ</i> 个草稿只在 GPU 上修正一次，并且只取选中条目的残差。Llama 上，同一 batch 下 CacheSplice 比 JetFire 快 1.7 到 2.5 倍，峰值吞吐在 32K / 64K / 128K 上高 2.3 / 2.9 / 3.8 倍。Qwen3-14B 上，同一 batch 快 1.7 到 4.0 倍，峰值吞吐高 2.4 / 2.9 / 4.0 倍。</p>
+    <h3>显存与 MoE 案例</h3>
+    <table>
+      <thead><tr><th>Llama-3.1-8B，128K，一条请求的 KV（GiB）</th><th>GPU</th><th>主机</th><th>合计</th></tr></thead>
+      <tbody>
+        <tr><td>vLLM</td><td class="num">16.0</td><td class="num">0</td><td class="num">16.0</td></tr>
+        <tr><td>普通投机</td><td class="num">20.0</td><td class="num">0</td><td class="num">20.0</td></tr>
+        <tr><td>QuantSpec</td><td class="num">8.0</td><td class="num">0</td><td class="num">8.0</td></tr>
+        <tr><td>JetFire</td><td class="num">4.2</td><td class="num">16.0</td><td class="num">20.2</td></tr>
+        <tr><td>CacheSplice-4</td><td class="num">4.7</td><td class="num">4.0</td><td class="num">8.7</td></tr>
+        <tr><td>CacheSplice-2</td><td class="num">2.9</td><td class="num">6.0</td><td class="num">8.9</td></tr>
+      </tbody>
+    </table>
+    <p>CacheSplice 的数字含稀疏验证用的缓冲。CacheSplice-2 的 GPU KV 是 vLLM 的 1/5.5，CacheSplice-4 是 1/3.4。每个键值只存一次，8 比特分在 GPU 和主机上，每请求总内存大约是 vLLM 的一半。JetFire 在低比特 GPU 缓存之外，主机上还留一份 BF16 副本。</p>
+    <p>Qwen3-30B-A3B 的 BF16 权重占 57 GiB。A100 80 GB 上，vLLM 在 32K / 64K / 128K 放下 4 / 2 / 1 条请求，CacheSplice 放下 10 到 11、7、4 条，峰值吞吐分别高 1.3 / 1.5 / 1.7 倍。收益小于稠密模型，因为权重占解码步的比例更大。MoE 一步只读被路由到的专家权重；一步处理的 token 变多，读到的专家也变多。单请求验证因此比 vLLM 的一步解码读更多权重：32K 上 CacheSplice 比 vLLM 慢 1.2 倍。128K 单请求与 vLLM 一样快，峰值吞吐的提升从 32K 的 1.3 倍升到 128K 的 1.7 倍。</p>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 落地可行性</h2>
+    <p>CacheSplice 是自建推理系统：自写 CUDA 注意力核、残差主机缓存、流水线取回和配置选择。论文用 vLLM 0.32 做精度和性能对照，没有写已经做成 vLLM 或 SGLang 的插件，也没有给出代码仓库。要接到主流引擎，至少要重做四块：低比特 KV 的分页与写入布局、直接在打包比特上计算并露出分数的注意力核、主机侧残差的按 token 取回、以及按模型和 GPU profile 一次的性能模型。</p>
+    <div class="grid-2">
+      <div class="tile">
+        <h4>硬件前提</h4>
+        <p>实测全部在 A100 上，CPU–GPU 链路是 PCIe 4.0 ×16、单向 32 GB/s。残差取回依赖这条链路；换到带宽更低的主机互连，流水线能藏住的传输会变少。核针对 <code>mma.sync.m16n8k16</code> 和 A100 上的半精度张量核路径，论文没有报 H100、B200 或其他架构上的数字。</p>
+      </div>
+      <div class="tile">
+        <h4>工作负载前提</h4>
+        <p>收益随上下文变长而变大，因为 KV 越来越成为显存和带宽瓶颈。短上下文、单请求时，权重时间占大头，普通投机在 32K、一两条请求上更快。MoE 在小 batch 上还要付「验证读更多专家」的代价。性能数字只覆盖解码，prefill 另算。</p>
+      </div>
+    </div>
+    <p>精度路径是贪心自投机：草稿按顺序接受，第一处不一致就改用验证器输出。论文的精度结论建立在「验证用混合精度 KV、未选中条目仍参加注意力」上。若部署时改成随机采样，接受规则会变，正文没有给出对应精度表。主机内存要放下残差：128K 的 Llama 请求上，CacheSplice-2 要 6.0 GiB，CacheSplice-4 要 4.0 GiB。batch 变大后，主机容量和 PCIe 争用会一起上来。</p>
+    <div class="callout teal">和仓库里的低比特 KV、投机解码笔记并排看：BitDecoding 一类工作把整段 KV 留在 GPU 的低比特格式里，精度接近 BF16，但不做验证修正。QuantSpec 做自投机，验证用的 8 比特 KV 仍占 GPU。CacheSplice 把 8 比特拆成 GPU 底座和主机残差，验证只拼回稀疏子集，并用直接读打包比特的核把省下的流量变成速度。</div>
+  </section>
+
+  <section class="card" id="s9">
+    <h2>9. 局限：这些倍数依赖什么假设</h2>
+    <ul>
+      <li><strong>3.3 倍对应峰值吞吐。</strong> 同一显存上限下多放下请求，才把 128K 的峰值从 vLLM 拉开。单请求 32K 上两者一样快。</li>
+      <li><strong>只测了 A100 和 PCIe 4.0。</strong> 核、带宽模型和流水线取回都按这套硬件写。其他 GPU 或更慢的主机链路，需要重新 profile，论文没有给出数字。</li>
+      <li><strong>性能实验只计解码。</strong> 提示来自 WikiText-2，每条生成 128 token。prefill、到达过程和在线调度不在主结果里。</li>
+      <li><strong>精度表是贪心解码。</strong> 接受规则是「第一处与验证不一致就停」。采样温度、投机采样的概率接受，正文没有评。</li>
+      <li><strong>一阶误差界依赖假设。</strong> 括号里的项被建模为零均值、跨 token 不相关。界不含高阶项和查询变化。最后一个验证查询复用起草阶段的选择，界改用实际未选中权重。</li>
+      <li><strong>MoE 小 batch 可能变慢。</strong> Qwen3-30B-A3B 在 32K 单请求上比 vLLM 慢 1.2 倍。权重大、专家读取随验证 token 数上升时，自投机的验证步会更贵。</li>
+      <li><strong>主机内存和链路是新的容量墙。</strong> GPU 显存省下来之后，残差要占主机内存，选中条目还要走 PCIe。batch 和上下文一起变大时，瓶颈会从 GPU 挪到主机侧。</li>
+      <li><strong>需要按模型校准选择阈值，并按模型和 GPU 做一次 profile。</strong> 阈值、接受率和核带宽都要按部署重新测量。自适应配置只在解码中重选 <i>γ</i>，KV 格式在量化前选定后保持不变。</li>
+      <li><strong>论文未开源，也未写明录用会议。</strong> PDF 使用 ACM 模板并出现 2027 字样，正文没有会议名称。截至笔记撰写时，公开检索没有对应的官方代码仓库。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s10">
+    <h2>10. 数字速查</h2>
+    <table>
+      <thead><tr><th>项目</th><th>数字</th><th>对照对象</th></tr></thead>
+      <tbody>
+        <tr><td>GPU KV</td><td>最多缩小 5.5×；128K Llama 上 2.9 GiB 对 16.0 GiB</td><td>CacheSplice-2 对 vLLM。CacheSplice-4 为 4.7 GiB，缩小 3.4×</td></tr>
+        <tr><td>峰值吞吐</td><td>Llama 40 GB：2.5× / 3.2× / 3.3×</td><td>32K / 64K / 128K，对照 vLLM。Qwen3-14B 80 GB：1.4× / 1.7× / 2.1×</td></tr>
+        <tr><td>可放下的请求</td><td>18 / 11 / 5 对 4 / 2 / 1</td><td>Llama-3.1-8B，A100 40 GB</td></tr>
+        <tr><td>单请求速度</td><td>32K 持平；64K 1.1×；128K 1.3×</td><td>Llama 对 vLLM</td></tr>
+        <tr><td>RULER</td><td>与 BF16 差距 ≤ 0.6 分（Llama）；≤ 1.0 分（Qwen3-14B）</td><td>16K–128K。LongBench 平均分差 ≤ 0.1</td></tr>
+        <tr><td>起草核</td><td>相对 FA2 4.8×；相对 BitDecoding 1.36×</td><td>2 比特注意力，Llama-3.1-8B</td></tr>
+        <tr><td>流水线取回</td><td>吞吐 +10–18%</td><td>对照起草结束后再取。图 9：401/256/130 对 339/227/118 token/s</td></tr>
+        <tr><td>2 比特接受率</td><td>88% → 93%</td><td>键网格加值的 Hadamard 旋转</td></tr>
+        <tr><td>MoE 峰值</td><td>1.3× / 1.5× / 1.7×</td><td>Qwen3-30B-A3B，A100 80 GB。32K 单请求慢 1.2×</td></tr>
+        <tr><td>硬件</td><td>Perlmutter A100；PCIe 4.0 ×16，单向 32 GB/s</td><td>PyTorch 2.12，CUDA 13.2</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>
+    阅读笔记依据 arXiv:2612.45583v1（2026-12-28）。精度来自表 2，显存来自表 3，吞吐倍数来自第 5.3–5.5 节。图 6、图 9 的读数按论文图中标注。
+  </footer>
+</div>
+</body>
+</html>

@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cast 论文分析 | 按局部性把多智能体放到同一服务实例</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    .num { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.DC · 2026-12-29</span>
+      <span class="badge">arXiv:2612.46239v1</span>
+      <span class="badge">多智能体服务 · DP MoE · 前缀缓存</span>
+      <span class="badge ok">KAIST</span>
+      <span class="badge warn">预印本；论文未给出代码仓库</span>
+    </div>
+    <h1>Cast：先决定哪些智能体共用一台服务实例</h1>
+    <p class="subtitle">Cast: Locality-Aware Co-location for Efficient Multi-Agent LLM Serving</p>
+    <p class="meta">
+      <strong>作者：</strong>Seungjae Lim、Sukmin Cho、Sumin Lee、Youngjin Kwon；KAIST，大田，韩国。通讯作者 Youngjin Kwon。<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2612.46239" target="_blank" rel="noopener">arXiv:2612.46239</a>
+      · <a href="https://arxiv.org/html/2612.46239v1" target="_blank" rel="noopener">HTML</a>
+      · <a href="https://arxiv.org/pdf/2612.46239" target="_blank" rel="noopener">PDF</a><br />
+      本文是阅读笔记，不是译文。图是根据论文结构重画的示意，不是原文插图。论文正文没有给出代码仓库。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：亲和路由保不住前缀</a></li>
+      <li><a href="#s3">放置同时改需求和步时</a></li>
+      <li><a href="#s4">代价模型</a></li>
+      <li><a href="#s5">运行时：路由、监视、回收</a></li>
+      <li><a href="#s6">实验怎么做的</a></li>
+      <li><a href="#s7">结果怎么读</a></li>
+      <li><a href="#s8">落地可行性</a></li>
+      <li><a href="#s9">局限</a></li>
+      <li><a href="#s10">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">多智能体工作流会反复调用同一批角色智能体，每次调用往往接着上次的长前缀。把调用送回上次那台实例，前缀还得在缓存里活到下次到达。Cast 用可复用的智能体画像和硬件画像，事先估计一种放置会留下多少前缀、会多出多少未命中 prefill、同组解码会共享多长的一步，再按执行代价给智能体分组。运行时随负载和智能体统计改放置，并在调用间隙把仍可复用的 KV 迁过去。</p>
+    <div class="kpi">
+      <div><div class="n">11–44%</div><div class="k">相对 Agentix 的平均调用时延下降。DP2；DP4 为 1–23%</div></div>
+      <div><div class="n">11–42%</div><div class="k">相对 Agentix 的平均任务完成时间下降。DP2；DP4 为 1–19%</div></div>
+      <div><div class="n">29–64%</div><div class="k">相对 Agentix 的 P99 调用时延下降。DP2；DP4 为 2–33%</div></div>
+      <div><div class="n">ρ = 0.92–0.99</div><div class="k">代价模型对十种放置的排序，与实测平均调用时延的 Spearman 相关</div></div>
+    </div>
+    <div class="callout warn">摘要里的 44% 和 42% 是四个工作流上的上限。论文写明：前缀留存和 prefill–decode 干扰的下降，贡献大于专家权重读取的节省。高负载饱和时，运行中的 KV 占掉大部分容量，分组带来的额外收益会缩小。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：亲和路由保不住前缀</h2>
+    <p>现有服务系统按单次请求的资源、缓存亲和和实例负载来路由。多智能体系统多了一层结构：请求来自可识别、按角色分工的智能体，任务推进时会被反复调用。每个智能体有自己的系统提示和工具集，同一任务里后续调用常常延长上一次的上下文，于是出现可复用的长前缀。智能体之间的提示长度、输出长度和调用间隔差得很大，智能体身份本身就能用来预估复用和执行需求。在 MoE 模型上，角色相关的输入还会反复选中相近的专家。</p>
+    <p>要把这种复用变成缓存命中，调用回到上次的实例还不够：前缀必须活到这次调用到达。能不能活下来，取决于同实例上其他智能体的 KV 流量。同一套缓存竞争，可能保住很快返回的智能体，却把稍后才回来的智能体前缀挤掉。放置因此改变有效的 prefill 需求。后果还会传到解码：在分块 prefill 下，重算被挤掉的前缀会拉长与其他调用共享的一步。一次缓存未命中，会拖慢自己前缀仍在缓存里的智能体，输出越长，暴露在这些步里的次数越多。</p>
+    <p>论文把同一服务实例上共置的智能体集合叫做 agent group。这是服务侧抽象，和应用侧的 agent team 分开。核心观察是：组的组成同时决定前缀复用之后还剩多少工作，以及执行这些工作要付多少代价。</p>
+    <div class="grid-3">
+      <div class="tile"><h4>亲和路由</h4><p>DualMap、Agentix 把调用送回缓存所在实例。前缀若已被同组流量挤掉，回到原实例仍然要重算。图 2 里，按复用距离处理之后，命中率相对亲和路由到 2.0 倍，平均调用时延低 24%。</p></div>
+      <div class="tile"><h4>工作流缓存管理</h4><p>ThunderAgent、KVFlow 用程序或工作流信息管前缀。它们改善的是已实现的复用，没有把「哪些智能体共享缓存」写成放置目标。</p></div>
+      <div class="tile"><h4>专家局部性</h4><p>Lynx、ELDR、METRO 通过路由和调度减少或均衡专家读取。若为了专家重叠把智能体放到一组，多出来的 prefill 干扰可能把节省吃掉。</p></div>
+    </div>
+    <p>论文还指出：观测到的命中率和步时都是当前放置的结果。把它们当成智能体的固定属性，会把候选放置排错。在线试每一种放置，又会打乱已缓存状态，并承担不利放置的代价。</p>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 放置同时改需求和步时</h2>
+    <p>Cast 针对数据并行的 MoE 部署。每个服务实例叫一个 DP rank，持有一份模型副本和自己的 KV cache。副本跨多张 GPU 时，专家并行把专家权重切开。放置给每个智能体一组可服务它的 DP rank。同一任务里同一智能体的调用组成一条链；一次调用结束到下次到达的时间，包括工具执行和中间其他智能体的调用，就是这次调用的复用距离。</p>
+    <h3>3.1 缓存竞争</h3>
+    <p>未使用前缀的留存时间，取决于留给非活跃前缀的容量，以及这组调用把前缀挤出缓存的速度。同一套留存变短，可能仍保住很快返回的智能体，却让稍后返回的智能体完全失去复用。智能体的有效 prefill 需求因此随同组同伴变化。</p>
+    <h3>3.2 专家重叠与 prefill 干扰互相拉扯</h3>
+    <p>内存受限的 MoE 解码里，一批 token 要读它们选中的专家权重的并集。图 3 显示，在 Qwen3-30B-A3B（128 专家、top-8）上，同一 batch 大小时，来自同一智能体的请求激活的专家数，少于跨工作流混合的请求。把同智能体调用放在一起，有机会少读专家权重。</p>
+    <p>共置也会制造缓存竞争。未命中带来的 prefill，会在分块 prefill 下拉长共享的解码步。图 4 用输入重（8K 入、32 出）和输出重（1K 入、1K 出）两类调用，在两个 DP rank 上把它们从完全混合分开到完全分离：分离后平均调用时延和 TPOT 都下降。两个智能体共置可能省下专家读取，却给第三个长输出智能体引入足够多的 prefill。只看缓存亲和或只看专家重叠，都决定不了一种放置好不好。</p>
+    <div class="fig">
+      <svg viewBox="0 0 760 168" role="img" aria-label="放置同时改变前缀留存、未命中 prefill 和共享步时">
+        <rect x="16" y="36" width="168" height="96" rx="6" fill="#ffedd5" stroke="#c2410c"/>
+        <text x="100" y="68" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">智能体组</text>
+        <text x="100" y="90" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">谁和谁共用 rank</text>
+        <text x="100" y="108" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">共享 KV 与执行</text>
+        <rect x="216" y="20" width="160" height="56" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="296" y="44" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">前缀留存 τ</text>
+        <text x="296" y="62" text-anchor="middle" font-size="12" fill="#57534e">决定未命中 prefill</text>
+        <rect x="216" y="92" width="160" height="56" rx="6" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="296" y="116" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">专家并集 α</text>
+        <text x="296" y="134" text-anchor="middle" font-size="12" fill="#57534e">决定解码步读多少权重</text>
+        <rect x="408" y="36" width="160" height="96" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="488" y="68" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">共享步时 T</text>
+        <text x="488" y="90" text-anchor="middle" font-size="12" fill="#57534e">prefill 拉长同组解码</text>
+        <text x="488" y="108" text-anchor="middle" font-size="12" fill="#57534e">步时再反馈占用</text>
+        <rect x="600" y="36" width="144" height="96" rx="6" fill="#faf7f2" stroke="#a8a29e"/>
+        <text x="672" y="72" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">代价 D·T</text>
+        <text x="672" y="94" text-anchor="middle" font-size="12" fill="#57534e">按智能体需求加权</text>
+        <text x="672" y="112" text-anchor="middle" font-size="12" fill="#57534e">对全部组求和</text>
+        <path d="M184 72 H216" stroke="#1c1917" stroke-width="1.6" marker-end="url(#a)"/>
+        <path d="M376 48 H408" stroke="#1c1917" stroke-width="1.6" marker-end="url(#a)"/>
+        <path d="M376 120 H408" stroke="#1c1917" stroke-width="1.6" marker-end="url(#a)"/>
+        <path d="M568 84 H600" stroke="#1c1917" stroke-width="1.6" marker-end="url(#a)"/>
+        <defs><marker id="a" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0 0 L6 3 L0 6 Z" fill="#1c1917"/></marker></defs>
+      </svg>
+      <p class="figcap">放置先改组内缓存竞争，再改未命中 prefill 和专家并集，最后改共享步时。步时变长会让运行中的调用占住 KV 更久，留存时间再变短。代价模型用不动点把这条环合上。</p>
+    </div>
+    <p>图 5 把三种单项目标和它们的归一化平均拿来比：只最小化前缀未命中、只最小化专家并集、只最小化输入×输出速率，选出的放置各不相同。只减少前缀未命中，平均调用时延反而可能上升。三种归一化代价的平均，也抓不住留存与执行时间的相互依赖，以及各效应对时延的贡献随调用率、输出长度和总负载变化。AppWorld 上，为 1.8 和 3.0 tasks/min 选出的放置，换到另一档负载后相对表现会变。</p>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 代价模型</h2>
+    <p>Cast 离线采集智能体画像和硬件画像，再由 Agent Placement Cost Model 从这些与当前放置无关的画像，推出候选组的 token 需求和引擎步时。模型按请求粒度用平均速率和平均长度，目标是给候选放置排序，不预测绝对时延。</p>
+    <h3>4.1 画像</h3>
+    <p>智能体画像来自与评测轨迹不相交的一段工作负载。对每个智能体 <i>a</i>，记录平均提示长度 <i>P<sub>a</sub></i>、平均输出长度 <i>O<sub>a</sub></i>、每任务平均调用次数 <i>n<sub>a</sub></i>，以及每层每个 token 选中的专家。前缀复用收成一条复用曲线 <i>H<sub>a</sub>(t)</i>：若缓存前缀能存活时间 <i>t</i>，一次调用平均能复用多少提示 token。曲线由轨迹里调用之间的前缀匹配建成，按 16-token 块边界对齐，因此描述的是复用机会，与某次放置下已经实现的命中分开。</p>
+    <p>硬件画像记录每个 rank 的 KV 容量 <i>M<sub>k</sub></i>，以及步时模型的常数：读完全部专家权重的参考时间 <i>t<sub>wt</sub></i>、每个 KV token 的读取代价 <i>c<sub>KV</sub></i>、每个解码 token 的计算代价 <i>c<sub>dec</sub></i>、每个 prefill token 额外计算时间 <i>c<sub>pre</sub></i>。</p>
+    <h3>4.2 目标函数</h3>
+    <p>一种放置 <i>P</i> 给每个智能体一个非空的组集合 <i>S<sub>a</sub></i>。组 <i>k</i> 包含所有把 <i>k</i> 放进自己合格集合的智能体。组内调用共享该 rank 引擎的平均步时 <i>T<sub>k</sub></i>。<i>D<sub>ak</sub></i> 是智能体 <i>a</i> 在该组上每单位时间需要的 prefill 与 decode 步数。代价是</p>
+    <div class="callout navy">Cost(<i>P</i> | Φ) = Σ<sub>k</sub> Σ<sub>a∈A<sub>k</sub></sub> <i>D<sub>ak</sub> T<sub>k</sub></i>。前缀复用减小 <i>D<sub>ak</sub></i>，专家重叠和并发 prefill 改变 <i>T<sub>k</sub></i>。<i>D<sub>ak</sub> T<sub>k</sub></i> 估计这些调用每单位时间的合计执行时间。</div>
+    <h3>4.3 Token 需求</h3>
+    <p>设 <i>r<sub>ak</sub></i> 是智能体 <i>a</i> 在组 <i>k</i> 上的调用率，<i>m<sub>ak</sub></i> 是这次调用里无法复用的提示 token 数。prefill 每步预算 <i>B</i> 个 token 时，一次调用大约需要 <i>m<sub>ak</sub>/B</i> 个 prefill 步和 <i>O<sub>a</sub></i> 个 decode 步：</p>
+    <div class="callout navy"><i>D<sub>ak</sub></i> = <i>r<sub>ak</sub></i> (<i>m<sub>ak</sub>/B</i> + <i>O<sub>a</sub></i>)。调用率和输出长度来自画像；prefill 步数取决于组缓存留下了多少提示。</div>
+    <p>留存时间为 <i>τ<sub>k</sub></i> 时，智能体平均能复用 <i>H<sub>a</sub>(τ<sub>k</sub>)</i> 个提示 token，于是 <i>m<sub>ak</sub></i> = <i>P<sub>a</sub></i> − <i>H<sub>a</sub>(τ<sub>k</sub>)</i>。运行中的调用和非活跃前缀共用同一 KV 池。从总容量 <i>M<sub>k</sub></i> 减去运行占用 <i>R<sub>k</sub></i>，剩下的才给非活跃前缀。KV 周转率 <i>L<sub>k</sub>(A<sub>k</sub>)</i> 近似这组调用把非活跃前缀挤出缓存的速度：</p>
+    <div class="callout navy"><i>τ<sub>k</sub></i> = (<i>M<sub>k</sub></i> − <i>R<sub>k</sub></i>) / <i>L<sub>k</sub>(A<sub>k</sub>)</i>。步时变长会让调用占住 KV 更久，留给前缀的容量变少，这是步时反馈回留存的路径。</div>
+    <p>附录 A.1 给出细节。调用率按合格组数均分：<i>r<sub>ak</sub></i> = <i>λ<sub>a</sub> n<sub>a</sub></i> / |<i>S<sub>a</sub></i>|。复用曲线把模板前缀（系统提示和工具模式）和同任务链上的额外前缀分开；模板部分假定因频繁复用而一直留在缓存。周转计入未命中提示、命中后刷新到 LRU 最近端的提示，以及输出 token，并减去 Prefix Cache GC 提前回收的部分。把命中刷新也算进周转，使 <i>τ<sub>k</sub></i> 偏保守。</p>
+    <h3>4.4 引擎步时</h3>
+    <p>组 <i>k</i> 的平均步时拆成纯解码步时，加上同一步里共批的 prefill 时间：<i>T<sub>k</sub></i> = <i>t<sup>dec</sup><sub>k</sub></i> + <i>t<sup>pre</sup><sub>k</sub></i>。纯解码步用画像里的专家选择和预测的解码批组成，估计每步读取的专家权重比例 <i>α<sub>k</sub></i>：</p>
+    <div class="callout navy"><i>t<sup>dec</sup><sub>k</sub></i> = <i>α<sub>k</sub> t<sub>wt</sub></i> + <i>t<sub>run</sub>(A<sub>k</sub>)</i>。专家选择重叠越高，同一 batch 大小下读取的专家权重越少。<i>t<sub>run</sub></i> 由运行 KV 占用和解码 token 数，按硬件画像里的读取与计算代价估计。</div>
+    <p>未命中提示的到达率记为 <i>F<sub>k</sub></i>。模型假定所有到来的未命中提示都会被处理，一步平均携带 <i>F<sub>k</sub> T<sub>k</sub></i> 个 prefill token，每个增加 <i>c<sub>pre</sub></i>。代入后解出</p>
+    <div class="callout navy"><i>T<sub>k</sub></i> = <i>t<sup>dec</sup><sub>k</sub></i> × [1 / (1 − <i>F<sub>k</sub> c<sub>pre</sub></i>)]。一次前缀未命中既增加该调用自己的 prefill，也拉长同组共享的步时。输出更长的调用，会在更多步上承担这份附加代价。</div>
+    <p>图 7 在 SWE-bench、DP2（4× A6000）、1.2 tasks/min 上，把预测排序和实测排序对照：前缀命中率 ρ = 0.92，解码时间 ρ = 0.99，平均调用时延 ρ = 0.99。四个工作流上，平均调用时延的 Spearman 相关为 0.92–0.99。</p>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 运行时：路由、监视、回收</h2>
+    <div class="fig">
+      <svg viewBox="0 0 760 150" role="img" aria-label="Cast 运行时四个部件">
+        <rect x="16" y="28" width="168" height="96" rx="6" fill="#ffedd5" stroke="#c2410c"/>
+        <text x="100" y="62" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">DP Router</text>
+        <text x="100" y="84" text-anchor="middle" font-size="12" fill="#57534e">搜最低代价放置</text>
+        <text x="100" y="102" text-anchor="middle" font-size="12" fill="#57534e">按亲和与 KV 余量转发</text>
+        <rect x="204" y="28" width="168" height="96" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="288" y="62" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">Runtime Monitor</text>
+        <text x="288" y="84" text-anchor="middle" font-size="12" fill="#57534e">刷新画像并重估</text>
+        <text x="288" y="102" text-anchor="middle" font-size="12" fill="#57534e">加上过载惩罚 Q</text>
+        <rect x="392" y="28" width="168" height="96" rx="6" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="476" y="62" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">Prefix Cache GC</text>
+        <text x="476" y="84" text-anchor="middle" font-size="12" fill="#57534e">接收框架释放信号</text>
+        <text x="476" y="102" text-anchor="middle" font-size="12" fill="#57534e">回收不再复用的块</text>
+        <rect x="580" y="28" width="164" height="96" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="662" y="62" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">KV 迁移</text>
+        <text x="662" y="84" text-anchor="middle" font-size="12" fill="#57534e">调用间隙后台搬前缀</text>
+        <text x="662" y="102" text-anchor="middle" font-size="12" fill="#57534e">下次调用前改绑</text>
+        <path d="M184 76 H204" stroke="#1c1917" marker-end="url(#b)"/>
+        <path d="M372 76 H392" stroke="#1c1917" marker-end="url(#b)"/>
+        <path d="M560 76 H580" stroke="#1c1917" marker-end="url(#b)"/>
+        <defs><marker id="b" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0 0 L6 3 L0 6 Z" fill="#1c1917"/></marker></defs>
+      </svg>
+      <p class="figcap">放置搜索、画像刷新和 GC 都跑在 CPU 上，与引擎步异步。组件合计约 6,000 行 Python，建在 vLLM v0.13.0 上，扩展了 router 和 KV cache manager。</p>
+    </div>
+    <h3>5.1 DP Router</h3>
+    <p>每个智能体可以分到任意非空的 rank 子集，候选数为 (2<sup>|K|</sup> − 1)<sup>|A|</sup>。候选空间小时，Router 穷举，并合并只在相同 rank 编号上不同的放置。否则从多个初始放置做局部搜索：每步改一个智能体的合格 rank 集合，取代价下降最大的一步。评估每个候选时，初始化 <i>T<sub>k</sub></i> 和 <i>R<sub>k</sub></i>，用不动点迭代更新留存、未命中 prefill、步时和运行占用，直到收敛。</p>
+    <p>服务时，Router 从提示里识别智能体和任务，只在该智能体的合格集合 <i>S<sub>a</sub></i> 里转发。一对智能体–任务的第一次调用，去当前执行中 KV 最少的 rank，并把这对绑定上去。后续调用若可复用前缀，比该智能体在另一 rank 上可复用的系统提示前缀至少长 <i>B</i> 个 token，就回到绑定的 rank；否则在 <i>S<sub>a</sub></i> 里选执行中 KV 最少的 rank。这样，能省下至少一个 prefill 块时保住缓存亲和，否则优先 KV 余量。</p>
+    <h3>5.2 Runtime Monitor</h3>
+    <p>Monitor 定期从近期调用刷新调用率、提示和输出长度、复用曲线，并重估候选放置。专家选择统计和硬件画像保持不变。步时估计假定每个 rank 能处理到来的 prefill 需求。把负载集中到一个 rank 时，可能超出这个容量。运行时评估把维持该候选直到下次重估所产生的等待，加进执行代价：</p>
+    <div class="callout navy">Cost<sub>rt</sub>(<i>P</i> | Φ) = Σ<sub>k</sub> Σ<sub>a∈A<sub>k</sub></sub> (<i>D<sub>ak</sub> T<sub>k</sub></i> + <i>Q<sub>ak</sub></i>)。没有过载时 <i>Q</i> 消失。</div>
+    <p>预测代价相对当前放置至少下降 5% 才改放置；代价相近时偏向更少的智能体搬迁。进行中的任务里，智能体若仍合格，就留在当前 rank 以保住亲和。否则 Cast 在调用间隙的后台，把这条链仍存活的前缀 KV 迁到新的合格 rank，并在下次调用到达前改绑，把传输从 TTFT 里拿掉。</p>
+    <h3>5.3 Prefix Cache GC</h3>
+    <p>任务结束，或智能体开始新的 ReAct 循环且不再保留旧上下文时，多智能体框架知道哪些前缀不会再被复用，服务系统自己不知道。Cast 提供接口让框架报告释放信号。GC 维护 KV 块 ID 到智能体–任务对及引用它们的调用的映射；收到释放信号后去掉对应引用，并请该 DP rank 的 KV cache manager 回收已无引用的块。</p>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 实验怎么做的</h2>
+    <p>工作流用 AutoGen 搭在 SWE-bench、AppWorld、GDPval 和 GAIA 上。评测 SWE-bench、AppWorld、GDPval+GAIA，以及四个合在一起的 ALL。为控制模型回复和工具结果的变化，论文回放每个工作流和模型事先录好的轨迹：上一次回复和记录的工具时间结束后，才发出该任务的下一次调用。</p>
+    <table>
+      <thead><tr><th>工作流</th><th>智能体</th><th>角色（论文表 C.1）</th></tr></thead>
+      <tbody>
+        <tr><td>SWE-bench</td><td>Planner、Coder、FileSurfer</td><td>指出要改的函数和改动；重写该函数；找出受影响代码和下一次需要改的位置</td></tr>
+        <tr><td>AppWorld</td><td>Orchestrator、FileSurfer、Coder、Executor</td><td>每轮指定要查的 API 和要算的内容并作答；读 API 文档；写调用应用 API 的 Python；运行程序、修小错并回报输出</td></tr>
+        <tr><td>GDPval</td><td>Planner、FileSurfer、Coder、Writer</td><td>每轮指定查阅、构建和撰写；读参考文件和网页；写构建交付文件的程序；写交付全文</td></tr>
+        <tr><td>GAIA</td><td>Lead、Searcher、WebReader、Writer</td><td>每步选下一个工人并给指令；做 Wikipedia 搜索；读最相关页面；写最终报告和答案</td></tr>
+      </tbody>
+    </table>
+    <p>主实验用 Qwen3-30B-A3B。4× RTX A6000 上，两个副本各自用两张 GPU 做专家并行（DP2）。4× RTX PRO 6000 上，每张 GPU 一个副本，四个 DP rank（DP4）。附录 E 再测 GLM-4.7-Flash、gpt-oss-20b，以及 8× RTX PRO 6000 上的八个 DP rank（DP8）。DP2 主机是双路 Xeon Gold 6326，DP4 主机是双路 Xeon Gold 6526Y。</p>
+    <p>基线是 vLLM 的最少负载 DP 路由、DualMap 的缓存亲和加负载路由、Agentix 的缓存亲和路由加程序感知调度，以及 ThunderAgent 在 KV 内存压力下的程序暂停与再分配。DualMap、ThunderAgent、KVFlow 用公开实现。论文写明 Agentix 没有公开实现。主指标是调用时延和端到端任务完成时间（E2E JCT）的均值与 P99，另报前缀缓存命中率（由缓存提供的提示 token 比例）和 TPOT（总解码时间除以总解码 token 数）。</p>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 结果怎么读</h2>
+    <h3>总体时延</h3>
+    <p>相对 Agentix 的缓存亲和路由，Cast 把平均调用时延在 DP2 上降低 11–44%，在 DP4 上降低 1–23%。平均 E2E JCT 和 P99 调用时延也下降。保住长距离前缀复用、并减少长输出调用受到的 prefill–decode 干扰，使 P99 的相对下降大于均值。这些收益在不同输入:输出比上仍然存在。TPOT 在 DP2 上相对各基线下降 21–56%，DP4 上下降 6–29%。多数任务到达率下，Cast 的前缀命中率更高、TPOT 更低。</p>
+    <h3>三块机制各自看到什么</h3>
+    <p>图 11 在 ALL、DP2、1.2 tasks/min 上量可复用 token 里真正命中的比例。短复用距离上，缓存亲和已经保住大部分复用。超过 128 秒后，Agentix 只剩 8%，Cast 仍有 62%。</p>
+    <p>图 12 看解码暴露在 prefill 里的程度。五个系统每个任务执行的解码步数相同。Cast 把「同 rank 上正在 prefill 至少 16K 未命中提示」的解码步，从 Agentix 的每任务 931 步降到 145 步；与 prefill 并行的累计解码时间从每任务 394 秒降到 143 秒。图 12(b) 给出每任务解码时间：vLLM 752 秒、DualMap 721 秒、Agentix 733 秒、ThunderAgent 731 秒、Cast 449 秒。</p>
+    <p>图 13 在 ALL、DP4、4.2 tasks/min 上，按匹配的解码 batch 大小比较专家并集和 kernel 时间。智能体更少的组，kernel 最多快到 1.40 倍；其他组几乎没有改善，或略有变慢。专家重叠的收益与 ELDR 一致。论文写明：前缀留存和 prefill–decode 干扰的下降，对总体收益的贡献更大。</p>
+    <h3>运行时适应、GC 与 KV 卸载</h3>
+    <p>图 14 在 SWE-bench、DP2（2× PRO 6000）上做两类变化。负载从 2.4 升到 3.6 再回到 2.4 tasks/min 时，用刷新后的画像和过载惩罚 <i>Q</i> 更新放置，平均调用时延比 Agentix 低 19.2%，优于 Static 和 Dynamic w/o <i>Q</i>。智能体统计发生偏移时，按刷新画像重估放置，偏移后的平均调用时延比 Agentix 低 35.6%。相对 Dynamic w/o Mig.，主动 KV 迁移把过渡窗口的时延降低 30.5%，E2E JCT 降低 9.8%。</p>
+    <p>图 15 在放置和运行时适应都保持不变时开关 GC：ALL、DP4、5.4 tasks/min。超过 128 秒的 hit/reusable 从 6.2% 升到 27.3%；前缀命中率从 21.0% 升到 25.1%；平均调用时延和平均 E2E JCT 分别下降 5.3% 和 4.5%。图上还标出 Agentix 的平均调用时延 18.9 秒、E2E JCT 441 秒；Cast 关 GC 为 16.5 秒和 394 秒，开 GC 为 15.6 秒和 376 秒。</p>
+    <p>图 16 把 Cast 的放置接到 KVFlow 上，AppWorld、DP4、4.2 tasks/min。Cast 不卸载时前缀命中率 28.4%，KVFlow 带卸载为 29.3%，而 Cast 的平均调用时延和 E2E JCT 更低。把放置用到 KVFlow 后，命中率从 29.3% 升到 31.0%。图上平均调用时延：Agentix 7.5 秒、Cast 6.5 秒、KVFlow 7.2 秒、KVFlow+Cast 6.2 秒；对应 E2E JCT 为 226、197、215、188 秒。KVFlow + Cast 是把 Cast 移植到 KVFlow 的 SGLang 服务器上。</p>
+    <h3>代价模型消融与开销</h3>
+    <p>图 B.2 在 SWE-bench 和 AppWorld、DP2（2× PRO 6000）、2.1 tasks/min 上，分别用代价模型的单项去选放置。只有完整模型在两个工作流的每一项指标上都优于 Agentix：平均 E2E JCT 分别降低 17% 和 15%，P99 E2E JCT 分别降低 22% 和 30%。</p>
+    <table>
+      <thead><tr><th>部件</th><th>论文测到的开销</th></tr></thead>
+      <tbody>
+        <tr><td>放置搜索</td><td>编译后的代价模型、八线程。候选空间不超过 40,000 |K|! 时穷举，否则从九个初始放置做坐标下降。搜索 0.3–6.6 秒。运行时重估从当前放置出发，与引擎异步，DP4 上每次决策 0.04–3.4 秒</td></tr>
+        <tr><td>DP 路由</td><td>15K token 提示、四个 DP rank。一对智能体–任务的首次调用中位 19 µs，后续 4.2 µs。按提示识别智能体和任务再加 1.5 µs。对照：vLLM 最少负载路由中位 2.1 µs</td></tr>
+        <tr><td>Runtime Monitor</td><td>每 60 秒读取前 300 秒统计。调用完成时的统计更新中位 8 µs、P99 26 µs。快照 5 ms、6 KB JSON。存储上限为 16,384 条链、每个智能体 8,192 个样本</td></tr>
+        <tr><td>Prefix Cache GC</td><td>18,562 个 KV 块的引用图每 rank 占 3.6 MB 主机内存，不占额外 GPU 内存。54 分钟 ALL、4.2 tasks/min 上，1,360 次释放合计每 rank 0.80–4.40 秒，最多占运行时间的 0.14%</td></tr>
+        <tr><td>主动 KV 迁移</td><td>PRO 6000、PCIe Gen5。6 GiB 页锁定共享内存，不占额外 GPU 内存。64K token 后台传输 380 ms。40 分钟偏移实验里 7 条链、77.5K token，异步完成合计 2.0 秒，占运行时间 0.08%</td></tr>
+      </tbody>
+    </table>
+    <p>附录 E 显示，GLM-4.7-Flash 和 gpt-oss-20b 在 DP4、4.2 tasks/min 上，Cast 相对 Agentix 仍有改善；DP8 上把每条轨迹回放两次，使每 rank 负载对齐 DP4 在 6.6 tasks/min 的水平，静态放置相对 Agentix 的收益在每个数据集上仍在。论文还写：在他们的四卡配置上，PD 分离没有带来时延收益；更大的集群若能为两个阶段都备足资源，情况可能不同。</p>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 落地可行性</h2>
+    <p>Cast 已经做在 vLLM v0.13.0 上，改的是 router 和 KV cache manager，组件跑在 CPU。要复用的前提有四样：能从提示识别智能体和任务；每个 DP rank 有独立 KV cache；引擎使用分块 prefill，因此未命中 prefill 会拉长同组解码步；多智能体框架能在任务结束或新 ReAct 循环开始时发出前缀释放信号。论文没有给出代码仓库，也没有说已经合进上游 vLLM。</p>
+    <div class="grid-2">
+      <div class="tile">
+        <h4>和 vLLM / SGLang 的距离</h4>
+        <p>主实现绑在 vLLM 0.13.0。KVFlow 实验说明放置逻辑可以迁到 SGLang 服务器，那次移植针对 KVFlow。上游 vLLM 的 DP 路由、前缀缓存和 KV 管理接口若已变化，需要按当前版本重接。SGLang 侧还要自己接释放信号和跨 rank 的前缀迁移。</p>
+      </div>
+      <div class="tile">
+        <h4>什么负载吃得到收益</h4>
+        <p>可识别、反复调用的角色智能体；同一任务内有长前缀可复用；复用距离拉开，亲和路由来不及保住长间隔前缀；DP 多副本，组的组成可以改变缓存竞争。MoE 上专家重叠是加分项，论文测到的主收益仍来自前缀留存和干扰下降。</p>
+      </div>
+    </div>
+    <p>离线画像要求一段与上线流量分开的轨迹，并在目标硬件上测 KV 容量和步时常数。运行时 Monitor 用最近 300 秒的调用刷新画像，专家统计和硬件画像不随在线流量改。放置搜索在 15 个智能体、DP4 上到 6.6 秒，适合按分钟级重估，不适合每个请求重搜。GC 依赖框架配合；没有释放信号时，系统退回 LRU，长距离复用会差一截。</p>
+    <div class="callout teal">和仓库里的多智能体 / 前缀缓存笔记并排看：那些工作多半在「调用回到哪、缓存怎么淘汰」上做文章。Cast 把「哪些智能体共享一台实例」写成放置问题，并用代价模型在执行前比较候选组。KVFlow 实验表明，分组和卸载可以叠在一起，命中率还能再升一点。</div>
+  </section>
+
+  <section class="card" id="s9">
+    <h2>9. 局限：这些百分比依赖什么假设</h2>
+    <ul>
+      <li><strong>高负载饱和时分组收益缩小。</strong> 运行中的 KV 占掉大部分容量后，长复用距离的前缀留不住。此时用满每个 DP rank 的处理能力，比把 prefill 重的智能体和长输出智能体分开更重要。过载惩罚用来抑制这种集中，论文把这一点写成明确局限。</li>
+      <li><strong>模型按均值排序，不预测绝对时延。</strong> 请求粒度的平均速率和平均长度，保住了放置比较需要的组相关需求、专家读取代价和解码暴露。它不替代逐步仿真。</li>
+      <li><strong>复用曲线在比较候选时保持固定。</strong> 复用间隔包含其他调用的时延，因此会随负载移动。代价模型在候选之间把它固定，靠 Monitor 在运行时刷新。负载刚变、画像尚未刷新的窗口里，排序可能偏。</li>
+      <li><strong>评测回放录好的轨迹。</strong> 模型回复和工具结果被固定，用来控制方差。真实在线服务里，回复长度和工具时间会改写复用距离和输出长度。</li>
+      <li><strong>Agentix 没有公开实现。</strong> 主对照的实现细节在附录 C.2。复现时要以论文描述的缓存亲和路由和程序感知调度为准。</li>
+      <li><strong>主数字来自 Qwen3-30B-A3B 和四卡到八卡。</strong> GLM-4.7-Flash、gpt-oss-20b 和 DP8 只在附录给出趋势，正文没有把它们的百分比区间写成和主实验同一套范围。</li>
+      <li><strong>四卡上 PD 分离没有时延收益。</strong> 论文认为更大集群可能不同，并提到 Cast 可以扩展到按前缀复用和专家重叠分开 prefill 组与 decode 组。这一点没有实验。</li>
+      <li><strong>需要框架提供释放信号和可识别的智能体身份。</strong> 提示里识别不出智能体和任务，或框架不报告前缀何时失效时，路由绑定和 GC 都接不上。</li>
+      <li><strong>论文未开源。</strong> 实现规模和 vLLM 版本写在第 4.4 节，仓库地址没有给出。截至笔记撰写时，公开检索也没有对应的官方代码仓库。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s10">
+    <h2>10. 数字速查</h2>
+    <table>
+      <thead><tr><th>项目</th><th>数字</th><th>对照对象</th></tr></thead>
+      <tbody>
+        <tr><td>平均调用时延</td><td>DP2 降 11–44%；DP4 降 1–23%</td><td>Agentix 缓存亲和路由。Qwen3-30B-A3B</td></tr>
+        <tr><td>P99 调用时延</td><td>DP2 降 29–64%；DP4 降 2–33%</td><td>同上</td></tr>
+        <tr><td>平均 E2E JCT</td><td>DP2 降 11–42%；DP4 降 1–19%</td><td>同上</td></tr>
+        <tr><td>TPOT</td><td>DP2 降 21–56%；DP4 降 6–29%</td><td>相对各基线</td></tr>
+        <tr><td>长距离留存</td><td>复用距离 &gt; 128 s 时 hit/reusable 62% 对 8%</td><td>ALL、DP2、1.2 tasks/min，对照 Agentix</td></tr>
+        <tr><td>prefill 干扰</td><td>重叠 ≥16K 未命中 prefill 的解码步 145 对 931；并行解码时间 143 s 对 394 s</td><td>每任务，对照 Agentix</td></tr>
+        <tr><td>专家 kernel</td><td>最多 1.40×</td><td>智能体更少的组；其他组改善很小或略慢</td></tr>
+        <tr><td>负载偏移</td><td>平均调用时延低 19.2%</td><td>SWE-bench DP2，对照 Agentix</td></tr>
+        <tr><td>统计偏移</td><td>偏移后平均调用时延低 35.6%</td><td>同上</td></tr>
+        <tr><td>主动迁移</td><td>过渡窗口时延低 30.5%；E2E JCT 低 9.8%</td><td>对照 Dynamic w/o Mig.</td></tr>
+        <tr><td>GC</td><td>命中率 21.0%→25.1%；时延 −5.3%；JCT −4.5%</td><td>ALL、DP4、5.4 tasks/min，放置不变</td></tr>
+        <tr><td>排序相关</td><td>ρ = 0.92–0.99</td><td>四个工作流，每种十种放置</td></tr>
+        <tr><td>实现</td><td>vLLM v0.13.0，约 6,000 行 Python</td><td>论文未给出代码仓库</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>
+    阅读笔记依据 arXiv:2612.46239v1（2026-12-29）。百分比、命中率和开销均来自论文摘要、第 5 节与附录 B–E。图中的具体秒数来自论文图 12、图 15、图 16 的标注。
+  </footer>
+</div>
+</body>
+</html>
