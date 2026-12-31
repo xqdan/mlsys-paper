@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Coda 论文分析 | 用自投机解码做无损的长上下文 KV 卸载</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.LG · 2026-12-14</span>
+      <span class="badge">arXiv:2612.22688v1</span>
+      <span class="badge">LLM 推理 · 长上下文 KV 卸载</span>
+      <span class="badge ok">UIUC × IBM Research</span>
+      <span class="badge ok">做在 vLLM v0.30.0 上</span>
+      <span class="badge warn">无损靠验证步加载完整 KV</span>
+    </div>
+    <h1>Coda：草稿留在 GPU，验证才从主机把 KV 搬回来</h1>
+    <p class="subtitle">Coda: Efficient Long-Context LLM Serving via Lossless KV Cache Offloading</p>
+    <p class="meta">
+      <strong>作者：</strong>Yikang Yue、Yuqi Xue、Chen Wang、Alaa Youssef、Jian Huang。论文列出伊利诺伊大学厄巴纳-香槟分校与 IBM Research，HTML 没有把单位标到个人。<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2612.22688" target="_blank" rel="noopener">arXiv:2612.22688</a>
+      · <a href="https://arxiv.org/html/2612.22688" target="_blank" rel="noopener">HTML</a>
+      · <a href="https://arxiv.org/pdf/2612.22688" target="_blank" rel="noopener">PDF</a><br />
+      分类还有 cs.DC。本文是阅读笔记，不是译文。图是根据论文结构重画的示意，不是原文插图。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：批次和链路各卡一头</a></li>
+      <li><a href="#s3">自投机解码把搬运摊薄</a></li>
+      <li><a href="#s4">日志结构的 KV 段</a></li>
+      <li><a href="#s5">摊开验证流量，按层预取</a></li>
+      <li><a href="#s6">实验怎么做的</a></li>
+      <li><a href="#s7">结果怎么读</a></li>
+      <li><a href="#s8">落地可行性</a></li>
+      <li><a href="#s9">局限：这些倍数依赖什么假设</a></li>
+      <li><a href="#s10">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">长上下文把 KV 撑满 GPU，能同时跑的请求变少。把正在跑的 KV 卸到主机内存可以扩容量，但每生成一个 token 都要从 PCIe 或 NVLink-C2C 把整份 KV 搬回来，链路比 HBM 慢一个数量级以上。有损稀疏或量化能少搬，也会改生成质量。Coda 用目标模型自己做投机解码：草稿步只看留在 GPU 上的一小段 KV，验证步才把被换出的页从主机加载一次，用完整注意力核对，输出分布与原模型一致。日志结构的大段把碎页收成能打满 DMA 的传输，调度器把草稿和验证混在同一次前向里，预取只提前一层。它做在 vLLM v0.30.0 里。</p>
+    <div class="kpi">
+      <div><div class="n">1.30×–2.79×</div><div class="k">H100 NVL 上相对 vLLM 的最大生成吞吐</div></div>
+      <div><div class="n">2.16×–3.44×</div><div class="k">GH200、AA-LCR，相对 vLLM 的最大生成吞吐</div></div>
+      <div><div class="n">+23%–48%</div><div class="k">相对装了 Vegas 和 Coda 调度器的 VeriCache</div></div>
+      <div><div class="n">48 token</div><div class="k">Vegas、保留 1/3、γ=63 时的平均接受长度</div></div>
+    </div>
+    <div class="callout warn">摘要里的 1.30×–2.79× 是 H100 NVL 上、跨三个模型和三套负载的最大 token 生成吞吐范围，分母是同一套 vLLM v0.30.0。2.16×–3.44× 只出现在 GH200 的 AA-LCR（图 19），正文没有在 GH200 上报告 SWE-Bench 或 OSWorld。相对「最先进的无损 KV 卸载」的 23%–48%，公平比较里给 VeriCache 装上了 Vegas 的稀疏注意力和 Coda 的调度器。整批 KV 放得进 GPU 时 Coda 不卸载。无损来自验证步使用完整 KV，论文没有另给准确率表。图 12 到图 20 的逐点标签，HTML 正文没有逐个列出。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：批次和链路各卡一头</h2>
+    <p>自回归解码每步都要读前面所有 token 的 KV。在飞请求把这份缓存占在 GPU 里，能放下多少请求，就是有效 batch。页式分配减少碎片，但容量上限还在。图 1 在第 4.1 节的设置上量过：上下文从 4K 拉到 128K，三个混合注意力模型的有效 batch 缩小 10.4×–17.7×，token 生成吞吐掉 7.0×–16.4×。掉吞吐的主因是 batch 变小，上下文变长本身是次要的。</p>
+    <p>分层 KV 把正在跑的请求的缓存扩到主机内存。论文把这类系统和「为了跨请求复用而把前缀卸出去」分开：后者是前缀缓存，不是本文说的 offloading。解码本来就被 HBM 读 KV 卡住。主机到 GPU 的单向带宽更窄：PCIe 5.0 x16 是 64 GB/s，比 H100 NVL 的 3.9 TB/s HBM 低 61×；论文写 Grace Hopper 和 Vera Rubin 上的 NVLink-C2C 仍分别比 GPU HBM 低 9× 和 43×。每步都搬整份 KV，链路就成为新的墙。</p>
+    <p>现有卸载系统少搬数据的办法是只加载「看起来重要」的子集，或者加载量化后的 KV。生成用的缓存不完整或不精确，长任务里小误差会累积。Coda 因此只和无损基线比。</p>
+    <div class="fig">
+      <svg viewBox="0 0 920 248" role="img" aria-label="整批先草稿后验证，对比把草稿和验证混在同一次前向">
+        <rect x="16" y="24" width="430" height="200" rx="6" fill="#fff7ed" stroke="#fdba74"/>
+        <text x="231" y="48" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">默认：整批草稿，再整批验证</text>
+        <rect x="40" y="68" width="180" height="36" fill="#fdba74"/>
+        <text x="130" y="91" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12">草稿：链路几乎空闲</text>
+        <rect x="232" y="68" width="190" height="36" fill="#c2410c"/>
+        <text x="327" y="91" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#fff">验证：所有请求一起搬 KV</text>
+        <text x="231" y="128" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">验证延迟达到纯计算的 3.5×</text>
+        <text x="231" y="150" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">16 KiB 页，DMA 碎，打不满 57 GB/s</text>
+        <text x="231" y="184" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">64 KiB 页能打满带宽</text>
+        <text x="231" y="204" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">接受长度却比单 token 页短 9%–15%</text>
+        <rect x="462" y="24" width="442" height="200" rx="6" fill="#f0fdfa" stroke="#5eead4"/>
+        <text x="683" y="48" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">Coda：同一次前向里有人草稿、有人验证</text>
+        <rect x="486" y="68" width="120" height="28" fill="#0f766e"/>
+        <text x="546" y="87" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11" fill="#fff">草稿 · GPU 子集</text>
+        <rect x="614" y="68" width="120" height="28" fill="#115e59"/>
+        <text x="674" y="87" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11" fill="#fff">验证 · 搬被换出的页</text>
+        <rect x="742" y="68" width="138" height="28" fill="#99f6e4" stroke="#0f766e"/>
+        <text x="811" y="87" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11" fill="#115e59">下一层预取</text>
+        <text x="683" y="122" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">小页（16 KiB）留给稀疏选择</text>
+        <text x="683" y="144" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">页对齐的大段把 DMA 拼起来</text>
+        <text x="683" y="178" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">双缓冲只留一层：约 820 MiB</text>
+        <text x="683" y="200" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">一次预取全部层要 6.4 GiB</text>
+      </svg>
+    </div>
+    <p class="figcap">图按第 2.4 节和第 3 节重画。左图是 vLLM 式的先草稿后验证；右图是 Coda 把验证流量摊到多次前向，并用段而不是页做 DMA。</p>
+    <h3>两个对不上的粒度</h3>
+    <p>投机解码默认整批先草稿、再验证。草稿只用 GPU 上的子集，链路闲着；验证时所有请求同时从主机拉 KV。图 3 里，验证被传输拖住，延迟是纯 GPU 计算的 3.5×，SM 利用率低。图注写 KV 页是 16 KiB。脚注说明：草稿期间能预取的空闲显存很少，那次剖析已经做了尽力预取，帮助有限。吞吐甚至可以掉到比纯 GPU 服务更低。</p>
+    <p>稀疏注意力按页选 KV。页越大，不重要的 token 越容易被卷进来，接受长度越短。图 5：打到 PCIe 5.0 x16 的峰值 57 GB/s，页至少要 64 KiB；相对单 token 页，64 KiB 页让三个模型的接受长度短 9%–15%，生成吞吐少 7%–13%（第 4.3 节）。默认分配在池子很满时，空闲页大多不连续（图 4），目的地址碎，DMA 更打不满。张量并行或更低精度的 KV 让一页装下更多 token，这条矛盾更明显；更快的链路（Grace Hopper 的 NVLink-C2C）要更大的传输才能到峰值。</p>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 自投机解码把主机搬运摊薄</h2>
+    <p>投机解码在一次验证前向里核对 γ 个草稿 token，接受长度是被接受的草稿再加上纠正或奖励 token。目标模型的权重和 KV 每个验证回合只从 HBM 读一次，接受长度越长，这笔流量摊到的 token 越多。论文沿用「保持模型输出分布」这个无损定义。</p>
+    <p>同一条摊薄可以用来对付主机链路：草稿只用留在 GPU 上的小子集，batch 就能变大；完整 KV 放在主机，每个草稿–验证回合只为验证加载一次。要填上 HBM 和链路的带宽差，接受长度得接近这个比值，H100 NVL 上是大约 61×。独立小草稿模型不够：论文写 DFlash 一类的平均接受长度最多 9。</p>
+    <p>自投机、并且草稿时用稀疏注意力，用的是目标模型自己。稀疏子集每个回合选一次。注意力本身稀疏，所以草稿接近目标模型，接受长度比独立草稿模型长。GPU 上只留选中的子集，换出去的部分验证时再加载。</p>
+    <p>后文默认用 Vegas 的稀疏注意力。图 2：保留比例 1/3（草稿用到的子集是完整 KV 的 33%）、γ=63 时，平均每回合接受 48 个 token，上下文更长时略增，因为重要 token 随长度次线性增长。被换出的是 2/3，所以主机流量被摊薄 <code>48 / (2/3) = 72×</code>，大于 H100 NVL 上 61× 的 PCIe 缺口。Muse-30B 没有 256K 那个点，因为它的窗口是 128K。</p>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 日志结构的 KV 段</h2>
+    <p>Coda 把「稀疏注意力用的页」和「内存管理、主机传输用的块」拆开。GPU 池划成页对齐的段，一段里有多页。从主机取来的页按顺序写入空闲段，碎的页传输合成段大小的 DMA。页仍然小，草稿精度不受段大小直接牵连。</p>
+    <p>段有三种链表：空闲、已满、部分占用。部分占用用按空闲页数排序的红黑树，分配时先填最满的段，压缩时从最空的段回收。页这一层仍保留现有引擎的页号、引用计数和前缀哈希。空闲页链表也留着，给前缀缓存用。论文写这套元数据可以套 vLLM 的双向空闲页链表，也可以套 SGLang 的基数树；实现落在 vLLM。</p>
+    <p>页表按层分开，方便第 3.4 节按层预取。注意力本来逐层跑，上层的 paged attention 核和前缀缓存不用改。</p>
+    <h3>分配、回收、压缩</h3>
+    <p>分配一页时先在部分占用段里找空位；没有就新开一段。选中的空闲页如果还记着前缀缓存，就会被换出 GPU。vLLM 按 LRU 分空闲页，是为了前缀命中率。Coda 优先减少碎片，GPU 前缀可能被换得更多；论文认为这些前缀若仍能在主机前缀缓存命中，影响不大。</p>
+    <p>新段从空闲段链表弹出。剩余空闲段低于阈值（默认总段数的 2%）就在后台压缩。空闲段用尽、且池子利用率低于 95% 时，做一次停顿式压缩，把散落的空页收成空段；利用率不低于 95% 则分配失败，说明容量不够。</p>
+    <p>回收是新操作：把指定段里仍有效的页迁到别的段，再把腾空的段释放。两处用到它。一是按层预取之后，同一段里既有要留下给下次草稿的页，也有验证后可以丢掉的页。二是压缩用它当帮手。迁移在后台线程里用专门的 GPU kernel。迁完查页是否仍被正在跑的注意力占用；没有占用才改页表并释放，否则线程睡到注意力结束。注意力开始前把要用的页锁进位图，结束时放开并叫醒回收线程。论文写这个钩子开销可忽略。</p>
+    <p>压缩从最空的部分段开始，直到空闲段达到阈值：后台压缩默认收到总段数的 3%，停顿式收到 1%。评估里大约每 2,000 次模型前向才压缩一次。原因有两个：分配本身先填最满的段；按层预取时会主动回收，碎片是一点点收的，不必等停顿式压缩。</p>
+    <h3>主机侧靠前缀缓存的大块</h3>
+    <p>DMA 要源和目的都连续。GPU 侧靠段。主机侧直接用 vLLM 的前缀缓存：被稀疏注意力换出的页往往盖住连续 token。图 9：8 KiB 页时，超过 60% 的被换出页落在每层至少 64 KiB 的连续区间里；16 KiB 页时超过 80%。主机前缀缓存又把连续 token 放进大块。GPU 段大小设成和主机块一样，默认 256 token，对表 2 的模型是每层 256 KiB–1 MiB。图 5 说明这个大小已经够打满链路，再调收益很小。</p>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 把验证流量摊开，并按层预取</h2>
+    <p>自投机的草稿器和目标模型是同一个，所以一次前向里可以有的请求在草稿、有的在验证。这是混合草稿–验证调度。轮流验证不行：请求的 KV 大小不同，各步的搬运量会失衡。</p>
+    <h3>按净搬运时间装箱</h3>
+    <p>相对「这一步所有请求都在草稿」，把某个请求改成验证，会多出搬运时间，也会多出验证计算。净值（搬运减去多出来的计算）才是这一步要藏住的部分。一个回合有 γ+1 步，每步「全员草稿」的计算时间相同，于是把步当成相同的箱子，把待验证请求当成按净搬运时间排序的作业，用最长处理时间优先，每次塞进当前最空的箱子。目标是压低每步暴露出来的搬运时间。</p>
+    <p>两个前提。计算和搬运时间来自轻量模型。验证多出来的计算只取决于这个请求自己的上下文和草稿长度，不取决于它被分到哪一步；论文说这是在模型、上下文、草稿长度和 batch 上剖析得到的近似。</p>
+    <p>步的计算时间是固定成本加上每个请求的成本：草稿请求对稀疏 KV 大小线性，验证请求对 (γ+1) 乘上下文长度线性。系数用非负最小二乘去拟合，留出验证集误差 8%–17%，运行时继续校准。搬运时间用流量除以测到的链路峰值；图 15 里 Coda 接近这个峰值。离线剖析两种模型大约每个 LLM 20 分钟。</p>
+    <p>γ 太短，搬运摊不薄；太长，被拒绝的草稿浪费计算。对给定模型，用最大 γ=63（论文写这对 H100 NVL 够用）剖析不同保留比例，记下 63 个草稿位置的接受率，再算出任意 γ≤63 的期望接受 token 数。运行时用指数移动平均按每次验证修正。调度器在新请求进入、请求结束、或每 256 个混合步（默认）触发，在异步 CPU 进程里出计划，不占关键路径。计划包含每个请求的保留比例、γ，以及谁在哪一步验证。</p>
+    <p>计划分三步。保留比例从 20% 起步：该请求的接受长度低于 batch 平均就 +1%，否则 −1%；再按比例缩放，下限 15%，使所有请求的稀疏子集填满可供草稿使用的 GPU KV。然后在预定的一组 γ 里选预测吞吐最高的。候选是 γ∈{3, 7, 11, …, 63}。实现里平均每秒触发约 3 次，一次计划 32.4 ms，用 OpenMP 并行。</p>
+    <p>整批完整 KV 放得进 GPU 时，谁也不卸载。否则只卸载刚好让整批的草稿 KV 放进 GPU 的那些请求。不卸载的请求预测搬运时间为 0，不发出搬运。</p>
+    <h3>只预取下一层</h3>
+    <p>步开始前把所有层的 KV 都预取进来，缓冲会吃掉池子。一个 128K token 的 Qwen3.8-27B 请求、保留比例 20% 时，被换出的全层 KV 要 6.4 GiB 缓冲，超过 H100 NVL 上 GPU KV 池的 25%。按层双缓冲只留「各混合步里单层被换出 KV 的最大值」。同一例子是 410 段、410 MiB 一个缓冲；引言里把双缓冲和全层预取写成 820 MiB 对 6.4 GiB。缓冲的段向 KV 管理器借还，大小随负载变。</p>
+    <p>算第 i 层时，把第 i+1 层的被换出 KV 预取进另一个缓冲。这一步没有验证请求时，两个缓冲都给下一个有验证的步用。一层算完，稀疏注意力选出要留给以后草稿的页，其余可丢。复用缓冲之前，把新选中、还待在缓冲里的页迁回普通段。这是回收的变体：腾空的段留在预取缓冲里，不还给池子。迁移不做成和计算、预取平行的第三级，因为验证已经把 SM 打满，再占缓冲和同步不划算。不流水线时迁移仍然很小：先前被换出的页多半继续不重要，平均只有 3.5% 的页要迁。</p>
+    <h3>代码落在 vLLM 的哪些文件</h3>
+    <p>实现基于 vLLM v0.30.0，共 23K 行 Python 和 4.2K 行 C++。核心（日志结构管理器、预取器、调度）在独立文件里，用大约 1.3K 行 Python 钩进 vLLM。另有 0.5K 行改 FlashAttention-4 的核，用来做 Vegas。</p>
+    <ul>
+      <li>KV 管理器 11.7K 行 Python、0.8K 行 C++。包住 <code>KVCacheManager</code>，复用 <code>FreeKVCacheBlockQueue</code> 当空闲页链表，接口不变。部分段链表在 C++。页迁移核用 Triton。</li>
+      <li>调度器 4.1K 行 Python、1.2K 行 C++。</li>
+      <li>预取器 3.9K 行 Python、0.7K 行 C++。C++ 线程在主机内存里找连续页区间，每个区间在专用 CUDA stream 上发一次 DMA，与 vLLM 的 Python 异步。等待点包在每个全注意力层的 <code>impl.forward</code> 上。</li>
+    </ul>
+    <p>原型之后，作者用 Claude Opus 5.5 和 Claude Fable 5.2 做性能诊断和优化，包括若干 KV 管理的 CUDA 核和内存优化，并写明人工复查、测试了全部生成代码。</p>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 实验怎么做的</h2>
+    <h3>机器和模型</h3>
+    <p>H100 机器：两颗 32 核 AMD EPYC 9334，1.5 TB DDR5，两张 NVIDIA H100 NVL（94 GB），GPU 之间 NVLink，每张 GPU 到主机是 PCIe 5.0 x16。所有系统在这两张卡上做 prefill/decode 分离，一张 prefill，一张解码。GH200 是另一台机器，见第 7 节，正文没有再说分离。</p>
+    <p>三个模型都是 BF16。稀疏注意力只加在全注意力层的草稿上。GDN 层的 GPU 段等于一个循环状态块，一块一段。滑窗层为每个请求留固定段数，在窗口里当环形缓冲。</p>
+    <table>
+      <thead><tr><th>模型</th><th>类型</th><th>层比</th><th>每个全注意力层、每 token 的 KV</th></tr></thead>
+      <tbody>
+        <tr><td>Qwen3.8-27B</td><td>稠密</td><td>GDN:Full = 48:16</td><td>4 KiB。全文注意力层合计 64 KiB/token，三个模型里最大</td></tr>
+        <tr><td>Gemma-4-26B</td><td>MoE</td><td>SWA:Full = 25:5</td><td>4 KiB</td></tr>
+        <tr><td>Muse-30B</td><td>稠密</td><td>SWA:Full = 39:13</td><td>1 KiB。上下文窗口 128K</td></tr>
+      </tbody>
+    </table>
+    <h3>基线和负载</h3>
+    <p>因为 Coda 是无损的，基线也只取无损系统。全部实现在 vLLM v0.30.0，打开原生的 CPU KV 卸载做前缀缓存，注意力后端是 FlashAttention-4（为了跑 Gemma-4-26B）。</p>
+    <ul>
+      <li><strong>vLLM：</strong>默认配置。</li>
+      <li><strong>VeriCache：</strong>论文称为当时最先进的无损 KV 卸载。它在主机留一份完整 KV，用投机解码把已有的稀疏或量化变成无损：周期性的验证步把这份完整拷贝加载回来核对。公平比较里给它装上 Vegas 的稀疏注意力和 Coda 的调度器。它和 Coda 的差别在第 6 节：VeriCache 复用前缀缓存系统做传输，每次验证重载完整 KV，并且按整个解码回合预取所有层。</li>
+      <li><strong>vLLM+Vegas：</strong>只在消融里出现，是不开卸载的 Vegas。</li>
+    </ul>
+    <p>单轮问答用 AA-LCR。Qwen、Gemma、Muse 的平均输入是 107K、107K、94K token，平均输出 2.2K、3.5K、2.7K。为了少受 prefill 干扰，事先用全部请求的输入把 CPU 前缀缓存预热，命中率至少 99.3%。</p>
+    <p>Agent 用 SWE-Bench Pro V2 Hard 和 OSWorld 2.0，各用基准自带的 agent。OSWorld 的上下文含截图，Qwen、Gemma、Muse 分别编成 2040、266、2693 个视觉 token。表 3 是平均 / 第 95 百分位。Input/step 是假设前缀缓存完美时、每步仍要 prefill 的 token。</p>
+    <table>
+      <thead><tr><th>负载</th><th>模型</th><th>步数</th><th>每步输入</th><th>每步输出</th><th>结束时上下文</th></tr></thead>
+      <tbody>
+        <tr><td>SWE-Bench Pro V2 Hard</td><td>Qwen</td><td>75 / 148</td><td>0.7K / 3.2K</td><td>0.8K / 3.2K</td><td>110K / 159K</td></tr>
+        <tr><td>SWE-Bench Pro V2 Hard</td><td>Gemma</td><td>92 / 214</td><td>0.5K / 4.0K</td><td>0.7K / 3.5K</td><td>120K / 262K</td></tr>
+        <tr><td>SWE-Bench Pro V2 Hard</td><td>Muse</td><td>106 / 196</td><td>0.4K / 2.3K</td><td>0.3K / 1.1K</td><td>72K / 108K</td></tr>
+        <tr><td>OSWorld 2.0</td><td>Qwen</td><td>134 / 215</td><td>7.4K / 43.5K</td><td>1.7K / 6.3K</td><td>164K / 262K</td></tr>
+        <tr><td>OSWorld 2.0</td><td>Gemma</td><td>148 / 500</td><td>1.3K / 8.2K</td><td>1.3K / 8.2K</td><td>52K / 85K</td></tr>
+        <tr><td>OSWorld 2.0</td><td>Muse</td><td>299 / 500</td><td>5.5K / 31.5K</td><td>0.3K / 1.5K</td><td>75K / 104K</td></tr>
+      </tbody>
+    </table>
+    <p>并发从 1 加到生成吞吐饱和或下降。每个点是固定数量的在飞请求（或 agent 会话）。生成吞吐是系统每秒产出的输出 token；每用户吞吐是每个请求每秒的输出 token，用来代表用户看到的延迟。更好的系统把这条曲线往右上推：同样的每用户吞吐下，总吞吐更高。正文给的是这些曲线上最大生成吞吐的范围，不是逐个并发点。</p>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 结果怎么读</h2>
+    <h3>H100 NVL 上的端到端</h3>
+    <p>图 12：Coda 的最大 token 生成吞吐是 vLLM 的 1.30×–2.79×，同时撑住的并发是 vLLM 的 1.25×–5.13×。单请求 KV 越大，vLLM 的 batch 越小，收益越大。Qwen 最大，1.81×–2.79×，因为它全部全注意力层合计 64 KiB/token。收益也随解码时的平均上下文变长：LCR 的请求解码全程大约带着 100K 上下文，一般最高；agent 会话开始时短，只在接近结束时才变长。</p>
+    <p>相对上述改装后的 VeriCache，最大生成吞吐高 23%–48%。Coda 只加载被换出的 KV，PCIe 上少搬 14%–24% 的数据，并且一次只预取一层。两点在 Qwen 上最明显：高并发时它被 PCIe 卡住（图 15）；每 token KV 最大，VeriCache 的预取缓冲大出 5.3 GB，GPU KV 池少 23%。</p>
+    <p>低并发、KV 放得进 GPU 时，Coda 不卸载，表现和 vLLM 接近。装了 Coda 调度器的 VeriCache 同样如此。在 KV 还没超出 GPU 之前，Coda 仍可以快过 vLLM：Qwen 跑 LCR 时，并发为 1 就已经这样。这是稀疏自投机在缓解 HBM 带宽，还不是卸载。</p>
+    <p>图 13 把一次解码回合拆开。KV 管理不到 2%，因为压缩少、而且尽量异步。调度器把大部分搬运和计算叠在一起；等得最久的是 Qwen，8%，因为它被 PCIe 卡住。调度本身不到 5%，它在异步跑。</p>
+    <h3>收益从哪一块来</h3>
+    <p>图 14 只画 AA-LCR。低并发时 Coda 接近 vLLM+Vegas。并发上去之后，vLLM+Vegas 在 GPU 池耗尽时停止增长，相对 vLLM 的收益封在 14%–34%。Coda 继续放大 batch，最大生成吞吐比 vLLM+Vegas 高 33%–112%。</p>
+    <p>图 15：16 KiB 页，Coda 把小传输并成大传输。虚线是测到的 PCIe 峰值 57.1 GB/s。阴影步表示该步至少验证一个请求。</p>
+    <p>图 16 是四条替代设计相对 Coda 的生成吞吐损失，都是平均：</p>
+    <ul>
+      <li>用 SM 拷贝碎页：−11.9%。SM 被从计算里抢走。</li>
+      <li>页加大到 64 KiB 以打满 PCIe：−9.2%。草稿精度下降。Muse 每层每 token 的 KV 最小，一页装的 token 最多，损失更大。</li>
+      <li>另开一块 GPU 池、把完整 KV 加载进去（前缀缓存加载前缀的做法）：−11.2%。已经在 GPU 上的 KV 又占了一次链路。</li>
+      <li>一次预取所有层：−18.5%。缓冲挤占池子。上下文越长、每 token KV 越大，损失越大。</li>
+    </ul>
+    <p>图 17，AA-LCR：16 KiB 页最好。更大的页降低草稿精度；更小的页让 paged attention、KV 管理和稀疏注意力的 top-k 核更贵。主机块从 128 到 512 token，生成吞吐落在峰值的 2% 以内。块太小，能合并的传输变小；块太大，上下文末尾那一块不完整、不能参与前缀匹配，命中率下降。GPU 段大小设成和主机块一样。</p>
+    <h3>再套一层独立草稿模型</h3>
+    <p>Coda 可以套标准投机解码，用分层投机：内层由独立草稿模型出几个 token，目标模型用稀疏注意力验证；内层产出的 token 成为外层草稿，再用完整注意力验证。</p>
+    <p>对照是带同样草稿模型的 vLLM。草稿模型用官方的：Qwen3.8-27B 的内置 MTP，推荐草稿长度 3；Gemma-4-26B 的 MTP 助手，长度 4；Muse-30B 的 DFlash。Muse 在 1 到 15 里扫过，H100 上用 5，因为高并发生成吞吐最大。</p>
+    <p>图 18：Coda+Drafter 的最大生成吞吐是 vLLM+Drafter 的 1.13×–1.32×，并发是 1.20×–1.81×。Muse 收益最小，它每 token KV 小、batch 已经大，验证独立草稿又会在一次前向里塞很多 token，计算更成为主项。Qwen 的大 KV 把 vLLM+Drafter 限制在小 batch，收益最大。低并发、KV 放得进 GPU 时两者接近。相对带同一草稿模型的 VeriCache，最大吞吐高 10%–19%，主要来自按层预取省下的缓冲。</p>
+    <div class="callout navy">图 18 的正文给出的是最大生成吞吐的范围，没有逐负载点名。不要把 1.13×–1.32× 读成每一个模型、每一套负载都落在这个区间的同一端。</div>
+    <h3>GH200：更快的计算，更快的链路</h3>
+    <p>GH200 Superchip：72 个 Grace 核，480 GB 主机内存，96 GB HBM3 的 H100，NVLink-C2C 每方向 450 GB/s。传输至少 512 KiB 时测到峰值 404.9 GB/s。Muse 的独立草稿长度在 1 到 15 里另选了 7，以高并发吞吐为准；另外两个模型沿用第 4.5 节的长度。负载是 AA-LCR（图 19）。</p>
+    <p>最大吞吐是 vLLM 的 2.16×–3.44×；带独立草稿模型时，是同一草稿模型的 vLLM 的 1.32×–2.51×。比 H100 NVL 上的倍数大，有两个原因。GH200 功耗上限 700 W，H100 NVL 是 400 W，测到的 BF16 GEMM 峰值 667 对 420 TFLOPS。算得越快，解码越被内存带宽卡住，更大的 batch 越值钱。链路更快之后，摊薄一次完整加载所需的草稿步更少：Qwen3.8-27B、并发 20 时，GH200 上平均 γ=28，H100 NVL 上是 γ=62。γ 更小，浪费在被拒绝 token 上的计算更少。</p>
+    <p>图 20 把两件事拆开：把 GH200 限在 400 W，BF16 GEMM 峰值和 HBM 带宽接近 H100 NVL，链路仍是更快的那条。单是更快的链路让 Coda 快 5%–91%，Qwen 最大，因为它在 H100 NVL 上被 PCIe 卡住。再把功耗放到 700 W，又快 28%–42%，Muse 最大，它最偏计算。</p>
+    <p>NVLink-C2C 要至少 512 KiB 才到峰值，碎页仍然贵。不用 Coda 的段，要么把页放到至少 128 KiB，草稿精度下降，Muse 吞吐少 14%；要么用 SM 拷碎页，吞吐少 18%–24%。这比 H100 NVL 上 SM 拷贝的 11.9% 更大，因为功耗更高时每个 SM 的算力更贵。Coda 保持 16 KiB 页，平均每次 DMA 合并 17.3 个连续页，链路忙时 340–365 GB/s，是测到峰值的 84%–90%。</p>
+    <h3>讨论里对下一代机器的推断</h3>
+    <p>第 5 节是推断，不是新的测量。从 GH200 到 GB200、再到 Vera Rubin，论文写 HBM 带宽从 4 TB/s 到 16 TB/s、再到 38.5 TB/s，单向 NVLink-C2C 只从 450 GB/s 到 900 GB/s；PCIe 6 是 128 GB/s。作者认为封装和距离使主机链路追不上 HBM，所以仍需要「自投机 + 分层缓存」这一层，而不是只等链路变快。同一节写将会开源 Coda，正文没有给出地址。</p>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 落地可行性</h2>
+    <p>原型就在 vLLM v0.30.0 里面，不是引擎外面的一个进程。要留在上游里的四块是：按段管理、但仍按小页做稀疏选择的分配器，以及按层的页表；混合草稿/验证的 batch 和跑在关键路径外的计划；专用 CUDA stream 上的按层 DMA，以及插在每个全注意力层 <code>forward</code> 上的等待；FlashAttention-4 里 Vegas 的稀疏核。页迁移是 Triton。前缀缓存的页号、引用计数和哈希被复用，主机侧直接用 vLLM 已有的前缀块。</p>
+    <p>论文第 5 节写将会开源，v1 正文没有仓库地址，也没有说已经合进上游 vLLM。相对 v0.30.0 的改动是 23K 行 Python 加 4.2K 行 C++，其中约 1.3K 行是钩子，其余是新管理器和调度器。这不是一个 flag。</p>
+    <p>SGLang 在论文里只出现在元数据示意：基数树可以代替 vLLM 的空闲页链表。实现、实验和内核修改都在 vLLM。搬到 SGLang 要重做的是段分配、按层页表、混合步调度和按层预取，稀疏核还要接到 SGLang 使用的注意力后端上。收益的形状不变：长上下文、并发被 KV 容量卡住、并且接受长度长到能摊薄链路的时候，卸载才开始比纯 GPU 的 Vegas 更值钱。</p>
+    <div class="grid-2">
+      <div class="tile">
+        <h4>什么负载吃得到卸载</h4>
+        <p>解码全程上下文都长、每 token KV 又大的请求。Qwen 在 H100 NVL 上是 1.81×–2.79×，LCR 一般高于先短后长的 agent。低并发、KV 放得进 94 GB 时系统自动不卸载，此时的加速来自稀疏自投机本身，vLLM+Vegas 相对 vLLM 封在 14%–34%。</p>
+      </div>
+      <div class="tile">
+        <h4>链路和功耗往哪边走，倍数往哪边走</h4>
+        <p>每 token KV 大时，更快的主机链路更值钱（400 W 下的 GH200 相对 H100 NVL 的链路，Qwen 最高 +91%）。每 token KV 小时，更高的算力更值钱（700 W 相对 400 W，Muse 最大，+28%–42% 这一档的上端）。独立草稿模型把增益收到 1.13×–1.32×（H100）和 1.32×–2.51×（GH200，AA-LCR）。</p>
+      </div>
+    </div>
+    <p>下面几条是根据实现和实验范围做的阅读判断，数字仍来自论文。</p>
+    <ul>
+      <li><strong>接受长度是前提。</strong> 动机一节的 72× 摊薄，用的是保留 1/3、γ=63、平均接受 48 token 的 Vegas 剖析，用来对照 61× 的 PCIe 缺口。运行时保留比例从 20% 起步、下限 15%，γ 在 {3, 7, …, 63} 里按预测吞吐选。GH200 上 Qwen、并发 20 的平均 γ 只有 28。接受长度如果掉到独立草稿模型那种「最多 9」，论文自己认为填不上 HBM 和 PCIe 的差距。</li>
+      <li><strong>主机内存和连续块必须在。</strong> H100 机器有 1.5 TB DDR5，GH200 有 480 GB。主机块默认 256 token。被换出的页若不连续，段就拼不出大 DMA。图 9 的连续性是这三个模型、Vegas 稀疏模式上的观察。</li>
+      <li><strong>停顿式压缩和页迁移仍在 GPU 上。</strong> 评估里大约每 2,000 步压缩一次，KV 管理不到回合时间的 2%，迁移平均涉及 3.5% 的页。利用率不低于 95% 且没有空闲段时，段分配直接失败。这些是容量用尽时的行为，不是每步的固定税。</li>
+      <li><strong>每个新模型要剖析。</strong> 步延迟和接受率的离线剖析大约 20 分钟，验证误差 8%–17%，运行时再校准。调度计划平均 32.4 ms，每秒约 3 次，放在异步进程里。换注意力布局（GDN 段等于状态块，滑窗是环形段）要单独接。</li>
+      <li><strong>实验里的 H100 吞吐是 prefill/decode 分离之后的解码侧。</strong> 两张 H100 NVL，一张 prefill，一张解码。把同一套数字理解成单卡同时做两段，超出论文的设置。GH200 的倍数只覆盖 AA-LCR。</li>
+    </ul>
+    <div class="callout navy">和同目录已有笔记的分工：LoomKV、SealKV、Hopper 4-bit 改的是 KV 的数值；KVSeal 把驻留的 BF16 KV 做成可按页精确还原的码；MoRI 笔记量的是前缀池从 DRAM 扩到本地 NVMe。Coda 不压缩、也不在验证时丢 token。草稿只用 GPU 上的子集，验证步把被换出的页从主机搬回来，用完整注意力核对。本批的 KV-Cheese 是另一件事：它永久丢掉低分的 8-token 组，输出分布不保证与全量 KV 相同。</div>
+    <div class="callout teal">论文第 6 节把近邻划开了。FlexGen 每步加载完整 KV，被链路卡住。一批有损压缩或稀疏卸载用质量换流量。ECHO 对带原生稀疏注意力的模型做无损卸载，Coda 不要求模型自带 NSA。VeriCache 和 Coda 目标相同，做法是重载完整 KV、并按回合预取所有层；正文第 4.2 节的差距是 1.23×–1.48×。前缀缓存卸载与本文正交。</div>
+  </section>
+
+  <section class="card" id="s9">
+    <h2>9. 局限：这些倍数依赖什么假设</h2>
+    <ul>
+      <li><strong>1.30×–2.79× 是最大生成吞吐的范围，不是每个模型的倍数。</strong> 正文点名的只有 Qwen 的 1.81×–2.79×，以及「LCR 一般最高、agent 较低」。并发倍数 1.25×–5.13× 同样是范围。图上的逐点没有写进正文。</li>
+      <li><strong>GH200 的 2.16×–3.44× 和带草稿模型的 1.32×–2.51× 只测了 AA-LCR。</strong> 摘要没有把负载写出来。H100 上的 agent 数字不能直接挪到 GH200。</li>
+      <li><strong>和 VeriCache 的比较带了 Coda 的调度器和 Vegas。</strong> 23%–48%（有草稿模型时 10%–19%）因此是「只加载被换出的页、并且按层预取」相对「加载完整 KV、按回合预取」的差距，加上缓冲大小的差别。它不是对未改装 VeriCache 的倍数。</li>
+      <li><strong>无损没有用任务准确率表来展示。</strong> 论文的定义是验证步用完整注意力，保持输出分布，所以只和无损系统比速度。若验证被跳过、或稀疏草稿的 token 被直接提交，这个定义就不成立。论文没有报告这种退化配置的质量。</li>
+      <li><strong>模型是三个 26B–30B 的混合注意力模型，全部 BF16，稀疏只加在全注意力层。</strong> 没有纯 Transformer 的大模型，没有 FP8 服务，没有张量并行把每 token KV 切小之后的端到端曲线。第 2.4 节只定性地说：每 token KV 更小，或链路更快时，页大小和传输大小的矛盾更尖锐。</li>
+      <li><strong>H100 数字来自两卡 prefill/decode 分离。</strong> 单卡同时做 prefill 和解码、或多卡张量并行，论文未给。</li>
+      <li><strong>独立草稿模型把卸载的收益压小。</strong> H100 上相对 vLLM+Drafter 只剩 1.13×–1.32×。Muse 最接近计算瓶颈。生产若已经开着 MTP 或 DFlash，不能把无草稿模型的 2.79× 当成还能再乘上去的因子。</li>
+      <li><strong>代码尚未随论文给出。</strong> 「将会开源」写在第 5 节，没有 URL。能核对的实现细节是 vLLM v0.30.0、行数、钩子位置，以及 FlashAttention-4 上的 Vegas 修改。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s10">
+    <h2>10. 数字速查</h2>
+    <table>
+      <thead><tr><th>项目</th><th>数字</th><th>口径</th></tr></thead>
+      <tbody>
+        <tr><td>上下文从 4K 到 128K</td><td>batch 缩小 10.4×–17.7×；吞吐掉 7.0×–16.4×</td><td>图 1，三个模型。主因是 batch，不是上下文本身的算力</td></tr>
+        <tr><td>链路相对 HBM</td><td>PCIe 5.0 x16 单向 64 GB/s，比 H100 NVL 的 3.9 TB/s 低 61×</td><td>第 2.2 节。测到的 PCIe 峰值是 57 GB/s，图 15 标 57.1 GB/s。GH200 标称每方向 450 GB/s，≥512 KiB 时测到 404.9 GB/s</td></tr>
+        <tr><td>默认调度的验证</td><td>验证延迟是纯计算的 3.5×</td><td>图 3，vLLM 卸载，16 KiB 页，已做尽力预取</td></tr>
+        <tr><td>页大小的矛盾</td><td>64 KiB 页接受长度短 9%–15%，吞吐少 7%–13%</td><td>相对单 token 页，三个模型。打满 57 GB/s 需要至少 64 KiB。第 4.3 节「大页」替代方案平均 −9.2%</td></tr>
+        <tr><td>Vegas 接受长度</td><td>平均 48 token；摊薄 72×</td><td>保留 1/3、γ=63。<code>48/(2/3)=72</code>，对照 61× 的 PCIe 缺口。Muse 无 256K 点</td></tr>
+        <tr><td>H100 最大生成吞吐</td><td>相对 vLLM 1.30×–2.79×；Qwen 1.81×–2.79×</td><td>两张 H100 NVL，PD 分离。并发是 vLLM 的 1.25×–5.13×。LCR 一般最高</td></tr>
+        <tr><td>相对 VeriCache</td><td>+23%–48%；少搬 14%–24%</td><td>VeriCache 装了 Vegas 和 Coda 调度器。Qwen 的预取缓冲大 5.3 GB，GPU KV 池少 23%</td></tr>
+        <tr><td>相对 vLLM+Vegas</td><td>最大吞吐高 33%–112%</td><td>图 14，AA-LCR。vLLM+Vegas 相对 vLLM 封在 14%–34%</td></tr>
+        <tr><td>开销</td><td>KV 管理 &lt;2%；调度 &lt;5%；最长等待 8%（Qwen）</td><td>图 13，AA-LCR 的一次解码回合。压缩约每 2,000 次前向一次。迁移平均 3.5% 的页</td></tr>
+        <tr><td>替代设计</td><td>SM 拷贝 −11.9%；64 KiB 页 −9.2%；独立池 −11.2%；全层预取 −18.5%</td><td>图 16，相对 Coda 的平均生成吞吐</td></tr>
+        <tr><td>预取缓冲</td><td>一层双缓冲约 820 MiB；全层 6.4 GiB</td><td>128K token 的 Qwen3.8-27B，保留比例 20%。单缓冲例子是 410 MiB。6.4 GiB 超过 H100 NVL 上 GPU KV 池的 25%</td></tr>
+        <tr><td>页和块</td><td>16 KiB 页最好；主机块 128–512 token 在峰值 2% 以内</td><td>图 17 的页大小是 AA-LCR。默认块 256 token，段与块同大</td></tr>
+        <tr><td>独立草稿模型</td><td>1.13×–1.32× vLLM+Drafter；比 VeriCache+Drafter 高 10%–19%</td><td>H100。草稿长度 Qwen 3、Gemma 4、Muse 5。并发 1.20×–1.81×</td></tr>
+        <tr><td>GH200，AA-LCR</td><td>2.16×–3.44× vLLM；带草稿模型 1.32×–2.51×</td><td>图 19。Muse 草稿长度改为 7。Qwen、并发 20：平均 γ=28，H100 NVL 上是 62</td></tr>
+        <tr><td>拆开链路和算力</td><td>更快链路 +5%–91%；700 W 相对 400 W 再 +28%–42%</td><td>图 20。GEMM 峰值 667 对 420 BF16 TFLOPS。链路忙时 340–365 GB/s，为测到峰值的 84%–90%；平均每次 DMA 合并 17.3 页</td></tr>
+        <tr><td>调度与剖析</td><td>计划 32.4 ms，约每秒 3 次；剖析误差 8%–17%，约 20 分钟/模型</td><td>保留比例初值 20%、下限 15%、步进 1%。触发：入批、结束、或每 256 个混合步</td></tr>
+        <tr><td>代码</td><td>vLLM v0.30.0；23K 行 Python，4.2K 行 C++</td><td>钩子约 1.3K 行 Python；FlashAttention-4 改动 0.5K 行。论文写将会开源，v1 无仓库地址</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>
+    阅读笔记依据 arXiv:2612.22688v1（2026-12-14 提交，cs.LG；同时列在 cs.DC）的 arXiv HTML 全文。H100 倍数来自第 4.2–4.5 节，GH200 倍数来自第 4.6 节和图 19 的 AA-LCR。图 12–20 的逐点标签，正文没有逐个列出。未给出的代码仓库保持为「论文写将会开源，v1 没有地址」。「落地可行性」里关于上游合并和移植难度的句子是阅读判断。
+  </footer>
+</div>
+</body>
+</html>

@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ChronoServe 论文分析 | 块扩散模型的高吞吐服务</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.DC · 2026-12-14</span>
+      <span class="badge">arXiv:2612.21600v1</span>
+      <span class="badge">LLM 推理 · 块扩散 dLLM 服务</span>
+      <span class="badge ok">上海交大 × Stevens × 清华 × 港科大</span>
+      <span class="badge ok">做在 SGLang + FlashInfer 上</span>
+      <span class="badge warn">块切换留在 GPU，主机只处理请求进出</span>
+    </div>
+    <h1>ChronoServe：块扩散的块切换不再走主机调度</h1>
+    <p class="subtitle">ChronoServe: High-Throughput Serving for Block-Diffusion Large Language Models</p>
+    <p class="meta">
+      <strong>作者：</strong>Yifan Sui、Hao Wang、Ziyuan Wang、Kaiqiang Xu、Jianxun Li、Kai Chen。论文列出上海交通大学、Stevens Institute of Technology、清华大学、香港科技大学，HTML 没有把单位标到个人。<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2612.21600" target="_blank" rel="noopener">arXiv:2612.21600</a>
+      · <a href="https://arxiv.org/html/2612.21600" target="_blank" rel="noopener">HTML</a>
+      · <a href="https://arxiv.org/pdf/2612.21600" target="_blank" rel="noopener">PDF</a><br />
+      本文是阅读笔记，不是译文。图是根据论文结构重画的示意，不是原文插图。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：块边界比请求进出密一个数量级</a></li>
+      <li><a href="#s3">主机只管请求，GPU 跑多步区间</a></li>
+      <li><a href="#s4">四件套怎么接在一次 CUDA graph 里</a></li>
+      <li><a href="#s5">实验怎么做的</a></li>
+      <li><a href="#s6">结果怎么读</a></li>
+      <li><a href="#s7">落地可行性</a></li>
+      <li><a href="#s8">局限：这些倍数依赖什么假设</a></li>
+      <li><a href="#s9">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">块扩散模型按固定长度的块生成。一块里要走多少步，取决于这段 token 好不好预测，所以同一批里的请求会在不同的步上结束当前块。请求跨块，比请求到达或完成频繁得多。把块切换交给为自回归写的「每步都回主机」的调度器，只有两个坏选择：把 batch 锁到最慢的那一块，先完成的行反复重算；或者每步都调度，GPU 等在藏不住的 CPU 往返上。ChronoServe 把块切换移出批调度。主机只在请求到达、完成，或区间到了延迟上限时介入。两次调度之间，GPU 用一张统一的 CUDA graph 同时跑提示块和去噪块，在预先租来的 KV 页上就地换块，未完成的块内状态放在按请求索引的 GPU 表里。六个开源块扩散模型上，多 GPU 峰值吞吐相对 LMDeploy 和 vLLM 平均高 2.23×。</p>
+    <div class="kpi">
+      <div><div class="n">2.23×</div><div class="k">TP4 峰值吞吐的几何平均，8 个模型×数据集</div></div>
+      <div><div class="n">3.6×</div><div class="k">在线容量上限：LLaDA2.0-mini，15.66 对 4.35 req/s</div></div>
+      <div><div class="n">−95%</div><div class="k">可持续负载上，相对 LMDeploy 的平均 TTFT 降幅上限</div></div>
+      <div><div class="n">97.0%–97.5%</div><div class="k">计入退役行和两步轮询滞后后，仍有用的行步</div></div>
+    </div>
+    <div class="callout warn">2.23× 是四卡张量并行、最大 batch 64、前缀缓存关闭、120 秒稳态窗口上的几何平均，而且只覆盖 LMDeploy 或 vLLM 能跑的 8 个「模型 × 数据集」。LMDeploy 0.11.1 只跑 SDAR-8B、SDAR-30B、LLaDA2.0-mini；vLLM 0.31.0 在这篇文章里只跑 DiffusionGemma。3.6× 容量是 LLaDA2.0-mini 的 15.66 对 4.35 req/s。SDAR-8B 相对 LMDeploy 是 15.79 对 13.16。DiffusionGemma 相对 vLLM 的容量只从 4.11 到 4.93 req/s，高 20%。「精确解码」在单请求和固定 batch 的单元测试里是逐 bit 相同；动态并发下，GSM8K 和 HumanEval 的准确率差在 −1.8 到 +2.4 个百分点，12 组的 95% 配对自助置信区间都含 0，差来自 BF16 矩阵乘的归约顺序。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：块边界比请求进出密一个数量级</h2>
+    <p>自回归模型每步给每个活跃请求追加一个 token。步的边界就是请求到达和完成的自然调度点，Orca 式的迭代级连续批处理按这个节拍工作。异步调度（vLLM V1、SGLang 的 overlap）能在 GPU 还在算这一步时，把下一步的 KV 元数据准备好，因为每行下一步一定多一个 token。</p>
+    <p>块扩散把生成分成块，一块再分成步。块长 B 在现有模型里从 4 到 256。新的去噪块一开始全是未定的 mask。每一步同时处理这一块的 B 个 token：块内双向注意，对更早的块按因果注意它们的 KV。一块的 KV 正好占一页 B-token 的页。置信度或编辑规则改掉块里的一部分 token，并就地刷新这一页。所有 B 个 token 不再变化，或步数到顶，块就收敛，页冻结成历史，请求进入下一块。提示也切成 B-token 的块，一块一步写完 KV；结尾不足一块的部分，成为第一个去噪块的固定前缀。因此 batch 里每一行、每一步都是形状为 B 的一行，整个 batch 是固定的 <code>[bs, B]</code>。DiffusionGemma 是例外：它先用单独的因果编码器写提示和已提交块的 KV，再进入同一个 B-token 去噪环。</p>
+    <p>一步不再等于固定的输出进度。一步可能解开 1 个 token，也可能解开 20 个；一块可能 2 步收敛，也可能 30 步。块还没结束时，这一行握着未提交的块内状态：部分解开的 token、mask、块内计数器、以及算法自己的张量。已提交的 token 还原不了这些状态。</p>
+    <h3>块有多不同步</h3>
+    <p>除非另注，第 2 节的测量是六个被评测的模型、ShareGPT、四卡张量并行、最大 batch <code>N_max = 64</code>。八份 32-token 提示拷在 LLaDA2.1-mini 上，每份只改一个提示 token，一批里最快和最慢收敛块的步数差的中位数从 4 扩到 18。六个模型上，第 90 百分位的块所需步数是第 10 百分位的 2.1× 到 14×。大约一半的方差出现在同一请求的相邻块之间，所以按提示长度或请求速度在准入时分桶消不掉它。自适应提前结束把差距再拉开。</p>
+    <p>B 为 4 或 32 的模型上，块切换比请求到达和完成多 7× 到 50× 以上，提示块和去噪块大约各一半。饱和的 64 行混合 batch 里，平均每步有 5 到 34 行发生块切换，而且要等这一步的 GPU 算完才知道是哪几行。DiffusionGemma 的 B=256，多数对话回复落在单独一块去噪里，大约每个请求一次去噪切换。</p>
+    <div class="fig">
+      <svg viewBox="0 0 920 236" role="img" aria-label="三种把块切换交给主机的策略，以及 ChronoServe 的区间">
+        <rect x="16" y="20" width="210" height="188" rx="6" fill="#fff7ed" stroke="#fdba74"/>
+        <text x="121" y="44" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">分开的提示轮</text>
+        <text x="121" y="72" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">占全部前向的 94% 以上</text>
+        <text x="121" y="94" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">平均不到 2 个请求</text>
+        <text x="121" y="116" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">占有率不到 64 行的四分之一</text>
+        <text x="121" y="150" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">读权重的时间和满批接近</text>
+        <text x="121" y="172" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">正在去噪的行被停住</text>
+        <rect x="240" y="20" width="210" height="188" rx="6" fill="#fffbeb" stroke="#fcd34d"/>
+        <text x="345" y="44" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">锁到最慢的块</text>
+        <text x="345" y="78" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">先完成的行重算已收敛的块</text>
+        <text x="345" y="108" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">浪费最高 58% 的行步</text>
+        <text x="345" y="140" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">LLaDA2.1 比 2.0 的中位步数少一半</text>
+        <text x="345" y="162" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">浪费从 30% 升到 58%</text>
+        <rect x="464" y="20" width="210" height="188" rx="6" fill="#fef3c7" stroke="#fcd34d"/>
+        <text x="569" y="44" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">每步回主机</text>
+        <text x="569" y="78" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">哪一行换块，算完才知道</text>
+        <text x="569" y="108" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">调度占步时间的 29%–50%</text>
+        <text x="569" y="140" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">自回归能把调度藏在计算后</text>
+        <text x="569" y="162" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">这里藏不住</text>
+        <rect x="688" y="20" width="216" height="188" rx="6" fill="#f0fdfa" stroke="#5eead4"/>
+        <text x="796" y="44" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">ChronoServe</text>
+        <text x="796" y="72" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">一次 graph，提示和去噪同行</text>
+        <text x="796" y="94" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">换块在 GPU 上领预先租的页</text>
+        <text x="796" y="116" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">未完成状态按请求槽保存</text>
+        <text x="796" y="150" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">主机只在请求进出时回来</text>
+        <text x="796" y="172" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">默认一段最多 32 步</text>
+      </svg>
+    </div>
+    <p class="figcap">图按第 2.3 节重画。前三格是同一套 SGLang 算子后端上、ShareGPT、<code>N_max = 64</code> 的测量。右格是 ChronoServe 把这三笔账移出主机调度之后留下的规则。</p>
+    <h3>三种旧策略各自浪费什么</h3>
+    <p>图 2 在同一套 SGLang 算子后端上量这三种策略，把内核差别从调度策略里拿掉。运行例子是 R1–R4 的第一块去噪分别要 3、5、8、24 步，R5 在队列里。图 3 把一次调度算成 0.42 个步，这个比例来自 SDAR-8B 上测到的 GPU 之外的时间占比。这条时间线是例子，不是端到端基准：ChronoServe 用 4 次调度、25.7 个步单位跑完；每步调度用 27 次、38.3 个单位；锁批用 6 次、51.5 个单位。</p>
+    <p>自回归把 prefill 和 decode 分开，是因为形状差太多，混在一起就破坏固定形状的 decode CUDA graph。块扩散里提示块和去噪块都是 <code>[1, B]</code>，这个理由消失了。从自回归改过来的 SGLang、vLLM、LMDeploy 仍然把它们分成两段。饱和的 ShareGPT 上，分开的提示轮占全部前向步的 94% 以上，每步平均不到两个请求，平均占有率低于 64 行容量的四分之一。读权重的时间在两行 batch 上已经接近满批的 64 行，所以稀的提示轮几乎和满步一样长，并且把正在去噪的请求停住。LMDeploy 把排队的提示收成 eager prefill，占有率好一些，阶段切换仍停住生成。</p>
+    <p>把整批锁到最慢的块收敛，可以少调度。先完成的行反复重算已经收敛的块，丢掉结果，最高浪费 58% 的 GPU 行步。LLaDA2.1-mini 的每块中位步数是 LLaDA2.0-mini 的一半，步数差更宽，浪费从 30% 升到 58%。</p>
+    <p>每步都调度，能立刻提交完成的块。即便主机把提示块和去噪块放进同一步，几乎每一步仍有多行换块。哪一行要新的 KV 页、要装下一块，要等前向结束才知道。一次调度要和 GPU 同步、分配 KV、重做分页注意力计划，张量并行下还要跨 GPU 协调。步时间是前向加上调度。自回归能把调度藏起来；这里调度在每一步的关键路径上，占步时间的 29%–50%（图 2(c)）。前向越短，这笔固定调度占的比例越大。</p>
+    <p>若为了摊薄调度而在两次调度之间跑多步，中途更新 batch 成员会把较慢的请求从块的半截打断。丢掉块内状态就要重头去噪。把每行状态经主机内存拷走，延迟又随 batch 线性涨。</p>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 主机只管请求，GPU 跑多步区间</h2>
+    <p>块切换只改变这一行下一步算哪一块 B 个 token，不改变 batch 里有哪些请求。ChronoServe 把 Orca 的原则扩到块扩散：调度器仍在请求到达或完成时调整 batch；块切换放到 GPU 执行引擎里。两次调度之间是一段多步区间，规则只有一条：每一行始终在算某个请求的一块。</p>
+    <p>主机上，区间调度器管队列，KV 分配器按 B-token 的页管理显存。GPU 上三块配合。统一的 <code>[bs, B]</code> 执行器把提示块和去噪块放进同一张捕获好的 CUDA graph。就地块管理器提交已收敛的块，从 GPU 上的页池领一页，直接改 KV 页下标。按请求索引的状态表把未完成的块内状态放在稳定的槽里，请求换物理行时不必经主机，也不必重头去噪。</p>
+    <p>图 4 用第 8 步那次调度走一遍。R1 刚完成最后一块，R5 带着提示块在排队。区间开始：把活着的 R2、R3、R4 压进行 r0–r2，R5 的提示块进入 r3；融合的 Gather 把 R2、R4 未完成的块状态从请求槽恢复到新行；主机租出一池空闲 KV 页，并为这一整个区间建一次固定的 <code>[bs, B]</code> 分页注意力计划。负载轻、<code>bs &lt; N_max</code> 时，多块提示还可以借用空行，在进入区间之前并行吃掉若干提示块。</p>
+    <p>区间之中，主机最多异步重放 Q 次捕获好的 graph，并轮询钉在主机内存里的小状态环，不在每一步上同步、分配、重建 batch 或重做注意力计划。一行结束当前块时，GPU 上的管理器提交这块、从租来的池里领新页、把下一块装进同一行。例子里 R5 的提示块和四步之后 R2 的下一块都走这条路径，主机调度器不参与。</p>
+    <p>区间结束：Scatter 把未完成状态写回请求槽，释放退役槽；已完成的输出块一次打包拷回主机；池里没用完的页还给全局分配器。已完成 token 在区间结束才回到主机，所以区间长度就是流式输出的粒度。</p>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 四件套怎么接在一次 CUDA graph 里</h2>
+    <h3>提示和去噪放在同一张图里</h3>
+    <p>两者宽度都是 B，注意力都是块因果，差别只是步数：提示块一步结束，去噪块直到收敛。饱和时，新到的提示块填进刚空出来的行，和正在去噪的行一起待在同一张 <code>[bs, B]</code> 图里。生成不会为了单独的提示轮停下来。请求进入之后，提示块在 GPU 上一路过渡到第一块去噪，中间没有主机调度。</p>
+    <p>请求数少于 <code>N_max</code> 时，一次只吃一块提示会让空行闲着，首 token 时间随提示长度线性涨。B=4 的模型上，256 token 的提示是 64 块，要 64 步才开始去噪。提示 token 到达时就全部已知，连续的提示块之间没有输出依赖。空行借用在进入固定宽度区间之前做一次或多次加宽的前奏：借 n 个空行，受 <code>bs + n ≤ N_max</code> 约束，用预先捕获的 <code>[bs+n, B]</code> 图一次处理 n+1 块。上面的例子借 15 行，每步 16 块，4 步做完。每一层里，这 n+1 块在自注意力之前就把 KV 写入该请求的页表，后块能在同一步里看到前块。加宽步结束就丢掉借来的行，基行前进 <code>(n+1)·B</code> 个 token。空行按先来先服务发，batch 满了就发不出。直到最多还剩一整块提示，这块进入标准区间，并在 GPU 上直接过渡到去噪。</p>
+    <p>B=4 的模型上，提示达到大约 512 token 及以上时，按行吞 B 个 token 会把读权重放大。这时走一次与块对齐、块因果的分块 prefill，跳过输出 logits 头，直接写入同样的 B-token 页。请求随后进入标准执行，前缀已经在页里。</p>
+    <h3>就地换块</h3>
+    <p>区间开始时，主机把每行的提示长度、剩余输出预算、停止 token、以及还没吃进去的提示 token 准备好，并把 M 页连续的空闲 KV 页租给 GPU。M 取三个数里最小的那个：当前可用页数，<code>bs·Q</code>（一行一步最多换一次，是区间内换块的上界），以及 <code>⌈1.5 · M̂⌉ + bs</code>。M̂ 是近期每区间用页量的指数移动平均，涨得快、掉得慢。1.5 倍再加每行一页，用来吃换块的突发，同时让临时占着的池子保持小。区间结束，没领走的页全部归还。</p>
+    <p>每步结束，一个 GPU 核并行给所有行分类。去噪没收敛就继续；打出停止 token 或用尽生成预算就退役；提示块结束，或去噪收敛且还有预算，就前进。退役行留在固定形状的 batch 里，KV 前缀为空，直到区间结束。前进的行用行号上的并行前缀和，从池里领页，页号写入页表，序列长度加 B，然后装下一段提示或新的 mask，并重置块内计数器。池子中途耗尽时，剩下的前进行带着空前缀暂停，并通知区间结束，下一区间由主机把池子补上。提示到提示、提示到去噪、去噪到去噪，走同一条 GPU 路径。</p>
+    <p>FlashInfer 一类的分页注意力，序列长度一变就要在 CPU 上重做计划。自回归每行只有一个 query token，要用 split-KV 把长历史切开，切分边界依赖每行的 KV 长度。块扩散每行天然有 B 个 query，<code>N_max = 64</code> 时一批是 256 到 16,384 个 query。关掉 split-KV 之后，线程块的划分只依赖固定的 <code>[bs, B]</code>，不依赖每行 KV 有多长。换块只改这一行读哪些页。因此查询计划在区间开始时建一次，收进 CUDA graph。每步之后，GPU 核只刷新页下标数组和每行前缀长度。退役和暂停的行得到空前缀。前向、换块、刷新下标留在同一条 GPU stream 上，中间没有 CPU–GPU 同步。</p>
+    <p>张量并行下每个 rank 处理相同的输入 token。行分类、池大小和前缀和领页都是确定的，各 rank 做出相同的换块决定，各自改本地页表，换块本身没有跨 GPU 协调。只有还有空行时，rank 0 才把一个字的到达标志搭在这一步的状态更新上，经 GPU 的 max-all-reduce 带出去，各 rank 在同一步结束区间。</p>
+    <h3>跨区间的状态，以及何时结束区间</h3>
+    <p>每个被准入的请求在生命周期内占状态表里一个稳定槽。物理行只在一个区间内属于它。区间结束时 Scatter 把未提交状态写回槽，释放退役槽，已完成的输出块一次打包回主机。下一区间开始时 Gather 恢复到压紧后的新行，给新请求初始化空状态。两个核都在 GPU 内存里按行并行。第 6.5 节里，区间边界的开销随 batch 保持在 0.7 ms 以下。</p>
+    <p>调度器和换块核把每槽当成不透明的、按解码器自己的张量。五个 GPU 方法是 gather、fresh、step、scatter、reset_rows。这套接口覆盖四种评测规则：LowConfidence、JointThreshold、JointThresholdInDel、Renoise。DiffusionGemma 另有一张捕获好的因果编码 graph，去噪仍复用固定查询形状的分页注意力和同一张状态表，并重叠 MoE 通信。</p>
+    <p>区间结束得太早，调度次数上去；跑得太长，退役行空转、新请求进不来、token 也流不出去。三条规则，先触发的生效。默认 <code>K_0 = 4</code>、<code>Q = 32</code>，六个模型同一套。</p>
+    <ul>
+      <li>退役行比例：<code>K = ⌈bs · K_0 / 64⌉</code> 行退役、全部退役、或页池耗尽，就结束。K 随 bs 线性涨，把退役行的填充压在 6.25%。</li>
+      <li>还有空位（<code>bs &lt; N_max</code>）时，任何一个新到达都结束区间。低占用（<code>bs ≤ N_max / 4</code>）时，任一请求完成第一块去噪也结束，好把开头的 token 送出去。batch 满了，这两条自动停用。</li>
+      <li>硬上限 Q=32 步。很少有请求退役时，流式延迟仍有界。</li>
+    </ul>
+    <p>每步同步读退出标志，会让 GPU 等 PCIe。每步之后，GPU 把三个整数（退役行数、第一块完成数、张量并行归约后的到达标志）非阻塞地写入 4 槽状态环的 <code>k mod 4</code>。k≥2 时，主机读两步之前的槽。多排两步用来盖住主机轮询和 kernel 启动。换块和领页按 stream 顺序发生，这个滞后不产生竞争；退出触发之后最多再跑两步，退役或暂停的行带着空 KV 前缀执行。</p>
+    <p>区间开始时，先恢复尚未结束的请求，再按先来先服务收新请求。空闲页至少还能为每个请求留一页 B-token 时才准入。回复变长、空页不够时，从最近准入的活跃请求上收回已提交的 KV 页。它的未完成块状态仍在 GPU 槽里，已提交的页在恢复时重算。</p>
+    <p>需要主机后处理的请求（多 token 停止串、对数概率、语法约束）置 <code>host_commit</code>。提示切换和空行借用仍在 GPU 上，但每块去噪结束就暂停，等完成数达到 K、或暂停行超过 batch 的 35%，再回到主机。</p>
+    <h3>实现规模</h3>
+    <p>大约 5,000 行 Python 和 Triton，建在 SGLang 和 FlashInfer 上。直接复用 SGLang 的权重加载、张量并行通信，以及 <code>page_size = B</code> 的前缀缓存。三份融合的 Triton 核放在捕获好的 <code>[bs, B]</code> CUDA graph 里：分类并追加已完成的块；用并行前缀和从页池领页，写入 SGLang 的页表；就地刷新 FlashInfer 的页下标和 indptr。Gather 和 Scatter 在区间边界搬运未完成状态。4 槽的钉住内存环做滞后轮询。步内的置信度和采样直接在张量并行切过的 logits 上做，不物化整词表的 FP32。页池的租用挂进 SGLang 的 RadixCache 驱逐路径，缓存页在内存紧时仍可收回。</p>
+    <p>原本在自注意力之后才追加 KV 的模型，为了空行借用，把写入改到自注意力之前。长上下文用一个块因果的 Triton FlashAttention-2 核，经 <code>merge_state</code> 与 FlashInfer 的分页前缀 KV 合并。论文没有给出仓库地址，也没有写 SGLang 的版本号。</p>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 实验怎么做的</h2>
+    <p>机器是 8 张 NVIDIA A800-SXM4-80GB，NVSwitch 互联，CUDA 13.2。除非另注，实验是四卡张量并行、最大 batch 64。B 取 4、32、256 时，64 行覆盖每步 256 到 16,384 个活跃 token。六个模型共用一套区间参数。第 6.6 节把并行度扩到 1–8 卡，把 <code>N_max</code> 扩到 4–256。</p>
+    <table>
+      <thead><tr><th>模型</th><th>结构</th><th>B</th><th>解码规则</th><th>提示路径</th></tr></thead>
+      <tbody>
+        <tr><td>SDAR-8B</td><td>稠密 8B</td><td>4</td><td>LowConf 0.9</td><td>B-token 块</td></tr>
+        <tr><td>SDAR-30B</td><td>MoE 30B</td><td>4</td><td>LowConf 0.9</td><td>B-token 块</td></tr>
+        <tr><td>LLaDA2.0-mini</td><td>MoE 16B</td><td>32</td><td>LowConf 0.95</td><td>B-token 块</td></tr>
+        <tr><td>LLaDA2.1-mini</td><td>MoE 16B</td><td>32</td><td>JointThresh</td><td>B-token 块</td></tr>
+        <tr><td>LLaDA2.2-mini</td><td>MoE 16B</td><td>32</td><td>JointInDel</td><td>B-token 块</td></tr>
+        <tr><td>DiffusionGemma</td><td>MoE 26B</td><td>256</td><td>Renoise</td><td>单独的编码器</td></tr>
+      </tbody>
+    </table>
+    <p>主负载是 ShareGPT 和 Alpaca。ShareGPT 是多轮：提示中位 105、第 90 百分位 627 token；输出中位 139、第 90 百分位 495。Alpaca 是单轮指令：提示中位 14、第 90 百分位 31；输出中位 44、第 90 百分位 124。</p>
+    <p>峰值吞吐：1,024 个闭环客户端持续施压，60 秒预热后取 120 秒稳态，运行之间漂移小于 1.8%，指标是每秒输出 token。在线服务：ShareGPT 上泊松到达。归一化端到端延迟是请求的端到端延迟除以输出 token 数，单位 ms/token。另外报告平均和 p99 的 TTFT，以及每输出 token 的时间 TPOT。到达率可持续的定义是：完成速度能跟上至少 95% 的到达，队列不无限增长。容量是最高的可持续到达率。</p>
+    <p>主基准关掉前缀缓存，前缀缓存在第 6.6 节单独测。每个基线用它自己未改的解码算法。</p>
+    <ul>
+      <li><strong>LMDeploy 0.11.1</strong> 的块扩散后端，取自 FOCUS 的发布，CUDA graph 开着，近似驱逐关掉。只跑 SDAR-8B、SDAR-30B、LLaDA2.0-mini。为了张量并行正确，加了一行 Triton RMSNorm 的 KV 头步长修正。</li>
+      <li><strong>vLLM 0.31.0</strong> 原生支持 DiffusionGemma。打开 <code>--async-scheduling</code>，8K 和 16K 两种 batched-token 预算都跑，每个指标取更强的那个。</li>
+      <li><strong>上游 SGLang</strong> 两个模式、六个模型都跑：SGLang-Wait 是锁批；SGLang-PerStep 是每步调度。论文写上游 SGLang 的自回归 overlap 调度不支持块扩散。DiffusionGemma 上做了与基线匹配的 LM-head 分块，使 batch 能到 64 行而不 OOM。汇总时每个负载取更强的那个上游模式。</li>
+      <li><strong>消融</strong> 在同一套 SGLang 算子后端上叠三层：分开的提示轮加每步调度；主机侧的均匀 co-batching，换块和未完成状态仍在主机；再加上 GPU 状态表，但仍然每步调度。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 结果怎么读</h2>
+    <h3>峰值吞吐</h3>
+    <p>图 8，TP4、<code>N_max = 64</code>，六个模型、两套数据，ChronoServe 都高于每个生产引擎。LMDeploy 和 vLLM 能支持的 8 个模型–数据集配置上，几何平均加速 2.23×。点名的高点：ShareGPT 上 LLaDA2.0-mini 相对 LMDeploy 是 2.99×。Alpaca 上相对 LMDeploy 是 3.46×，相对这套数据上的最强基线是 2.75×。DiffusionGemma 相对 vLLM 是 1.89× 和 2.05×，正文没有把这两个数分别标到 ShareGPT 和 Alpaca。相对每个负载上更强的上游 SGLang，几何平均 3.76×：ShareGPT 5.06×，Alpaca 2.79×，最高是 SDAR-8B 的 ShareGPT，10.95×，那里分开的提示轮把 batch 填得很稀。</p>
+    <p>单卡上前向更长，也没有跨 GPU 协调。TP1 上，SDAR-8B 和 LLaDA2.0-mini 相对 LMDeploy 的峰值是 1.06×–1.61×；可持续到达率上，归一化在线延迟低 22%–38%，平均 TTFT 低 20%–79%。TP4 把前向压到 11–20 ms，LMDeploy 的主机调度和跨进程 Ray 协调变成主项。LLaDA2.0-mini 的 ShareGPT：LMDeploy 从 TP1 的 1,378 tok/s 掉到 TP4 的 1,199 tok/s，ChronoServe 在 TP4 是 3,587 tok/s。DiffusionGemma 大多数回复在一块去噪里结束，它的优势来自成对的编码/去噪 CUDA graph、复用的查询计划，以及重叠的 MoE 通信，而不是「每步几十行换块」。</p>
+    <h3>在线容量和 TTFT</h3>
+    <p>可持续的定义是跟上至少 95% 的到达。表 2 的延迟降幅是在各基线可持续的到达率范围内，相对表头上标出的那个基线。</p>
+    <table>
+      <thead><tr><th>模型</th><th>对照</th><th>SGLang 容量</th><th>LMDeploy 或 vLLM</th><th>ChronoServe</th><th>归一化延迟</th><th>平均 TTFT</th><th>p99 TTFT</th></tr></thead>
+      <tbody>
+        <tr><td>SDAR-8B</td><td>LMDeploy</td><td>1.75</td><td>13.16</td><td>15.79</td><td>−67% 到 −82%</td><td>−80% 到 −90%</td><td>−78% 到 −94%</td></tr>
+        <tr><td>SDAR-30B</td><td>LMDeploy</td><td>0.66</td><td>9.92</td><td>11.90</td><td>−73% 到 −91%</td><td>−83% 到 −95%</td><td>−76% 到 −96%</td></tr>
+        <tr><td>LLaDA2.0-mini</td><td>LMDeploy</td><td>4.35</td><td>4.35</td><td>15.66</td><td>−74% 到 −83%</td><td>−76% 到 −85%</td><td>−75% 到 −84%</td></tr>
+        <tr><td>LLaDA2.1-mini</td><td>更强的 SGLang</td><td>5.96</td><td>—</td><td>21.46</td><td>−45% 到 −67%</td><td>−46% 到 −65%</td><td>−50% 到 −72%</td></tr>
+        <tr><td>LLaDA2.2-mini</td><td>更强的 SGLang</td><td>4.11</td><td>—</td><td>14.79</td><td>−48% 到 −69%</td><td>−49% 到 −69%</td><td>−59% 到 −77%</td></tr>
+        <tr><td>DiffusionGemma</td><td>vLLM</td><td>2.74</td><td>4.11</td><td>4.93</td><td>−26% 到 −78%</td><td>−19% 到 −76%</td><td>−10% 到 −74%</td></tr>
+      </tbody>
+    </table>
+    <p>容量单位是 req/s。相对 LMDeploy，三个它能跑的模型上归一化延迟低 67%–91%，容量最高到 3.6×，就是 LLaDA2.0-mini 的 15.66 对 4.35。SDAR 两个模型上 LMDeploy 本身已经到 13.16 和 9.92 req/s，ChronoServe 是 15.79 和 11.90，大约再高两成。DiffusionGemma 相对 vLLM：归一化延迟低 26%–78%，容量从 4.11 到 4.93，高 20%。</p>
+    <p>相对更强的上游 SGLang，容量是 1.8×–18×。1.8× 对得上 DiffusionGemma 的 4.93 / 2.74；9× 对得上 SDAR-8B 的 15.79 / 1.75；18× 对得上 SDAR-30B 的 11.90 / 0.66。分开的提示轮把正在生成的请求停住时，上游容量就很低。所有上游还能撑住的负载点上，ChronoServe 的 TPOT 不差于两个上游模式，并且能把流量推过上游过载的位置。</p>
+    <p>平均 TTFT 相对 LMDeploy 最多降 95%（表 2 里 SDAR-30B 的上端是 95%），相对上游 SGLang 最多降 87%。DiffusionGemma 在 4.1 req/s：平均 TTFT 从 vLLM 的 4.14 秒降到 0.99 秒，最多降 76%。SDAR-8B、13.2 req/s：ChronoServe 的 p99 TTFT 是 0.27 秒，低于 LMDeploy 的中位 0.88 秒，并且是其 p99 4.42 秒的十六分之一量级（正文写 16×）。DiffusionGemma、2.7 req/s：p99 TTFT 1.36 秒，vLLM 是 2.56 秒，SGLang-PerStep 是 5.80 秒。相对 LMDeploy 的全部可持续速率上，p99 TPOT 降 70% 以上。</p>
+    <h3>消融：填满 batch 之后，剩下的是换块</h3>
+    <p>图 11 在五个用 B-token 提示路径的模型上、饱和 ShareGPT、TP4、<code>N_max = 64</code> 逐项打开。分开的提示轮只有 4.3–14.1 行；co-batching 把 64 行填满，吞吐的几何平均是前者的 3.56×。填满之后，单步提示块和多步去噪块混在一起，每步换块变成新的瓶颈。表 3：平均每步 5 到 34 行换块，和动机一节的范围一致。</p>
+    <p>把未完成状态和换块都放到 GPU 上，调度次数大约去掉 90%。区间拉到 8–15 步，GPU 上每秒处理最多 2,423 次换块（SDAR-8B）。相对「换块仍在主机」的 co-batching，几何平均再快 1.37×，最高 1.50×。其中状态表贡献 9%–18%，就地换块再贡献 20%–36%。算上退役行填充和两步轮询滞后，各模型仍有 97.0%–97.5% 的行步在做有用计算。SDAR-8B 的单卡 Nsight：步与步之间 GPU 空闲的中位数从 5.89 ms 降到 0.07 ms，GPU 忙碌时间从 80.5% 升到 97.3%。</p>
+    <table>
+      <thead><tr><th>模型</th><th>每区间步数</th><th>调度次数/秒</th><th>换块/秒</th><th>65 槽状态内存</th></tr></thead>
+      <tbody>
+        <tr><td>SDAR-8B</td><td>14.2</td><td>59.2 → 5.9</td><td>2,423</td><td>4.0 KiB</td></tr>
+        <tr><td>SDAR-30B</td><td>14.5</td><td>39.1 → 3.4</td><td>1,461</td><td>4.0 KiB</td></tr>
+        <tr><td>LLaDA2.0-mini</td><td>12.7</td><td>38.9 → 3.9</td><td>225</td><td>20.0 KiB</td></tr>
+        <tr><td>LLaDA2.1-mini</td><td>8.4</td><td>38.7 → 5.7</td><td>355</td><td>20.0 KiB</td></tr>
+        <tr><td>LLaDA2.2-mini</td><td>8.4</td><td>24.1 → 3.4</td><td>213</td><td>1.66 MiB</td></tr>
+        <tr><td>DiffusionGemma</td><td>2.0</td><td>2.0 → 1.0</td><td>3</td><td>89.6 MiB</td></tr>
+      </tbody>
+    </table>
+    <p>调度次数一列是「主机 co-batching → ChronoServe」。状态内存不超过 KV 池的 1%。租来的池里尚未领走的页，平均只占 KV 容量的 0.17%（各池设置 0.07%–0.24%）。丢掉跨区间的块内状态会迫使块重头开始，浪费 80% 以上的 GPU 步。图 12 在 LLaDA2.1-mini 上把 <code>N_max</code> 从 8 加到 64：经主机拷贝状态，到 64 时是 2.65 ms；GPU 状态表把整段重调度延迟压在 0.7 ms 以下，64 时状态传输是主机路径的 1/9.5。</p>
+    <p>需要主机提交的负载，仍以 SDAR-8B 为例：25% 的请求置 <code>host_commit</code> 时，4,106–4,124 tok/s，是主机 co-batching 的 1.32×–1.33×；全部请求都要主机提交时，3,451 tok/s，是 1.15×。对照的是主机 co-batching，不是下面 <code>K_0</code> 扫描里的 4,805 tok/s。</p>
+    <h3>空行借用、区间参数、扩展</h3>
+    <p>SDAR-8B、10% 容量：关掉借用时，每步吃一块 4-token 提示，TTFT 按 1.41 ms/token 线性涨，平均 325 ms。打开之后斜率变成 0.08 ms/token，平均 TTFT 降 82%，到 58 ms。五个 B-token 提示模型上，B=4 的 SDAR 在轻负载平均 TTFT 降 82%–86%，90% 容量时仍有 73%–79%。B=32 的 LLaDA2 轻负载只降 22%–32%，因为同样的提示跨过的块数少 8 倍。</p>
+    <p>DiffusionGemma 上关掉「有空位就为新到达结束」和「低占用时第一块结束就刷新」，轻负载平均 TTFT 高 30%，接近饱和时高 79%。饱和的 SDAR-8B 上扫 <code>K_0 ∈ {1, 2, 4, 8, 16}</code>，峰值在 <code>K_0 = 4</code>，4,805 tok/s。把 Q 从 32 收到 8，最坏刷新延迟低于 100 ms，吞吐代价 2.1%（4,702 对 4,805 tok/s）。在线泊松、容量的 10% 到 90%：EMA 定池相对「只看上一个区间」，池耗尽次数从 1,793 降到 501，少 72.1%；50%–90% 负载上 p99 TPOT 低 8.1%–9.2%。</p>
+    <p>式 (1) 预言：前向越短，去掉调度的收益越大。SDAR-8B、<code>N_max = 64</code>，从 TP1 到 TP8，前向从 25.7 ms 降到 11.2 ms，相对「co-batching + GPU 状态表」的换块加速从 1.14× 升到 1.48×。<code>N_max = 16</code> 时 TP4 是 1.40×，TP8 被 16 行的 all-reduce 卡住。把 <code>N_max</code> 从 64 降到 4，前向变短，就地换块相对「co-batching + 状态表」在 SDAR-8B 上是 1.50×，在 LLaDA2.1-mini 上是 1.35×；相对 LMDeploy 是 1.81× 和大于 2.6×。</p>
+    <p>把 <code>N_max</code> 加到 128 和 256，SDAR-8B 从 4,805 tok/s 升到 5,196 和 6,108，相对主机 co-batching 仍是 1.39×–1.41×，相对 LMDeploy 是 1.24×–1.38×，有用行步至少 97.0%。LLaDA2.1-mini 在 <code>N_max = 128</code>（每步 4,096 个活跃 token）是 6,591 tok/s，相对主机 co-batching 1.26×。</p>
+    <h3>长上下文和前缀缓存</h3>
+    <p>图 15：SDAR-8B、B=4、TP4，提示 8K、16K、31K，单请求最多 7,928 块。相对不切块的空行借用，块对齐的分块 prefill 把饱和输出吞吐提高 2.23×、3.02×、5.64×，到 508、238、108 tok/s。中位 TTFT 从 43.5、57.9、94.2 秒降到 2.67、2.56、3.99 秒，是 16×–24×。相对 LMDeploy：8K 上吞吐是 0.94×，换中位 TTFT 低 1.50×；16K 和 31K 上吞吐是 1.03× 和 1.13×，中位 TTFT 低 4.74× 和 3.05×。</p>
+    <p>4K 共享前缀、16 个共享前缀、并发 64、SDAR-8B：页池租用接上 RadixCache 驱逐之后，2,747 tok/s，中位 TTFT 0.27 秒。相对没有前缀缓存的 553 tok/s、12.41 秒，吞吐 4.97×，TTFT 低 45.8×；相对没有把租用和驱逐接在一起的前缀缓存，吞吐再高 17.6%。</p>
+    <h3>解码是否仍是同一个模型</h3>
+    <p>注意力掩码、token 概率和收敛规则没有改。确定性的单请求和固定 batch 单元测试里，任意区间边界和物理行置换下，token 和中间解码器状态逐 bit 相同。动态并发会改变 BF16 矩阵乘里的浮点归约顺序。六个模型、GSM8K 和 HumanEval、对上游 SGLang 和 vLLM，共 12 对：准确率差从 −1.8 到 +2.4 个百分点，全部 95% 配对自助置信区间含 0。</p>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 落地可行性</h2>
+    <p>实现在 SGLang 和 FlashInfer 上，大约 5,000 行 Python 和 Triton。能留在上游里的是：页大小等于块长 B 的前缀缓存；一张固定 <code>[bs, B]</code> 的 CUDA graph，提示块当作一步就结束的普通块；graph 内部的三个 Triton 核，负责分类、领页、刷新 FlashInfer 的页下标；区间边界的 Gather/Scatter；以及按解码规则实现的五个槽操作。自回归的 overlap 调度不能直接拿来用，论文写它不支持块扩散：下一步要新页的是哪一行，要等这一步的 GPU 输出。</p>
+    <p>vLLM 0.31.0 在实验里只作为 DiffusionGemma 的外部基线，并且开了异步调度。另外五个模型没有 vLLM 数字，因为当时的 vLLM 没有它们的块扩散后端。把 ChronoServe 的区间、预租页池和 GPU 状态表放进 vLLM，要重做的是执行循环和分页注意力的计划生命周期，不是一个配置。LMDeploy 0.11.1 仍把提示和去噪分成主机调度的两段；本文的比较把 FOCUS 的近似驱逐关掉了，所以 2.23× 不是相对那个近似算法。</p>
+    <div class="grid-2">
+      <div class="tile">
+        <h4>块小、步数差大时，收益在调度</h4>
+        <p>B=4 或 32、饱和 64 行时，每步有 5–34 行换块。TP4 把前向压到 11–20 ms 之后，LMDeploy 在 LLaDA2.0-mini 上从单卡 1,378 tok/s 掉到 1,199，ChronoServe 到 3,587。单卡上同一对比只有 1.06×–1.61×，因为前向还长，调度占的比例小。</p>
+      </div>
+      <div class="tile">
+        <h4>块大到能装下整段回复时，收益换来源</h4>
+        <p>DiffusionGemma 的 B=256，表 3 里每秒只有 3 次换块，区间平均 2.0 步。容量相对 vLLM 高 20%（4.11 到 4.93 req/s），峰值是 1.89× 和 2.05×。这里靠的是成对 CUDA graph 和复用的查询计划，不是把每步几十次换块从主机挪走。</p>
+      </div>
+    </div>
+    <p>下面几条是根据实现和实验范围做的阅读判断，数字仍来自论文。</p>
+    <ul>
+      <li><strong>只适用于块扩散，而且页大小必须等于 B。</strong> 自回归一步一个 token 的调度假设在这里被故意拆掉。把这套区间套回自回归，论文没有做，也不该从 2.23× 外推。</li>
+      <li><strong>语法、对数概率、多 token 停止串会退回主机。</strong> 全部请求都置 <code>host_commit</code> 时，SDAR-8B 是 3,451 tok/s，相对主机 co-batching 只剩 1.15×。25% 的请求需要主机提交时是 4,106–4,124 tok/s（1.32×–1.33×）。生产若普遍开着语法约束，主表的峰值不是这个配置。</li>
+      <li><strong>流式粒度是区间。</strong> 已完成 token 在区间结束才回主机。Q=32 是默认上限；收到 Q=8，SDAR-8B 上最坏刷新低于 100 ms，吞吐从 4,805 到 4,702 tok/s。低占用时第一块结束会提前刷新，这是 TTFT 的来源之一。关掉它，DiffusionGemma 轻负载平均 TTFT 高 30%，近饱和高 79%。</li>
+      <li><strong>主数字在 A800、TP4、前缀缓存关闭的对话负载上。</strong> ShareGPT 提示中位只有 105 token。8K 提示上，相对 LMDeploy 的饱和吞吐是 0.94×，换来的是中位 TTFT。16K 和 31K 才在吞吐和 TTFT 上同时更好。前缀缓存的 4.97× 是 4K 共享前缀、并发 64、SDAR-8B 上相对「不用前缀缓存」，不是相对 LMDeploy。</li>
+      <li><strong>显存紧时会重算被收回的已提交页。</strong> 最近准入的请求被收走已提交 KV，未完成块留在槽里。这保证区间能继续，不保证长回复在 KV 用尽时仍然不重算。论文没有给这个路径的触发频率。</li>
+    </ul>
+    <div class="callout navy">这不是 KV 压缩，也不是把 KV 卸到主机。页仍是精确的 B-token 页，换块时领的是空页，不是稀疏子集。同目录的 Coda 用自投机解码摊薄主机搬运；KV-Cheese 永久删除 8-token 组。ChronoServe 改的是块扩散的控制面：哪些行在这一步算哪一块，由 GPU 在区间内决定。</div>
+    <div class="callout teal">论文第 7 节把近邻划开了。Sarathi 用参差不齐的 batch 把分块 prefill 和 decode 混在一起，为此放弃固定形状的 decode CUDA graph；块扩散的提示和去噪本来就是同一形状。vLLM V1 和 SGLang 的 overlap 依赖「每行每步恰好多一个 token」。dInfer 做静态的整请求微批，dLLM-Serve 面向全序列扩散，LMDeploy 仍把提示和去噪分成主机上的两段。FOCUS 在 LMDeploy 上做近似的早期层 token 驱逐，与本文的精确引擎正交。同期预印本 BlockServe 是 CPU 管理的块粒度连续批处理；ChronoServe 把换块留在 GPU 上。</div>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 局限：这些倍数依赖什么假设</h2>
+    <ul>
+      <li><strong>2.23× 不是六个模型对每一个引擎的倍数。</strong> 它是 LMDeploy 与 vLLM 所能覆盖的 8 个配置上的几何平均。LLaDA2.1 和 LLaDA2.2 没有 LMDeploy 或 vLLM 的峰值数字。相对上游 SGLang 的 3.76× 是另一组对照，最高 10.95× 出现在提示轮把 batch 填稀的 SDAR-8B ShareGPT 上。</li>
+      <li><strong>3.6× 容量是上端。</strong> 只对应 LLaDA2.0-mini 的 15.66 对 4.35 req/s。SDAR-8B 相对 LMDeploy 约高 20%（15.79 对 13.16）。DiffusionGemma 相对 vLLM 高 20%（4.93 对 4.11）。摘要的「最多 3.6×」需要连着表 2 读。</li>
+      <li><strong>单卡收益小得多。</strong> TP1 上相对 LMDeploy 的峰值是 1.06×–1.61×，而且只报了 SDAR-8B 和 LLaDA2.0-mini。多卡倍数里有一部分是「对手的主机调度在前向变短之后变成主导」，LMDeploy 自己从 1,378 tok/s 掉到 1,199 tok/s。</li>
+      <li><strong>机器是 8×A800-80GB。</strong> 没有 H100 或更新的 GPU。前向若进一步变短，式 (1) 说调度占比还会升，但论文没有在那种机器上测量。CUDA 版本是 13.2。</li>
+      <li><strong>主负载的提示很短。</strong> ShareGPT 提示中位 105 token，Alpaca 中位 14。长提示单独在 SDAR-8B 上测，8K 时吞吐低于 LMDeploy（0.94×）。对话容量不能直接当成 31K 代码仓库提示的容量。</li>
+      <li><strong>动态服务下不是逐 bit 相同。</strong> 单元测试是逐 bit 的。在线 GSM8K / HumanEval 的差在 −1.8 到 +2.4 个百分点，置信区间含 0。摘要的 “exact decoding semantics” 指的是算法不变；把在线输出理解成与上游逐 token 相同，超出论文的证据。</li>
+      <li><strong>主机后处理和区间长度会吃掉一部分峰值。</strong> 全部请求主机提交时，给出的是 3,451 tok/s 对主机 co-batching 的 1.15×，不是对 4,805 tok/s 的比。Q=8 相对 Q=32 少 2.1% 吞吐。</li>
+      <li><strong>图 3 的 25.7 对 38.3 对 51.5 是运行例子。</strong> 一次调度被设成 SDAR-8B 上测到的 0.42 步。它用来说明三种时间线的形状，不是图 8 的 tok/s。</li>
+      <li><strong>代码仓库论文未给出。</strong> 能核对的是大约 5,000 行、SGLang 与 FlashInfer、三个 Triton 核，以及 <code>page_size = B</code>。LMDeploy 基线含一行 RMSNorm 步长修正。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s9">
+    <h2>9. 数字速查</h2>
+    <table>
+      <thead><tr><th>项目</th><th>数字</th><th>口径</th></tr></thead>
+      <tbody>
+        <tr><td>块有多不同步</td><td>p90 步数是 p10 的 2.1×–14×；改一个提示 token，中位步差 4→18</td><td>六个模型，ShareGPT，TP4，<code>N_max=64</code>。步差的例子是 LLaDA2.1-mini 上八份 32-token 提示</td></tr>
+        <tr><td>换块频率</td><td>比到达/完成多 7× 到 50× 以上；饱和时每步 5–34 行</td><td>B∈{4, 32}。DiffusionGemma（B=256）大约每请求一次去噪切换，表 3 是每秒 3 次</td></tr>
+        <tr><td>三种旧策略</td><td>提示轮 &gt;94% 的步、平均 &lt;2 请求；锁批浪费最高 58% 行步；调度占步时间 29%–50%</td><td>同一 SGLang 算子后端，ShareGPT，<code>N_max=64</code>。LLaDA2.1 相对 2.0：中位步数减半，浪费 30%→58%</td></tr>
+        <tr><td>运行例子</td><td>25.7 步单位 / 4 次调度；每步调度 38.3 / 27；锁批 51.5 / 6</td><td>图 3。一次调度 = 0.42 步，取自 SDAR-8B 的 GPU 外时间占比。不是吞吐基准</td></tr>
+        <tr><td>峰值，几何平均</td><td>2.23× LMDeploy 与 vLLM；3.76× 更强的上游 SGLang</td><td>TP4，<code>N_max=64</code>，前缀缓存关，1,024 客户端，60 秒预热 + 120 秒，漂移 &lt;1.8%。2.23× 只含 8 个被基线支持的配置。SGLang 对照：ShareGPT 5.06×，Alpaca 2.79×，最高 10.95×（SDAR-8B ShareGPT）</td></tr>
+        <tr><td>点名的峰值</td><td>LLaDA2.0-mini ShareGPT：LMDeploy TP1 1,378 → TP4 1,199 tok/s；ChronoServe TP4 3,587（2.99×）</td><td>ShareGPT 上相对 LMDeploy 是 2.99×。Alpaca 上相对 LMDeploy 是 3.46×，相对最强基线是 2.75×。DiffusionGemma 相对 vLLM 1.89× 与 2.05×，正文未标明各属哪一套数据。TP1 相对 LMDeploy 只有 1.06×–1.61×</td></tr>
+        <tr><td>在线容量</td><td>最高 3.6×：15.66 对 4.35 req/s（LLaDA2.0-mini）</td><td>泊松 ShareGPT，TP4，可持续 = 跟上 ≥95% 到达。SDAR-8B：15.79 对 LMDeploy 13.16。DiffusionGemma：4.93 对 vLLM 4.11（+20%）</td></tr>
+        <tr><td>相对 SGLang 的容量</td><td>1.8×–18×</td><td>1.8× 是 DiffusionGemma 4.93/2.74；9× 是 SDAR-8B 15.79/1.75；18× 是 SDAR-30B 11.90/0.66</td></tr>
+        <tr><td>TTFT</td><td>相对 LMDeploy 的平均 TTFT 最多 −95%；SDAR-8B 在 13.2 req/s 的 p99 是 0.27 s</td><td>LMDeploy 同点中位 0.88 s、p99 4.42 s。DiffusionGemma 在 4.1 req/s：4.14 s → 0.99 s。2.7 req/s 的 p99：1.36 s，对 vLLM 2.56 s、SGLang-PerStep 5.80 s。p99 TPOT 相对 LMDeploy 降 70% 以上</td></tr>
+        <tr><td>消融</td><td>co-batching 3.56×；再上 GPU 换块 1.37×（最高 1.50×）</td><td>五个 B-token 提示模型，饱和 ShareGPT。行数 4.3–14.1 → 64。状态表 9%–18%，就地换块再 20%–36%。有用行步 97.0%–97.5%</td></tr>
+        <tr><td>空闲与状态开销</td><td>步间空闲中位 5.89 ms → 0.07 ms；忙碌 80.5% → 97.3%</td><td>SDAR-8B 单卡 Nsight。主机拷贝状态在 <code>N_max=64</code> 为 2.65 ms；GPU 表 &lt;0.7 ms，该点 9.5×。65 槽最多占 KV 池 1%（4.0 KiB 到 89.6 MiB）</td></tr>
+        <tr><td>空行借用</td><td>10% 容量：1.41 → 0.08 ms/token，平均 TTFT 325 → 58 ms（−82%）</td><td>SDAR-8B。B=4 轻负载 −82% 到 −86%，90% 容量仍 −73% 到 −79%。B=32 轻负载 −22% 到 −32%</td></tr>
+        <tr><td>区间参数</td><td><code>K_0=4</code> 时 4,805 tok/s；Q=8 时 4,702（−2.1%），刷新 &lt;100 ms</td><td>饱和 SDAR-8B。EMA 定池把耗尽从 1,793 降到 501（−72.1%），50%–90% 负载的 p99 TPOT −8.1% 到 −9.2%</td></tr>
+        <tr><td>更大的 batch</td><td>SDAR-8B：4,805 → 5,196 → 6,108 tok/s（<code>N_max</code> 64 / 128 / 256）</td><td>相对主机 co-batching 1.39×–1.41×，相对 LMDeploy 1.24×–1.38×。LLaDA2.1-mini 在 128 时 6,591 tok/s，1.26× 主机 co-batching</td></tr>
+        <tr><td>长上下文</td><td>8K / 16K / 31K：508 / 238 / 108 tok/s</td><td>SDAR-8B，B=4，TP4。相对不切块借用 2.23× / 3.02× / 5.64×。中位 TTFT 43.5 / 57.9 / 94.2 s → 2.67 / 2.56 / 3.99 s。相对 LMDeploy，8K 吞吐 0.94×、TTFT 低 1.50×；16K 与 31K 吞吐 1.03× 与 1.13×，TTFT 低 4.74× 与 3.05×</td></tr>
+        <tr><td>前缀缓存</td><td>2,747 tok/s，中位 TTFT 0.27 s</td><td>4K 共享前缀，16 个前缀，并发 64，SDAR-8B。无前缀缓存是 553 tok/s、12.41 s（4.97×，TTFT 低 45.8×）。比未整合的前缀缓存再高 17.6% 吞吐</td></tr>
+        <tr><td>主机提交</td><td>25% 请求：4,106–4,124 tok/s（1.32×–1.33×）；全部：3,451 tok/s（1.15×）</td><td>SDAR-8B，相对主机 co-batching。暂停条件是完成数达到 K，或暂停行超过 batch 的 35%</td></tr>
+        <tr><td>解码等价</td><td>单元测试逐 bit 相同；在线准确率差 −1.8 到 +2.4 个百分点</td><td>六模型 × GSM8K 与 HumanEval，12 对，对上游 SGLang 和 vLLM。95% 置信区间都含 0。动态 batch 改变 BF16 归约顺序</td></tr>
+        <tr><td>代码</td><td>约 5,000 行 Python 与 Triton；论文未给出仓库</td><td>SGLang + FlashInfer，<code>page_size=B</code>。SGLang 版本未写。基线：LMDeploy 0.11.1（FOCUS 发布，近似驱逐关，一行 RMSNorm 修正），vLLM 0.31.0</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>
+    阅读笔记依据 arXiv:2612.21600v1（2026-12-14 提交，cs.DC）的 arXiv HTML 全文。峰值来自第 6.2 节，在线容量和延迟来自表 2 与第 6.3–6.4 节，消融来自表 3 与第 6.5 节，长上下文和前缀缓存来自第 6.6 节。图 8、图 9、图 10 的逐点标签，正文没有逐个列出。未给出的代码仓库和 SGLang 版本保持为「论文未给出」。「落地可行性」里关于上游合并和 vLLM 移植的句子是阅读判断。
+  </footer>
+</div>
+</body>
+</html>

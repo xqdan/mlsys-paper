@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>KV-Cheese 论文分析 | 长程 agent 的学习式 KV 驱逐</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.CL · 2026-12-14</span>
+      <span class="badge">arXiv:2612.22802v1</span>
+      <span class="badge">LLM 推理 · 长程 agent 的 KV 驱逐</span>
+      <span class="badge ok">清华大学</span>
+      <span class="badge ok">做在 SGLang 上，两张 48 GiB GPU</span>
+      <span class="badge warn">有损：永久丢掉 8-token 组</span>
+    </div>
+    <h1>KV-Cheese：先学会该忘哪一段，再把槽还回去且不重 prefill</h1>
+    <p class="subtitle">KV-Cheese: Proactive Learned KV Eviction for Long-Horizon Agents</p>
+    <p class="meta">
+      <strong>作者：</strong>Wenhui Sun、Ming Zhao、Jianhua Lu，均为清华大学。通讯 Jianhua Lu；技术问询 Wenhui Sun。论文自标预印本，日期 2026-12-15。<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2612.22802" target="_blank" rel="noopener">arXiv:2612.22802</a>
+      · <a href="https://arxiv.org/pdf/2612.22802" target="_blank" rel="noopener">PDF</a><br />
+      arXiv 未提供 HTML。本文依据 PDF（15 页）。阅读笔记，不是译文。图是根据论文结构重画的示意，不是原文插图。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：上下文里大半是探路和工具输出</a></li>
+      <li><a href="#s3">Dual-Delta：到达时编码一次</a></li>
+      <li><a href="#s4">不重 prefill 的稀疏运行时</a></li>
+      <li><a href="#s5">实验怎么做的</a></li>
+      <li><a href="#s6">闭环保留率，以及轨迹有没有变长</a></li>
+      <li><a href="#s7">离线回放里的吞吐</a></li>
+      <li><a href="#s8">落地可行性</a></li>
+      <li><a href="#s9">局限：这些倍数依赖什么假设</a></li>
+      <li><a href="#s10">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">长程工具 agent 的驻留上下文里，工具观察占 41%–58%，思考加观察在保留交错思考的队列里占 69%–82%。本地多会话把 GPU 前缀缓存打满之后，回来的会话要重 prefill。无训练的驱逐启发式往往不掉最终通过率，却把回合、工具调用和上下文拉长。KV-Cheese 用一个 10.18M 参数的 Dual-Delta 控制器，在 token 到达时把每 8 个 token 编一次，用两块与轨迹长度无关的循环记忆跟踪「发生过什么」和「已经删过什么」，每 512 token 按预算丢掉低分的组。SGLang 上的运行时保持原来的逻辑下标和 RoPE，立刻按新的可见集继续解码，物理槽异步回收。大约丢掉 60% 的 KV 时，SWE-Bench Pro V2 全部 642 题的通过率与全量 KV 同级，轨迹变长的幅度小于那些启发式。</p>
+    <div class="kpi">
+      <div><div class="n">92.2% vs 91.6%</div><div class="k">Full-642 通过率，KV-Cheese 对 FULL-KV，各 1 次</div></div>
+      <div><div class="n">+36%–40%</div><div class="k">回放吞吐，C=48–56，相对 Elastic FULL-KV</div></div>
+      <div><div class="n">1.87×</div><div class="k">同一回放的峰值，相对默认 FULL-KV；图上 449.8 tok/s</div></div>
+      <div><div class="n">2.89×</div><div class="k">Hard-51 求解吞吐：C=51 对不抖动的 C=6</div></div>
+    </div>
+    <div class="callout warn">摘要的「大约 40%」「接近翻倍」「接近 3×」在正文里口径不同。36%–40% 和 1.87× 来自离线轨迹回放：24 轮、平均最终上下文 55.2k token、每 GPU 43.0 GiB 上限、会话之间不共享前缀，分母分别是弹性池但不开驱逐的 FULL-KV，以及未改的 SGLang。2.89× 是已解决任务每小时，较早检查点的 KV-Cheese 在 C=51 跑完全部 51 题，FULL-KV 停在不发生前缀抖动的 C=6；时间含工具执行，不含离线评分。Full-642 的 92.2% 对 91.6%，论文写成可比的通过率，不是显著的准确率提升。驱逐是永久的，输出分布不保证与全量 KV 相同。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：上下文里大半是探路和工具输出</h2>
+    <p>Qwen3.8-27B 这一类开源权重已经能在本地 GPU 上跑软件工程、终端和多步工具。附录 A 用各模型自己的分词器，把最终驻留上下文按 token 加权拆开。工具观察单独占 41.2%–58.1%。只要评测工具把交错的思考留在轨迹里，思考加观察占 69.2%–82.0%。架构压缩和量化减小每个 token 的 KV，缓存仍随轨迹线性增长。</p>
+    <p>本地服务器的显存先被权重占去一大块。Agent 在推理和外部执行之间切换，靠前缀缓存廉价地续上。并发会话把过时历史留着，前缀缓存被挤掉，回来的 agent 重 prefill 被换出的历史。图 1(b) 是 SWE-Bench Pro 上 FULL-KV 的整次运行：C=6 时前缀命中 98.9%，整次吞吐 128.5 tok/s，用时 7.1 小时；C=32 时命中掉到 7.0%，伴随 216M token 的重 prefill、21.1 小时，吞吐 42.0 tok/s。</p>
+    <table>
+      <thead><tr><th>队列</th><th>思考</th><th>工具观察</th><th>动作与可见文本</th><th>思考+观察</th></tr></thead>
+      <tbody>
+        <tr><td>SWE-Pro · Qwen3.8（n=51）</td><td>39.9%</td><td>41.2%</td><td>17.1%</td><td>81.1%</td></tr>
+        <tr><td>Open-SWE-Traces（n=1,995）</td><td>36.8%</td><td>45.2%</td><td>15.4%</td><td>82.0%</td></tr>
+        <tr><td>SWE-Verified · DeepSeek-V3.2（n=20）</td><td>28.4%</td><td>45.3%</td><td>22.9%</td><td>73.6%</td></tr>
+        <tr><td>SWE-Verified · GLM-5（n=30）</td><td>11.1%</td><td>58.1%</td><td>25.8%</td><td>69.2%</td></tr>
+        <tr><td>SWE-Verified · MiniMax-M2†（n=28）</td><td>（思考被剥掉）</td><td>57.9%</td><td>36.3%</td><td>58.9%</td></tr>
+        <tr><td>SWE-Verified · Kimi-K2-Think†（n=32）</td><td>（思考被剥掉）</td><td>57.8%</td><td>33.1%</td><td>58.9%</td></tr>
+      </tbody>
+    </table>
+    <p>† 标记的工具链会剥掉先前的 <code>&lt;think&gt;</code>。更细的四路比例和长度分布在附录表 4，例如 Qwen3.8-27B 这 51 条的初始提示只占 1.74%，中位长度 101.4k、最大 248.5k。图 1(a) 的百分数按论文图中的一位小数抄在这里；表 4 用两位小数，同一队列的思考是 39.87%、观察 41.24%。</p>
+    <p>固定后续问题的工作负载上，丢掉关键上下文会直接掉准确率。闭环工具 agent 不一样：文件系统和工具环境留在模型外面，丢掉早先的证据之后，agent 可以多开几轮、把检查重做一遍，最终补丁仍可能通过。所以通过率不变，不代表驱逐没有代价。论文用三个主指标看这件事：模型回合数（生成请求次数）、执行的工具数、总逻辑输入。总逻辑输入是各轮 prefill 提示长度在驱逐之前的和，用来量整段轨迹被拉长了多少，而不是某一步还剩多少 KV。辅助指标 Tok/Pass 是生成 token 总数除以通过的题数。</p>
+    <div class="grid-2">
+      <div class="tile">
+        <h4>启发式看不见以后的步</h4>
+        <p>注意力质量、冗余、阶段提示或局部观察分数，反映的是过去或局部的读取。很长的栈追踪在被读过之后就过时了，却分数很高；一条早期的仓库约束可能要到最后编辑才用到。丢掉它会引出绕路和重试。</p>
+      </div>
+      <div class="tile">
+        <h4>打分也不记得已经删过什么</h4>
+        <p>每个候选单独打分，不随回合推进、也不随已经提交的删除而变，保留比例就难调。控制器因此要同时记住轨迹和累计删除。</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. Dual-Delta：到达时编码一次</h2>
+    <p>历史 <code>H_t</code> 长度 <code>L_t</code>。全注意力层数 <code>L_FA</code>、KV 头数 <code>H_kv</code>、头维 <code>d_h</code>、每元素字节 <code>s_kv</code> 时，每 token 的 KV 是 <code>b_tok = 2 · L_FA · H_kv · d_h · s_kv</code>。混合模型里，每个活跃或停放的会话还有一块固定大小 <code>b_rec</code> 的循环状态。KV-Cheese 不截断、不把下标重排。它维护可见集 <code>V_t</code>，活长度 <code>M_t</code>。位置按 8 个 token 对齐分组。决策边界上永久丢掉一组，幸存者保持原来的逻辑下标和 RoPE；新 token 追加在 <code>L_t</code>，只注意 <code>V_t</code>。被丢掉的物理槽还给分配器，混合模型的循环状态转移不动。</p>
+    <h3>三块记忆，长度都不随轨迹涨</h3>
+    <p>token 经由 prefill、工具返回或解码进入时，从选定的全注意力层取出到达描述。混合模型用全部全注意力层；很深的纯 Transformer 用子集。键和值在该层 RoPE 和缓存量化之前、按规范顺序收集，分别归一化后拼起来，投到 <code>d_b</code> 维。完整的 8-token 组过一次组内双向的 GroupEncoder，两个可学习的读出 token 给出内容向量和局部摘要。注意力限制在组内，所以和 prefill 怎么切块、回合边界在哪无关。不足 8 个 token 的尾组只临时编码，不改状态。内容向量相对更早组的指数移动平均做因果中心化，<code>ρ_ema = 0.99</code>。局部摘要追加进不剪枝的滚动摘要环，旧 KV 被删之后，控制器仍能看到当前阶段。</p>
+    <p>编码只在进入时做一次，解码时不再扫描活着的 KV，也不物化代理注意力。</p>
+    <p>观察记忆 S 只在组到达时写一次，用门控 delta 规则。后来的 token 可以在相近地址上覆盖较早的条目，但已经写入的删除不能倒回去改 S：非交换的秩一更新缠在一起，抹掉任意一组等于重放整条轨迹。删除交给另一块记忆 D。D 只在边界真正提交删除时更新，同一步里的删除都读旧的 D，并用删除个数做尺度归一。S 和 D 共用单位化的地址。Qwen3.8-27B 上，S 是 512×512、D 是 64×512，FP32，每个会话合计 1.125 MiB；两块投影 0.56M 参数。</p>
+    <h3>每 512 个 token 决定留多少、留哪些</h3>
+    <p>预算和选择分开。初始提示最多保护 <code>P_cap = 8192</code> token，再加最近的后缀，合计 <code>P_t</code> 个受保护 token。默认最近 32 个 token 受保护。已完成的工具回合 <code>r_t</code> 增加时，目标活长度是</p>
+    <p><code>T_t = P_t + ρ(r_t) · (L_t − P_t)</code>，<code>ρ(r_t) = ρ_min + (ρ_0 − ρ_min) · exp(−r_t / τ_r)</code>。</p>
+    <p>默认 <code>(ρ_0, ρ_min, τ_r) = (1.0, 0.4, 3.0)</code>。保护范围之外，渐近驱逐预算是 60%。未受保护的候选里，按 8 的整数丢掉超出目标的组，保留分数最高的那些。分数来自阶段条件：用滚动摘要、当前保留率和目标保留率做出阶段向量，读出 S 和 D，再和有界的相对位置（封顶的年龄、指数衰减的开头接近度）一起送进 MLP。打分时间对存活组线性。控制器和到达投影合计 10.18M 参数，不到骨干的 0.04%，跑在解码关键路径之外。</p>
+    <div class="fig">
+      <svg viewBox="0 0 920 230" role="img" aria-label="到达编码、两块循环记忆和异步回收">
+        <rect x="16" y="28" width="250" height="176" rx="6" fill="#fff7ed" stroke="#fdba74"/>
+        <text x="141" y="54" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">到达一次</text>
+        <rect x="40" y="74" width="202" height="32" fill="#c2410c"/>
+        <text x="141" y="95" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#fff">8 token → GroupEncoder</text>
+        <text x="141" y="130" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">RoPE 之前取 K/V</text>
+        <text x="141" y="152" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">解码时不再扫活 KV</text>
+        <text x="141" y="180" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">尾组不足 8 个则不写状态</text>
+        <rect x="282" y="28" width="300" height="176" rx="6" fill="#f0fdfa" stroke="#5eead4"/>
+        <text x="432" y="54" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">两块定长记忆</text>
+        <rect x="306" y="74" width="120" height="48" fill="#0f766e"/>
+        <text x="366" y="96" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#fff">S · 只写一次</text>
+        <text x="366" y="112" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11" fill="#ccfbf1">轨迹摘要</text>
+        <rect x="438" y="74" width="120" height="48" fill="#115e59"/>
+        <text x="498" y="96" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#fff">D · 提交才写</text>
+        <text x="498" y="112" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11" fill="#ccfbf1">已删除的组</text>
+        <text x="432" y="150" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">每会话 1.125 MiB</text>
+        <text x="432" y="172" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">每 512 token 做 top-k</text>
+        <rect x="598" y="28" width="306" height="176" rx="6" fill="#f0f4f8" stroke="#93c5fd"/>
+        <text x="751" y="54" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">运行时两条路径</text>
+        <rect x="622" y="74" width="258" height="32" fill="#1e3a5f"/>
+        <text x="751" y="95" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#fff">GPU：立刻发布新的可见集</text>
+        <text x="751" y="128" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">逻辑前缀仍按完整 H_t 匹配</text>
+        <text x="751" y="150" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">RoPE 坐标不重排</text>
+        <text x="751" y="180" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">CPU：三道门之后才还槽</text>
+      </svg>
+    </div>
+    <p class="figcap">图按第 3 节和第 4 节重画。选择在 GPU 前向之外完成；物理回收不挡当前这一步解码。</p>
+    <h3>用全量模型的下一步分布来蒸馏</h3>
+    <p>不模仿启发式。冻结 BF16 的 Qwen3.8-27B，只训练那 10.18M 参数。损失是助手生成 token 上、相对全量上下文教师的 token 级前向 KL。前向用硬的 top-k，梯度用直通估计：被丢掉的组在前向里门是 0，反向仍能接到教师。温度 <code>τ_st = 0.2</code>。推理时就是精确 top-k。</p>
+    <p>两阶段。第一阶段用不到 2,000 条 NVIDIA Open-SWE-Traces v1.2 的软件工程轨迹，与 SWE-Bench Pro 不交。第二阶段在 2,600 条多领域轨迹上继续：136.5M 输入 token、45.3M 被监督的助手 token，中位 43,781、第 90 百分位 102,536、最大 183,035。领域是编码与终端 900、搜索 650、工具与交互环境 650、长文档多轮问答 400。另有 48 条不交的开发集，每个领域 12 条。训练按完整轨迹流过，不截断；BPTT 切成 16,384 token，和 8-token 组、512-token 边界脱开。逻辑 batch 16。学习率常数 1.5×10<sup>−6</sup>，从第 785 步余弦降到 10<sup>−7</sup>，第 1,000 步冻住，然后第二遍。</p>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 不重 prefill 的稀疏运行时</h2>
+    <p>运行时做在 SGLang 上，权重、注意力语义和解码 CUDA graph 保持不动。边界上收一组被丢掉的 8-token 组号，学习控制器和启发式都能喂这个接口。纯 Transformer 用第 4.1 节就够；混合模型还要弹性池。</p>
+    <h3>逻辑前缀和物理执行拆开</h3>
+    <p>停放会话和共享基数树按规范序列 <code>H_t</code> 索引。agent 带着新的工具观察回来时，查找按完整逻辑长度 <code>L_t</code> 命中，prefill 只跑新增的后缀。共享同一段规范前缀、但删除集合不同的会话，共用基数路径，各自有可见性掩码和每槽引用计数。</p>
+    <p>提交删除之后，幸存 token 保持原来的 RoPE 坐标，新 token 从 <code>L_t</code> 追加。一个轻量规划器把幸存组的下标收成按页的 CSR，注意力核跨层、跨头、跨张量并行 rank 跳过空洞。</p>
+    <p>回收不挡解码。GPU 路径立刻发布新的可见集。异步路径对退役槽过三道门，按顺序：先前的 GPU 前向和到达事件完成；张量并行各 rank 一致；共享前缀的引用计数归零。图 3 的例子里，槽 Q 仍被另一个会话按着，就留下；无人引用的槽 R 马上可复用。</p>
+    <h3>混合模型的弹性池</h3>
+    <p>循环状态和注意力 KV 抢同一块显存。一块状态相当于 <code>b_rec / b_tok</code> 个 KV 槽。静态切分要么在状态槽用尽时卡住并发，要么把 KV 池切小、加速抖动。作者在 SGLang 已有的 CUDA 虚拟内存弹性池上，加进稀疏续算和多 rank 回收。启动时保留固定的虚拟地址信封，PyTorch 张量和已捕获的解码 CUDA graph 一直有效。物理页只在调度器的安全边界上，在用不满的 KV 尾部和退役的循环状态之间迁移。解码期间不做虚拟内存调用。附录表 7：FP8 KV 每 token 每 rank 16 KiB；FP32 循环状态每槽每 rank约 73.4 MiB；每个 rank 一块 28 GiB 的共享弹性区，最多 63 个循环状态槽。</p>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 实验怎么做的</h2>
+    <p>骨干是 Qwen3.8-27B 的官方 FP8 检查点，FP8 KV，FP32 循环状态，两张 48 GiB GPU，双路张量并行。论文没有写 GPU 型号。附录 E：16 个全注意力层，下标 {3, 7, …, 63}，4 个全局 KV 头，<code>d_h = 256</code>，到达描述用 RoPE 之前的 BF16 键和值。蒸馏用的教师是冻结的 BF16 骨干，服务用的是 FP8 检查点。</p>
+    <p>闭环墙钟把 GPU 速度和外部工具缠在一起，所以质量和扩展分开量。</p>
+    <ul>
+      <li><strong>在线闭环。</strong> SWE-Bench Pro V2 全部 642 题（Full-642），补丁在新的任务容器里评分。最难的 51 题（Hard-51）做多轮，用来看种子方差。主结果的保留地板 <code>ρ_min = 0.4</code>，共享 8-token 运行时上实际驱逐约 59%；按工具边界打分的 CommitKV 是 49.0%。</li>
+      <li><strong>离线轨迹回放。</strong> 录好的 24 轮 SWE-Bench Pro 轨迹，平均最终上下文 55.2k token，教师强制，每 GPU 43.0 GiB 上限。会话之间不共享前缀，同一会话内的跨轮前缀保留。这样把容器延迟从服务吞吐里拿掉。</li>
+    </ul>
+    <p>不开驱逐的基线有四个。FULL-KV 是未改的 SGLang。FULL-KV (Tuned) 把注意力 KV 和循环状态的静态切分手工调过，因为默认 SGLang 给混合模型的并发留得不够。FULL-KV + HiCache 每个 rank 再加 20 GiB 主机 DRAM 卸载。Elastic FULL-KV 用本文的弹性池，但驱逐关掉。KV-Cheese (Static) 用同一控制器、固定内存切分，用来把弹性池和驱逐拆开。</p>
+    <p>同一 <code>ρ_min = 0.4</code>、同一 8-token 运行时上的驱逐基线：均匀随机；Sink+Recent，初始提示和最近 32 token 之外先进先出；R-KV，组内取最大 token 分；CommitKV，对观察前后的页打分。论文把 Sink+Recent 称为表 1 里最强的无训练基线。</p>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 闭环保留率，以及轨迹有没有变长</h2>
+    <p>容器还在，agent 可以用额外的步把丢掉的上下文补回来，所以各策略的通过率都高。约 59% 的实际驱逐下，KV-Cheese 在 Full-642 是 92.2%，Hard-51 是 69.3%。工具数接近 FULL-KV：Full-642 是 67.6 对 68.5，Hard-51 是 90.9 对 89.4。回合多 4.7% 和 7.7%，总逻辑输入多 20.8% 和 18.5%。无训练启发式在 Full-642 上把工具数抬高 15%–44%、总逻辑输入抬高 48%–142%。相对这些启发式，KV-Cheese 的工具数少 15%–31%，总逻辑输入低 19%–50%。</p>
+    <table>
+      <thead><tr><th>方法</th><th>运行次数</th><th>通过率</th><th>回合</th><th>工具</th><th>总逻辑输入</th><th>Tok/Pass</th></tr></thead>
+      <tbody>
+        <tr><td colspan="7">Full-642，每题 1 次</td></tr>
+        <tr><td>FULL-KV</td><td>1×</td><td>91.6%</td><td>51.0</td><td>68.5</td><td>2.60M</td><td>38.9k</td></tr>
+        <tr><td>Random</td><td>1×</td><td>90.3%</td><td>60.8</td><td>79.6</td><td>4.36M</td><td>55.1k</td></tr>
+        <tr><td>R-KV</td><td>1×</td><td>90.3%</td><td>76.7</td><td>98.6</td><td>6.28M</td><td>62.5k</td></tr>
+        <tr><td>CommitKV</td><td>1×</td><td>91.7%</td><td>72.6</td><td>95.2</td><td>5.60M</td><td>57.8k</td></tr>
+        <tr><td>Sink+Recent</td><td>1×</td><td>90.3%</td><td>62.3</td><td>79.1</td><td>3.85M</td><td>40.7k</td></tr>
+        <tr><td>KV-Cheese</td><td>1×</td><td>92.2%</td><td>53.4</td><td>67.6</td><td>3.14M</td><td>42.5k</td></tr>
+        <tr><td colspan="7">Hard-51。FULL-KV 是 2 次的均值，Sink+Recent 和 KV-Cheese 是 3 次的均值</td></tr>
+        <tr><td>FULL-KV</td><td>2×</td><td>64.7%</td><td>67.7</td><td>89.4</td><td>5.07M</td><td>98.5k</td></tr>
+        <tr><td>Random</td><td>1×</td><td>66.7%</td><td>83.6</td><td>108.4</td><td>8.41M</td><td>119.3k</td></tr>
+        <tr><td>R-KV</td><td>1×</td><td>66.7%</td><td>112.1</td><td>138.1</td><td>12.74M</td><td>138.6k</td></tr>
+        <tr><td>CommitKV</td><td>1×</td><td>60.8%</td><td>110.0</td><td>138.0</td><td>11.86M</td><td>148.5k</td></tr>
+        <tr><td>Sink+Recent</td><td>3×</td><td>67.3%</td><td>88.5</td><td>108.9</td><td>8.11M</td><td>97.2k</td></tr>
+        <tr><td>KV-Cheese</td><td>3×</td><td>69.3%</td><td>72.9</td><td>90.9</td><td>6.01M</td><td>96.1k</td></tr>
+      </tbody>
+    </table>
+    <p>表 1 的 Tok/Pass 是辅助量。Full-642 上 Sink+Recent 的 40.7k 低于 KV-Cheese 的 42.5k，也更接近 FULL-KV 的 38.9k。论文的解释是：Sink+Recent 每一轮的回复更短，但这些 token 摊在多得多的回合上。逐题比较里，KV-Cheese 相对 Sink+Recent 把工具数从 79.1 降到 67.6（−14.6%），总逻辑输入从 3.85M 降到 3.14M（正文写 −18.6%）。Hard-51 上是少 16.5% 的工具、低 25.9% 的总逻辑输入。两侧配对 Wilcoxon 符号秩检验，按每题工具数，Full-642 上对每个启发式都有 p &lt; 10<sup>−18</sup>，表 2 的每个队列也显著。</p>
+    <p>延迟的精确重读：同一次非测试检查在至少 10 个动作之后返回同一段非平凡输出。Full-642 上从 Sink+Recent 的 548 降到 97，是 5.6×；FULL-KV 是 0。CommitKV 的精确重读更少，工具数却大幅膨胀，论文据此说差的驱逐主要引起更宽的绕路，而不只是把同一条检查再读一遍。</p>
+    <p>按 FULL-KV 的峰值逻辑长度把题三等分。短题上差距小，因为「最近一段」已经盖住大部分工作集。长题上拉开：Full-642 的长段（214 题，78k–238k）工具数从 113.9 到 96.3，总逻辑输入从 7.52M 到 6.09M；Hard-51 的长段（17 题，120k–215k）从 139.4 到 113.7 个工具、13.57M 到 10.05M。</p>
+    <div class="callout warn">Hard-51 的 FULL-KV「2×」不是未改 SGLang 的两次种子。附录表 8 拆开：Default FULL-KV 34/51（66.7%），Elastic FULL-KV 32/51（62.7%），平均即表 1 的 64.7%。两者的回合和工具接近。KV-Cheese 主检查点三轮分别是 36/51、36/51、34/51。Sink+Recent 三轮是 36/51、38/51、29/51，通过率从 74.5% 到 56.9%。聚合后的 69.3% 对 67.3% 落在这个轮次波动里。论文在局限里明确说的是 Full-642 的 92.2% 对 91.6% 不能当成显著准确率提升；Hard-51 的通过率同样应连同轮次一起读。交互代价的节省在每一轮、每一个检查点上都相对 Sink+Recent 成立。</div>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 离线回放里的吞吐</h2>
+    <p>图 4 把容器拿掉。没有驱逐时，默认 FULL-KV 和 FULL-KV + HiCache 到 C=24 就处于 4.04× 的重 prefill 之下而垮掉。FULL-KV (Tuned) 过了 C=24 饱和。Elastic FULL-KV 能干净地扩到 C=32，会话都进得了共享虚拟内存池；再往上顶到物理池的天花板。表 5 里 C=48 的 Elastic FULL-KV 有 3.17% 重 prefill（正文说这一档是 3%–4%），准入背压把驻留并发卡住，C=48 略降，之后吞吐走平。KV-Cheese (Static) 有驱逐、没有弹性池，C=48 仍撞上 43.0 GiB，因为循环状态的切分是死的。</p>
+    <p>两者合在一起时，KV-Cheese 留在上限之下，重 prefill 为 0。C=48–56 的吞吐比 Elastic FULL-KV 高 36%–40%，峰值是默认 FULL-KV 的 1.87×（图 4 把这个峰值标成 449.8 tok/s），是 FULL-KV (Tuned) 的 1.52×。图 4(c) 在 C=48 把 <code>ρ_min</code> 从 0.8 降到 0.3，不重新训练：吞吐再高 20%，峰值显存低 7.3 GiB。</p>
+    <p>原始 token 速度主要来自把槽还回去。C=48–56，KV-Cheese 的原始 token 吞吐只比 Random 低 5.4%–6.4%。Dual-Delta 多出来的开销，换的是少把轨迹拉长。</p>
+    <table>
+      <thead><tr><th>方法</th><th>并发</th><th>解码步</th><th>边界选择器</th><th>超额重 prefill</th><th>峰值显存</th></tr></thead>
+      <tbody>
+        <tr><td>FULL-KV</td><td>16</td><td>33.6 ms</td><td>—</td><td>6.44%</td><td>41.4 GiB</td></tr>
+        <tr><td>Elastic FULL-KV</td><td>16</td><td>32.1 ms</td><td>0.0 ms</td><td>0</td><td>28.0 GiB</td></tr>
+        <tr><td>Random</td><td>16</td><td>28.4 ms</td><td>1.3 ms</td><td>0</td><td>22.5 GiB</td></tr>
+        <tr><td>R-KV</td><td>16</td><td>30.2 ms</td><td>77.0 ms</td><td>0</td><td>25.3 GiB</td></tr>
+        <tr><td>KV-Cheese</td><td>16</td><td>28.7 ms</td><td>39.1 ms</td><td>0</td><td>23.4 GiB</td></tr>
+        <tr><td>Elastic FULL-KV</td><td>48</td><td>43.1 ms</td><td>0.0 ms</td><td>3.17%</td><td>42.6 GiB</td></tr>
+        <tr><td>Random</td><td>48</td><td>40.9 ms</td><td>1.3 ms</td><td>0</td><td>36.2 GiB</td></tr>
+        <tr><td>R-KV</td><td>48</td><td>46.6 ms</td><td>79.0 ms</td><td>0</td><td>41.8 GiB</td></tr>
+        <tr><td>KV-Cheese</td><td>48</td><td>42.1 ms</td><td>23.6 ms</td><td>0</td><td>38.1 GiB</td></tr>
+      </tbody>
+    </table>
+    <p>表 5 的选择器时间是主机侧、决策边界上的延迟，不是加进每一步解码的。C=48 时 KV-Cheese 的解码步 42.1 ms，边界 23.6 ms；R-KV 的边界是 79.0 ms。C=48 没有 FULL-KV 一行，因为默认配置在这之前已经垮了。超过 3600 秒或 43.0 GiB 的点在图 4 里用叉标出。</p>
+    <h3>全批次求解吞吐，含工具时间</h3>
+    <p>这一段用的是附录 F 里更早的检查点，不是表 1 的主检查点。KV-Cheese 在 C=51 跑完 51 题，2.80 小时、39 个通过，13.94 个已解决任务每小时。FULL-KV 放在不抖动的上限 C=6：7.06 小时、34 个通过、4.82 个已解决任务每小时，KV-Cheese 是它的 2.89×。Random 同样 C=51：3.43 小时、34 个通过、9.92 个已解决任务每小时，有效吞吐低 29%。时间覆盖端到端生成和工具执行，不含离线补丁评分。表 8 把这次运行标成较早检查点的第 1 轮（39/51）。</p>
+    <div class="callout navy">2.89× 同时含三件事：并发从 6 到 51、通过数从 34 到 39、以及工具执行时间。墙钟 7.06 小时对 2.80 小时是 2.52 倍，论文没有把这个比写成结果。离线回放的 1.87× 才是把工具时间拿掉之后的输出 token 吞吐。</div>
+    <h3>前向 KL：选择质量，不是预算</h3>
+    <p>表 3 把保护和每步删除数量对齐，只比选哪些组。留出的多领域 48 条和 SWE 32 条上，相对全量 KV 的前向 KL（每目标 token 的 nat）。多领域上 Random 三粒种子均值 0.0446，Sink+Recent 0.0440，完整 KV-Cheese 0.0169。论文写四个留出领域上，相对 Random 低 62.2%，相对 Sink+Recent 低 61.7%。SWE 上完整模型是 0.0326，表里没有 Random 和 Sink+Recent 的 SWE 列。</p>
+    <p>在冻结的控制器上把读出掩掉、不重新训练：去掉 S 和 D 的读出，多领域 KL 升到 0.0184（+9.0%），SWE 升到 0.0350（+7.4%）。只去掉 S 是 +4.8% / +5.0%，只去掉 D 是 +2.2% / +1.7%。论文的结论是反事实的到达编码和阶段打分贡献了大部分，S 与 D 仍有这 7.4%–9.0%，而它们只多 0.56M 参数和每会话常数状态。</p>
+    <p>附录 G 是探索性的零样本收紧，不是主表。11 道在 <code>ρ_min = 1.00</code> 和 0.40 下都解出的 Hard-51 子集，C=11，控制器不重新训练。<code>ρ_min = 0.20</code>（图上约 79% 实际驱逐）时，相对 Sink+Recent 少 39.8% 的工具、低 45.8% 的总逻辑输入，回合 81.3 对 134.5；这一档 KV-Cheese 是 10/11，其余未标注的点是 11/11。<code>ρ_min = 0.15</code>（84% 驱逐）时 Sink+Recent 掉到 9/11，KV-Cheese 自己的回合升到 97.5、工具 117.2，超过 FULL-KV 锚点。论文把可操作的零样本地板放在大约 0.20。</p>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 落地可行性</h2>
+    <p>原型做在 SGLang 里。对外的边界是一组被丢掉的 8-token 组号，所以同一套 CSR、固定 RoPE 和三道门回收可以先接启发式，再换学习控制器。解码 CUDA graph 保持捕获时的样子；虚拟地址信封让物理页在安全边界上迁移，解码步里没有虚拟内存调用。FlashInfer 按 CSR 跳过空洞。论文没有给出仓库，也没有说已经合进上游 SGLang，也没有写 SGLang 版本号。</p>
+    <p>vLLM 在文中没有作为实现目标。要搬过去，需要重做的是：按规范 token 序列做前缀匹配、同时按每会话掩码做稀疏执行；不重排 RoPE 的分页注意力；跨张量并行 rank 的异步回收；混合模型上循环状态和 KV 共用一块物理预算。这些都不是现成 flag。收益出现在多会话、轨迹很长、前缀缓存会被打满的本地服务里。单请求、上下文放得进显存时，驱逐省下的是以后的并发，不是这一次解码的步时。</p>
+    <div class="grid-2">
+      <div class="tile">
+        <h4>什么负载吃得到并发</h4>
+        <p>工具观察占驻留上下文四成以上、而且多会话会把前缀缓存打到命中率崩溃的编码 agent。回放里，默认 FULL-KV 在 C=24 已经在 4.04× 重 prefill 之下；弹性池单独能到 C=32；再加上约 60% 的驱逐，C=48–56 仍是 0 重 prefill，吞吐比弹性池高 36%–40%。</p>
+      </div>
+      <div class="tile">
+        <h4>通过率不是加速的来源</h4>
+        <p>Full-642 上通过率与 FULL-KV 同级，工具数也接近。省下来的是相对启发式的绕路，以及相对全量 KV 的物理槽。Hard-51 的 2.89× 求解吞吐用的是 C=51 对 C=6，并且含工具时间。拿它当纯 GPU 加速会高估。</p>
+      </div>
+    </div>
+    <p>下面几条是根据实现和实验范围做的阅读判断，数字仍来自论文。</p>
+    <ul>
+      <li><strong>这是有损驱逐。</strong> 被丢掉的组不会在验证步里加载回来。闭环通过率能守住，是因为环境在模型外面，agent 可以重做检查。总逻辑输入相对 FULL-KV 仍多 20.8%（Full-642）和 18.5%（Hard-51）。要求逐 token 与全量模型一致的服务不能用这套提交路径。</li>
+      <li><strong>控制器要按骨干蒸馏。</strong> 10.18M 参数是在冻结的 BF16 Qwen3.8-27B 上训练的，服务用官方 FP8 检查点。换模型要重做到达投影和蒸馏。论文没有给出训练墙钟或 GPU 时。</li>
+      <li><strong>边界开销在主机上，每 512 token 一次。</strong> C=48 的选择器 23.6 ms，同点解码步 42.1 ms。Random 的选择器只有 1.3 ms，原始吞吐因此高 5.4%–6.4%。R-KV 的选择器 77–79 ms，比学习控制器贵。不要把 39.1 ms（C=16）加到每一个解码步上。</li>
+      <li><strong>弹性池和驱逐都要在。</strong> 只有驱逐、切分是死的，C=48 仍撞上 43.0 GiB。只有弹性池、不驱逐，过了 C=32 就出现 3%–4% 的重 prefill，吞吐走平。混合模型的循环状态大约 73.4 MiB/槽/rank，最多 63 槽，和 KV 共用每个 rank 28 GiB 的弹性区。</li>
+      <li><strong>保护规则是预算的一部分。</strong> 初始提示最多 8192 token，最近 32 token 不动。60% 是保护范围之外的渐近预算；<code>ρ_min = 0.4</code> 时实际驱逐约 59%。CommitKV 不在这个预算上，它的实际驱逐是 49.0%。把「丢掉 60%」理解成任意位置都可以删，和实现不符。</li>
+    </ul>
+    <div class="callout navy">和同目录已有笔记的分工：StateTier 把正在解码的循环状态留在 fp32，把休眠检查点压成 int8。TideCache 在 SGLang 里重分物理页，并把历史前缀流进共享槽，新生成的 KV 仍常驻。KV-Cheese 永久删除全注意力 KV 组，逻辑坐标留下，物理槽异步归还。论文第 6 节把 StateTier 列为同期工作，范围是混合模型循环状态的重分配或压缩；本文的弹性池建在 SGLang 已有的虚拟内存池上，加上稀疏续算。</div>
+    <div class="callout teal">论文把 StreamingLLM、H2O、SnapKV、R-KV、CommitKV 一类启发式，以及 KVzip、IntentKV 等学习式选择器划在「选哪些 token」这一侧。它们多数在解码时读活着的 KV 或注意力。KV-Cheese 在到达时编码，解码路径上不再扫描。Continuum、Tangram、vToken、SparseEngine 做稀疏服务；本文的说法是不换掉整个引擎，只在 SGLang 上加固定 RoPE 的续算、多 rank 回收和固定虚拟地址的弹性区。</div>
+  </section>
+
+  <section class="card" id="s9">
+    <h2>9. 局限：这些倍数依赖什么假设</h2>
+    <ul>
+      <li><strong>只有一个骨干。</strong> 闭环、回放和 KL 都是 Qwen3.8-27B。控制器和运行时只碰标准注意力 KV，但纯 Transformer 和其他注意力骨干没有实证。局限一节把这写成未来工作。</li>
+      <li><strong>闭环主证据是软件工程。</strong> Full-642 和 Hard-51 都是 SWE-Bench Pro V2。多领域只出现在蒸馏语料和离线前向 KL 里，没有在线通过率。非编码领域的在线评估，论文写明仍开放。</li>
+      <li><strong>通过率的提升没有被论文当成结果。</strong> Full-642 是 92.2% 对 91.6%，各 1 次运行。Hard-51 的聚合通过率混了不同的运行次数，Sink+Recent 单轮可以从 56.9% 到 74.5%。能站住的是工具数和总逻辑输入上的配对检验。</li>
+      <li><strong>相对 FULL-KV，轨迹仍然更长。</strong> Full-642 回合 +4.7%，总逻辑输入 +20.8%。「避免了启发式的额外开销」和「与全量 KV 一样短」是两句不同的话。</li>
+      <li><strong>1.87× 和 2.89× 的分母、并发、时间组成都不同。</strong> 1.87× 是回放峰值对默认 FULL-KV，图上 449.8 tok/s，会话间无共享前缀，43.0 GiB/GPU。2.89× 是含工具时间的已解决任务每小时，C=51 对 C=6，用的是较早检查点的一轮（39 对 34 个通过）。摘要的「接近 3×」指的是后者。</li>
+      <li><strong>两张 48 GiB GPU、双路张量并行。</strong> 没有型号，没有更多卡，没有 prefill/decode 分离。回放上限是 43.0 GiB/GPU，弹性区是 28 GiB/rank。HiCache 基线是每个 rank 20 GiB 主机内存，不是 Coda 那种以主机为运行中 KV 主存的分层。</li>
+      <li><strong>消融没有重新训练。</strong> 表 3 掩掉 S/D 读出，附录 G 改 <code>ρ_min</code>，都是冻结控制器。论文把「重新训练的消融」留在开放问题里。因此不能从 +9.0% 的 KL 推出「拿掉 S 和 D 再训练也会差这么多」。</li>
+      <li><strong>零样本地板大约在 ρ_min = 0.20。</strong> 0.15、约 84% 驱逐时，KV-Cheese 在那 11 题上的回合和工具已经高于 FULL-KV 锚点。主结果的 60% 预算不能外推成「越删越赚」。</li>
+      <li><strong>代码仓库论文未给出。</strong> 能核对的实现细节在第 4 节和附录 E：8-token 组、512-token 边界、三道门、16 KiB/token/rank 的 FP8 KV、73.4 MiB 的循环状态槽。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s10">
+    <h2>10. 数字速查</h2>
+    <table>
+      <thead><tr><th>项目</th><th>数字</th><th>口径</th></tr></thead>
+      <tbody>
+        <tr><td>上下文构成</td><td>工具观察 41.2%–58.1%；思考+观察 69.2%–82.0%</td><td>附录 A，保留交错思考的队列才有后一个区间。Qwen3.8 的 51 条：思考 39.87%、观察 41.24%、中位 101.4k</td></tr>
+        <tr><td>FULL-KV 抖动</td><td>C=6：98.9% 命中，128.5 tok/s，7.1 h；C=32：7.0% 命中，42.0 tok/s，21.1 h，216M 重 prefill</td><td>图 1(b)，SWE-Bench Pro 上的整次运行。与第 5.3 节 Hard-51 的 7.06 h 不是同一行字</td></tr>
+        <tr><td>控制器</td><td>10.18M 参数，&lt;0.04% 骨干；每会话 1.125 MiB</td><td>Qwen3.8-27B。S 512×512，D 64×512，FP32。到达投影 4.19M，编码器 3.29M，S/D 投影 0.56M，阶段 1.13M，打分 1.00M</td></tr>
+        <tr><td>预算</td><td>ρ_min=0.4 时渐近驱逐 60%，实际约 59%</td><td>保护初始提示至多 8192 token，最近 32 token。CommitKV 实际 49.0%，不在这个预算上</td></tr>
+        <tr><td>Full-642</td><td>92.2% 对 91.6%；工具 67.6 对 68.5；输入 3.14M 对 2.60M</td><td>各 1 次，642 题，约 59% 驱逐。回合 53.4 对 51.0（+4.7%），输入 +20.8%。论文：通过率可比，不是显著提升</td></tr>
+        <tr><td>相对启发式</td><td>工具少 15%–31%；总输入低 19%–50%</td><td>Full-642，相对 Random / R-KV / CommitKV / Sink+Recent。这些启发式相对 FULL-KV 的工具膨胀是 15%–44%，输入膨胀 48%–142%</td></tr>
+        <tr><td>对 Sink+Recent</td><td>工具 −14.6%（79.1→67.6）；输入 −18.6%（3.85M→3.14M）</td><td>Full-642。Hard-51：工具 −16.5%，输入 −25.9%。Wilcoxon 按每题工具数，Full-642 上 p &lt; 10<sup>−18</sup></td></tr>
+        <tr><td>精确重读</td><td>548 → 97（5.6×）；FULL-KV 为 0</td><td>Full-642。至少相隔 10 个动作的同一非测试检查。CommitKV 重读更少，但工具数仍高</td></tr>
+        <tr><td>Hard-51 通过率</td><td>KV-Cheese 69.3%（3 轮）；Sink 67.3%（3 轮）；FULL-KV 64.7%（2 次）</td><td>2 次 FULL-KV 是 Default 66.7% 与 Elastic 62.7%。Sink 单轮 70.6% / 74.5% / 56.9%</td></tr>
+        <tr><td>回放吞吐</td><td>C=48–56 比 Elastic FULL-KV 高 36%–40%；峰值 1.87× 默认 FULL-KV（449.8 tok/s），1.52× Tuned</td><td>24 轮，平均最终上下文 55.2k，43.0 GiB/GPU，会话间不共享前缀，重 prefill 为 0</td></tr>
+        <tr><td>不开驱逐时</td><td>C=24 处 4.04× 重 prefill；弹性池到 C=32；C=48 重 prefill 3.17%</td><td>默认 FULL-KV 与 +HiCache（20 GiB/rank）。表 5：C=16 的 FULL-KV 已有 6.44% 重 prefill、41.4 GiB</td></tr>
+        <tr><td>更紧的预算</td><td>ρ_min 从 0.8 到 0.3：吞吐 +20%，峰值显存 −7.3 GiB</td><td>图 4(c)，C=48，不重新训练。零样本交互代价在约 0.20 之后变差（附录 G，11 题）</td></tr>
+        <tr><td>求解吞吐</td><td>13.94 对 4.82 个已解决任务/小时（2.89×）；Random 9.92，低 29%</td><td>较早检查点。C=51、2.80 h、39 通过，对 FULL-KV 的 C=6、7.06 h、34 通过。含工具执行，不含离线评分</td></tr>
+        <tr><td>前向 KL</td><td>多领域 0.0169，对 Random 低 62.2%，对 Sink 低 61.7%</td><td>表 3，nat/目标 token，ρ_min=0.4，保护对齐。去掉 S 和 D 读出：多领域 +9.0%，SWE +7.4%。冻结控制器，未重训</td></tr>
+        <tr><td>边界开销</td><td>C=16 选择器 39.1 ms，解码 28.7 ms；C=48 选择器 23.6 ms，解码 42.1 ms</td><td>相对 Random 的原始吞吐低 5.4%–6.4%（C=48–56）。R-KV 选择器 77.0 / 79.0 ms</td></tr>
+        <tr><td>代码</td><td>论文未给出仓库</td><td>实现描述为 SGLang 上的稀疏续算。两张 48 GiB GPU，2 路张量并行，官方 FP8 检查点。SGLang 版本未写</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>
+    阅读笔记依据 arXiv:2612.22802v1（2026-12-14 提交，cs.CL）的 PDF。通过率和交互指标来自表 1、表 2 与附录表 8；回放吞吐来自第 5.3 节、图 4 和表 5；求解吞吐来自第 5.3 节与附录 F，用的是较早检查点。图 1(a) 与表 4 的百分数小数位不同，正文比较用表 4 的口径。未给出的 GPU 型号、SGLang 版本和代码仓库，保持为「论文未给出」。「落地可行性」里关于移植难度的句子是阅读判断。
+  </footer>
+</div>
+</body>
+</html>
