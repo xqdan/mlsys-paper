@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Zero Entropy Speculative Decoding 论文分析 | 固定随机带上的投机解码</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.LG · 2026-12-15</span>
+      <span class="badge">arXiv:2612.25280v1</span>
+      <span class="badge">投机解码 · 固定随机带</span>
+      <span class="badge ok">ZE 分布精确</span>
+      <span class="badge warn">MZE 不保持目标分布</span>
+    </div>
+    <h1>Zero Entropy Speculative Decoding：先把采样随机性固定，再去猜目标会抽到哪个词</h1>
+    <p class="subtitle">Zero Entropy Speculative Decoding</p>
+    <p class="meta">
+      <strong>作者：</strong>Morris Yau、Percy Liang、Chris Ré；Stanford University<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2612.25280" target="_blank" rel="noopener">arXiv:2612.25280</a>
+      · <a href="https://arxiv.org/html/2612.25280v1" target="_blank" rel="noopener">HTML</a><br />
+      本文是阅读笔记，不是译文。图是根据论文结构重画的示意，不是原文插图。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">投机解码难在目标熵</a></li>
+      <li><a href="#s3">固定随机带</a></li>
+      <li><a href="#s4">ZE：精确树</a></li>
+      <li><a href="#s5">MZE：单调松弛</a></li>
+      <li><a href="#s6">实验怎么做的</a></li>
+      <li><a href="#s7">吞吐、速度和准确率</a></li>
+      <li><a href="#s8">接受长度和生成变长</a></li>
+      <li><a href="#s9">落到 vLLM / SGLang</a></li>
+      <li><a href="#s10">局限</a></li>
+      <li><a href="#s11">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">把随机采样用到的均匀随机数事先固定之后，目标模型的下一步是确定的。ZE 用这组随机数给草稿分布重新加权来建树，接受规则保证输出和“同一条随机带上的目标采样”逐 token 一致。MZE 放宽成“提交的词在目标分布下至少和随机带指定的那个词一样可能”，换来更长的接受，同时不再保持目标分布。</p>
+    <div class="kpi">
+      <div><div class="n">179.6 tok/s</div><div class="k">ZE 精确解码，单张 H100，3,229 题。DFlash-2 为 154.3，Verify-16 Tree 为 165.6</div></div>
+      <div><div class="n">1.153×</div><div class="k">ZE 相对 DFlash-2 的等权几何平均吞吐比。相对 Verify-16 Tree 为 1.087×</div></div>
+      <div><div class="n">1.324×</div><div class="k">MZE 端到端解码加速，相对 DFlash-2，2,111 条提示，含最长 32,000 token</div></div>
+      <div><div class="n">−0.85 pp</div><div class="k">MZE 总准确率 56.51%，相对 DFlash-2 / Tree 的 57.37%。2,111 题里少 18 题</div></div>
+    </div>
+    <div class="callout warn">摘要写 ZE 是 DFlash-2 的 1.15× 解码吞吐、MZE 是 1.32× 端到端加速、准确率落在精确解码的 1% 以内。正文的几何平均是 1.153× 和 1.324×，准确率差距用未四舍五入的数是 0.85 个百分点。MZE 的响应平均长 12.1%，所以 token 吞吐的提升大于完成时间的提升。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：最大耦合并不是每一条随机带上的最优猜测</h2>
+    <p>投机解码用一个轻量草稿提出续写，目标模型沿序列维一次验证多个位置，从而一轮目标前向接受多个 token。后续工作包括额外的预测头（Hydra / Medusa 一线）、用目标模型的一部分层做自投机、用块扩散一次提出多个 token（DFlash），以及用树形注意力同时验证多条续写（Spector 与 Re、SpecInfer、EAGLE-2、Sequoia）。</p>
+    <p>随机采样下，Leviathan 等和 Chen 等的接受–校正保持目标分布。草稿 token Y∼q 以 min(1, p<sub>Y</sub>/q<sub>Y</sub>) 的概率被接受；拒绝时按 (p−q)<sub>+</sub> 的归一化重新抽样。返回的 X∼p 与 Y 一致的概率是 1 − TV(p, q)，这是 p 和 q 的最大耦合，一致概率已经不能再高。论文指出，这并不等于对采样随机比特的每一次具体取值都最优。验证预算——一次目标前向里评估的位置数——才是要拿来分配的资源。DFlash-2 在 Muse Glimmer 30B 上的预算是 16，全文实验都沿用这个数：1 个已提交锚点，最多 15 个提议 token。</p>
+    <p>目标分布熵高时，草稿很难在无条件下压中长序列。若把随机比特固定，目标 rollout 变成确定性函数，草稿要预测的是“这条带上目标会抽到谁”，而不是整个分布。相近的工作包括：Daliri 等的无通信耦合与草稿不变投机、Kobus 与 Gündüz 的指数竞赛采样、把采样随机性当作模型输入的 Parallel Token Prediction，以及 DICE——给缩放后的草稿 logit 加固定 Gumbel 扰动，再按分数给投机树的路径排序。DICE 和本文最接近，都用固定的采样随机性建树。</p>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 固定随机带和两张证书</h2>
+    <p>生成开始前抽出随机比特串 r，它为每个输出位置 t、每个词表项 i 指定一个独立的 U<sub>t,i</sub>∼Uniform(0,1)，之后不再改变。指数竞赛（或等价的 Gumbel-max）把分布 p 映成</p>
+    <p><code>Φ(p; u<sub>t</sub>)<sub>i</sub> = u<sub>t,i</sub><sup>1/p<sub>i</sub></sup>，&nbsp; z<sub>t</sub> = argmax<sub>i: p<sub>i</sub>&gt;0</sub> (log u<sub>t,i</sub>) / p<sub>i</sub></code></p>
+    <p>对任意固定的 p，这样抽出的 z<sub>t</sub> 服从 p。平局用一条固定规则打破。等价实现是 argmax {log p<sub>i</sub> − log(−log u<sub>t,i</sub>)}。位置 t 在整段输出里是绝对下标，该位置的所有提议共用同一组均匀数。随机带一旦固定，目标在前缀 x<sub>&lt;t</sub> 上的下一个 token 就是 z<sub>t</sub>，没有剩余熵。若草稿分布 q 等于 p，则 argmax Φ(q) 与 argmax Φ(p) 对每一条随机带都相同。</p>
+    <p>请求在生成前固定三件事：目标权重 θ、随机串 r、证书谓词 C。草稿返回序列 x，目标计算 C(θ, r, x)，结果是 ACCEPT 或 REJECT。两张证书是：</p>
+    <ul>
+      <li><strong>ZE。</strong> 每个位置都有 x<sub>t</sub> = z<sub>t</sub>。z<sub>t</sub> 用目标在已提交前缀上的分布和同一组 u<sub>t</sub> 计算。</li>
+      <li><strong>MZE。</strong> 每个位置都有 p<sub>t</sub>(x<sub>t</sub>) ≥ p<sub>t</sub>(z<sub>t</sub>)。比较用的是实际提交前缀上的目标概率，所以前面如果换过词，后面的反事实抽取会跟着变。</li>
+    </ul>
+    <p>ZE 因此在“独立随机带”这个抽样法则下与目标采样同分布。MZE 只给局部的概率单调性，对任务准确率的影响交给实验。随机带固定之后，对生成序列做一次目标 prefill 就足以检查两张证书。相关系统用同步种子核对 token、用 prefill 核对中间激活，或在固定数值日程下重放 token 窗口。</p>
+    <div class="fig">
+      <svg viewBox="0 0 760 168" role="img" aria-label="ZE 与 MZE 的提交规则">
+        <rect x="16" y="24" width="350" height="120" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="191" y="50" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">ZE · 精确</text>
+        <text x="191" y="76" text-anchor="middle" font-size="12" fill="#57534e">树用 Φ_β(q) 的路径乘积排序</text>
+        <text x="191" y="96" text-anchor="middle" font-size="12" fill="#57534e">沿 z_t 走最长匹配前缀</text>
+        <text x="191" y="116" text-anchor="middle" font-size="12" fill="#57534e">终点再补一个目标指定的 bonus</text>
+        <rect x="390" y="24" width="354" height="120" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="567" y="50" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">MZE · 单调</text>
+        <text x="567" y="76" text-anchor="middle" font-size="12" fill="#57534e">树用未变换的草稿概率</text>
+        <text x="567" y="96" text-anchor="middle" font-size="12" fill="#57534e">保留 p(a) ≥ p(z) 的最长路径</text>
+        <text x="567" y="116" text-anchor="middle" font-size="12" fill="#57534e">同样在终点补上 z</text>
+      </svg>
+      <p class="figcap">两种算法都在一次目标树前向之后提交。bonus token 用的是终点上已经算好的目标分布，不再多一次前向。空路径合法，此时这一轮只提交 bonus。</p>
+    </div>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. ZE：用 Φ<sub>β</sub> 建树，再按目标的 z<sub>t</sub> 接受</h2>
+    <p>给定候选前缀上的草稿分布 q，ZE 把它换成</p>
+    <p><code>Φ<sub>β</sub>(q; u<sub>t</sub>)<sub>i</sub> ∝ exp(β · log u<sub>t,i</sub> / q<sub>i</sub>)，q<sub>i</sub>=0 时权重为 0，β&gt;0</code></p>
+    <p>最高分的 token 始终是 argmax Φ(q)，和 β 无关。β 只改变质量有多集中在这个 token 上。β 趋于无穷时，草稿分数变成单点质量，第一个 token 一旦猜错，树上就没有备选。实验取 β=0.25。</p>
+    <p>树的每个节点是当前前缀加上到该节点的提议。best-first 用路径上逐 token 分数的乘积做关键字，反复加入“父节点已在树中、分数最高”的候选，直到提议数达到 K−1。K=16，含锚点。目标对整棵树做一次前向，得到每个节点（含根和叶子）的下一词分布。从根开始，ZE 沿着与 z<sub>t</sub> 相同的子节点走，提交最长匹配前缀，再在终点追加第一个没有出现在子节点里的目标抽取，作为 bonus。bonus 用的是该节点上已经算好的目标分布。若第一个 z 就不在树里，匹配路径为空，这一轮只提交这一个 token。EOS 和输出上限处停止扩展。</p>
+    <p>定理：对任意固定的 θ 和 r，ZE 的 rollout 被 C<sub>ZE</sub> 接受，并且与同一随机带上的目标采样逐 token 相同，因此在该随机带法则下分布精确。证明是构造性的：选中路径上的每个 token 满足证书，bonus 就是该前缀的 z，对每个已提交前缀归纳即可。</p>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. MZE：树仍按草稿概率长，提交时改用单调条件</h2>
+    <p>MZE 的 best-first 用未变换的草稿概率，随机带只在检查分支时使用。在树的某个前缀上，令 z = argmax Φ(p; u<sub>t</sub>)。提议 a 可接受，当且仅当 p(a) ≥ p(z)，两个概率都是该前缀上的原始目标分布。</p>
+    <p>在所有“从根开始、每个 token 都可接受”的路径里，MZE 取最长的一条，理由是每轮提交更多 token 会提高 tokens/s，这是进度上的启发式，不是最优性证明。等长时，取 best-first 插入更早的那个末端节点。路径可以停在任意节点，也可以为空。然后同样追加终点上的目标指定 token。定理的另一半：MZE 的 rollout 被 C<sub>MZE</sub> 接受。它不声称与目标同分布。</p>
+    <p>论文用一句话转述这条单调性：下一步要么是随机带指定的那个词，要么是目标模型在同一前缀上至少同样愿意说的另一个词。后续位置的 z 按实际提交的前缀重算，所以替换会改变后面的指定词。这是局部保证。一次目标 prefill 仍能复核整段证书。</p>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 实验怎么做的</h2>
+    <p>目标模型是 Muse Glimmer 30B，草稿是 Inco AI 发布的 DFlash-2。采样配置跟随该发布：温度 1、top-k=64、top-p=0.95、高推理强度。硬件是单张 NVIDIA H100 80 GB，BF16，batch size 为 1。验证预算 16。ZE 的 β=0.25。没有报告 β 扫描，也没有报告 batch&gt;1。</p>
+    <p>两套评测不要混用：</p>
+    <table>
+      <thead><tr><th></th><th>精确解码吞吐</th><th>端到端速度与准确率</th></tr></thead>
+      <tbody>
+        <tr><td>规模</td><td>3,229 道对齐题目，十个基准：GSM8K、HumanEval、MBPP、MATH-500、MT-Bench、AIME 2025、GPQA Diamond、LiveCodeBench v6、Arena-Hard v2、AlpacaEval</td><td>2,111 条提示：IFBench、MMLU-Pro、SuperGPQA、MedXpertQA–Text、MuSR、LiveCodeBench v6、BigCodeBench-Instruct、BBEH-Mini 各 256，外加 AIME 2026 全部 30 题、HMMT 2026 年 2 月全部 33 题</td></tr>
+        <tr><td>截断</td><td>EOS 或 4,096 个输出 token。触顶样本仍计入</td><td>最多 32,000 个输出 token，含推理。触顶样本仍计入</td></tr>
+        <tr><td>时间</td><td>已提交的解码 token 数 / 解码时间。不含 prompt prefill，不含初始目标 token</td><td>相对自回归完成一条响应的时间。同样不含 prefill 和初始目标 token。速度同时受 token 速率和响应长度影响</td></tr>
+        <tr><td>对照</td><td>自回归、DSpark、DFlash、DFlash-2、Verify-16 Tree、ZE</td><td>自回归、DFlash-2、Verify-16 Tree、ZE、MZE</td></tr>
+      </tbody>
+    </table>
+    <p>几何平均对十个基准等权，不按题目数加权。准确率的总分为每题等权，所以 256 题的基准比 30 题的竞赛基准权重大。每题一条回复，用各基准自己的最终答案评分。DFlash-2、Verify-16 Tree 和 ZE 都是分布精确的，有限样本上的分数仍可能不同，因为耦合方式不同、实现的随机序列不同。</p>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 结果：精确吞吐小幅上升，MZE 的时间收益伴随准确率移动</h2>
+    <h3>精确解码</h3>
+    <p>十个基准上 ZE 的画出吞吐都高于 DFlash-2 和 Verify-16 Tree。合计 179.6 / 165.6 / 154.3 tok/s。等权几何平均比是相对 DFlash-2 的 1.153×、相对 Verify-16 Tree 的 1.087×。对 DFlash-2 的优势从 MBPP 的 1.117× 到 AlpacaEval 的 1.178×；对树从 GSM8K 的 1.072× 到 MBPP 的 1.103×。</p>
+
+    <h3>端到端速度</h3>
+    <p>ZE 的几何平均加速是相对 DFlash-2 的 1.170×、相对树的 1.084×。MZE 在每个画出的基准上都是最快的一条：相对 DFlash-2 为 1.324×，相对树为 1.227×，相对自回归为 4.858×。对 DFlash-2 的范围是 AIME 2026 的 1.220× 到 LiveCodeBench v6 的 1.436×；对树是 AIME 2026 的 1.141× 到 SuperGPQA 的 1.332×。</p>
+
+    <h3>准确率</h3>
+    <p>2,111 题等权：DFlash-2 与 Verify-16 Tree 都是 57.37%（1,211 题），ZE 是 57.22%，MZE 是 56.51%（1,193 题）。MZE 比 ZE 低约 0.71 个百分点，比 DFlash-2 和树低 0.85 个百分点，对应少 18 道题。八个 256 题基准上，相对 DFlash-2 的差值从 MMLU-Pro 的 −2.34 个百分点到 MuSR 的 +0.39 个百分点，BigCodeBench-Instruct 相同。AIME 2026 上 MZE 是 26/30，DFlash-2 和树是 27/30。HMMT 2026 年 2 月是 23/33，DFlash-2 为 24/33，树为 25/33。这两项上多对一题会移动 3.33 和 3.03 个百分点。论文写明当前只评了每题一条样本。</p>
+    <div class="callout warn">ZE 在精确吞吐上是 1.153×，在端到端速度上是 1.170×，两个数来自不同的题目集和不同的长度上限（4,096 与 32,000）。MZE 没有出现在前一套“精确解码吞吐”里，因为它不声称分布精确。</div>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 接受更长，但 MZE 也写得更长</h2>
+    <p>附录在端到端这 2,111 条上统计，预算仍是 16，截断 32,000，保留触顶样本和最后一轮不完整验证。接受长度定义为每轮验证里被接受的草稿 token 数，不含锚点、不含 bonus，基准内用总接受数除以总验证轮数。十个基准的均值再等权平均：</p>
+    <table>
+      <thead><tr><th></th><th>DFlash-2</th><th>Verify-16 Tree</th><th>ZE</th><th>MZE</th></tr></thead>
+      <tbody>
+        <tr><td>平均接受的草稿 token</td><td>3.56</td><td>3.90</td><td>4.31</td><td>5.79</td></tr>
+        <tr><td>相对 DFlash-2</td><td>—</td><td>—</td><td>+21.1%</td><td>+62.5%</td></tr>
+        <tr><td>相对 Verify-16 Tree</td><td>—</td><td>—</td><td>+10.6%</td><td>+48.3%</td></tr>
+        <tr><td>含 bonus、不含初始目标 token 的每轮提交</td><td>4.64</td><td>5.03</td><td>正文未给 ZE</td><td>6.90（比 DFlash-2 多 48.5%）</td></tr>
+      </tbody>
+    </table>
+    <p>MZE 在十个基准上都更长。相对 DFlash-2 的增幅从 BigCodeBench-Instruct 的 +44.2% 到 MedXpertQA–Text 的 +87.1%。SuperGPQA 上，一轮里零草稿被接受的比例是 DFlash-2 18.8%、树 12.0%、ZE 6.8%、MZE 4.8%；中位数是 2、3、4、5。ZE 主要减少短接受。MZE 还抬高长接受：至少 10 个草稿 token 的轮次占 19.6%，DFlash-2 为 8.6%，树为 9.0%；接满 15 个的比例是 9.1%，对照分别是 3.4%、3.5%、3.0%。</p>
+    <p>平均生成长度（含推理，按提示加权）是 DFlash-2 4,739、树 4,731、ZE 4,732、MZE 5,315。MZE 比 DFlash-2 在十个基准上都更长，比树在十个里的九个上更长，全套平均 +12.1%，范围从 HMMT 的 +1.9% 到 AIME 2026 的 +33.5%。32,000 token 截断处，DFlash-2 有 29 条（1.37%）、树有 28 条（1.33%）、MZE 有 75 条（3.55%）触顶。附录没有给出 ZE 的触顶条数。</p>
+    <p>把两件事放在一起：MZE 每轮多提交约 48.5% 的 token，同时平均多生成约 12.1% 的 token。端到端 1.324× 小于接受长度的增幅，因为响应变长抵消了一部分。论文把端到端时间而不是裸 token 吞吐当作 MZE 的主指标，原因就是解码规则会同时改变速率和长度。</p>
+  </section>
+
+  <section class="card" id="s9">
+    <h2>9. 落到 vLLM / SGLang 的投机循环里</h2>
+    <p>这篇没有系统内核，也没有 CUDA Graph 或批调度实验。能接进现有投机解码的是采样器和验证器，不是注意力后端。</p>
+    <div class="grid-2">
+      <div class="tile"><h4>随机带必须是采样器的一部分</h4><p>ZE 的精确性依赖指数竞赛或 Gumbel-max，并且草稿和目标看到同一组 u<sub>t,i</sub>。服务器若用另一种多项式抽样，不能只换建树分数还声称同分布。拒绝采样那条 min(1, p/q) 的路径与 ZE 的“沿 z 匹配”不是同一个耦合。</p></div>
+      <div class="tile"><h4>验证预算保持 16</h4><p>树注意力要能一次评估锚点加最多 15 个提议。ZE 的分数是 Φ<sub>β</sub>，β=0.25；MZE 的树仍用原始 q，接受改在目标前向之后做。bonus 来自终点已经算好的 logits，不增加目标前向次数。</p></div>
+    </div>
+    <ul>
+      <li><strong>随机带的存储论文没有量化。</strong> 定义是每个位置、每个词表项一个均匀数，并在生成期间保持固定。按稠密表存，词表规模乘生成长度会很大。论文也给出由 u 算出的 Gumbel-max 形式，同样是每个 (t, i) 一个数。可复核的工程实现需要一个由请求种子确定的伪随机函数，让草稿、验证和事后的证书 prefill 得到同一组 u<sub>t,i</sub>。这是对“固定比特串”的实现读法，不是论文给出的数据结构。</li>
+      <li><strong>草稿调用次数没有单列。</strong> 实验草稿是 DFlash-2，它本身用一次前向提出一块 token。ZE/MZE 在此之上做 best-first 树。论文没有把每轮的草稿前向次数从目标前向里拆开，所以 1.15× 不能当成“树搜索免费”。</li>
+      <li><strong>MZE 要改提交语义。</strong> 现有框架的“拒绝则按残差分布重采样”会破坏单调证书。MZE 在目标分布已经算好的树上选最长可接受路径，等长时用插入顺序打破平局。这个顺序必须稳定，否则同输入同随机带会提交不同序列，证书仍成立，但回放对不齐。</li>
+      <li><strong>证书适合离线复核，不替代在线验证。</strong> 随机带固定后，一次目标 prefill 可以检查 ZE 或 MZE。在线服务仍要在每一轮做树前向，否则没有 logits 可选路径。复核成本大约是整段输出的一次 prefill，论文没有测这个延迟。</li>
+      <li><strong>批量和硬件范围。</strong> 全部数字是 batch 1、单张 H100、BF16、30B 目标和配套的 DFlash-2。没有 MoE 服务、没有连续批、没有和 EAGLE 头以外的草稿器对比（对照里有 DSpark、DFlash、DFlash-2，精确吞吐那一套）。把 MZE 放进高并发调度器时，更长的响应会多占 KV 和并发槽，1.32× 的完成时间加速不会自动变成集群 goodput。</li>
+      <li><strong>采样超参是发布配置的一部分。</strong> 温度 1、top-k=64、top-p=0.95、高推理强度。换温度会改变 p 的形状，从而改变 z 和单调比较。论文没有给出其他温度。</li>
+    </ul>
+    <div class="callout teal">若产品要求与目标采样同分布，只能上 ZE，并且采样器要换成与随机带一致的指数竞赛。MZE 是另一条产品开关：用 0.85 个百分点的总准确率和 12.1% 的额外生成长度，换 1.324× 的端到端完成速度，并保留可检查的单调证书。</div>
+  </section>
+
+  <section class="card" id="s10">
+    <h2>10. 局限</h2>
+    <ul>
+      <li><strong>MZE 的准确率移动不是噪声可以忽略的声明。</strong> 总差 18/2111。MMLU-Pro 上是 −2.34 个百分点。竞赛数学每题权重大，但题量只有 30 和 33，多对一题就会摆动 3 个百分点。每题一条样本，论文自己把更多独立样本列为后续。</li>
+      <li><strong>MZE 更常写到截断。</strong> 触顶比例 3.55%，对照约 1.3%。触顶样本仍计入速度和准确率。若评分把截断算失败，差距会不同于现在的最终答案抽取。</li>
+      <li><strong>ZE 的增益窄。</strong> 相对已经使用树验证的 Verify-16 Tree，精确吞吐只有 1.087×，端到端 1.084×。大头来自“在 DFlash-2 的块提议之上，用固定随机带把质量集中到 z 附近”，不是来自把验证预算从 16 加大。</li>
+      <li><strong>β 只有一个工作点。</strong> 正文解释了 β→∞ 会变成没有备选的单路径，实验固定 0.25，没有报告其他 β 的吞吐或准确率。</li>
+      <li><strong>没有服务系统测量。</strong> 无 batch、无队列、无 TTFT/TPOT SLA、无多卡。4.858× 相对自回归是这张 H100 上、这组基准的解码时间比，不含 prefill。</li>
+      <li><strong>证书是局部的。</strong> MZE 保证每个已提交前缀上的条件概率单调，不保证答案质量、不保证生成长度、也不保证与温度采样的边缘分布一致。长度增加本身就会改变推理链。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s11">
+    <h2>11. 数字速查</h2>
+    <table>
+      <thead><tr><th>项目</th><th>数字</th><th>对照对象</th></tr></thead>
+      <tbody>
+        <tr><td>精确吞吐</td><td>ZE 179.6 tok/s；几何平均 1.153× / 1.087×</td><td>DFlash-2 154.3 tok/s，Verify-16 Tree 165.6 tok/s。3,229 题，上限 4,096</td></tr>
+        <tr><td>精确吞吐范围</td><td>对 DFlash-2 为 1.117×–1.178×</td><td>MBPP 到 AlpacaEval。对树为 1.072×–1.103×</td></tr>
+        <tr><td>端到端</td><td>ZE 1.170×；MZE 1.324× / 1.227× / 4.858×</td><td>相对 DFlash-2、相对树、MZE 相对自回归。2,111 条，上限 32,000</td></tr>
+        <tr><td>准确率</td><td>57.37% / 57.37% / 57.22% / 56.51%</td><td>DFlash-2、树、ZE、MZE。MZE 少 18 题</td></tr>
+        <tr><td>接受长度</td><td>3.56 / 3.90 / 4.31 / 5.79</td><td>不含锚点和 bonus。MZE 相对 DFlash-2 +62.5%</td></tr>
+        <tr><td>生成长度</td><td>4,739 / 4,731 / 4,732 / 5,315</td><td>MZE 比 DFlash-2 长 12.1%。触顶 29 / 28 / （ZE 未给） / 75</td></tr>
+        <tr><td>配置</td><td>H100 80 GB，BF16，bs=1，K=16，β=0.25，T=1，top-k=64，top-p=0.95</td><td>Muse Glimmer 30B + 发布的 DFlash-2 草稿</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>
+    阅读笔记依据 arXiv:2612.25280v1（2026-12-15）。吞吐来自第 5.1 节与图 1，端到端速度和准确率来自第 5.2 节，接受长度与生成长度来自附录 A。
+  </footer>
+</div>
+</body>
+</html>

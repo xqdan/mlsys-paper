@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RetroInferV2 论文分析 | 二阶估计与 GPU 侧融合稀疏注意力</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.DC · 2026-12-16</span>
+      <span class="badge">arXiv:2612.25912v1</span>
+      <span class="badge">长上下文 · 稀疏注意力</span>
+      <span class="badge ok">免训练 · 代码已开源</span>
+      <span class="badge warn">近似注意力，不是满注意力</span>
+    </div>
+    <h1>RetroInferV2：用簇内方差修正注意力，并把缓存控制搬进 GPU</h1>
+    <p class="subtitle">A Faster and More Accurate Sparse Attention Engine via Second-Order Estimation and GPU-Centric Fused Execution</p>
+    <p class="meta">
+      <strong>作者：</strong>Yaoqi Chen（微软，同时署中国科学技术大学）、Baotong Lu、Qianxi Zhang、Qi Chen（微软）。微软技术报告<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2612.25912" target="_blank" rel="noopener">arXiv:2612.25912</a>
+      · <a href="https://arxiv.org/html/2612.25912v1" target="_blank" rel="noopener">HTML</a>
+      · 代码 <a href="https://github.com/microsoft/RetrievalAttention" target="_blank" rel="noopener">microsoft/RetrievalAttention</a><br />
+      本文是阅读笔记，不是译文。图是根据论文结构重画的示意，不是原文插图。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">V1 留下的三个缺口</a></li>
+      <li><a href="#s3">Wave Index 在算什么</a></li>
+      <li><a href="#s4">二阶修正</a></li>
+      <li><a href="#s5">GPU 上的 CLOCK 和融合核</a></li>
+      <li><a href="#s6">实验怎么做的</a></li>
+      <li><a href="#s7">精度</a></li>
+      <li><a href="#s8">延迟和吞吐</a></li>
+      <li><a href="#s9">落到 vLLM / SGLang</a></li>
+      <li><a href="#s10">局限</a></li>
+      <li><a href="#s11">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">RetroInferV2 沿用 V1 的分段聚类、三区划分和 CPU–GPU 分层 KV，但用每个簇的对角方差补上质心估计的二阶残差，并把 LRU 控制换成 GPU 上的并行 CLOCK 内核，再把 gather 和两段注意力收成一次融合稀疏注意力。精度缺口缩小，解码关键路径上不再有主机往返，整步可以进 CUDA Graph。</p>
+    <div class="kpi">
+      <div><div class="n">31.8% / 80.6%</div><div class="k">相对 V1，到满注意力的平均精度缺口在 RULER / LongBench 上缩小的比例</div></div>
+      <div><div class="n">7.3×</div><div class="k">GPU CLOCK 相对 CPU LRU 查找路径的最高加速；未命中率几乎不变</div></div>
+      <div><div class="n">81.7%</div><div class="k">融合核相对 V1 的最大单层注意力延迟降幅（B1 / 1M / 0% miss）</div></div>
+      <div><div class="n">+67%</div><div class="k">H100、120K NIAH 上相对 V1 的峰值解码吞吐；相对满注意力到 6.4×</div></div>
+    </div>
+    <div class="callout warn">“缺口缩小 30% / 80%”是四模型平均，不是每个格子都更好。Llama3-8B-1048K 的 RULER 上 V2 是 77.35，V1 是 77.39，满注意力是 79.00，这一格的缺口略变大。81.7% 出现在检索块全部命中 GPU 缓存时；miss 升到 100% 后 PCIe 主导，相对加速掉到大约 1.2×。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. V1 为什么还不够</h2>
+    <p>解码时每个新 token 都要看全部历史 KV。KV 随序列长度和批量线性增长，既撑爆 GPU 容量，也在每步扫描时打满带宽。可训练的稀疏注意力（NSA、DeepSeek-V3.2/V4、MoBA、SeerAttention 等）能提高质量和压缩 KV，但要改训练，而且通常仍假设 KV 住在 GPU 上。RetroInfer 这类免训练引擎补的是另一头：现成稠密检查点和领域微调模型不用重训，CPU 卸载还能在超长上下文或大批量时把 GPU 腾给并发。</p>
+    <p>V1 用向量检索找出关键 token，用簇质心估计其余簇的注意力，把完整 KV 卸到 CPU，并用 GPU–CPU 的 Wave Buffer 加 CPU 侧 LRU 减少 PCIe 流量。它在保持接近满注意力精度的同时，解码吞吐最高到满注意力的 4.4×。再往下有三处卡住：</p>
+    <div class="grid-3">
+      <div class="tile"><h4>一阶估计是下界</h4><p>质心估计由 Jensen 不等式保证不超过簇内真实分数之和，但忽略簇内 key 的离散。高方差、query 又对齐方差大的维度时，估计区的注意力质量被系统性低估。</p></div>
+      <div class="tile"><h4>LRU 在 CPU 上</h4><p>每层要把簇 ID 和块下标在 CPU/GPU 之间搬一遍，再等 CPU 线程判定命中。异步更新能藏住一部分，但轻负载时主机往返占层时间的很大一块（120K、8B、批量低于 4 时超过 20%），而且每层都要主机同步，整步进不了 CUDA Graph。</p></div>
+      <div class="tile"><h4>先 gather 再注意力</h4><p>标准 FlashAttention 不吃细粒度稀疏块，变长簇映射到定长块后又有尾块碎片。V1 把 steady、命中和 miss 抄进一块连续 Execution Buffer，多一轮 HBM 读写。上下文或批量变大后，这轮搬运可以和注意力本身一样贵。</p></div>
+    </div>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. V1 的索引和三区，V2 原样留下</h2>
+    <p>Prefill 时，sink 和局部窗口留在 GPU 的 Steady Zone。其余 post-RoPE key 按 8K token 分段，每段在 GPU 上独立做球面 k-means。完整 KV 按簇序放进 CPU DRAM；GPU 上只留紧凑的 Meta Index。每个簇存 key 质心 C<sub>i</sub>、value 之和 VS<sub>i</sub> 和大小 s<sub>i</sub>。V2 在这三项之外再加一条 d 维对角方差。</p>
+    <p>解码时，每个 query head 与对应 KV head 的质心做缩放点积，对质心做 softmax，再把共享同一 KV head 的 query head 概率加总，得到簇分数。上下文分成三区：</p>
+    <ul>
+      <li><strong>Steady。</strong> 注意力汇和最近窗口，始终参与精确注意力。实验设置是 4 个 sink token 加 64 个局部窗口。</li>
+      <li><strong>Retrieval。</strong> 分数最高的 r 个簇，成员 KV 被取回来做精确注意力。预算是全部簇的 1.8%。</li>
+      <li><strong>Estimation。</strong> 接下来的 m−r 个簇，占全部簇的 23.2%，只用 Meta Index 估计，不读完整 KV。三区合计大约覆盖 25% 的上下文。</li>
+    </ul>
+    <p>V1 的输出是：分子为精确 token 的 e<sup>x</sup>V 加上估计簇的 e<sup>x̄</sup>VS，分母为精确 token 的 e<sup>x</sup> 加上 s<sub>i</sub> e<sup>x̄</sup>。VS 已经把簇内 value 加过一次，所以 s<sub>i</sub> 只乘在分母上。相邻解码步的重要簇重叠通常是 79%–97%，所以 GPU Block Cache 有时间局部性可吃。V1 的缓存更新和查找拆开，LRU 更新异步叠在 GPU 注意力后面。</p>
+    <div class="fig">
+      <svg viewBox="0 0 760 150" role="img" aria-label="V2 解码三步">
+        <rect x="16" y="28" width="210" height="96" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="121" y="58" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">1 · TopK</text>
+        <text x="121" y="80" text-anchor="middle" font-size="12" fill="#57534e">query × 质心</text>
+        <text x="121" y="98" text-anchor="middle" font-size="12" fill="#57534e">划出检索区 / 估计区</text>
+        <rect x="250" y="28" width="230" height="96" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="365" y="58" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">2 · GPU CLOCK</text>
+        <text x="365" y="80" text-anchor="middle" font-size="12" fill="#57534e">映射表在 GPU</text>
+        <text x="365" y="98" text-anchor="middle" font-size="12" fill="#57534e">命中 / 未命中下标</text>
+        <rect x="504" y="28" width="240" height="96" rx="6" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="624" y="58" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">3 · 融合注意力</text>
+        <text x="624" y="80" text-anchor="middle" font-size="12" fill="#57534e">steady、命中、miss、方差</text>
+        <text x="624" y="98" text-anchor="middle" font-size="12" fill="#57534e">直接进共享内存</text>
+        <path d="M226 76 H250" stroke="#1c1917" marker-end="url(#b)"/>
+        <path d="M480 76 H504" stroke="#1c1917" marker-end="url(#b)"/>
+        <defs><marker id="b" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0 0 L6 3 L0 6 Z" fill="#1c1917"/></marker></defs>
+      </svg>
+      <p class="figcap">V2 去掉中间 Execution Buffer。未命中块先停在层间共享的 admission buffer，等所有 partial attention 结束，merge 内核再提交进 GPU Block Cache。</p>
+    </div>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 二阶估计：残差正比于簇内方差</h2>
+    <p>对凸的指数函数，Jensen 给出 s · exp(q·C<sup>T</sup>/√d) ≤ Σ exp(q·k<sub>i</sub><sup>T</sup>/√d)。把 e<sup>x<sub>i</sub></sup> 在质心分数 x̄ 处展开到二阶，一阶项因为质心定义（偏差和为零）消失，残差近似</p>
+    <p><code>ε ≈ (s · e<sup>x̄</sup> / 2) · Var(x) = (1 / 2d) · s · e<sup>x̄</sup> · q Σ q<sup>T</sup></code></p>
+    <p>也就是估计质量本身，再乘 query 方向上的簇内方差。k-means 已经把很多头的簇内方差压小，估计又只用在没被检索的、质心分数更低的簇上，所以不少头上 V1 已经贴着真值。两者叠在一起时（大簇、key 空间较密、query 对齐高方差维度），估计区会出现可见的低估。论文在 Llama 3.1-8B、RULER 的 fwe、128K 上对比了 Layer 0 的 Head 8（方差小，V1 贴着真值）和 Head 30（方差大，绿色的一阶曲线明显偏低，橙色的二阶修正把缝合上）。</p>
+    <p>修正因子 γ = 1 + qΣq<sup>T</sup>/(2d)。存整张 d×d 协方差太贵，于是只留对角：每个簇一条 d 维向量 σ<sup>2</sup><sub>j</sub> = 簇内第 j 维的均方偏差，γ ≈ 1 + (1/2d) Σ q<sub>j</sub><sup>2</sup> σ<sub>j</sub><sup>2</sup>。每个 query head、每个估计簇各算自己的 γ<sub>h,i</sub>，因为不同 head 看的方向不同。修正后的簇大小和 value 和是 s̃ = s·γ、VS̃ = VS·γ。</p>
+    <p>实现上有三处为了少做运行时算术：</p>
+    <ul>
+      <li>常数 1/(2d) 在分段聚类时折进存下来的方差向量，解码不再乘。</li>
+      <li>GQA 下共享同一 KV head 的 query head 待在一个 thread block 里，方差向量装进共享内存一次，组内所有 head 复用。</li>
+      <li>不物化 VS̃。把 γ 收成对数域平移 x̄ + log γ，放进 FP32 online softmax。这样避免再拷一份 VS，也避免 γ 很大时低精度溢出。</li>
+    </ul>
+    <p>统一的注意力条目是三元组 (logit ℓ, value 向量 u, 分母权重 w)，输出是 Σ e<sup>ℓ</sup> u / Σ w e<sup>ℓ</sup>。精确 token 取 (x, V, 1)；估计簇取 (x̄+log γ, VS, s)。变长簇映射到定长块留下的空位，把 w 置 0、ℓ 置 −∞，就在同一个核里被掩掉。</p>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. GPU 侧 CLOCK，以及一次融合的稀疏注意力</h2>
+    <h3>5.1 为什么不是把 LRU 链表搬上 GPU</h3>
+    <p>全局双向链表和 SIMT 冲突，锁会串行化。CLOCK 用每个簇 1 bit 的引用标志加一个环形指针，只做位运算和原子前进。重要 token 的时间局部性很强，所以用 CLOCK 放松精确 LRU 的新旧顺序，命中率变化很小（第 8 节的表）。</p>
+    <p>簇映射表和缓存元数据都放在 GPU，相对 KV 可以忽略。一个 CUDA 核覆盖查表、逐出和块分配：每个 batch × kv_head 一个 thread block。块内线程并行看检索到的簇，更新引用位，写块下标，查找本身不加锁。未命中多于空闲块时，每个 warp 以 warp 宽度前进共享的 clock 指针，而不是每线程抢一次，这样原子更少，扫描也更合并。找到可逐出的簇后，用该簇自己的 <code>atomicCAS</code>，不用整组一把锁。控制状态全在设备上，解码整步可以捕获进 CUDA Graph。</p>
+
+    <h3>5.2 融合核怎么少读 HBM</h3>
+    <p>V1 先把散落的块抄进连续 buffer，再开两个注意力核（精确区和估计区）然后合并。V2 用下标直接读散落块，在 Tensor Core 上按 tile 做 online softmax。</p>
+    <ul>
+      <li>GPU 上的 KV（steady 和缓存命中）走 <code>cp.async.cg</code>，经 L2、绕过 L1。每块每步只用一次，绕开 L1 是为了把 L1 留给簇元数据、下标和质心 logit。</li>
+      <li>钉在主机上的 miss 走 <code>cp.async.ca</code>，经 L1，让同一 tile 里的线程合并 PCIe 读。</li>
+      <li>估计区复用 TopK 时已经算好的质心分数，不再做 QK<sup>T</sup>。</li>
+      <li>VS 大约加了 16 条 value（平均簇大小就是 16），幅度远大于单 token。很小的注意力权重乘上 VS 仍然可观，直接把权重降到 FP16/BF16 会下溢。核把权重拆成低精度主部 a<sub>hi</sub> 和缩放残差 (a−a<sub>hi</sub>)·α，FP16 的 α=2<sup>24</sup>，BF16 的 α=1，两次 Tensor Core 乘法后再在 FP32 里把残差乘回去。</li>
+      <li>每个 (batch, kv_head) 按 GPU 的 SM 数和 tile 工作量切成多个 KV split，每 split 一个 thread block，算出部分输出和 log-sum-exp。多 warp 的 merge 核按标准的 online-softmax 合并公式相加。</li>
+    </ul>
+    <p>并发 thread block 有一个缓存危险：给新 miss 分配的块，可能仍被另一个 block 当成命中在读。partial attention 只把新 miss 暂存在一块小的、层间共享的 admission buffer；merge 核等所有 partial 完成后再提交到 GPU Block Cache。</p>
+
+    <h3>5.3 另外三件内存管理</h3>
+    <p>KV 和缓冲的估计体积放得进 GPU 时（小批量或短上下文），整份 KV 留在 GPU，融合注意力直接在 GPU 上跑，PCIe 和缓存管理都不做。需要卸载时，V2 用剩余空闲 HBM 动态撑满 GPU Block Cache，替换 V1 的固定缓存比例。主机钉页从 4 KB 换成 2 MB 透明大页再注册成 GPU 零拷贝，要钉住和映射的 OS 页最多少 512×，大缓冲分配快 7–8×，PCIe 读时的 TLB 压力也下降。</p>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 实验怎么做的</h2>
+    <p>机器是配 NVIDIA A100 80 GB 和 AMD EPYC 7V12（1.7 TB 内存）的虚机，4 个 NUMA（各 12 核 / 24 线程），PCIe 4.0 x16，单向 32 GB/s。Ubuntu 22.04，CUDA 13.0，PyTorch 2.9。另有一张 H100 上的峰值吞吐对照。</p>
+    <table>
+      <thead><tr><th>项目</th><th>设定</th></tr></thead>
+      <tbody>
+        <tr><td>模型</td><td>Llama3.1-8B、Qwen2.5-7B、Llama3-8B-1048K 单张 A100；Qwen2.5-72B 八张 A100、按层均分。前三个上下文到 128K，1048K 变体到 1048K</td></tr>
+        <tr><td>精度基准</td><td>RULER-128K：13 个任务、每任务 200 例。LongBench：真实任务，上下文约 5K–15K</td></tr>
+        <tr><td>效率基准</td><td>除非另说，用 Llama3-8B-1048K 的 NIAH，因为长度可以任意构造。其他模型和数据集趋势类似，正文省略</td></tr>
+        <tr><td>预算</td><td>与 V1 相同。sink 4 + 局部窗口 64；检索 1.8% 的簇；估计 23.2% 的簇。8K 分段、10 次 k-means，平均簇大小 16。块大小 2 KB，即 8 个 128 维 BF16 token</td></tr>
+        <tr><td>GPU Block Cache</td><td>端到端用剩余 HBM 动态分配。缓存管理微基准把容量固定为输入 KV 的一定比例（主表 5%）</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 精度：平均缺口缩小，有一格没有</h2>
+    <p>预算与 V1 相同，没有多取任何 KV token。四模型平均，到满注意力的精度缺口相对 V1 在 RULER 上缩小 31.8%，在 LongBench 上缩小 80.6%。低稀疏任务上相对 V1 的增益最高到 14.3%。</p>
+    <table>
+      <thead>
+        <tr><th>模型</th><th>RULER 满 / 无估计 / V1 / V2</th><th>LongBench 满 / 无估计 / V1 / V2</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Llama3.1-8B</td><td>75.66 / 71.73 / 74.88 / 75.15</td><td>38.38 / 37.67 / 38.37 / 38.37</td></tr>
+        <tr><td>Qwen2.5-7B</td><td>68.13 / 64.72 / 67.21 / 68.00</td><td>36.24 / 35.34 / 35.87 / 36.22</td></tr>
+        <tr><td>Llama3-8B-1048K</td><td>79.00 / 77.34 / 77.39 / 77.35</td><td>33.11 / 32.44 / 32.77 / 33.06</td></tr>
+        <tr><td>Qwen2.5-72B</td><td>83.90 / 82.12 / 83.31 / 83.53</td><td>39.74 / 39.19 / 39.22 / 39.58</td></tr>
+      </tbody>
+    </table>
+    <p>RULER 上 Llama3.1-8B 的缺口从 0.78 收到 0.51，Qwen2.5-7B 从 0.92 收到 0.13，Qwen2.5-72B 从 0.59 收到 0.37。Llama3-8B-1048K 的 V2 比 V1 低 0.04，缺口从 1.61 变成 1.65。LongBench 上 Llama3.1-8B 的 V1 已经和满注意力差 0.01，V2 没有再动；另外三行都更靠近满注意力，Qwen2.5-7B 收到只差 0.02。</p>
+    <p>低稀疏任务上，固定检索预算盖不住铺开的注意力，估计区是必需的。niah_multikey_3 和 fwe 上，一阶估计已经明显高于“不做估计”，二阶修正在四个模型上再往上走：相对 V1，fwe 最高 +8.2%，niah_multikey_3 最高 +14.3%。摘要里“低稀疏任务最高 14.3%”指的就是后一格。图 5 在 128K、不同模型/任务/层/头上把簇分数画出来：一阶曲线整段低于真值，对角方差把它拉回去。这解释的是估计质量，端到端分数仍是表 1 那些小数点后的差距。</p>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 延迟：主机往返和小批量，HBM 多余拷贝和长上下文</h2>
+    <h3>缓存管理</h3>
+    <p>回放 Llama3-8B-1048K 在 NIAH 上全部层、100 个解码步的真实 TopK 簇 ID 和大小，前 10 步作热身，三次运行平均。GPU Block Cache 固定为输入 KV 的 5%。V1 的同步部分是簇 ID 的 D2H 加 CPU 查表，括号里是异步 LRU 更新；V2 的一个数包含查找、逐出和分配。</p>
+    <table>
+      <thead><tr><th>批量 / 上下文</th><th>V1 查找（+异步更新）μs</th><th>V2 μs</th><th>相对查找（相对合计）</th><th>未命中 % LRU / CLOCK</th></tr></thead>
+      <tbody>
+        <tr><td>B1 / 30K</td><td>121.8（+71.2）</td><td>19.5</td><td>6.26×（9.90×）</td><td>5.22 / 5.73</td></tr>
+        <tr><td>B16 / 30K</td><td>125.3（+105.8）</td><td>21.5</td><td>5.83×（10.75×）</td><td>5.22 / 5.73</td></tr>
+        <tr><td>B1 / 120K</td><td>122.8（+70.7）</td><td>29.7</td><td>4.13×（6.51×）</td><td>4.77 / 4.91</td></tr>
+        <tr><td>B16 / 120K</td><td>179.4（+252.2）</td><td>36.2</td><td>4.96×（11.93×）</td><td>4.77 / 4.91</td></tr>
+        <tr><td>B1 / 1M</td><td>156.4（+331.1）</td><td>97.3</td><td>1.61×（5.01×）</td><td>8.15 / 8.47</td></tr>
+        <tr><td>B16 / 1M</td><td>715.9（+1716.9）</td><td>216.1</td><td>3.31×（11.26×）</td><td>8.15 / 8.42</td></tr>
+      </tbody>
+    </table>
+    <p>短上下文上 V1 的时间主要是固定的 D2H 和 CPU 线程池同步，CLOCK 放进 CUDA Graph 后这部分消失，加速到 4×–6× 以上。1M 上查表本身变重，相对只计查找的加速收到 1.61×–3.31×。V2 把逐出和分配放在注意力之前同步做完，因为这两件事若和注意力核抢 SM 与带宽会互相打架；预先分配也让融合核能在一次遍历里接收 miss，省掉 V1 注意力之后的额外拷贝核。批量从 1 到 16、上下文 1M 时，V1 查找从 156.4 μs 涨到 715.9 μs（CPU 线程饱和），V2 从 97.3 μs 涨到 216.1 μs。附录把缓存比例扫到 5/10/20%，模型覆盖 Llama3.1-8B、Llama3-8B-1048K 和 Qwen2.5-7B，数据集还有 fwe、vt、qa1。查找路径加速的上沿是 7.3×（Llama3-8B-1048K、缓存 10%、NIAH 30K、B1 为 7.31×；缓存 20%、B1 为 7.32×）。缓存越大，miss 越少，V2 的逐出更少，而 V1 的主机固定开销几乎不变，加速比进一步拉开。CLOCK 的未命中率与 LRU 相差通常不到 1 个百分点。</p>
+
+    <h3>融合注意力</h3>
+    <p>单层、真实 NIAH 簇分布、三次平均。0% miss 是检索块全在 GPU，100% 是全部走 PCIe。Llama3-8B-1048K 上，V2 相对 V1 的最大加速是 B1/1M、0% miss：649.2 μs 降到 118.8 μs，即 5.47×，延迟降低 81.7%。同格满 FlashAttention 是 2488.3 μs。加速随 miss 上升而缩小，因为两边都在等 PCIe；100% miss 时 B1/1M 仍有 2.15×（5574.7→2591.7 μs），B16/120K 只剩 1.15×。上下文越长加速越大：30K 时固定的发射和 split-merge 占比高，而且 V1 的临时 buffer 大体还在 A100 的 40 MB L2 里；1M 时这块 buffer 溢出到 HBM，V1 的多余流量和质心重算被放大。</p>
+    <p>典型解码 miss（表中 5%–20% 一档）上，V1 和 V2 都因为少读 KV 而快过满注意力，V2 再靠直接进共享内存、单次融合和复用质心分数快过 V1。附录里 Llama3.1-8B 的融合核相对 V1 是 1.1×–2.7×，Qwen2.5-7B 是 1.2×–2.7×。</p>
+
+    <h3>端到端 TPOT</h3>
+    <p>Llama3-8B-1048K、NIAH。满注意力在小 KV 上很快，V1 的固定主机往返和 gather 会把它比下去：B1/30K 是满注意力 16.64 ms（60.1 tok/s）、V1 26.54 ms（37.7 tok/s）、V2 14.41 ms（69.4 tok/s）。V2 从 B=1 开始就快过两者。</p>
+    <table>
+      <thead><tr><th>批量 / 上下文</th><th>满注意力 ms（tok/s）</th><th>V1</th><th>V2</th><th>V2 延迟降幅 vs 满 / vs V1</th></tr></thead>
+      <tbody>
+        <tr><td>B1 / 30K</td><td>16.64（60.1）</td><td>26.54（37.7）</td><td>14.41（69.4）</td><td>13.4% / 45.7%</td></tr>
+        <tr><td>B16 / 30K</td><td>51.08（313）</td><td>31.56（507）</td><td>20.50（780）</td><td>59.9% / 35.0%</td></tr>
+        <tr><td>B64 / 30K</td><td>OOM</td><td>57.38（1115）</td><td>40.20（1592）</td><td>— / 29.9%</td></tr>
+        <tr><td>B1 / 120K</td><td>23.41（42.7）</td><td>27.75（36.0）</td><td>16.28（61.4）</td><td>30.5% / 41.3%</td></tr>
+        <tr><td>B4 / 120K</td><td>51.15（78.2）</td><td>32.58（123）</td><td>20.75（193）</td><td>59.4% / 36.3%</td></tr>
+        <tr><td>B1 / 1M</td><td>OOM</td><td>68.98（14.5）</td><td>33.66（29.7）</td><td>— / 51.2%</td></tr>
+        <tr><td>B2 / 1M</td><td>OOM</td><td>94.34（21.2）</td><td>45.57（43.9）</td><td>— / 51.7%</td></tr>
+      </tbody>
+    </table>
+    <p>相对满注意力，V2 的解码延迟降低 13.4%–59.9%，并且在满注意力 OOM 之后继续加大批量和 1M 上下文。相对 V1：30K 降 29.9%–45.9%，120K 降 32.4%–41.3%，1M 最高 51.7%。小批量的收益主要是 CLOCK 去掉主机同步、加上 KV 放得进 GPU 时根本不走 PCIe。大批量时 V1 的 CPU 开销本来就能被藏住，V2 仍靠少一轮 HBM 维持大约 30%–35% 的延迟下降。1M 上两头都更重：CPU 缓存管理随簇数变差，中间 buffer 也溢出 L2。</p>
+    <p>120K NIAH 的峰值吞吐：四模型在 A100 上（72B 为 8 卡）V2 是满注意力的 4.3×–6.4×，比 V1 高 30.1%–56.6%。Llama3-8B-1048K 在单张 H100 上是满注意力的 6.4×，比 V1 高 67%。层内分解（120K）说明来源：B=1 时 V1 的 CPU LRU 查找加更新占层时间 37.9%，gather 占 16.6%，使 V1 比满注意力慢 17.5%；V2 去掉这些停顿后，层延迟比 V1 低 63.7%，比满注意力低 57.3%。B=16 时 V1 暴露在关键路径上的缓存管理只剩 6.7%，瓶颈转到 gather（25.0%）和未融合的两遍注意力（37.8%）；V2 仍低 42.9%，自己的 GPU 缓存管理只占层时间 5.5%。</p>
+  </section>
+
+  <section class="card" id="s9">
+    <h2>9. 落到 vLLM / SGLang 时要接哪些口</h2>
+    <p>附录 C 把集成写在并行方式和 P/D 拆分上，而不是写成某个框架的补丁。所有数据结构（聚类、Meta Index、映射表、GPU Block Cache、CLOCK）按 (layer, kv_head) 独立，不需要跨卡同步元数据。</p>
+    <div class="grid-2">
+      <div class="tile"><h4>TP / PP / DP / CP</h4><p>PP 和 DP 各阶段独立。TP 把 head 切开后，每卡为自己的 KV head 建索引、管缓存、做注意力，每 head 能分到的 HBM 更多，动态缓存因此更大。CP 下 8K 分段本来就独立，各 rank 建本地索引，只交换标量 log-sum-exp 和部分输出。</p></div>
+      <div class="tile"><h4>P/D 拆分</h4><p>动态稀疏每步选的簇不同，无损检索要求完整 KV 仍能在主机 DRAM 或共享 KV 池里被读到。Prefill 节点做轻量分段聚类，只把 Meta Index 和 steady 区送到 Decode 的 GPU，簇序 KV 在 prefill 期间流到 Decode 的主机内存；miss 也可以按需从 RDMA KV 池取。Decode GPU 不必接收整份 KV。</p></div>
+    </div>
+    <ul>
+      <li><strong>内核边界。</strong> 注意力后端要换成这篇的融合核，FlashAttention 的连续 KV 接口吃不下三区和尾块掩码。Prefill 要插入球面 k-means（8K 分段、10 次迭代）并写出质心、value 和、簇大小和对角方差。解码调度要允许整步 CUDA Graph，前提是缓存控制不再回到 CPU。</li>
+      <li><strong>页和块。</strong> 块大小按 128 维 BF16、8 token、2 KB 定的。head 维不同、量化 KV（FP8/FP4）或 page size 不是这个粒度时，tile、掩码和 PCIe 合并都要重调。GQA 把一组 query head 放进同一个 thread block，MQA/MHA 的共享内存占用不一样。</li>
+      <li><strong>内存层级。</strong> 论文的收益建立在 PCIe 4.0 x16、32 GB/s 和 1.7 TB 主机内存上。主机带宽更窄时，100% miss 那一档的加速会进一步收窄。大页钉存是分配路径的优化，生产分配器若已有自己的 pinned pool，7–8× 的分配加速不会出现在稳态解码里。</li>
+      <li><strong>和原生稀疏模型的关系。</strong> DeepSeek-V4、NSA、MSA 这一类在训练时就改了注意力和 KV 足迹。V2 加速的是现成稠密检查点。两者可以叠在不同模型上，但不要把 V2 的簇估计套进已经不保存全量 KV 的模型，附录要求完整 KV 仍可检索。</li>
+      <li><strong>图捕获。</strong> 全路径 CUDA Graph 是相对 V1 的主要系统结果。若服务框架在每层之间插入主机侧的采样、投机验证或 KV 换页同步，这条收益会断。自适应卸载还意味着“KV 放得下”和“KV 放不下”是两条执行路径，图要按这条分支分别捕获。</li>
+    </ul>
+    <div class="callout teal">开源仓库是 <a href="https://github.com/microsoft/RetrievalAttention">microsoft/RetrievalAttention</a>。论文把融合核的进一步实现细节指到仓库，正文给出的是算法 2 的结构：分片 partial attention、FP32 合并，以及 merge 之后才提交缓存。</div>
+  </section>
+
+  <section class="card" id="s10">
+    <h2>10. 局限：这些加速依赖什么</h2>
+    <ul>
+      <li><strong>仍然是近似注意力。</strong> 平均缺口缩小不等于逐任务追平满注意力。1048K 模型的 RULER 有一格略差于 V1。低稀疏任务受益最大，高度集中的注意力上估计区本来就轻，二阶项的端到端空间很小（Llama3.1-8B 的 LongBench 已经如此）。</li>
+      <li><strong>对角协方差是近似。</strong> 残差公式里的 Σ 是满矩阵，实现只留对角。query 若依赖跨维相关，修正会偏。论文用估计曲线和端到端分数支撑这个简化，没有给出相对满协方差的误差界。</li>
+      <li><strong>81.7% 和 7.3× 是上沿。</strong> 注意力延迟的最大降幅在 0% miss、1M、单请求。真实解码的 miss 大约在几个百分点到百分之十几，加速更多落在 1.5×–3× 的单层区间。CLOCK 的 7.3× 是相对 CPU 查找；把 V1 异步更新也算进分母时，括号里的倍数更高，但那部分更新在 V1 里有时能被藏住。</li>
+      <li><strong>效率主表是 NIAH。</strong> 论文说其他数据集趋势类似并因此省略。精度表覆盖 RULER 和 LongBench，延迟分解没有在同样的任务集合上逐项给出。</li>
+      <li><strong>Prefill 聚类的成本不在 TPOT 里。</strong> 解码数字从聚类已经建好开始。8K 分段、10 次 k-means 是 prefill 附加项，长 prompt 首次建索引的延迟要单独算。</li>
+      <li><strong>小批量上 V1 可以慢于满注意力。</strong> 稀疏并不会自动更快。V2 在 B1/30K 把这个反转过来（14.41 ms 对满注意力 16.64 ms），靠的是去掉主机往返；若集成时把 CPU 同步加回去，这个反转会消失。</li>
+      <li><strong>完整 KV 必须留在某处。</strong> GPU 省下来的容量来自卸载，不是来自丢弃。主机内存或 RDMA 池不够时，动态稀疏的 miss 没有地方可读。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s11">
+    <h2>11. 数字速查</h2>
+    <table>
+      <thead><tr><th>项目</th><th>数字</th><th>对照对象</th></tr></thead>
+      <tbody>
+        <tr><td>精度缺口</td><td>RULER 缩小 31.8%；LongBench 缩小 80.6%</td><td>相对 V1 到满注意力的平均缺口。1048K 的 RULER 一格略差</td></tr>
+        <tr><td>预算</td><td>检索 1.8% 簇，估计 23.2% 簇，steady 4+64，合计约 25% 上下文</td><td>与 V1 相同，不额外取 token</td></tr>
+        <tr><td>CLOCK</td><td>查找路径最高约 7.3×；B16/1M 为 3.31×（合计 11.26×）</td><td>CPU LRU。未命中率差通常 &lt; 1 pp</td></tr>
+        <tr><td>融合注意力</td><td>最高降 81.7%（649.2→118.8 μs）</td><td>B1 / 1M / 0% miss。100% miss 仍快于 V1，幅度小得多</td></tr>
+        <tr><td>TPOT</td><td>相对 V1 降 29.9%–51.7%；1M 上 B2 为 51.7%</td><td>Llama3-8B-1048K，NIAH，A100</td></tr>
+        <tr><td>峰值吞吐</td><td>A100 上 4.3×–6.4× 满注意力，比 V1 高 30.1%–56.6%；H100 上 6.4× 与 +67%</td><td>120K NIAH。72B 为 8×A100</td></tr>
+        <tr><td>层内占比</td><td>B=1 时 V1 的 CPU 缓存占 37.9%；V2 在 B=16 占 5.5%</td><td>120K，Llama3-8B-1048K</td></tr>
+        <tr><td>大页</td><td>OS 页少至 512×，分配快 7–8×</td><td>2 MB 对 4 KB 钉页。稳态解码不重复分配则这块不在 TPOT 里</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>
+    阅读笔记依据 arXiv:2612.25912v1（2026-12-16）。精度来自表 1，缓存延迟来自表 2 与附录表 5，注意力延迟来自表 3，端到端 TPOT 来自表 4。
+  </footer>
+</div>
+</body>
+</html>
