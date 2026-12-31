@@ -1,0 +1,511 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Spec-MK 论文分析 | 单卡把 draft 与 target 融进一颗投机解码 MegaKernel</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --accent-soft: #fed7aa;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table {
+      width: 100%; border-collapse: collapse; font-size: 13.5px; margin: 12px 0 18px;
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    th, td { border: 1px solid var(--line); padding: 8px 10px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 26px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.15;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 22px 0 6px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 18px 14px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 6px 0 20px; line-height: 1.55;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    .steps { counter-reset: step; list-style: none; padding-left: 0; }
+    .steps li {
+      position: relative; padding: 10px 12px 10px 48px; margin-bottom: 8px;
+      background: #faf7f2; border: 1px solid var(--line);
+    }
+    .steps li::before {
+      counter-increment: step; content: counter(step);
+      position: absolute; left: 12px; top: 12px; width: 24px; height: 24px;
+      border-radius: 50%; background: var(--navy); color: #fff;
+      font: 700 12px/24px "Segoe UI", sans-serif; text-align: center;
+    }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 20px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="hero">
+      <div class="badge-row">
+        <span class="badge hot">arXiv cs.DC · 2026-12-18</span>
+        <span class="badge">arXiv:2612.30452v1</span>
+        <span class="badge ok">Baidu Inc.</span>
+        <span class="badge">投机解码 · 单卡 draft–target 并行</span>
+        <span class="badge">B200 · batch=1 · K=3</span>
+        <span class="badge warn">截至 v1 未见公开实现</span>
+      </div>
+      <h1>把 draft 与 target 塞进同一颗常驻 MegaKernel，在单卡上重叠验证与起草</h1>
+      <p class="subtitle">Spec-MK: Fusing the Draft and Target Models of Speculative Decoding in One Persistent MegaKernel</p>
+      <p class="meta">
+        <strong>作者：</strong>Wenxin Dong、Hui Xu、Mingqing Hu、Xuewu Jiao、Lin Liu（均署 Baidu Inc., Beijing, China）<br />
+        <strong>原文：</strong><a href="https://arxiv.org/abs/2612.30452" target="_blank" rel="noopener">arXiv:2612.30452</a>
+        · <a href="https://arxiv.org/pdf/2612.30452" target="_blank" rel="noopener">PDF</a>
+        · 许可 arXiv.org perpetual non-exclusive license
+        · arXiv 提交 2026-12-18（v1）<br />
+        执行模型来自 Hazy Research 低时延 MegaKernel，实现迭代自同组前作 Ada-MK（arXiv:2605.11581）。截至 v1，论文与 arXiv 页面均未给出实现或 artifact 链接。<br />
+        本文是阅读笔记，不是译文。图是根据论文结构重画的示意，不是原文插图。数字均来自 arXiv:2612.30452v1 正文、图表或摘要。
+      </p>
+    </header>
+
+    <nav class="toc">
+      <h2>目录</h2>
+      <ol>
+        <li><a href="#s1">一句话结论</a></li>
+        <li><a href="#s2">问题：串行投机与跨卡重叠都不够</a></li>
+        <li><a href="#s3">和已有 megakernel 笔记的关系</a></li>
+        <li><a href="#s4">做法：预排布、切窗填片、关键路径解耦</a></li>
+        <li><a href="#s5">七步参数化融合迁移</a></li>
+        <li><a href="#s6">评测：端到端与消融</a></li>
+        <li><a href="#s7">落地与局限</a></li>
+        <li><a href="#s8">数字速查</a></li>
+      </ol>
+    </nav>
+
+    <section class="card" id="s1">
+      <h2>1. 一句话结论</h2>
+      <p class="lead">Spec-MK 不做新的投机算法，也不做跨卡 draft–target 重叠。它把一步投机解码的核心计算——target 验证、接受判决、draft KV 校正（glue）、起草——融进单卡上的一次常驻 MegaKernel launch，并在同一池 SM 上让 draft 工作与 target 验证并行。静态指令队列如何表达验证后的动态分支、如何在不拖垮 target 的前提下腾出窗口塞 draft 切片、如何把插入开销压到噪声，是它真正要解决的三件事。</p>
+      <div class="kpi">
+        <div>
+          <div class="n">1.24×–1.28×</div>
+          <div class="k">业务微调 Qwen3-1.7B：相对同卡同 draft 的 SGLang 投机解码（五负载中业务侧区间；对 vLLM 为 1.32×–1.51×）</div>
+        </div>
+        <div>
+          <div class="n">1.28×–1.33×</div>
+          <div class="k">开源 Qwen3-1.7B：相对 SGLang；对 vLLM 为 1.52×–1.55×（B200，batch=1，K=3）</div>
+        </div>
+        <div>
+          <div class="n">1.24×</div>
+          <div class="k">业务数据同构建消融：在串行 MK（1.02× vs SGLang）之上，融合并行再给 1.24×，端到端 1.27× / 1.51×</div>
+        </div>
+        <div>
+          <div class="n">73.7% vs 10.9%–42.7%</div>
+          <div class="k">候选链命中率：业务数据开链净赚 1.06×；公开基准低命中时关链反而更快</div>
+        </div>
+      </div>
+      <div class="callout">
+        定位要写硬：<strong>Mirage / MPK / Event Tensor / Fleet</strong> 回答如何把一张图编译或编排成 persistent megakernel；<strong>Weave</strong> 回答已融好的 MoE 层里 warp 比例怎么按路由改；<strong>One Megakernel is Not Enough</strong> 回答流式推理的切分边界。<strong>Spec-MK</strong> 站在投机解码里，回答单卡、单请求、短上下文下，如何让 draft 与 target 共享同一颗 MegaKernel 而不靠跨卡通信。MPK 虽支持 EAGLE3，但每步仍是 target → 验证 → draft 串行；Event Tensor 能表达验证后的路径选择，却不针对投机解码本身。
+      </div>
+    </section>
+
+    <section class="card" id="s2">
+      <h2>2. 问题：串行投机与跨卡重叠都不够</h2>
+      <p>实时推荐等场景要求毫秒级端到端时延。投机解码用轻量 draft 提出 K 个 token，再由 target 一次前向验证，能减少步数与每 token 时延。EAGLE3 用 target 中间层特征喂 draft，显著提高平均接受长度。痛点在执行流：</p>
+      <ul>
+        <li><strong>SGLang / vLLM 一类主流框架：</strong>下一轮起草依赖本轮验证结果，draft 与 target 串行。batch=1 时每步仍要读完全部 target 权重，算力闲置。</li>
+        <li><strong>SSD 一类重叠方案：</strong>draft 与 target 分到两张 GPU，消除串行等待，但引入卡间通信；在时延敏感场景里通信开销会吃掉收益。</li>
+        <li><strong>EAGLE3 的隐藏层依赖：</strong>起草要用 target 指定层的特征。若强行提前并行、用 draft 自身输出顶替尚未就绪的高层特征，可能拉低接受率，反过来抵消并行加速。</li>
+      </ul>
+      <p>作者因此瞄准：在<strong>单卡</strong>上并行跑同一请求的 draft 与 target，去掉跨卡通信，并把 draft 侧开销压到可接受范围。落地到 MegaKernel 时，又撞上三条硬约束：</p>
+      <div class="grid-3">
+        <div class="tile">
+          <h4>动态分支 vs 静态队列</h4>
+          <p>MegaKernel 指令布局必须在 launch 前固定；命中与否、是否 fallback、下一步从哪恢复，都要等验证结束才知道。</p>
+        </div>
+        <div class="tile">
+          <h4>SM 分配与融合干扰</h4>
+          <p>draft 与 target 若切分不当，争用反而比串行更慢；单独最优宽度在共跑时常不是最优。</p>
+        </div>
+        <div class="tile">
+          <h4>EAGLE3 依赖限制并行空间</h4>
+          <p>高层特征未就绪时只能用 draft 输出顶替；候选链提前起草会牺牲一点接受质量。</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="card" id="s3">
+      <h2>3. 和已有 megakernel 笔记的关系</h2>
+      <table>
+        <thead>
+          <tr><th>系统 / 笔记</th><th>它回答什么</th><th>和 Spec-MK 的差别</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Mirage / MPK</td>
+            <td>把张量程序编译成 SM 级任务图，由核内运行时执行</td>
+            <td>MPK 支持 EAGLE3，但每迭代仍串行跑 target、验证、起草；Spec-MK 在共享 SM 池上并行</td>
+          </tr>
+          <tr>
+            <td>Event Tensor</td>
+            <td>用统一依赖抽象表达 shape / 数据相关动态性</td>
+            <td>能表达验证后的路径选择，但不做投机解码本身，也不做 draft–target SM 共驻并行</td>
+          </tr>
+          <tr>
+            <td>Fleet / Weave</td>
+            <td>Chiplet 感知任务层级；MoE 层内运行时 warp 调度</td>
+            <td>面向吞吐或多卡 MoE；Spec-MK 面向单请求低时延投机</td>
+          </tr>
+          <tr>
+            <td>One Megakernel is Not Enough</td>
+            <td>流式推理该切几颗核、切在哪</td>
+            <td>规划融合边界；Spec-MK 假定已选 MegaKernel，并在一步内做 draft–target 共驻</td>
+          </tr>
+          <tr>
+            <td>Ada-MK（同组前作）</td>
+            <td>离线搜索固定 LLM 部署的执行路径</td>
+            <td>Spec-MK 在其执行模型上迭代：host 预写每 SM 指令队列，SM 严格按序、无抢占，靠全局计数器同步</td>
+          </tr>
+          <tr>
+            <td>SSD</td>
+            <td>draft 与 target 跨卡重叠</td>
+            <td>Spec-MK 同卡同 launch；附录里 SSD+EAGLE3 的特征顶替问题有讨论但无对应实测</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section class="card" id="s4">
+      <h2>4. 做法：预排布、切窗填片、关键路径解耦</h2>
+      <p>一步的 MegaKernel 覆盖：target 28 层 + <code>lm_head</code>、接受判决、glue、起草。Target 算子跑在固定 SM 区间；glue 与候选链起草被切成片，填进各层空闲窗口。核内判定接受哪些 token、候选是否命中；host 读判决后选预构造好的输入包，launch 下一步。不把多步融成核内循环——下一步 KV 位置等参数仍依赖本步判决。</p>
+
+      <div class="fig">
+        <svg viewBox="0 0 960 220" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="串行投机 vs Spec-MK 并行示意">
+          <g font-family="Segoe UI, sans-serif" font-size="12">
+            <text x="230" y="22" text-anchor="middle" font-weight="700" fill="#9a3412">串行（SGLang / 串行 MK）</text>
+            <rect x="20" y="36" width="140" height="44" rx="5" fill="#fff7ed" stroke="#c2410c"/>
+            <text x="90" y="62" text-anchor="middle">Target 验证</text>
+            <rect x="180" y="36" width="100" height="44" rx="5" fill="#fef3c7" stroke="#d97706"/>
+            <text x="230" y="62" text-anchor="middle">Host 判决</text>
+            <rect x="300" y="36" width="140" height="44" rx="5" fill="#ffedd5" stroke="#c2410c"/>
+            <text x="370" y="62" text-anchor="middle">Glue + Draft</text>
+            <text x="230" y="108" text-anchor="middle" fill="#57534e">GPU 等 host；draft 等验证结束</text>
+
+            <text x="720" y="22" text-anchor="middle" font-weight="700" fill="#0f766e">Spec-MK（同 launch）</text>
+            <rect x="500" y="36" width="420" height="44" rx="5" fill="#f0fdfa" stroke="#0f766e"/>
+            <text x="710" y="54" text-anchor="middle">Target 在固定 SM 区间</text>
+            <text x="710" y="72" text-anchor="middle" fill="#57534e">窗口内并行：Glue + 候选链切片</text>
+            <rect x="500" y="96" width="200" height="36" rx="5" fill="#ccfbf1" stroke="#0f766e"/>
+            <text x="600" y="118" text-anchor="middle">命中 → 跳过 fallback</text>
+            <rect x="720" y="96" width="200" height="36" rx="5" fill="#fff7ed" stroke="#9a3412"/>
+            <text x="820" y="118" text-anchor="middle">未命中 → 队尾 fallback</text>
+            <text x="710" y="160" text-anchor="middle" fill="#57534e">Host 预构造 K+1 份输入包，读 GPU 判决后选一份 launch 下一步</text>
+            <text x="710" y="186" text-anchor="middle" fill="#57534e">判决与是否跑 fallback 均在核内完成，不回 host 做分支</text>
+          </g>
+        </svg>
+      </div>
+      <p class="figcap">图示按论文 Figure 1 重画：串行路径 vs 单 launch 内 draft–target 共驻。示意比例，不是原图。</p>
+
+      <h3>4.1 指令预排布与核内判决</h3>
+      <p>一步的合法结果是有限的。对 K=3，停止位置有 4 种，每种可有/无 fallback，至多 2×(K+1)=8 种组合。作者不给每种结果各写一份指令队列，而是：</p>
+      <ul>
+        <li>在每条 SM 队列<strong>尾部</strong>预挂一条可跳过的 fallback 链，用独立同步计数器；链外指令不依赖它。</li>
+        <li>Host 按停止位置预构造下一步输入包（根 token、KV 基址等）。</li>
+        <li>最后完成的 <code>lm_head</code> 写回时顺带算判决；核内 gate 读判决决定是否跑 fallback。命中时，指令控制器在取指阶段把 fallback 改写成 no-op，整条链被跳过。</li>
+        <li>Host 轮询映射到主机的判决内存，选对应输入包并 launch 下一步——host 不算接受长度，也不控制本步 fallback。</li>
+      </ul>
+      <p>因此既不需要 Event Tensor 式运行时调度器，也不需要把分支决策打回 host 再发下一 launch。未命中时，host 发下一 launch 的开销可与本步 fallback 重叠；命中时队尾没有 fallback 可藏这段开销。</p>
+
+      <h3>4.2 SM 窗口切分与 draft 切片填充</h3>
+      <p>四步：缩窄 target → 按窗切片 → cell-by-cell 填空 → 共跑实测择优。</p>
+
+      <h4>缩窄 target，腾出三类窗口</h4>
+      <p>用 sweet-spot 公式框定候选宽度：算子有 W 个权重块（每块 16 输出通道）分给 N 个 SM 时，<code>T(N) ≈ 固定开销 + f(⌈W/N⌉)</code>，且不低于总权重字节 / 带宽。⌈W/N⌉ 阶跃下降时，每阶左端是候选甜区，不是保证最优。例如 QKV 的 256 块在 128–148 SM 上最忙 SM 始终 2 块，128 是左端。最终宽度必须在两模共跑时实测（§4.2.4）：UpGate 实测更宽更快，公式排不了序。</p>
+      <p>缩窄后每层固定三类窗口（B200，148 SM）：</p>
+      <table>
+        <thead>
+          <tr><th>窗口</th><th>SM 区间</th><th>何时打开</th><th>溢出后果</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>W1（短）</td>
+            <td>SM8..127</td>
+            <td>Target attention 期间，到 SM0..7 做完 attention</td>
+            <td>后继 OProj 在关键路径上，几乎没有下游松弛</td>
+          </tr>
+          <tr>
+            <td>W2（中）</td>
+            <td>SM128..146</td>
+            <td>上一层 UpGate 结束到本层 UpGate 开始</td>
+            <td>先拖这 19 个 SM 的 UpGate；它们本层不做 QKV/OProj/DownProj，有块数松弛可吸收部分逾期</td>
+          </tr>
+          <tr>
+            <td>长窗</td>
+            <td>SM147</td>
+            <td>整层无 target 指令</td>
+            <td>承载 draft 的 fold（合并各 SM 部分 top-K）与宽算子长切片</td>
+          </tr>
+        </tbody>
+      </table>
+      <p>窗口还依赖少 KV 头与短上下文：短上下文开 cross-SM split-KV 会占满 W1 并拖慢共跑；长上下文收益超过占窗成本时，需要按新宽度重测窗口。部分算子缩窄代价小（QKV、<code>lm_head</code> 在 148 与 128 SM 一样快），部分会拖慢 target 自身（qk_rms 缩到 8 SM；DownProj 缩到 108 SM，每段 36 SM × 3 归约段）。</p>
+
+      <h4>切片术语与 cell-by-cell 放置</h4>
+      <ul>
+        <li><strong>cell：</strong>某层某类窗口里，单个 SM 的空闲时间。</li>
+        <li><strong>block：</strong>沿输出通道切的最小放置单元（16 通道）；块间无依赖，可分到任意 SM。</li>
+        <li><strong>segment：</strong>沿归约维切成 2048；同块各段必须同 cell 累加，避免跨 SM 的 bf16 atomic 加。</li>
+        <li><strong>slice：</strong>放入一个 cell 的一条指令，携带若干 block 与一个 segment。时间约 <code>t = a + b × block数</code>。</li>
+      </ul>
+      <p>放置准则：先看<strong>谁结束等待</strong>（集合 E），再看插入工作落在哪些 SM（集合 R），再检查下游松弛。E 与 R 不相交且不堵 E 时，R 可在等待中干活；逾期先拖 R 上后继，耗尽松弛才拖整步。探测实验（Table 3）表明：attention 阶段在 SM8..147 插探针几乎零开销；在 OProj / UpGate 后由结束等待的同一批 SM 执行探针，则一步延迟约等于探针时长。</p>
+      <p>五条放置规则：① 依赖链序；② 宽算子按升序 SM 铺满一层再跨层；③ 同块归约段同 cell；④ 小规模组优先占有松弛的 W2；⑤ 结构固定的小组在满足依赖时可共享插入点（28 层 × 2 + 队尾 = 57 个插入点有限）。切片后屏障只计真正发信号的 producer 数，否则同 SM 串行切片会死锁或读到未写完数据。</p>
+      <p>最终布局：窗口内 draft 侧（glue + 4 条候选链，每条 3 步）共 36 组、切成 4587 个 slice，沿 28 层按依赖串联，用掉 55/57 个插入点——几乎每层的 W1、W2、SM147 都在用，而不是挤在少数层。</p>
+
+      <div class="fig">
+        <svg viewBox="0 0 920 200" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="三类窗口与 draft 切片填充">
+          <g font-family="Segoe UI, sans-serif" font-size="12">
+            <rect x="20" y="30" width="880" height="50" rx="4" fill="#f0f4f8" stroke="#1e3a5f"/>
+            <text x="60" y="60" fill="#1e3a5f" font-weight="700">SM0–7</text>
+            <text x="160" y="60">Attention / 结束 W1 等待</text>
+            <rect x="320" y="38" width="360" height="34" rx="3" fill="#fff7ed" stroke="#9a3412"/>
+            <text x="500" y="60" text-anchor="middle">W1：SM8–127 填 draft 短切片</text>
+            <rect x="20" y="100" width="560" height="40" rx="4" fill="#faf7f2" stroke="#57534e"/>
+            <text x="300" y="124" text-anchor="middle" fill="#57534e">Target 主路径（QKV / OProj / …）</text>
+            <rect x="600" y="100" width="200" height="40" rx="4" fill="#f0fdfa" stroke="#0f766e"/>
+            <text x="700" y="124" text-anchor="middle">W2：SM128–146</text>
+            <rect x="820" y="100" width="80" height="40" rx="4" fill="#ccfbf1" stroke="#0f766e"/>
+            <text x="860" y="124" text-anchor="middle">147</text>
+            <text x="460" y="175" text-anchor="middle" fill="#57534e">宽算子切片按依赖散入各层窗口；SM147 专做 fold 与长切片</text>
+          </g>
+        </svg>
+      </div>
+      <p class="figcap">图示按论文 Figure 2 重画的三类窗口。上下文变长会拉长 attention、从而拉长 W1。</p>
+
+      <h4>共跑实测择优</h4>
+      <p>单独更快的 target 宽度，共跑后常更慢（Table 5）：qk_rms 从 8 扩到 48 SM，单跑略快，共跑慢约「单跑加速量的 0.7 倍」；DownProj 每段从 36 扩到 48 SM（108→144），共跑慢约「单跑改进的 24 倍」——因为占掉了能装最小 draft 切片的 W1/W2。原则是「公式定界，测量择优」；切片代价系数 a、b 换模型必须重测。</p>
+
+      <h3>4.3 关键路径解耦</h3>
+      <p>切片入窗后，若不做本节改动，命中 launch 仍比 target 单跑慢 10.7%。原因是插入指令沿用了独立 draft 核的风格：那里下一条还是 draft；在窗口里下一条常是 target，且可能在关键路径上。三类开销：</p>
+      <ul>
+        <li><strong>I1 尾声占 SM：</strong>切片算完还要写回、fence、发信号、占 shared memory 页。</li>
+        <li><strong>I2 关键小步放错 SM：</strong>fold、判决、RMS producer 本身在关键路径；放到还要跑 target 或最晚启动的 SM，变成 E=R。</li>
+        <li><strong>I3 共享内存队列：</strong>draft 读权重与 target attention 读 KV 争用 L2/HBM——放置解不了，只能测。</li>
+      </ul>
+      <p>四项解耦（按「target 在等什么」组织）：fold 钉在整层无 target 的 SM147，并用 atomic max 预摘要；判决并入 <code>lm_head</code> 写回；draft <code>lm_head</code> 只在最后一块写完后 fence 一次；RMS producer 放到最早就位的 SM。逐级加回后，命中 launch 的插入开销从相对 target 单跑的 10.7% 降到 1.8%。剩余 1.8% 里，关键指令到达时间变化落在测量噪声内，执行变慢主要出现在 attention 的 KV 读——与 I3 一致，但作者不宣称争用解释了全部剩余开销。</p>
+      <div class="callout teal">
+        实践含义：加速插入工作，只有当它缩短了 target 正在等待的那件事时才有用。某条 draft 切片提早结束，可能只是让该 SM 空等更久。
+      </div>
+    </section>
+
+    <section class="card" id="s5">
+      <h2>5. 七步参数化融合迁移</h2>
+      <p>§4.4 把方法收成可声明配置的迁移流程，适用于 GQA target + 单层 EAGLE3 draft。声明里写隐藏维、注意力/KV 头数、词表、draft 读取的 target 层号等。新模型仍要重标定窗口容量与 a、b，并用共跑测量选算子宽度与切片布局。作者实测只覆盖业务微调与开源两套 Qwen3-1.7B 权重。</p>
+      <ol class="steps">
+        <li>按 K 预挂可跳过 fallback 链，并为 K+1 个停止位置准备输入包模板（§4.1）。</li>
+        <li>单独跑 target，测每层每 SM 等待时长，以及释放等待的是哪个 SM 的完成信号（§4.2.1）。</li>
+        <li>缩窄 target 各算子 SM 宽度以开窗：结构约束 → sweet-spot 候选 → 共跑成对测量三级搜索（§4.2.1）。</li>
+        <li>标定 draft 各算子的切片块数、段数与代价系数 a、b（§4.2.2）。</li>
+        <li>在依赖序、同 cell 归约段、producer 计数三条正确性约束下求解放置（§4.2.3）。</li>
+        <li>共跑校验并闭环回退：逐步校正 SM 时间戳；若单步总时间变差，回③调宽度或回⑤重放（§4.2.4）。</li>
+        <li>按 target 当前在等的事件，逐项去掉对插入 draft 工作的等待（§4.3）。</li>
+      </ol>
+      <p>B200（148 SM）上结构约束举例：OProj / <code>lm_head</code> 最多 128 SM，UpGate 最多 147，DownProj「每段宽度 × 段数」不超过 128。搜索前后还要查带宽预算（窗内 target KV 读 + draft 权重读不超过测得带宽的指定比例），并用 Hugging Face BF16 greedy 输出做一致性回归：至少 16/32 条 HumanEval prompt 的前 60 个 token 完全一致；不同归约顺序会改 bf16 值，故该检查抓系统错误，不宣称逐位一致。</p>
+    </section>
+
+    <section class="card" id="s6">
+      <h2>6. 评测：端到端与消融</h2>
+      <h3>设置</h3>
+      <ul>
+        <li><strong>硬件：</strong>1× NVIDIA B200（148 SM），云主机；跑前确认无其他进程；时钟未锁定。</li>
+        <li><strong>模型：</strong>Target = Qwen3-1.7B（28 层，8 KV 头）；业务广告标题改写微调版（主实验）与开源原版各一套；draft = 单层 EAGLE3，draft 词表 32000；对照与 Spec-MK 同权。</li>
+        <li><strong>解码：</strong>batch=1，greedy；每步验证 K=3；bf16。Spec-MK 预生成候选链仅供下一步选用。</li>
+        <li><strong>负载：</strong>32 条业务标题改写 prompt（均值 160 token，数据未公开）；HumanEval / GSM8K 各取前 32 条。业务模型用裸 prompt（均值 135 / 61）；开源模型用默认 chat 模板并关 thinking（均值 158 / 84）。每请求生成 64 token。</li>
+        <li><strong>对照：</strong>SGLang 0.5.20 EAGLE3、vLLM 0.31.0 EAGLE3（同权同 K）、串行 MK（target 与 draft 各跑一次 MegaKernel，host 侧取判决）。</li>
+        <li><strong>口径：</strong>从提交到返回第 64 个输出 token 的端到端时延（含 prefill），再除以 64 得每输出 token 摊销时延；同卡 4 轮交错取平均。</li>
+      </ul>
+
+      <h3>端到端（Table 9，相对同场景 SGLang = 1.00×）</h3>
+      <table>
+        <thead>
+          <tr>
+            <th>模型与负载</th>
+            <th>vLLM</th>
+            <th>串行 MK</th>
+            <th>Spec-MK</th>
+            <th>Spec-MK vs vLLM</th>
+            <th>接受长度（SGL / MK）</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td>业务模型 + 业务数据</td><td>0.85×</td><td>1.02×</td><td>1.27×</td><td>1.51×</td><td>3.44 / 3.27</td></tr>
+          <tr><td>业务模型 + HumanEval</td><td>0.94×</td><td>1.08×</td><td>1.24×</td><td>1.32×</td><td>1.51 / 1.50</td></tr>
+          <tr><td>业务模型 + GSM8K</td><td>0.94×</td><td>1.17×</td><td>1.28×</td><td>1.36×</td><td>1.61 / 1.63</td></tr>
+          <tr><td>开源模型 + HumanEval</td><td>0.84×</td><td>1.11×</td><td>1.28×</td><td>1.52×</td><td>2.34 / 2.20</td></tr>
+          <tr><td>开源模型 + GSM8K</td><td>0.86×</td><td>1.19×</td><td>1.33×</td><td>1.55×</td><td>2.40 / 2.22</td></tr>
+        </tbody>
+      </table>
+      <p>业务 draft 直接打公开基准时接受长度掉到 1.50–1.63，Spec-MK 仍相对 SGLang 保持 1.24×–1.28×，说明端到端收益主要来自预排布与填窗，而不是高接受长度。部分场景 Spec-MK 接受长度略低于 SGLang：候选链在判决前起草，高层 target 特征未就绪，只能用 draft 输出顶替。关候选链后，两边接受长度差在四个公开负载上落在 0.05 以内。</p>
+
+      <h3>候选链的收益边界</h3>
+      <p>五场景都测了「只保留 glue 入窗与 host 流水、关掉候选链」：</p>
+      <ul>
+        <li>业务数据候选链命中率 <strong>73.7%</strong>：开链净加速 <strong>1.06×</strong>。</li>
+        <li>四个公开 / 开源负载命中率掉到 <strong>10.9%–42.7%</strong>：开链相对关链只有 <strong>0.95×–0.98×</strong>（占窗与接受长度损失盖过命中节省）；关链后相对 SGLang 可进一步到 <strong>1.30×–1.42×</strong>。</li>
+      </ul>
+      <div class="callout warn">
+        要不要开候选链，取决于目标负载的命中率；低命中场景关链更快。预排布与窗口调度则在全部五个负载上都加速。
+      </div>
+
+      <h3>同构建消融（业务模型 + 业务数据，Table 10）</h3>
+      <table>
+        <thead>
+          <tr><th>阶段</th><th>相对上一档</th><th>相对 SGLang</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>SGLang EAGLE3</td><td>—</td><td>1.00×</td></tr>
+          <tr><td>串行 MK 基线</td><td>1.02×</td><td>1.02×</td></tr>
+          <tr><td>+ 指令预排布与核内判决（§4.1）</td><td>1.09×</td><td>1.12×</td></tr>
+          <tr><td>+ 开窗、切片与解耦（§4.2–§4.3）</td><td>1.07×</td><td>1.20×</td></tr>
+          <tr><td>+ 候选链并行（完整 Spec-MK）</td><td>1.06×</td><td>1.27×</td></tr>
+        </tbody>
+      </table>
+      <p>跨五场景（Table 11）：预排布稳定贡献 1.07×–1.10×，开窗与解耦稳定贡献 1.07×–1.10×，两者合计约 1.17×–1.20×，几乎不受换权重 / 换数据集影响；波动集中在候选链（业务 +1.06×，低命中 0.95×–0.98×）。串行 MK 相对 vLLM 的加速（1.15×–1.39×）高于相对 SGLang（1.02×–1.19×）；融合后相对 vLLM 端到端 1.32×–1.55×。跨会话乘积与端到端比值最大偏差 3.3%。</p>
+    </section>
+
+    <section class="card" id="s7">
+      <h2>7. 落地与局限</h2>
+      <div class="grid-2">
+        <div class="tile">
+          <h4>适用边界</h4>
+          <p>单卡、单请求、batch=1、短上下文、GQA target + 单层 EAGLE3、K 较小（文中 K=3）。毫秒级在线推荐 / 改写这类低时延场景是显式目标。</p>
+        </div>
+        <div class="tile">
+          <h4>工程成本</h4>
+          <p>手工算子与共跑标定；换模型要重测 a/b、窗口容量、算子宽度与切片布局。七步流程可复用设计元素，但不保证迁移后性能。</p>
+        </div>
+        <div class="tile">
+          <h4>正确性与数值</h4>
+          <p>切片改变屏障语义时必须核对 producer 计数；输出检查不能代替同步依赖检查。BF16 归约顺序变化会导致与参考实现仅在部分 prompt 上完全一致。</p>
+        </div>
+        <div class="tile">
+          <h4>未覆盖</h4>
+          <p>截至 v1 未见开源。未来工作写明要扩展到 batch&gt;1、更长上下文、更多模型与 GPU 架构；也未报告与 SSD 同设置的跨卡对照。</p>
+        </div>
+      </div>
+      <div class="callout navy">
+        和仓库其他笔记一起读时：若问题是「怎么编译出 megakernel」，看 Mirage/MPK/Event Tensor；若问题是「投机解码在单卡上如何重叠 draft 与 target」，这篇是目前最直接的一篇。不要把相对 SGLang 的 1.2× 级数字读成通用服务加速——评测固定在 B200、batch=1、短上下文、每请求 64 token。
+      </div>
+    </section>
+
+    <section class="card" id="s8">
+      <h2>8. 数字速查</h2>
+      <table>
+        <thead>
+          <tr><th>项目</th><th>数值</th><th>出处</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>硬件 / 设置</td><td>1×B200（148 SM）；batch=1；K=3；bf16；每请求 64 输出 token</td><td>§5.1</td></tr>
+          <tr><td>业务模型 vs SGLang / vLLM</td><td>1.24×–1.28× / 1.32×–1.51×</td><td>摘要、Table 9</td></tr>
+          <tr><td>开源模型 vs SGLang / vLLM</td><td>1.28×–1.33× / 1.52×–1.55×</td><td>摘要、Table 9</td></tr>
+          <tr><td>业务数据端到端</td><td>1.27× vs SGLang；1.51× vs vLLM</td><td>Table 9 首行</td></tr>
+          <tr><td>串行 MK → 融合并行</td><td>1.02× → 再 ×1.24× → 1.27×（业务数据）</td><td>摘要、§5.3</td></tr>
+          <tr><td>消融三档相对上一档</td><td>预排布 1.09×；开窗解耦 1.07×；候选链 1.06×</td><td>Table 10</td></tr>
+          <tr><td>预排布+开窗跨场景</td><td>合计约 1.17×–1.20×（稳定）</td><td>§5.3</td></tr>
+          <tr><td>候选链命中率</td><td>业务 73.7%；公开/开源负载 10.9%–42.7%</td><td>§5.2</td></tr>
+          <tr><td>插入开销（命中 launch）</td><td>解耦前 10.7% → 解耦后 1.8%（相对 target 单跑）</td><td>§4.3</td></tr>
+          <tr><td>布局规模</td><td>36 组 → 4587 slices；用 55/57 插入点</td><td>§4.2.3</td></tr>
+          <tr><td>软件对照版本</td><td>SGLang 0.5.20；vLLM 0.31.0</td><td>Table 8</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <footer>
+      阅读笔记 · Spec-MK（arXiv:2612.30452v1）· 数字以论文正文为准 · 与仓库 <code>ai compiler/megakernel/</code> 其他笔记同视觉模板
+    </footer>
+  </div>
+</body>
+</html>
