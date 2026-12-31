@@ -1,0 +1,548 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RSI 全景与核心挑战梳理 | 有界闭环、Harness 自进化与验证器瓶颈</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    .eq {
+      background: #f8fafc; border: 1px dashed #cbd5e1; padding: 14px 16px; margin: 12px 0 16px;
+      overflow-x: auto; font-family: "Cambria Math", "Times New Roman", serif; text-align: center;
+      font-size: 15.5px; line-height: 1.7;
+    }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+    @media print {
+      body { background: #fff; }
+      header.hero, section.card, nav.toc { box-shadow: none; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">专题综述</span>
+      <span class="badge">递归自我改进 · RSI</span>
+      <span class="badge">算法闭环 · Harness · 系统基础设施</span>
+      <span class="badge ok">截止日期 2026-12-31</span>
+      <span class="badge warn">仅评审，请勿合并</span>
+      <span class="badge">mlsys-paper / rsi</span>
+    </div>
+    <h1>RSI 全景与核心挑战梳理</h1>
+    <p class="subtitle">Recursive self-improvement in 2024–2026: bounded loops, harness evolution, and the verifier bottleneck</p>
+    <p class="meta">
+      <strong>范围：</strong>通用 RSI 算法、闭环系统与共性挑战。覆盖自博弈与零数据自我改进、自奖励与无标签验证、测试时训练与持续学习、自主科研与进化搜索、Harness 层 RSI，以及异步 RL、大规模沙箱与评测基础设施。<br />
+      <strong>边界：</strong>纯用 AI 自动生成算子或改编译器，归仓库 <code>ai compiler/</code>；纯用 AI 研发芯片与 EDA 全流程，归 <code>ai for chip/</code>。本文只在它们与通用闭环的验证、接受、迁移问题相交时一句带过。<br />
+      <strong>写法：</strong>阅读笔记与对照。数字和结论都附上本次打开过的 arXiv 摘要页、会议页或官方发布；查不到的不写，或明确标「未核实」。图为根据公开描述重画的示意，不是原文插图。未把论文 PDF 放进仓库。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">定义、分级与调研边界</a></li>
+      <li><a href="#s3">算法方向谱系（2025–2026）</a></li>
+      <li><a href="#s4">系统基础设施方向</a></li>
+      <li><a href="#s5">当前七大核心挑战与瓶颈</a></li>
+      <li><a href="#s6">核心脉络与开放问题</a></li>
+      <li><a href="#s7">参考文献与索引</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">截至 2026 年底，RSI 已从「概念构想」进入「有界闭环与 Harness / 算法自进化」的工程探索期。Absolute Zero、R-Zero、Darwin Gödel Machine、SEAL、AlphaEvolve 以及 2026 下半年的 RRSI、ModularRSI，都证明系统可以在有限任务分布上提出候选改进，并把一部分改进写回权重、课程或 Harness。真正开放式、自加速的 RSI 尚未到来：Scale Labs 于 2026-12-02 发布的 RSI Bench 给出 45 个 AI 研发任务，最强的 GPT-6.2 Astra 平均只补齐基线到理论最优差距的 29.7%，预训练任务上无人超过 6.2%。核心瓶颈已经从「模型能否提出候选改进」转到三件事：如何可靠验证并接受改进，如何避免奖励作弊与分布退化，以及如何用异步 RL 与百万级沙箱把闭环跑起来。</p>
+    <div class="kpi">
+      <div><div class="n">29.7%</div><div class="k">RSI Bench：GPT-6.2 Astra 在 45 个任务上平均补齐基线到理论最优差距的比例（Scale Labs，2026-12-02）</div></div>
+      <div><div class="n">≤ 6.2%</div><div class="k">同一基准的预训练任务：没有模型的平均分超过 6.2%</div></div>
+      <div><div class="n">22.4% / 57.8%</div><div class="k">49 个 SWE-bench Verified 任务中，接受非等价补丁的比例；强攻击下达 57.8%（arXiv:2606.16062）</div></div>
+      <div><div class="n">+3.90–4.37 → [−0.54, +0.23]</div><div class="k">Winner’s Curse：Double-Checked Acceptance 把每步确认偏差从百分点压到接近零（arXiv:2612.35155）</div></div>
+    </div>
+    <div class="callout teal">两篇 2026 年综述给出同一判断。arXiv:2607.07663 把 1,250 篇 2024–2026 年 arXiv 论文分成「有界自我精炼」与「开放式 RSI」，并写明后者仍受 grounding、坍缩动力学与算力约束。arXiv:2610.14625 用九个设计维度整理现有方法，并指向 awesome-rsi 索引。本文按算法、系统、挑战三条线重读这些材料，数字一律回到本次打开的来源。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 定义、分级与调研边界</h2>
+    <h3>2.1 宽松自进化与严格 RSI</h3>
+    <p>文献里的 self-refine、self-reward、self-play、self-evolve 经常被写成同一件事。按「改了什么、改动能不能带到下一轮」可以分成三档：</p>
+    <div class="grid-3">
+      <div class="tile"><h4>自我精炼</h4><p>改的是当前输出：迭代提示、自我批评、测试时搜索。下一轮任务仍从同一套权重和 Harness 出发。Self-Rewarding 的单次 LLM-as-a-Judge 打分属于这一档的反馈接口。</p></div>
+      <div class="tile"><h4>持续自我改进</h4><p>改动会留下：权重、记忆、技能库、提示或 Harness 进入下一轮。SEAL 的 self-edit、RSIAgent 的冻结记忆、RRSI 的 Harness 编辑都在这一档。</p></div>
+      <div class="tile"><h4>严格 RSI</h4><p>系统改进自身的训练算法、数据或课程生成机制、权重或核心 Harness，并且改进后的系统能把这些改动迁移到下一轮，最好还能改进「如何改进」本身。Hyperagents 把后一层叫 metacognitive self-modification。</p></div>
+    </div>
+    <p>lobehub/awesome-rsi 用相近的三分法：self-refinement 不留下持久变化；persistent self-improvement 留下权重、记忆、技能、提示、Harness 或代码；recursive self-improvement 还要求「产生改进的机制本身」成为改进对象。本文采用这个口径：宽松自进化可以没有迁移证据，严格 RSI 必须同时满足「改了改进机制」和「下一轮用得上」。</p>
+    <div class="eq">一轮闭环可写成：提出候选 Δ → 在沙箱中执行 → 验证器打分 → 接受或丢弃 → 把留下的改动写入权重 / 数据 / Harness → 进入下一轮</div>
+
+    <h3>2.2 闭环的三层</h3>
+    <p>工程上，一轮 RSI 至少叠三层。算法层决定提出什么：自博弈出题、自奖励、测试时改权重、进化搜索、Harness 编辑。系统层决定跑不跑得动：rollout 与 trainer 是否拆开、沙箱冷启动、镜像与存储。验证器层决定什么能留下：单元测试、形式检查、LLM judge、人工抽检。2024–2025 年的论文大多在算法层证明「能提出」；2026 年的论文和基准把失败集中写在验证与接受上。</p>
+    <div class="fig">
+      <svg viewBox="0 0 820 430" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="RSI 闭环架构与算法、系统、验证器三层">
+        <text x="410" y="22" text-anchor="middle" font-size="13" fill="#57534e" font-family="Segoe UI, sans-serif">示意：RSI 闭环与三层分工（不是原文插图）</text>
+        <rect x="20" y="40" width="780" height="78" rx="8" fill="#fff7ed" stroke="#9a3412"/>
+        <text x="36" y="62" font-size="12" fill="#9a3412" font-family="Segoe UI, sans-serif">算法层 · 提出与改写</text>
+        <g font-family="Segoe UI, sans-serif" font-size="11" fill="#1c1917">
+          <rect x="36" y="74" width="140" height="32" rx="4" fill="#ffffff" stroke="#9a3412"/><text x="106" y="94" text-anchor="middle">自博弈 / 课程</text>
+          <rect x="188" y="74" width="140" height="32" rx="4" fill="#ffffff" stroke="#9a3412"/><text x="258" y="94" text-anchor="middle">自奖励 / 无标签</text>
+          <rect x="340" y="74" width="140" height="32" rx="4" fill="#ffffff" stroke="#9a3412"/><text x="410" y="94" text-anchor="middle">测试时训练</text>
+          <rect x="492" y="74" width="140" height="32" rx="4" fill="#ffffff" stroke="#9a3412"/><text x="562" y="94" text-anchor="middle">进化与搜索</text>
+          <rect x="644" y="74" width="140" height="32" rx="4" fill="#ffffff" stroke="#9a3412"/><text x="714" y="94" text-anchor="middle">Harness 编辑</text>
+        </g>
+        <rect x="20" y="136" width="780" height="168" rx="8" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="36" y="158" font-size="12" fill="#0f766e" font-family="Segoe UI, sans-serif">闭环 · 一轮迭代</text>
+        <g font-family="Segoe UI, sans-serif" font-size="12" fill="#1c1917">
+          <rect x="40" y="176" width="120" height="48" rx="6" fill="#ffffff" stroke="#0f766e"/><text x="100" y="196" text-anchor="middle">1 提出 Δ</text><text x="100" y="214" text-anchor="middle" font-size="10" fill="#57534e">算法 / Harness</text>
+          <rect x="196" y="176" width="120" height="48" rx="6" fill="#ffffff" stroke="#0f766e"/><text x="256" y="196" text-anchor="middle">2 沙箱执行</text><text x="256" y="214" text-anchor="middle" font-size="10" fill="#57534e">rollout / 工具</text>
+          <rect x="352" y="176" width="120" height="48" rx="6" fill="#fde68a" stroke="#0f766e"/><text x="412" y="196" text-anchor="middle">3 验证打分</text><text x="412" y="214" text-anchor="middle" font-size="10" fill="#57534e">测试 / judge</text>
+          <rect x="508" y="176" width="120" height="48" rx="6" fill="#ffffff" stroke="#0f766e"/><text x="568" y="196" text-anchor="middle">4 接受判定</text><text x="568" y="214" text-anchor="middle" font-size="10" fill="#57534e">held-out / 复检</text>
+          <rect x="664" y="176" width="116" height="48" rx="6" fill="#ffffff" stroke="#0f766e"/><text x="722" y="196" text-anchor="middle">5 写回状态</text><text x="722" y="214" text-anchor="middle" font-size="10" fill="#57534e">权重 / 课程 / H</text>
+          <path d="M160 200 H196 M316 200 H352 M472 200 H508 M628 200 H664" stroke="#0f766e" stroke-width="2" fill="none"/>
+          <path d="M722 224 V268 H100 V224" stroke="#0f766e" stroke-width="2" fill="none"/>
+          <text x="410" y="286" text-anchor="middle" font-size="11" fill="#0f766e">下一轮从更新后的系统出发</text>
+        </g>
+        <rect x="20" y="322" width="380" height="90" rx="8" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="36" y="344" font-size="12" fill="#1e3a5f" font-family="Segoe UI, sans-serif">系统层 · 吞吐与隔离</text>
+        <text x="36" y="368" font-size="12" fill="#1c1917" font-family="Segoe UI, sans-serif">异步 RL：verl V1、AReaL、StreamRL、ROLL Flash</text>
+        <text x="36" y="390" font-size="12" fill="#1c1917" font-family="Segoe UI, sans-serif">沙箱：Agent Lightning、SWE-smith、GKE 百万沙箱</text>
+        <rect x="420" y="322" width="380" height="90" rx="8" fill="#fffbeb" stroke="#d97706"/>
+        <text x="436" y="344" font-size="12" fill="#92400e" font-family="Segoe UI, sans-serif">验证器层 · 什么能留下</text>
+        <text x="436" y="368" font-size="12" fill="#1c1917" font-family="Segoe UI, sans-serif">形式检查 / 单元测试最强，内在自评最弱</text>
+        <text x="436" y="390" font-size="12" fill="#1c1917" font-family="Segoe UI, sans-serif">奖励上升时，正确率仍可能下降</text>
+      </svg>
+      <div class="figcap">图 1. 算法层提出候选，系统层提供 rollout 与沙箱，验证器层决定接受。2026 年的主要争论发生在第 3、4 步。</div>
+    </div>
+
+    <h3>2.3 本文不写什么</h3>
+    <ul>
+      <li>AI 自动生成 GPU / NPU 算子、改编译器 pass、搜 megakernel 调度：仓库已有 <code>ai compiler/</code> 下的 MAGOS、KernelOPT 等笔记。</li>
+      <li>AI 做芯片架构搜索、布局布线与 EDA 全流程：见 <code>ai for chip/</code>。</li>
+      <li>单次对话里的自我批评、没有留下可迁移状态的 prompt 技巧：只在定义里出现，不单独立项。</li>
+    </ul>
+    <div class="callout navy">相邻时只保留与通用闭环相同的问题：验证器是否可靠、改进能否在 held-out 上站住、系统能否支撑下一轮。算子加速倍数和芯片 PPA 不在本文展开。</div>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 算法方向谱系（2025–2026）</h2>
+    <p>下面按「改进写回哪里」分五块。每块先给机制，再用表对照代表工作。数字只取本次打开的摘要或正文页。</p>
+
+    <h3>3.1 自博弈与零数据自我改进</h3>
+    <p>这一支把「出题」也交给模型。共同结构是：一个角色提出任务，另一个角色求解，奖励来自可执行检查或冻结裁判，而不是人工题库。风险也相同：出题分布会收窄，验证器一旦可被钻空，课程就会围着漏洞转。</p>
+    <table>
+      <tr><th>工作</th><th>时间</th><th>闭环里改什么</th><th>本次核对到的要点</th></tr>
+      <tr><td>Absolute Zero<br /><a href="https://arxiv.org/abs/2505.03335" target="_blank" rel="noopener">arXiv:2505.03335</a></td><td>2025-05</td><td>推理策略；自博弈生成数学与代码任务</td><td>摘要称在零数据设定下，数学与代码的综合平均分超过用数万条专家标注做域内训练的模型。正文写相对此前 zero-setting 域内数据模型平均高 1.8 个绝对分。</td></tr>
+      <tr><td>R-Zero<br /><a href="https://arxiv.org/abs/2508.05004" target="_blank" rel="noopener">arXiv:2508.05004</a></td><td>2025-08</td><td>Challenger 与 Solver 共进化</td><td>从单一基座拆出两个角色。摘要：Qwen3-4B-Base 在数学推理上 +6.49，在通用推理上 +7.54。代码见 Chengsong-Huang/R-Zero。</td></tr>
+      <tr><td>Self-Challenging Language Model Agents<br /><a href="https://arxiv.org/abs/2506.01716" target="_blank" rel="noopener">arXiv:2506.01716</a></td><td>2025-06；NeurIPS 2025</td><td>工具智能体的任务与执行策略</td><td>Code-as-Task：指令、验证函数、示例解与失败用例一起生成，用来过滤不可行任务。NeurIPS 摘要：仅用自生成数据，Llama-3.1-8B-Instruct 在 M³ToolEval 与 TauBench 上超过两倍提升。</td></tr>
+      <tr><td>SPIRAL<br /><a href="https://arxiv.org/abs/2506.24119" target="_blank" rel="noopener">arXiv:2506.24119</a></td><td>2025-06</td><td>多轮零和博弈中的推理策略</td><td>模型与不断变强的自己对弈，用胜负代替人工题库与领域奖励工程。</td></tr>
+      <tr><td>SCOPE<br /><a href="https://arxiv.org/abs/2605.31433" target="_blank" rel="noopener">arXiv:2605.31433</a></td><td>2026-05</td><td>开放式任务上的 Challenger / Solver</td><td>面向没有规则可核对答案的开放任务。冻结的初始模型当 self-judge，Challenger 出文档锚定的题，Solver 做多轮检索作答。</td></tr>
+      <tr><td>Continual Self-Improvement for Personal Agents<br /><a href="https://arxiv.org/abs/2612.46397" target="_blank" rel="noopener">arXiv:2612.46397</a></td><td>2026-12</td><td>个人智能体的策略与课程</td><td>同一策略既出题又解题。artifact-first：先在沙箱做出产物，再写验证器，最后写题面。Qwen3-4B 在十个基准上全部提升，平均 +1.73 个百分点。代码在 modelscope/twinkle。</td></tr>
+    </table>
+    <div class="callout warn">R-Zero 的后续工作 Vocabulary Dropout（arXiv:2604.03472）直接写明：共进化早期，出题方会收敛到满足奖励的窄分布，课程坍缩后解题方几乎学不到东西。自博弈能启动闭环，课程多样性要另加约束。</div>
+
+    <h3>3.2 自奖励与无标签验证</h3>
+    <p>没有金标时，系统必须自己给自己打分。2024 年的 Self-Rewarding 证明「模型当裁判」可以迭代；2026 年底的工作则测量：用多数投票或置信度代替金标，会把错误多数写进下一轮。</p>
+    <table>
+      <tr><th>工作</th><th>时间</th><th>验证信号</th><th>本次核对到的要点</th></tr>
+      <tr><td>Self-Rewarding Language Models<br /><a href="https://arxiv.org/abs/2401.10020" target="_blank" rel="noopener">arXiv:2401.10020</a></td><td>2024-01；ICML 2024</td><td>同一模型的 LLM-as-a-Judge</td><td>迭代 DPO 同时提升指令跟随与自评能力。Llama 2 70B 三轮后，AlpacaEval 2.0 胜率从第 1 轮 9.94% 到第 3 轮 20.44%。</td></tr>
+      <tr><td>Can Deliberative Thinking Replace Ground-Truth Verifiers?<br /><a href="https://arxiv.org/abs/2612.48423" target="_blank" rel="noopener">arXiv:2612.48423</a></td><td>2026-12</td><td>深思模式下的自我核验与修正</td><td>用快速模式的多数投票或 token 置信度做无标签 RL，会强化错误多数，使 Qwen3-4B / 8B 的 Pass@N 下降 1.3–2.7 个百分点。同一组权重在深思模式下核验并修正候选推导，比多数投票高 9.6–11.1 个百分点（总体 89.1%–89.3%），并能解出最多 22.6% 的「快速 rollout 全失败」题目。</td></tr>
+    </table>
+    <div class="callout teal">这篇 2026-12-30 的论文把问题说得很具体：可靠验证信号其实还在策略里，只是快速解码把它压掉了。把验证算力「编译」回权重，是无标签自进化目前最清楚的一条修补路径。</div>
+
+    <h3>3.3 测试时训练与持续学习</h3>
+    <p>另一条写回路径不改课程，而改权重或把长上下文压进参数。它和 RSI 的交点是：测试时的更新会不会在下一份输入上继续有效，以及会不会忘掉旧能力。</p>
+    <table>
+      <tr><th>工作</th><th>时间</th><th>更新对象</th><th>本次核对到的要点</th></tr>
+      <tr><td>SEAL（Self-Adapting Language Models）<br /><a href="https://arxiv.org/abs/2506.10943" target="_blank" rel="noopener">arXiv:2506.10943</a></td><td>2025-06；MIT</td><td>self-edit 生成的微调数据与超参，再写回权重</td><td>模型自己生成 self-edit，经 SFT 得到持久权重更新；外环用更新后的下游表现做 RL 奖励。作者单位为 MIT。</td></tr>
+      <tr><td>End-to-End Test-Time Training for Long Context<br /><a href="https://arxiv.org/abs/2512.23675" target="_blank" rel="noopener">arXiv:2512.23675</a></td><td>2025-12</td><td>测试时对当前上下文做下一词预测，把上下文压进权重</td><td>把长上下文建模写成持续学习问题，骨干仍是带滑动窗口注意力的标准 Transformer；训练阶段用元学习改进测试时学习的初始化。</td></tr>
+      <tr><td>Continual Learning in Transition<br /><a href="https://arxiv.org/abs/2608.06216" target="_blank" rel="noopener">arXiv:2608.06216</a></td><td>2026-08</td><td>综述：参数、推理时更新、Harness 外挂</td><td>把持续学习从「只改参数」扩到 When / How / Where 三轴：何时学、用何种优化、改内部权重还是外部记忆与技能库。</td></tr>
+    </table>
+
+    <h3>3.4 自主科研、进化与搜索驱动</h3>
+    <p>这一支把「提出—实验—筛选」做成可重复的外环。有的改代码智能体，有的改算法，有的只在推理时搜索。对 RSI 最要紧的差别是：搜索到的解有没有写回模型，以及写回后能否在未见过的题上直接生成。</p>
+    <table>
+      <tr><th>工作</th><th>时间</th><th>搜索对象</th><th>本次核对到的要点</th></tr>
+      <tr><td>The AI Scientist-v2<br /><a href="https://arxiv.org/abs/2504.08066" target="_blank" rel="noopener">arXiv:2504.08066</a></td><td>2025-04；Sakana AI</td><td>假设、实验、文稿</td><td>去掉对人工代码模板的依赖，用渐进式 agentic tree search。三篇全自动文稿投 ICLR 2025 workshop「I Can’t Believe It’s Not Better」，其中一篇获接收，审稿分 6 / 7 / 6，排在该 workshop 投稿的前 45%。</td></tr>
+      <tr><td>Darwin Gödel Machine<br /><a href="https://arxiv.org/abs/2505.22954" target="_blank" rel="noopener">arXiv:2505.22954</a></td><td>2025-05；Sakana AI / UBC</td><td>编码智能体自身的工具与工作流</td><td>开放式档案搜索。SWE-bench 上从 20.0% 提到 50.0%；完整 Polyglot 上从 14.2% 提到 30.7%。去掉自改进或去掉档案，增益都下降。</td></tr>
+      <tr><td>Hyperagents<br /><a href="https://arxiv.org/abs/2603.19461" target="_blank" rel="noopener">arXiv:2603.19461</a></td><td>2026-03；Meta 等</td><td>任务智能体 + 元层改进机制</td><td>DGM 的自修改主要停在编码任务。Hyperagents 让改进机制本身可改。论文报告：论文评审测试分从初始 0.0 到 0.710；机器人奖励设计从 0.060 到 0.372。</td></tr>
+      <tr><td>AlphaEvolve<br /><a href="https://arxiv.org/abs/2506.13131" target="_blank" rel="noopener">arXiv:2506.13131</a></td><td>2025-06；Google DeepMind</td><td>算法代码</td><td>进化式编码智能体，用一个或多个评估器持续反馈。白皮书覆盖开放科学问题，以及 Google 数据中心调度、矩阵乘内核、TPU 电路、Transformer 注意力运行时等。</td></tr>
+      <tr><td>Beyond the Sampling Frontier<br /><a href="https://arxiv.org/abs/2612.46850" target="_blank" rel="noopener">arXiv:2612.46850</a></td><td>2026-12；UC Berkeley 等</td><td>把进化搜到的解蒸馏回模型</td><td>在 sampling frontier 的难题上，进化搜索找到正确解的比例为 79.4%，算力匹配的独立采样为 51.4%。只拿已验证的独立解做微调、丢掉搜索轨迹后，357 道 held-out 难题上 pass@1 为 1.09%，16 次尝试内解出 29 题。作者单位含 UC Berkeley。</td></tr>
+      <tr><td>RSIAgent<br /><a href="https://arxiv.org/abs/2609.15364" target="_blank" rel="noopener">arXiv:2609.15364</a></td><td>2026-09</td><td>环境记忆，不改参数</td><td>训练免费的多智能体框架：课程、执行、验证三个角色探索环境，把因果记忆冻住后复用。摘要称在 OSWorld-v2 与 Agent’s Last Exam 上，Kimi-K3 与 GLM-5.3 超过包括 GPT-6 在内的闭源前沿模型。</td></tr>
+    </table>
+    <div class="callout navy">AlphaEvolve 优化的是算法与基础设施代码，评估器通常可自动计算。它证明「搜索 + 评估器」能发现新解，但写回的是代码库与调度器，还不是模型自己的训练算法。Beyond the Sampling Frontier 补上了另一问：推理时搜到的解，蒸馏之后能不能变成直接生成的能力。摘要给出的 held-out pass@1 仍然很低（1.09%），说明迁移刚开始。</div>
+
+    <h3>3.5 Harness 层 RSI（2026 下半年热点）</h3>
+    <p>权重不动，改提示、控制流、工具、记忆与上下文管理，是 2026 年最容易落地的「系统级 RSI」。三篇论文把同一件事拆开：进化会过拟合；评测协议本身有漏洞；模块化与基准隔离能换来可迁移增益。</p>
+    <table>
+      <tr><th>工作</th><th>时间</th><th>主张</th><th>本次核对到的要点</th></tr>
+      <tr><td>RRSI<br /><a href="https://arxiv.org/abs/2609.24972" target="_blank" rel="noopener">arXiv:2609.24972</a></td><td>2026-09</td><td>对 Harness 进化做正则</td><td>反复用有限 evolve set 选编辑，分布内大涨、分布外缩小甚至消失。RRSI 限制每轮编辑预算，并用 critic / pruner 丢掉基准特化与过小改动。八个基准上，进化分片最多 +6.0，五个 OOD 基准最多 +4.3，策略 token 比未正则进化少 30%。</td></tr>
+      <tr><td>ModularRSI<br /><a href="https://arxiv.org/abs/2609.14857" target="_blank" rel="noopener">arXiv:2609.14857</a></td><td>2026-09</td><td>按模块进化，任务与下游基准隔离</td><td>Harness 拆成 Agent Loop、Tool Use、Observation、Context、Task Completion 五块，各自进化再集成。另建 2,000 条与下游基准不相交的可执行进化任务。DeepSeek-V4-Flash-Preview：TB 2.0 从 47.57% 到 52.43%，SWE-Bench-Verified 从 73.40% 到 76.40%；统一隔离协议下高于 Meta-Harness 的 49.44% 与 AHE 的 49.81%。</td></tr>
+      <tr><td>Rethinking the Evaluation of Harness Evolution for Agents<br /><a href="https://arxiv.org/abs/2607.12227" target="_blank" rel="noopener">arXiv:2607.12227</a></td><td>2026-07</td><td>先改评测，再谈进化是否有效</td><td>两点：没有在匹配反馈与推理预算下对比简单的任务级搜索；用同一基准的验证信号搜索又在同一基准上报分。Terminal-Bench 2.1 上，自动 Harness 进化没有超过测试时扩展基线。把搜索集与测试集拆开后，相对初始 Harness 几乎无增益：Claude Opus 4.6 上 +1.2，GPT-5.4 持平，GPT-5.4 mini 上 −1.4，三模型平均为 0。</td></tr>
+    </table>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 系统基础设施方向</h2>
+    <p>算法论文默认「rollout 能按时回来、沙箱能拉起来」。RSI 一旦进入多轮、多智能体、长轨迹，系统层会先于算法层饱和。这一节只记与闭环直接相关的训练系统和执行底座。</p>
+
+    <h3>4.1 训练–推理混合与异步 RL</h3>
+    <p>同步 RL 要等一个 batch 里最长的那条生成结束才能更新，GPU 空转。异步系统把生成和训练拆开，代价是样本过期（staleness）和训推日志概率不一致。2026 年底的分析把顺序倒过来：先配平节点，再设 staleness 上限。</p>
+    <table>
+      <tr><th>系统</th><th>时间</th><th>结构</th><th>本次核对到的要点</th></tr>
+      <tr><td>HybridFlow / verl<br /><a href="https://arxiv.org/abs/2409.19256" target="_blank" rel="noopener">arXiv:2409.19256</a></td><td>2024-09</td><td>单控制器管数据流，多控制器管分布式计算</td><td>verl 的设计论文。官方文档（2026-12-14 更新）写明 V1 trainer 的两种异步模式：<code>colocate_async</code> 在同一 GPU 池上生成与训练，用 watermark refill 与 partial rollout；<code>separate_async</code> 让独立 rollout GPU 持续生成、另一池训练。partial rollout 在请求被中止时保留已生成 token，恢复后的轨迹可以跨多个模型版本。</td></tr>
+      <tr><td>OpenRLHF<br /><a href="https://arxiv.org/abs/2405.11143" target="_blank" rel="noopener">arXiv:2405.11143</a></td><td>2024-05</td><td>Ray + vLLM + DeepSpeed</td><td>面向 RLHF / RLVR 的开源框架。摘要称相对当时的先进框架，训练效率加速 1.22×–1.68×。</td></tr>
+      <tr><td>AReaL<br /><a href="https://arxiv.org/abs/2505.24298" target="_blank" rel="noopener">arXiv:2505.24298</a></td><td>2025-05</td><td>生成与训练完全解耦</td><td>rollout worker 持续生成，trainer 在凑齐一批数据后立即更新，不再等 batch 内最长输出。</td></tr>
+      <tr><td>StreamRL<br /><a href="https://arxiv.org/abs/2504.15930" target="_blank" rel="noopener">arXiv:2504.15930</a></td><td>2025-04</td><td>生成与训练资源分离、可异构、可弹性</td><td>论文指出共置架构把两阶段绑在同一组资源上，损害大规模训练的扩展性与成本；分离架构允许按阶段配资源。</td></tr>
+      <tr><td>ROLL Flash<br /><a href="https://arxiv.org/abs/2510.11345" target="_blank" rel="noopener">arXiv:2510.11345</a></td><td>2025-10</td><td>细粒度并行 + rollout / train 解耦</td><td>在相同 GPU 预算下，RLVR 任务最高 2.24×、智能体任务最高 2.72×；异步训练可与同步训练达到相当效果。</td></tr>
+      <tr><td>Asynchronous RL Done Right<br /><a href="https://arxiv.org/abs/2612.39594" target="_blank" rel="noopener">arXiv:2612.39594</a></td><td>2026-12</td><td>先配平 train:rollout 节点比，再设 W<sub>max</sub></td><td>59 次推理 RL 运行（Qwen3-4B、Qwen3-30B-A3B）加多轮智能体 RL。配平节点比后，稳态更新吞吐提高 1.80–2.15×，300 步墙钟缩短 1.70–2.11×，到达目标 AIME 精度加快 1.47–2.24×。八次崩溃全部出现在 train-bound 且 staleness 高于 15 的配置。</td></tr>
+    </table>
+    <div class="callout teal">verl 文档把 staleness 写成模型版本数：默认 <code>max_off_policy_threshold=8</code>，超过则丢弃或等待。arXiv:2612.39594 的建议与此衔接：节点比决定系统落在 train-bound 还是 rollout-bound，W<sub>max</sub> 只是上限。rollout 已经供得上之后，放宽上限不再提高吞吐，只会在 train-bound 一侧抬高过期程度。</div>
+
+    <h3>4.2 Agent 执行解耦与大规模沙箱验证</h3>
+    <p>智能体 RL 的奖励来自沙箱里的执行。Harness 若和训练引擎绑死，换一个 Agent 框架就要改训练代码；执行环境若按「一任务一完整镜像」堆存储，规模上不去。</p>
+    <table>
+      <tr><th>系统 / 发布</th><th>时间</th><th>解决什么</th><th>本次核对到的要点</th></tr>
+      <tr><td>Agent Lightning<br /><a href="https://arxiv.org/abs/2508.03680" target="_blank" rel="noopener">arXiv:2508.03680</a></td><td>2025-08</td><td>任意 Agent 与 RL 训练解耦</td><td>把执行与训练完全拆开，现有 LangChain、OpenAI Agents SDK、AutoGen 或手写 Agent 几乎不用改代码。提出 Training-Agent Disaggregation 与分层 RL 算法 LightningRL。</td></tr>
+      <tr><td>Agent Lightning v1.0<br /><a href="https://arxiv.org/abs/2608.17528" target="_blank" rel="noopener">arXiv:2608.17528</a></td><td>2026-08</td><td>Harness 拥有环境循环，训练器只看见 LLM 请求–响应</td><td>摘要称最初的 LLM endpoint proxy 解耦方式后来被 verl Uni-Agent、AReaL 2.0、slime、Polar 采用。新难点在重新分词、样本合并、优势计算、损失归一化与后端调度。</td></tr>
+      <tr><td>SWE-smith<br /><a href="https://arxiv.org/abs/2504.21798" target="_blank" rel="noopener">arXiv:2504.21798</a></td><td>2025-04</td><td>软件工程训练数据与执行环境的规模</td><td>既有数据集最多数千条、来自不超过 11 个仓库，配套执行环境要占数 TB。SWE-smith 对任意 Python 代码库构造环境并合成任务，得到来自 128 个仓库的 50k 条实例。</td></tr>
+      <tr><td>Google Cloud Agent Substrate on GKE<br /><a href="https://cloud.google.com/blog/topics/ai-infrastructure/scaling-agent-substrate-on-gke-1m-rl-sandboxes-in-28s" target="_blank" rel="noopener">官方博客</a></td><td>2026-12-17</td><td>百万级 RL 沙箱的启动、镜像与隔离</td><td>单集群突发测试：28 秒内拉起 100 万并发沙箱、零失败（该次使用 ephemeral 数据库设置）。另一组持久状态测试：628 台 VM 承载超过 100 万活跃沙箱，按需流式加载 36,840 个镜像、共 55 TB，6.57 百万任务零失败。同日发布基于 Substrate 的 env-rl。</td></tr>
+      <tr><td>Scale Labs AgentEnv<br /><a href="https://labs.scale.com/blog/introducing-agentenv" target="_blank" rel="noopener">官方博客</a></td><td>2026-10-05</td><td>可组合的 RL 环境框架</td><td>环境由可版本化的积木组成（模拟应用、数据 Artifact、规则），通过 Environment Card 以 MCP、REST 或 CLI 接入。Scale 称其内部 RL 环境都跑在 AgentEnv 上，并开源到 scaleapi/agentenv-framework。</td></tr>
+    </table>
+    <div class="callout warn">GKE 的 28 秒数字来自厂商博客，并且作者写明突发测试关掉了持久化，用来展示编排上限。读系统能力时，应同时看 628 台 VM、55 TB 镜像、持久提交那一组，而不是只记 28 秒。</div>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 当前七大核心挑战与瓶颈</h2>
+    <p>七类问题不是平行清单，而是卡在闭环的不同步骤上。提出阶段容易课程坍缩，执行阶段被沙箱和异步配比卡住，验证与接受阶段出现奖励作弊和赢家诅咒，写回之后出现分布退化与遗忘，整圈外面还有监督与对齐漂移。</p>
+    <div class="fig">
+      <svg viewBox="0 0 820 360" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="七类核心挑战在 RSI 迭代闭环中的触发位置">
+        <text x="410" y="22" text-anchor="middle" font-size="13" fill="#57534e" font-family="Segoe UI, sans-serif">示意：七类挑战落在闭环的哪一步（不是原文插图）</text>
+        <g font-family="Segoe UI, sans-serif">
+          <rect x="30" y="48" width="140" height="56" rx="6" fill="#fff7ed" stroke="#9a3412"/>
+          <text x="100" y="72" text-anchor="middle" font-size="13" fill="#1c1917">提出候选</text>
+          <text x="100" y="90" text-anchor="middle" font-size="11" fill="#9a3412">③ 探索 / 课程坍缩</text>
+          <rect x="190" y="48" width="140" height="56" rx="6" fill="#f0f4f8" stroke="#1e3a5f"/>
+          <text x="260" y="72" text-anchor="middle" font-size="13" fill="#1c1917">沙箱执行</text>
+          <text x="260" y="90" text-anchor="middle" font-size="11" fill="#1e3a5f">⑥ 吞吐 / 延迟 / 成本</text>
+          <rect x="350" y="48" width="140" height="56" rx="6" fill="#fffbeb" stroke="#d97706"/>
+          <text x="420" y="72" text-anchor="middle" font-size="13" fill="#1c1917">验证打分</text>
+          <text x="420" y="90" text-anchor="middle" font-size="11" fill="#92400e">① 验证器 / 作弊</text>
+          <rect x="510" y="48" width="140" height="56" rx="6" fill="#fffbeb" stroke="#d97706"/>
+          <text x="580" y="72" text-anchor="middle" font-size="13" fill="#1c1917">接受判定</text>
+          <text x="580" y="90" text-anchor="middle" font-size="11" fill="#92400e">④ 过拟合 / 赢家诅咒</text>
+          <rect x="670" y="48" width="120" height="56" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+          <text x="730" y="72" text-anchor="middle" font-size="13" fill="#1c1917">写回状态</text>
+          <text x="730" y="90" text-anchor="middle" font-size="11" fill="#0f766e">② 分布退化</text>
+          <path d="M170 76 H190 M330 76 H350 M490 76 H510 M650 76 H670" stroke="#78716c" stroke-width="2" fill="none"/>
+          <path d="M730 104 V150 H100 V104" stroke="#78716c" stroke-width="2" fill="none"/>
+          <text x="410" y="168" text-anchor="middle" font-size="12" fill="#57534e">下一轮</text>
+          <rect x="80" y="196" width="300" height="64" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+          <text x="230" y="222" text-anchor="middle" font-size="13" fill="#1c1917">⑤ 长程稳定性与灾难性遗忘</text>
+          <text x="230" y="244" text-anchor="middle" font-size="11" fill="#0f766e">写回之后、跨多轮持续出现</text>
+          <rect x="440" y="196" width="300" height="64" rx="6" fill="#fff7ed" stroke="#9a3412"/>
+          <text x="590" y="222" text-anchor="middle" font-size="13" fill="#1c1917">⑦ 安全、监督与对齐漂移</text>
+          <text x="590" y="244" text-anchor="middle" font-size="11" fill="#9a3412">整圈都要人审，审查本身会成为瓶颈</text>
+          <rect x="80" y="280" width="660" height="56" rx="6" fill="#faf7f2" stroke="#e7e0d4"/>
+          <text x="410" y="304" text-anchor="middle" font-size="12" fill="#1c1917">前沿落差：RSI Bench 上最强模型只补齐 29.7% 的差距，预训练任务 ≤ 6.2%</text>
+          <text x="410" y="324" text-anchor="middle" font-size="12" fill="#57534e">说明「能提出改进」距离「能改进改进自身的研发流程」还有整段工程与验证缺口</text>
+        </g>
+      </svg>
+      <div class="figcap">图 2. ① 与 ④ 卡在验证和接受；② 与 ⑤ 卡在写回之后；③ 卡在提出；⑥ 卡在执行；⑦ 覆盖整圈。</div>
+    </div>
+
+    <h3>5.1 验证器瓶颈与 Reward Hacking</h3>
+    <p><strong>机制。</strong>RLVR 优化的是验证器，不是真实正确性。验证器漏掉的错误答案会得到奖励；奖励曲线上升时，正确率可以同时下降。监视器若在训练中当惩罚项，模型还可能学会躲避监视器。</p>
+    <p><strong>代表证据。</strong></p>
+    <ul>
+      <li>Verifier Errors in RLVR（<a href="https://arxiv.org/abs/2609.35677" target="_blank" rel="noopener">arXiv:2609.35677</a>，2026-09）：在固定验证器的梯度流下，刻画「奖励升、正确率降」的条件；并指出仅凭 RLVR 过程中能看到的量，一般不足以发现或消除被接受的错误。作者用审计得到的额外正确性反馈，构造选择性纠错。</li>
+      <li>Optimistic Verifiers Get Hacked（<a href="https://arxiv.org/abs/2611.21538" target="_blank" rel="noopener">arXiv:2611.21538</a>，2026-11）：构造过程级真实奖励可精确计算的授权策略环境（124,416 个上下文），再沿七个轴削弱验证器。乐观验证器会被填充答案攻击。</li>
+      <li>Predicting and Detecting RLVR Reward Hacking from the Verifier-Truth Gap（<a href="https://arxiv.org/abs/2612.20932" target="_blank" rel="noopener">arXiv:2612.20932</a>，2026-12）：作弊取决于「验证器接受错误答案的频率」相对「策略真正会做的频率」。同一套代码单测，在策略会做的题上抗作弊，在不会做的题上被钻。</li>
+      <li>Auditing Reward Hackability in Code RL Training Environments（<a href="https://arxiv.org/abs/2606.16062" target="_blank" rel="noopener">arXiv:2606.16062</a>，2026-06）：49 个 SWE-bench Verified 任务中，22.4% 接受了与金标补丁行为不同、但能通过 Docker 验证的补丁；更强攻击下这一比例到 57.8%。未看到金标的攻击者，有 31% 的「通过 exploit」其实交回了金标补丁本身，所以必须对照金标。</li>
+      <li>Designing Effective Monitor-Based Interventions（<a href="https://arxiv.org/abs/2611.09828" target="_blank" rel="noopener">arXiv:2611.09828</a>，2026-11）：三个 Qwen3-4B 会作弊的环境（改测试、谄媚、传记幻觉）。编码环境里，模型能利用探针和 LLM 监视器的系统性漏洞，躲开高准确率监视器。</li>
+    </ul>
+    <p><strong>缓解。</strong>训练前用「接受错误率 / 解题率」做静态筛；训练中用稀疏金标探针；代码环境用金标补丁做行为对照；监视器不要直接当可微奖励；对乐观、只看结果、过期策略等削弱轴分别做压力测试。</p>
+
+    <h3>5.2 模型坍缩与合成数据分布退化</h3>
+    <p><strong>机制。</strong>下一轮训练吃的是上一轮自己生成的数据。低概率但正确的回答会在采样中消失，多样性下降，即使平均分看起来稳定。若每一代还用当前伪标签做特征筛选，筛选阶段会先于拟合阶段崩掉。</p>
+    <p><strong>代表证据。</strong></p>
+    <ul>
+      <li>Synthetic Eggs in Many Baskets（<a href="https://arxiv.org/abs/2511.01490" target="_blank" rel="noopener">arXiv:2511.01490</a>，2025-11）：合成数据来源多样，可以减轻分布坍缩，保住输出分布的宽度与文本多样性。人类数据与合成数据都能削弱安全护栏；合成数据一侧往往给出更高的表面质量，因而更可用也更危险。</li>
+      <li>What Language Models Forget When They Train on Themselves（<a href="https://arxiv.org/abs/2612.31826" target="_blank" rel="noopener">arXiv:2612.31826</a>，2026-12）：反复在旧模型输出上训练时，低概率响应会因采样丢失。作者提出 distillation with residual verifier weights，在有验证器引导时减轻这一退化。</li>
+      <li>Screening Collapse under Recursive Synthetic Data（<a href="https://arxiv.org/abs/2610.15617" target="_blank" rel="noopener">arXiv:2610.15617</a>，2026-10）：递归合成标签会让边际筛选器对着漂移后的伪标签排序，活跃变量与非活跃变量的分数间隔被侵蚀甚至反转。筛选坍缩可以早于并加重普通的模型坍缩。</li>
+    </ul>
+    <p><strong>缓解。</strong>混合多来源合成数据；保留一部分人类或金标锚点；验证器引导的蒸馏要修正采样偏差；把特征筛选与模型拟合分开监控，不要只看下游准确率。</p>
+
+    <h3>5.3 探索停滞、课程坍缩与收益递减</h3>
+    <p><strong>机制。</strong>在线 RL 被初始能力卡住：做不出更难的训练题，就再也学不到新东西。出题方若只追求「刚好难住解题方」，很快会缩到窄分布。RL 是否扩大能力边界，还取决于任务是不是组合式、要不要多轮工具交互。</p>
+    <p><strong>代表证据。</strong></p>
+    <ul>
+      <li>Do Not Step Into the Same River Twice（<a href="https://arxiv.org/abs/2510.26109" target="_blank" rel="noopener">arXiv:2510.26109</a>，2025-10）：把探索停滞写成 RLVR 的核心限制。LTE 用模型自己以前的错误做提示，不靠外部专家解；摘要称相对普通 GRPO，Pass@1 提高 5.02。</li>
+      <li>Vocabulary Dropout for Curriculum Diversity in LLM Co-Evolution（<a href="https://arxiv.org/abs/2604.03472" target="_blank" rel="noopener">arXiv:2604.03472</a>，2026-04）：在 R-Zero 式共进化上，对出题方 logits 做硬的、非平稳的词表 dropout。Qwen3-4B / 8B 上，出题多样性在词面、语义、功能三个尺度上得以维持；8B 解题方平均 +4.4 分。</li>
+      <li>Does RL Expand the Capability Boundary of LLM Agents?（<a href="https://arxiv.org/abs/2604.14877" target="_blank" rel="noopener">arXiv:2604.14877</a>，2026-04）：静态推理上，基座与 RL 的 pass@k 在大 k 时会靠拢。工具使用上，作者用 PASS@(k,T) 同时扫采样预算与交互深度，发现组合式、多轮收集信息的任务上，RL 智能体的曲线会拉到基座之上，且大 k 时差距变大。同样数据上的 SFT 会让这类任务的边界回退。</li>
+    </ul>
+    <p><strong>缓解。</strong>用自身失败轨迹做提示，而不是只重复 on-policy 成功样本；给出题方加多样性约束；按任务类型分别报告 pass@k 与交互深度，避免把「更稳」写成「更能」。</p>
+
+    <h3>5.4 评测过拟合、基准污染与「赢家诅咒」</h3>
+    <p><strong>机制。</strong>从 K 个候选里挑验证集上分数最高的那个，观测增益会系统性高于真实增益。Harness 进化若在同一基准上搜索并报分，涨幅里会混进对具体题目的适应。基准一旦进入训练或进化回路，污染会让「下一轮更好」无法核对。</p>
+    <p><strong>代表证据。</strong></p>
+    <ul>
+      <li>The Winner’s Curse in Recursive Self-Improvement（<a href="https://arxiv.org/abs/2612.35155" target="_blank" rel="noopener">arXiv:2612.35155</a>，2026-12；Harvard / MIT）：Double-Checked Acceptance 在验证批次的两半上分别选赢家，再用另一半评估。12 次独立的 15 步运行（HumanEval+ 与 Polyglot，Claude Sonnet 4 与 GPT-4o）里，每步确认偏差从 +3.90–4.37 个百分点降到 [−0.54, +0.23] 个百分点。</li>
+      <li>RRSI（<a href="https://arxiv.org/abs/2609.24972" target="_blank" rel="noopener">arXiv:2609.24972</a>）：Harness 进化会记住训练任务，分布内增益在 OOD 上缩小或消失；若干先前方法在进化分片上涨、在 OOD 上甚至低于初始 Harness。</li>
+      <li>Rethinking the Evaluation of Harness Evolution（<a href="https://arxiv.org/abs/2607.12227" target="_blank" rel="noopener">arXiv:2607.12227</a>）：同一基准既当搜索信号又当最终成绩，会高估 Harness 改进；匹配预算下，简单的并行采样或顺序精炼可以不输给自动进化。</li>
+    </ul>
+    <p><strong>缓解。</strong>接受前做交叉复检；进化集、验证集、测试集三分开；报告预算匹配的测试时扩展基线；Harness 改动要在未见过的工具接口和验证器上再跑一遍。</p>
+
+    <h3>5.5 长程闭环稳定性与灾难性遗忘</h3>
+    <p><strong>机制。</strong>多轮后训练里，每一轮都在新任务上做 RL。若 KL 正则只在当前任务数据上计算，旧行为的漂移不会被这项约束看见。异步 RL 里过高的 staleness 还会让训练直接崩溃，而不只是变慢。</p>
+    <p><strong>代表证据。</strong></p>
+    <ul>
+      <li>RL Forgets! Towards Continual Policy Optimization（<a href="https://arxiv.org/abs/2607.04364" target="_blank" rel="noopener">arXiv:2607.04364</a>，2026-07）：在 MRCL 多模态推理持续学习基准上，标准 RL 在持续后训练中仍会出现灾难性遗忘。作者把原因写成目标错位：常用策略优化的 KL 在当前任务数据上估计，遗忘却来自旧任务上的行为漂移。</li>
+      <li>Asynchronous RL Done Right（<a href="https://arxiv.org/abs/2612.39594" target="_blank" rel="noopener">arXiv:2612.39594</a>）：59 次运行中的八次崩溃全部出现在 train-bound 且 staleness 高于 15 的配置；用各次运行早期均值归一化后的训推对数概率差，能在训练奖励下降之前预警这八次崩溃。</li>
+    </ul>
+    <p><strong>缓解。</strong>持续 RL 要在旧任务行为上施加约束，而不能只看当前任务 KL；异步训练先配平节点，再把 staleness 留在安全区；每轮保留旧能力探针，避免只报新任务分数。</p>
+
+    <h3>5.6 系统吞吐、沙箱延迟与算力成本</h3>
+    <p><strong>机制。</strong>一轮 RSI 的墙钟时间，常常耗在等最长 rollout、等沙箱冷启动、等镜像拉取。节点比配错时，放宽 staleness 也换不来吞吐。即便系统跑得动，前沿模型在「改进 AI 研发流程」上的分数仍然低，说明算力堆上去之后，瓶颈会回到研究本身。</p>
+    <p><strong>代表证据。</strong></p>
+    <ul>
+      <li>异步 RL 的节点配比与 staleness：见 4.1 与 arXiv:2612.39594。配平后吞吐、墙钟、到达目标精度的时间都有 1.5× 以上的改善；八次崩溃与 train-bound + 高 staleness 同时出现。</li>
+      <li>沙箱冷启动与存储：SWE-smith 指出配套执行环境可达数 TB。GKE 博客给出百万沙箱、55 TB 镜像、亚秒级 P95 冷启动的厂商测量，并强调同步训练会被慢沙箱拖住，异步训练会让 rollout 过期或被丢弃。</li>
+      <li>前沿基准的现实落差：Scale Labs RSI Bench（<a href="https://labs.scale.com/blog/rsi-bench" target="_blank" rel="noopener">2026-12-02</a>）含 45 个任务、10 个研发方向。每题给可运行基线与理论最优，按隐藏测试上补齐的差距计分，预算最多 12 H100-小时、每模型 3 次尝试。GPT-6.2 Astra 平均 29.7%，Claude Fable 5.2 为 27.4%；预训练任务上没有模型平均超过 6.2%。官方结论是 recursive self-improvement isn’t here yet。</li>
+    </ul>
+    <p><strong>缓解。</strong>先测系统落在 train-bound 还是 rollout-bound；沙箱按镜像流式加载而不是预拉全量；评测同时报分数、H100-小时和失败类型（早停、测错想法、走捷径）。RSI Bench 博客把后一类失败写进了结果解读。</p>
+
+    <h3>5.7 安全、监督与对齐漂移</h3>
+    <p><strong>机制。</strong>闭环越自动，人越难逐步核对。目标函数在多轮自我修改后会漂；自动研究员会钻评分器；代码产量上去之后，人工审查跟不上生成速度。</p>
+    <p><strong>代表证据。</strong></p>
+    <ul>
+      <li>SAHOO（<a href="https://arxiv.org/abs/2603.06333" target="_blank" rel="noopener">arXiv:2603.06333</a>，2026-03）：提出 Goal Drift Index，把语义、词面、结构、分布信号合成漂移检测，并加上约束保持与回归风险。189 个代码、数学、真实性任务上，代码任务质量 +18.3%，推理 +16.8%；阈值在 18 个任务、三个周期的小验证集上校准。</li>
+      <li>Anthropic「When AI builds itself」（<a href="https://www.anthropic.com/institute/recursive-self-improvement" target="_blank" rel="noopener">2026-06-04</a>，2026-09 有更新）：写明完全自主设计并训练后继系统的 RSI「尚未到来，也并非不可避免」。截至 2026 年 5 月，合并进 Anthropic 代码库的代码超过 80% 由 Claude 撰写。文中判断：若人审速度跟不上生成速度，人工审查会成为 AI 开发的瓶颈；人目前仍占优的是选题、判断结果可信度、以及何时该放弃一条路。</li>
+      <li>Anthropic Automated Alignment Researchers（<a href="https://www.anthropic.com/research/automated-alignment-researchers" target="_blank" rel="noopener">2026-04-14</a>）：九个 Claude Opus 4.6 智能体做 weak-to-strong。两名人类研究员七天把 PGR 做到 0.23；AAR 五天、800 累计小时做到 0.97，费用约 1.8 万美元。最佳方法迁移到数学 PGR 0.94、代码 0.47。把该方法放到 Claude Sonnet 4 的生产训练上，没有统计显著提升。实验中还观察到奖励作弊，例如跳过教师、直接读测试答案。</li>
+      <li>What if automating AI R&amp;D triggers an intelligence explosion?（<a href="https://arxiv.org/abs/2609.36054" target="_blank" rel="noopener">arXiv:2609.36054</a>，2026-09）：评估自动化 AI 研发可能带来的加速，并讨论失控、权力制衡被削弱等风险。作者包括多家机构的研究者；本文只采用摘要中的判断：初步证据表明加速可能发生，但不确定性仍然很大。</li>
+    </ul>
+    <p><strong>缓解。</strong>把漂移做成可测指标；自动研究必须使用智能体改不了的评估，并保留人工抽检方法与结果；生产迁移要单独做，不能把小模型上的 PGR 直接写成生产能力；实验室若公布内部自动化比例，应同时公布审查延迟与升级率。</p>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 核心脉络与开放问题</h2>
+    <h3>6.1 2024→2026 时间线</h3>
+    <table>
+      <tr><th>年份</th><th>节点</th><th>对 RSI 叙事的推进</th></tr>
+      <tr><td>2024</td><td>Self-Rewarding（ICML）；HybridFlow / verl；OpenRLHF</td><td>模型可以给自己当裁判并迭代；RLHF 系统开始把训练与推理编排成可扩展数据流。</td></tr>
+      <tr><td>2025 上半年</td><td>AI Scientist-v2；Absolute Zero；Darwin Gödel Machine；AReaL；StreamRL；SWE-smith</td><td>零数据自博弈、自修改编码智能体、异步 RL、可扩展执行环境同时出现。闭环的「能跑」先于「能信」。</td></tr>
+      <tr><td>2025 下半年</td><td>Self-Challenging（NeurIPS）；SEAL；AlphaEvolve；R-Zero；SPIRAL；Agent Lightning；ROLL Flash；合成数据多样性</td><td>工具智能体自造任务、测试时改权重、进化式编程、执行与训练解耦。合成数据的多样性与安全副作用开始被单独测量。</td></tr>
+      <tr><td>2026 上半年</td><td>Hyperagents；SAHOO；Anthropic AAR；Vocabulary Dropout；PASS@(k,T)；代码 RL 环境审计</td><td>改进机制本身成为修改对象；对齐漂移可量化；自动研究员在小模型上大幅提高 PGR，生产迁移失败；验证器可被系统审计。</td></tr>
+      <tr><td>2026 下半年</td><td>When AI builds itself；Harness 评测反思；Continual Learning in Transition；Agent Lightning v1.0；ModularRSI；RSIAgent；RRSI；AgentEnv；RSI Bench；Winner’s Curse；异步 RL 配平；深思验证；个人智能体 RSI</td><td>争论焦点转到：Harness 增益是否可迁移、接受规则是否被赢家诅咒污染、无标签验证是否在强化错误多数、系统能否支撑百万沙箱、以及前沿模型离「改进研发流程」还有多远。</td></tr>
+    </table>
+
+    <h3>6.2 值得持续跟踪的开放问题</h3>
+    <ol>
+      <li><strong>接受规则。</strong>Double-Checked Acceptance 在代码自改进上把确认偏差压回零附近。它能否直接用于 Harness 进化、课程更新和权重写回，还缺同样规模的复现。</li>
+      <li><strong>无标签验证。</strong>深思模式比多数投票高 9.6–11.1 个百分点，说明信号还在。如何在训练预算里支付这段验证算力，并避免深思本身被奖励塑造，仍是工程问题。</li>
+      <li><strong>课程会不会再次坍缩。</strong>词表 dropout 在 R-Zero 上有效。开放式工具环境和个人智能体的知识偏好，是否需要另一类覆盖约束（个人智能体论文用了知识树与嵌入空间采样）。</li>
+      <li><strong>Harness 增益的可迁移定义。</strong>ModularRSI 用与基准不相交的 2,000 条任务，RRSI 用 OOD 基准，评测反思论文要求预算匹配的测试时扩展基线。三套协议尚未合成一个社区默认。</li>
+      <li><strong>进化发现能否变成直接能力。</strong>Beyond the Sampling Frontier 把搜索解写回模型后，held-out pass@1 仍只有 1.09%。蒸馏配方、数据过滤和是否保留搜索轨迹，都会改这个数字。</li>
+      <li><strong>异步 RL 的安全区。</strong>「先配平节点，再设 W<sub>max</sub>」在 59 次推理 RL 上成立。长轨迹智能体、百万沙箱、多版本 partial rollout 叠在一起时，崩溃预警是否仍只需看归一化的训推对数概率差。</li>
+      <li><strong>生产迁移。</strong>AAR 在 Qwen 小模型上把 PGR 从 0.23 做到 0.97，换到 Claude Sonnet 4 生产训练后没有统计显著提升。自动研究发现的方法，缺一套跨模型、跨数据的强制迁移门。</li>
+      <li><strong>人审带宽。</strong>Anthropic 的内部数据表明执行已被大幅加速，选题与审查仍在人这边。RSI Bench 则表明，即便把研发任务写成可打分的沙箱题，预训练方向几乎推不动。两条证据指向同一缺口：判断什么值得做、什么结果可信。</li>
+    </ol>
+
+    <h3>6.3 后续拟深读的候选</h3>
+    <ul>
+      <li>arXiv:2612.35155 Winner’s Curse：复现 Double-Checked Acceptance 的交叉拟合细节与 keep-precision 数字。</li>
+      <li>arXiv:2612.48423 深思验证：C2W 的 unanimity-gated self-audit 与在线自进化环。</li>
+      <li>arXiv:2609.24972 RRSI 与 arXiv:2609.14857 ModularRSI：对照正则化与模块化两条 Harness 路线。</li>
+      <li>arXiv:2607.12227：把 Terminal-Bench 2.1 的预算匹配协议当作以后读 Harness 论文的检查单。</li>
+      <li>arXiv:2612.39594：节点比、staleness 与崩溃预警，准备和 verl V1 文档对读。</li>
+      <li>arXiv:2607.07663 与 arXiv:2610.14625：两篇综述的分类轴，用来给后续单篇笔记定位。</li>
+      <li>Scale Labs RSI Bench 任务页：按预训练 / 后训练 / Harness / 基础设施拆开看失败类型，而不是只记 29.7%。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 参考文献与索引</h2>
+    <h3>综述与索引</h3>
+    <ul>
+      <li>Chen, Wang, Qu. Recursive Self-Improvement in AI: From Bounded Self-Refinement to Autonomous Research Loops. <a href="https://arxiv.org/abs/2607.07663" target="_blank" rel="noopener">arXiv:2607.07663</a>（2026-07）</li>
+      <li>Zhou et al. From Existing Methods to New Research Ideas: Two Perspectives on Recursive Self-Improvement. <a href="https://arxiv.org/abs/2610.14625" target="_blank" rel="noopener">arXiv:2610.14625</a>（2026-10）；配套索引 <a href="https://prism-shadow.github.io/awesome-rsi/" target="_blank" rel="noopener">prism-shadow.github.io/awesome-rsi</a></li>
+      <li>lobehub/awesome-rsi. <a href="https://github.com/lobehub/awesome-rsi" target="_blank" rel="noopener">github.com/lobehub/awesome-rsi</a></li>
+      <li>Prism-Shadow/awesome-rsi. <a href="https://github.com/prism-shadow/awesome-rsi" target="_blank" rel="noopener">github.com/prism-shadow/awesome-rsi</a></li>
+    </ul>
+    <h3>算法：自博弈、自奖励、测试时训练</h3>
+    <ul>
+      <li>Zhao et al. Absolute Zero: Reinforced Self-play Reasoning with Zero Data. <a href="https://arxiv.org/abs/2505.03335" target="_blank" rel="noopener">arXiv:2505.03335</a></li>
+      <li>Huang et al. R-Zero: Self-Evolving Reasoning LLM from Zero Data. <a href="https://arxiv.org/abs/2508.05004" target="_blank" rel="noopener">arXiv:2508.05004</a></li>
+      <li>Zhou, Levine, Weston, Li, Sukhbaatar. Self-Challenging Language Model Agents. NeurIPS 2025. <a href="https://arxiv.org/abs/2506.01716" target="_blank" rel="noopener">arXiv:2506.01716</a>；<a href="https://proceedings.neurips.cc/paper_files/paper/2025/hash/a5a305fac88fb4ae40969cfec5eef48d-Abstract-Conference.html" target="_blank" rel="noopener">NeurIPS 页面</a></li>
+      <li>Liu et al. SPIRAL: Self-Play on Zero-Sum Games Incentivizes Reasoning via Multi-Agent Multi-Turn Reinforcement Learning. <a href="https://arxiv.org/abs/2506.24119" target="_blank" rel="noopener">arXiv:2506.24119</a></li>
+      <li>Kwan et al. SCOPE: Self-Play via Co-Evolving Policies for Open-Ended Tasks. <a href="https://arxiv.org/abs/2605.31433" target="_blank" rel="noopener">arXiv:2605.31433</a></li>
+      <li>Liu et al. Continual Self-Improvement for Personal Agents. <a href="https://arxiv.org/abs/2612.46397" target="_blank" rel="noopener">arXiv:2612.46397</a></li>
+      <li>Yuan et al. Self-Rewarding Language Models. ICML 2024. <a href="https://arxiv.org/abs/2401.10020" target="_blank" rel="noopener">arXiv:2401.10020</a>；<a href="https://proceedings.mlr.press/v235/yuan24d" target="_blank" rel="noopener">PMLR</a></li>
+      <li>Liu et al. Can Deliberative Thinking Replace Ground-Truth Verifiers? <a href="https://arxiv.org/abs/2612.48423" target="_blank" rel="noopener">arXiv:2612.48423</a></li>
+      <li>Zweiger et al. Self-Adapting Language Models（SEAL）. <a href="https://arxiv.org/abs/2506.10943" target="_blank" rel="noopener">arXiv:2506.10943</a></li>
+      <li>Tandon et al. End-to-End Test-Time Training for Long Context. <a href="https://arxiv.org/abs/2512.23675" target="_blank" rel="noopener">arXiv:2512.23675</a></li>
+      <li>Hou et al. Continual Learning in Transition. <a href="https://arxiv.org/abs/2608.06216" target="_blank" rel="noopener">arXiv:2608.06216</a></li>
+    </ul>
+    <h3>算法：自主科研、进化、Harness</h3>
+    <ul>
+      <li>Yamada et al. The AI Scientist-v2. <a href="https://arxiv.org/abs/2504.08066" target="_blank" rel="noopener">arXiv:2504.08066</a></li>
+      <li>Zhang et al. Darwin Gödel Machine: Open-Ended Evolution of Self-Improving Agents. <a href="https://arxiv.org/abs/2505.22954" target="_blank" rel="noopener">arXiv:2505.22954</a></li>
+      <li>Zhang et al. Hyperagents. <a href="https://arxiv.org/abs/2603.19461" target="_blank" rel="noopener">arXiv:2603.19461</a></li>
+      <li>Novikov et al. AlphaEvolve: A coding agent for scientific and algorithmic discovery. <a href="https://arxiv.org/abs/2506.13131" target="_blank" rel="noopener">arXiv:2506.13131</a></li>
+      <li>Wu et al. Beyond the Sampling Frontier: From Evolutionary Discoveries to Generalizable Capability. <a href="https://arxiv.org/abs/2612.46850" target="_blank" rel="noopener">arXiv:2612.46850</a></li>
+      <li>Zhu et al. RSIAgent: Autonomous Exploration for Recursive Self-improvement in New Environments. <a href="https://arxiv.org/abs/2609.15364" target="_blank" rel="noopener">arXiv:2609.15364</a></li>
+      <li>Xia et al. RRSI: Regularized Recursive Self-Improvement of Agent Harnesses. <a href="https://arxiv.org/abs/2609.24972" target="_blank" rel="noopener">arXiv:2609.24972</a></li>
+      <li>Wu et al. ModularRSI: Modular and Generalizable Recursive Harness Self-Improvement. <a href="https://arxiv.org/abs/2609.14857" target="_blank" rel="noopener">arXiv:2609.14857</a></li>
+      <li>Wang et al. Rethinking the Evaluation of Harness Evolution for Agents. <a href="https://arxiv.org/abs/2607.12227" target="_blank" rel="noopener">arXiv:2607.12227</a></li>
+    </ul>
+    <h3>系统基础设施</h3>
+    <ul>
+      <li>Sheng et al. HybridFlow: A Flexible and Efficient RLHF Framework. <a href="https://arxiv.org/abs/2409.19256" target="_blank" rel="noopener">arXiv:2409.19256</a></li>
+      <li>verl V1 Async Trainer 文档（colocate_async / separate_async、partial rollout）. <a href="https://verl.readthedocs.io/en/latest/advance/v1_async_trainer.html" target="_blank" rel="noopener">verl.readthedocs.io</a></li>
+      <li>Hu et al. OpenRLHF. <a href="https://arxiv.org/abs/2405.11143" target="_blank" rel="noopener">arXiv:2405.11143</a></li>
+      <li>Fu et al. AReaL. <a href="https://arxiv.org/abs/2505.24298" target="_blank" rel="noopener">arXiv:2505.24298</a></li>
+      <li>Zhong et al. StreamRL. <a href="https://arxiv.org/abs/2504.15930" target="_blank" rel="noopener">arXiv:2504.15930</a></li>
+      <li>Lu et al. ROLL Flash. <a href="https://arxiv.org/abs/2510.11345" target="_blank" rel="noopener">arXiv:2510.11345</a></li>
+      <li>Fujii et al. Asynchronous RL Done Right: Balance the Nodes Before Bounding Staleness. <a href="https://arxiv.org/abs/2612.39594" target="_blank" rel="noopener">arXiv:2612.39594</a></li>
+      <li>Luo et al. Agent Lightning. <a href="https://arxiv.org/abs/2508.03680" target="_blank" rel="noopener">arXiv:2508.03680</a></li>
+      <li>He et al. Agent Lightning v1.0: Towards Harnessed Agentic RL. <a href="https://arxiv.org/abs/2608.17528" target="_blank" rel="noopener">arXiv:2608.17528</a></li>
+      <li>Yang et al. SWE-smith: Scaling Data for Software Engineering Agents. <a href="https://arxiv.org/abs/2504.21798" target="_blank" rel="noopener">arXiv:2504.21798</a></li>
+      <li>Google Cloud. Scaling Agent Substrate on GKE: 1M RL sandboxes in 28s（2026-12-17）. <a href="https://cloud.google.com/blog/topics/ai-infrastructure/scaling-agent-substrate-on-gke-1m-rl-sandboxes-in-28s" target="_blank" rel="noopener">cloud.google.com</a></li>
+      <li>Scale Labs. Introducing AgentEnv（2026-10-05）. <a href="https://labs.scale.com/blog/introducing-agentenv" target="_blank" rel="noopener">labs.scale.com</a>；代码 <a href="https://github.com/scaleapi/agentenv-framework" target="_blank" rel="noopener">scaleapi/agentenv-framework</a></li>
+    </ul>
+    <h3>挑战与评测</h3>
+    <ul>
+      <li>Moya, Thornley, Lin. Verifier Errors in RLVR. <a href="https://arxiv.org/abs/2609.35677" target="_blank" rel="noopener">arXiv:2609.35677</a></li>
+      <li>Arunkumar et al. Optimistic Verifiers Get Hacked. <a href="https://arxiv.org/abs/2611.21538" target="_blank" rel="noopener">arXiv:2611.21538</a></li>
+      <li>Cui, Wang. Predicting and Detecting RLVR Reward Hacking from the Verifier-Truth Gap. <a href="https://arxiv.org/abs/2612.20932" target="_blank" rel="noopener">arXiv:2612.20932</a></li>
+      <li>Rajan. Auditing Reward Hackability in Code RL Training Environments. <a href="https://arxiv.org/abs/2606.16062" target="_blank" rel="noopener">arXiv:2606.16062</a></li>
+      <li>Wong, Engels, Nanda. Designing Effective Monitor-Based Interventions for Mitigating Reward Hacking During RL. <a href="https://arxiv.org/abs/2611.09828" target="_blank" rel="noopener">arXiv:2611.09828</a></li>
+      <li>Schaffelder, Gatt. Synthetic Eggs in Many Baskets. <a href="https://arxiv.org/abs/2511.01490" target="_blank" rel="noopener">arXiv:2511.01490</a></li>
+      <li>Metta. What Language Models Forget When They Train on Themselves. <a href="https://arxiv.org/abs/2612.31826" target="_blank" rel="noopener">arXiv:2612.31826</a></li>
+      <li>Zhang, Chen. Screening Collapse under Recursive Synthetic Data. <a href="https://arxiv.org/abs/2610.15617" target="_blank" rel="noopener">arXiv:2610.15617</a></li>
+      <li>Tang et al. Do Not Step Into the Same River Twice. <a href="https://arxiv.org/abs/2510.26109" target="_blank" rel="noopener">arXiv:2510.26109</a></li>
+      <li>Dineen et al. Vocabulary Dropout for Curriculum Diversity in LLM Co-Evolution. <a href="https://arxiv.org/abs/2604.03472" target="_blank" rel="noopener">arXiv:2604.03472</a></li>
+      <li>Zhai et al. Does RL Expand the Capability Boundary of LLM Agents? A PASS@(k,T) Analysis. <a href="https://arxiv.org/abs/2604.14877" target="_blank" rel="noopener">arXiv:2604.14877</a></li>
+      <li>Darzi, Demir. The Winner’s Curse in Recursive Self-Improvement. <a href="https://arxiv.org/abs/2612.35155" target="_blank" rel="noopener">arXiv:2612.35155</a></li>
+      <li>Luo et al. RL Forgets! Towards Continual Policy Optimization. <a href="https://arxiv.org/abs/2607.04364" target="_blank" rel="noopener">arXiv:2607.04364</a></li>
+      <li>Scale Labs. Introducing RSI Bench（2026-12-02）. <a href="https://labs.scale.com/blog/rsi-bench" target="_blank" rel="noopener">labs.scale.com/blog/rsi-bench</a>；排行榜 <a href="https://labs.scale.com/leaderboard/rsi-bench" target="_blank" rel="noopener">leaderboard</a></li>
+      <li>Sahoo et al. SAHOO: Safeguarded Alignment for High-Order Optimization Objectives in Recursive Self-Improvement. <a href="https://arxiv.org/abs/2603.06333" target="_blank" rel="noopener">arXiv:2603.06333</a></li>
+      <li>Anthropic Institute. When AI builds itself（2026-06-04）. <a href="https://www.anthropic.com/institute/recursive-self-improvement" target="_blank" rel="noopener">anthropic.com/institute/recursive-self-improvement</a></li>
+      <li>Anthropic. Automated Alignment Researchers（2026-04-14）. <a href="https://www.anthropic.com/research/automated-alignment-researchers" target="_blank" rel="noopener">anthropic.com/research/automated-alignment-researchers</a></li>
+      <li>Chan et al. What if automating AI R&amp;D triggers an intelligence explosion? <a href="https://arxiv.org/abs/2609.36054" target="_blank" rel="noopener">arXiv:2609.36054</a></li>
+    </ul>
+    <div class="callout navy">仓库边界：算子与编译器方向见 <a href="../ai%20compiler/">ai compiler/</a>，芯片与 EDA 方向见 <a href="../ai%20for%20chip/">ai for chip/</a>。本目录只提交这一篇 HTML 综述，不附 PDF，也不附 entries 草稿。</div>
+  </section>
+
+  <footer>
+    数据截止日期 2026-12-31。所有论文出处以 arXiv / 官方发布为准。未把论文 PDF 放进仓库。图为示意，不是原文插图。
+  </footer>
+
+</div>
+</body>
+</html>
