@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Throughput-Optimal Batching 论文分析 | 用测量到的迭代时间决定 prefill 与 decode 怎么配</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.LG · 2026-12-05</span>
+      <span class="badge">arXiv:2612.08824v1</span>
+      <span class="badge">LLM 推理 · chunked prefill 调度</span>
+      <span class="badge ok">IISc × Warwick × IBM Research</span>
+      <span class="badge ok">改在 vLLM V1 0.12.1.dev28，单卡 A100</span>
+      <span class="badge warn">增益是可支撑到达率，不是固定负载下的加速</span>
+    </div>
+    <h1>Throughput-Optimal Batching：先测清混合 batch 有多贵，再决定这一步 prefill 和 decode 各放多少</h1>
+    <p class="subtitle">Throughput optimal batching of tokens for LLM Inference</p>
+    <p class="meta">
+      <strong>作者：</strong>Moonmoon Mohanty（印度科学学院，通讯）、Arpan Mukhopadhyay（华威大学）、UmaMaheswari Devi、Pratibha Moogi（IBM Research，班加罗尔）、Preetam Patil、Parimal Parag（印度科学学院）<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2612.08824" target="_blank" rel="noopener">arXiv:2612.08824</a>
+      · <a href="https://arxiv.org/html/2612.08824" target="_blank" rel="noopener">HTML</a>
+      · <a href="https://arxiv.org/pdf/2612.08824" target="_blank" rel="noopener">PDF</a><br />
+      主分类 cs.LG。arXiv 页写提交于 2026-12-05。本文是阅读笔记，不是译文。图是根据论文结构重画的示意，不是原文插图。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：配比决定一步要多久</a></li>
+      <li><a href="#s3">系统被收成什么状态</a></li>
+      <li><a href="#s4">线性规划给出抽签分布</a></li>
+      <li><a href="#s5">三种 batch 的时间公式</a></li>
+      <li><a href="#s6">实验怎么做的</a></li>
+      <li><a href="#s7">结果怎么读</a></li>
+      <li><a href="#s8">落地可行性</a></li>
+      <li><a href="#s9">局限：这些倍数依赖什么假设</a></li>
+      <li><a href="#s10">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">同一张卡上同时做 prefill 和 decode 时，一步 GPU 迭代要多久，取决于这一步里两种 token 各有多少，而不只取决于 token 总数。论文用测量拟合出三种区间的仿射时间，把「能稳住的最大请求到达率」写成一个线性规划；最优解给出每种配比该以多大频率出现。调度器在初始化时解一次这个规划，之后每步按得到的分布独立抽样，再按当前队列裁成可行分配。在单卡 A100、vLLM 上，相对默认的「先把 decode 塞满、剩下才做 prefill」，四个模型×负载格子的最大可支撑到达率高 28.13%–50.45%。</p>
+    <div class="kpi">
+      <div><div class="n">50.45%</div><div class="k">最大增益：Granite / ShareGPT4，7.19 → 10.81 请求/秒</div></div>
+      <div><div class="n">28.13%</div><div class="k">最小增益：Granite / LMSYS，16 → 20.5 请求/秒</div></div>
+      <div><div class="n">一次 LP</div><div class="k">用平均输入、输出长度离线解出，线上只抽样</div></div>
+      <div><div class="n">单卡 A100</div><div class="k">vLLM V1 0.12.1.dev28；没有多卡，也没有 SGLang</div></div>
+    </div>
+    <div class="callout warn">摘要里的「最多 50% 吞吐」对应表 2 的最大可支撑到达率，单位是请求/秒，不是 token/秒。稳定区内，长期吞吐等于到达率，所以两边在各自还没饱和时曲线是重合的；差别出在默认策略更早饱和。图 6 只画了 ShareGPT4 × Qwen：TTFT 更低，token 间隔（TBT）更高。正文没有给出 TTFT、TBT 的具体毫秒数。仿射系数的数值只在图里，HTML 正文没有列出来。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：混合 batch 的一步时间随配比变</h2>
+    <p>推理被分成两段。Prefill 处理输入，一次可以并行很多 token，单请求也能把 GPU 喂满。Decode 每个请求每步只出一个 token，所以要靠把多个请求的 decode 打进同一个 batch 才不至于让 GPU 空转。连续批处理（ORCA、vLLM、TGIS）允许在迭代边界放进新请求，不必等整批结束。代价是：中途进来的 prefill 会把正在进行的 decode 停住，形成论文所说的 generational stall，长提示上尤其明显。</p>
+    <p>后来的系统改的是这两段怎么相处。SARATHI 用 chunked prefill 和 decode-maximal batching，让 prefill 搭 decode 的车，去掉代际停顿。Splitwise、DistServe 把两段拆到不同加速器。QoServe 按延迟目标动态切块。Layered prefill 把「不停顿」从 token 维改到层组，面向 MoE。这些系统都在用，但论文认为「怎样才算吞吐最优」还没有被模型说清。</p>
+    <p>和最近的理论工作比，差别在时间模型。Bari 等人要用 GPU 微结构（GeMM / GeMV、tile 效率）才能写出调度。Dai 等人把一步时间写成总 token 数的函数，和 prefill、decode 怎么分无关；在那个模型里，把预算用满是吞吐最优的。这篇的测量相反：固定 token 预算下，decode token 占比越高，一步越慢。混合 batch 比同样大小的纯 prefill 或纯 decode 更贵时，最优分配可以故意不满预算。两边的「最优」各管各的时间模型，不能互相覆盖。</p>
+    <div class="fig">
+      <svg viewBox="0 0 760 168" role="img" aria-label="默认调度先填 decode，本文按抽样配比切预算">
+        <rect x="16" y="24" width="340" height="120" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="186" y="48" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">vLLM 默认</text>
+        <text x="186" y="74" text-anchor="middle" font-size="13">先把 decode 塞满</text>
+        <text x="186" y="96" text-anchor="middle" font-size="13">剩下的预算才给 chunked prefill</text>
+        <text x="186" y="122" text-anchor="middle" font-size="12" fill="#57534e">高到达率时 prefill 挨饿，TTFT 陡升</text>
+        <rect x="404" y="24" width="340" height="120" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="574" y="48" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">本文</text>
+        <text x="574" y="74" text-anchor="middle" font-size="13">按离线解出的分布抽 (prefill, decode)</text>
+        <text x="574" y="96" text-anchor="middle" font-size="13">抽到的数可以小于 token 预算</text>
+        <text x="574" y="122" text-anchor="middle" font-size="12" fill="#57534e">用平均输入/输出比决定频率</text>
+      </svg>
+      <p class="figcap">默认策略是 decode 优先的启发式。本文把配比当成决策：频率来自线性规划，每步独立抽样，再按队列长度裁剪。</p>
+    </div>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 单卡系统被收成两条队列</h2>
+    <p>请求按泊松过程到达，速率 λ。第 n 个请求的输入长度 I<sub>n</sub>、输出长度 J<sub>n</sub> 各自独立同分布，均值 1/α<sub>I</sub> 和 1/α<sub>J</sub>。输出长度要等 decode 结束才知道。一步 GPU 迭代的长度 T<sub>k</sub> 不固定，所以这一步里的平均到达数是 λT<sub>k</sub>，不是一个常数。</p>
+    <p>等待队列里是还没 prefill 完的请求，剩余输入 token 记为 W。跑完 prefill 的请求进运行队列，剩余输出 token 记为 R。一步开始时，调度器决定从等待队列取多少输入 token（向量 P<sub>k</sub>，其和记为 prefill token 数），以及从运行队列取哪些请求各出一个 decode token（个数 D<sub>k</sub>）。约束是 prefill 与 decode 的 token 数之和不超过计算预算 C。运行队列已经有 M 个已 prefill 请求时，不能再 prefill：论文把 M 定义成 KV 能同时放下的已 prefill 请求数，并假设每个请求按最大上下文预留内存，而且 C ≤ M。</p>
+    <p>一步时间写成 T(prefill token 数, D)。稳定是指队列长度对时间的长期平均有限。要找的策略，是在所有平稳策略里把还能稳住的最大 λ 推到最高。粗动作只决定两个数（这一步 prefill 多少、decode 多少）；真正把 token 分给哪个请求，是另一层 token assignment。FCFS 的分法是工作保持的：抽到多少，队列里够就分多少。它先取运行队列最前面的 D 个请求做 decode；prefill 则把等待队列队头若干请求的剩余输入吃完，最后一个请求可以只吃一部分。</p>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 线性规划只决定「每种配比出现的频率」</h2>
+    <p>若一条平稳策略让马尔可夫链正常返，它会在名义动作集合上诱导一个分布 ν。名义动作是所有满足 a<sub>1</sub> + a<sub>2</sub> ≤ C 的非负配比。等待队列要稳，平均每步处理的 prefill token 不能少于平均到达的输入 token；运行队列同理，decode token 不能少于平均要生成的输出 token。这个条件只跟粗调度有关，跟 token 分给谁无关。</p>
+    <p>把「每单位时间执行动作 a 的次数」记成 β<sub>a</sub>，约束是这些次数乘上各自的一步时间后加起来不超过 1。能被这样的 β 盖住的 (输入 token 速率, 输出 token 速率) 构成集合 F。线性规划就是：在 d<sub>λ</sub> = (λ/α<sub>I</sub>, λ/α<sub>J</sub>) 落在 F 里的前提下，把 λ 最大化。最优值 λ* 是任何平稳策略都越不过的到达率上界（定理 9，要求 T 对两种 token 数连续）。实现文本把这个规划叫 Equation (4.5)；正文里写出来的是第 4.5 节定义 8 及其等价形式。</p>
+    <p>拿到最优 β* 之后，定义</p>
+    <p>ν<sub>a</sub> = β*<sub>a</sub> / Σ<sub>b</sub> β*<sub>b</sub>。</p>
+    <p>策略每步独立地按 ν 抽一个名义动作，再用映射 η 裁进当前状态：decode 数取抽样值与运行队列长度的较小者；prefill 数在运行队列还没到 M 时取抽样值与剩余输入的较小者，队列已满则为 0。再接上任意工作保持的 token 分配（实验用 FCFS）。定理 16 说：若 T 连续且对粗动作不减，输入和输出长度是几何分布，并且运行队列允许无限增长，则对一切 λ &lt; λ*，这条随机策略让系统稳定。</p>
+    <div class="callout navy">「工作保持」在这里只约束 token 分配：抽到的那两个数，队列里有就用完。它不要求把预算 C 填满。结论写明，混合区间的边际成本高于纯 prefill 和纯 decode，所以把预算用满的策略在这个时间模型里不是最优的。这和 Dai 等人「用满即最优」的结论互补，各依赖自己的时间模型。</div>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 一步时间分成三种区间</h2>
+    <p>刻画做在 vLLM 上。纯 prefill、纯 decode 的平均时间对 batch 大小是分段仿射的：有正的截距（固定开销），有斜率（多一个 token 的边际成本）。曲线上有突然的跳跃，论文用 GPU kernel 剖析把它归到 tile quantization。为了能写进规划，每种 batch 只用一段仿射去近似。</p>
+    <p>定义 17 把一步分成三档，前提是这一步至少有一个 token：</p>
+    <ul>
+      <li>没有 decode token：纯 prefill，T = c<sub>p</sub> + t<sub>p</sub> · prefill 数。</li>
+      <li>prefill 数是 0 或 1，且 decode 数大于 0：当成纯 decode，T = c<sub>d</sub> + t<sub>d</sub> · (prefill 数 + decode 数)。单个 prefill token 的混合 batch 和纯 decode 一样慢，因为 vLLM 把这一个 prefill token 当成 decode token。</li>
+      <li>其余：混合，T = c<sub>h</sub> + t′<sub>d</sub> · decode 数 + t′<sub>p</sub> · prefill 数。</li>
+    </ul>
+    <p>测量里看到 c<sub>h</sub> &lt; c<sub>d</sub> = c<sub>p</sub>，并且 t<sub>d</sub> 与 t′<sub>p</sub> 的较小者仍大于 t<sub>p</sub>，t′<sub>d</sub> 大于 t′<sub>p</sub> 与 t<sub>d</sub> 的较大者。因此同样 token 数下，纯 prefill 快于纯 decode。混合 batch 小于某个阈值时，一步可以短于同样大小的纯 prefill；过了阈值则纯 prefill 更快。这个阈值的具体 token 数，正文没有给出。两种 token 都没有时，一步时间近似为 0。</p>
+    <p>图 4 在 token 预算 C = 256 上扫 decode token 占比，Granite 和 Qwen 都是 decode 越多越慢。图 3 是 LMSYS 负载上纯 prefill、纯 decode 对 batch 大小的平均时间。系数本身没有写成表。</p>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 实验怎么做的</h2>
+    <div class="grid-2">
+      <div class="tile">
+        <h4>机器和软件</h4>
+        <p>22 个 vCPU 的 AMD EPYC 7643，120 GB 内存，一块 80 GB 的 A100-SXM4。GPU 频率锁在 1200 MHz。vLLM V1 的开发构建 0.12.1.dev28，驱动 580.178.04，CUDA 13.2。两个约 8B 的基座模型：Qwen-3-8B-Base、IBM Granite-3.3-8B-Base，走 OpenAI 兼容接口。</p>
+      </div>
+      <div class="tile">
+        <h4>负载</h4>
+        <p>LMSYS-Chat-1M 和 OpenChat ShareGPT4（6,205 条清洗过的 GPT-4 多轮对话）。表 1 的均值是各自 tokenizer 下、对话的单轮。负载的长度分布不是几何分布。两端调度器用同一模型、同一负载、同一 token 预算、同一最大并发已 prefill 请求数。服务实验里这个预算的具体数字，正文没有再写一遍；刻画图 4 用的是 C = 256。</p>
+      </div>
+    </div>
+    <table>
+      <thead><tr><th>数据集</th><th>Granite 平均输入 / 输出</th><th>Qwen3 平均输入 / 输出</th></tr></thead>
+      <tbody>
+        <tr><td>LMSYS-Chat</td><td>90.19 / 203.74</td><td>79 / 176</td></tr>
+        <tr><td>ShareGPT-4</td><td>282 / 446</td><td>245 / 378</td></tr>
+      </tbody>
+    </table>
+    <p>实现改的是 <code>vllm/core/scheduler.py</code> 里的 <code>_schedule_default</code>。初始化时用平均输入长度、平均输出长度、全部可行配比和估计的执行时间解一次线性规划，得到 β*，再归一成 ν。每个调度周期独立抽 (prefill 数, decode 数)，按当前状态和工作保持的分配 τ 落成可行 batch。默认调度器先分配 decode，decode 分完才把剩余资源给部分 prefill。时间戳打在调度器被调用时，以及 worker 把这一批 token 交回时。端到端吞吐定义成单位时间完成的请求数，不是 token 数。完成时间再拆成 TTFT 和 TBT。</p>
+    <div class="callout warn">论文同时写了两件事：实验用的是 vLLM V1 0.12.1.dev28，改动点却是 <code>vllm/core/scheduler.py</code> 的 <code>_schedule_default</code>。当前上游里这个方法是否仍在这条路径上，这篇笔记没有对照那一版源码核实。论文未给出代码仓库。</div>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 结果怎么读</h2>
+    <p>图 5 把完成请求的速率对到达率画出来。稳定区里，长期吞吐等于到达率，所以两条曲线先一起沿对角线上升。默认策略更早饱和；提出的策略在更高的到达率上还能跟上。四个格子的饱和点是表 2，单位是请求/秒。</p>
+    <table>
+      <thead><tr><th>模型 / 负载</th><th>vLLM 默认</th><th>提出的策略</th><th>增益</th></tr></thead>
+      <tbody>
+        <tr><td>Granite / LMSYS</td><td>16</td><td>20.5</td><td>28.13%</td></tr>
+        <tr><td>Qwen / LMSYS</td><td>20.8</td><td>26.8</td><td>28.85%</td></tr>
+        <tr><td>Granite / ShareGPT4</td><td>7.19</td><td>10.81</td><td>50.45%</td></tr>
+        <tr><td>Qwen / ShareGPT4</td><td>9.1</td><td>12.6</td><td>38.46%</td></tr>
+      </tbody>
+    </table>
+    <p>输入更长的 ShareGPT4 上增益更大。论文把增益归于「显式控制配比」，而不是默认的 decode 优先。最优配比由平均输入 token 与平均输出 token 之比决定，所以换负载就要重算分布。</p>
+    <p>图 6 只比较 ShareGPT4 在 Qwen 上的平均完成时间、TTFT 和 TBT，没有把毫秒数写进正文。到达率一过各自的稳定区，三项都陡升。因为提出的策略稳定区更大，时间指标保持在低位的到达率范围更宽。TTFT 低于默认，高到达率上更明显：默认策略把 prefill 饿住了。同一组曲线上 TBT 更高，因为每步留给 decode 的资源更少。完成时间是这两项叠在一起的结果。分析用的是几何分布，实验用的是真实长度，论文把「几何假设之外仍然有增益」写成经验观察，而不是定理。</p>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 落地可行性</h2>
+    <p>改动落在调度器，不落在注意力核或 KV 布局。要接进去的东西是：一张按 (模型, GPU, 频率, token 预算) 标定的一步时间表，初始化时的一次线性规划，以及每个调度周期的一次抽样和裁剪。FCFS 分 token 可以沿用引擎现成的队头逻辑。论文没有报 LP 的求解时间，也没有报抽样相对默认调度的 CPU 开销。</p>
+    <div class="grid-2">
+      <div class="tile">
+        <h4>接到 vLLM</h4>
+        <p>原型已经在 vLLM V1 0.12.1.dev28 里，入口是 <code>_schedule_default</code>。难度主要不在改一个函数，而在时间表过期：换模型、换频率、换预算、上下文变长，仿射系数都要重测。当前 V1 调度器是否还在论文写的那个文件里，笔记未核实。没有上游 PR，也没有仓库。</p>
+      </div>
+      <div class="tile">
+        <h4>接到 SGLang</h4>
+        <p>论文没有提到 SGLang，也没有在 SGLang 上测。SGLang 的 chunked prefill 同样要在每步决定 prefill chunk 和 decode batch 怎么分预算，所以策略本身可以放在调度决策上，不必改核。时间表必须在目标 GPU 和模型上重测，不能把 A100、8B、C = 256 的刻画搬过去。接入难度与 vLLM 同级：调度策略中等，标定和回归高。</p>
+      </div>
+    </div>
+    <p>收益和风险要分开看。</p>
+    <ul>
+      <li><strong>收益出现在饱和点，不是轻负载加速。</strong> 四个格子的最大可支撑到达率高 28.13%–50.45%。稳定区内部，吞吐跟着到达率走，策略不会让一个本来就吃得下的负载突然多吐 token。延迟上能换到的是更晚才爆炸的 TTFT；代价是 TBT 变差。图 6 的具体毫秒数正文没有。</li>
+      <li><strong>分布不看队列。</strong> ν 在初始化时由平均输入、输出长度算死，所有到达率共用一份。突发、输入输出比漂移、队列一边倒，都不会触发重解。结论把「在线跟踪比值并重解 LP」写成未来工作。</li>
+      <li><strong>时间模型漏了上下文。</strong> 注意力随 KV 占用和上下文变长的成本没有进 T。标定绑在这一台 GPU、这两个 8B 模型和这一套服务配置上。很长的上下文或很大的 batch，公式会失真。论文没有给出失真从多长开始。</li>
+      <li><strong>定理的几何分布和无限运行队列，实验都不满足。</strong> 定理 16 要求几何长度，并且运行队列可以无限长（证明里写 M = ∞，prefill 不会被运行队列容量堵住）。实验用的是非几何的真实对话，M 有限。增益是测出来的，最优性证明盖不住这组实验。</li>
+      <li><strong>单卡、请求级吞吐。</strong> 没有张量并行、没有 prefill/decode 分离、没有投机解码。和「把两段拆到不同卡」的系统不是同一层：那些系统想分开 TTFT 和 TPOT 的资源；这篇是在同一张卡上选配比，目标是把还能稳住的 λ 做大。</li>
+    </ul>
+    <div class="callout teal">和同目录已有笔记的分工：<code>Cadence_论文分析.html</code> 管的是批量投机解码里，每步时延预算怎么盖住草稿的外部性。<code>AMPD_论文分析.html</code> 管的是多轮对话上 prefill 与 decode 拆到不同资源之后怎么路由。这篇不改投机，也不拆卡。它只回答同一张卡、chunked prefill 已经打开时，这一步的 token 预算该怎么分给两种阶段。</div>
+  </section>
+
+  <section class="card" id="s9">
+    <h2>9. 局限：这些倍数依赖什么假设</h2>
+    <ul>
+      <li><strong>50% 是四个格子里的最大到达率增益。</strong> 另外三格是 28.13%、28.85%、38.46%。单位是请求/秒。没有 token/秒，也没有给出饱和前某一固定到达率上的加速比。</li>
+      <li><strong>延迟曲线只有一张，而且没有数字。</strong> 图 6 是 ShareGPT4 × Qwen 的完成时间、TTFT、TBT。正文只描述方向：TTFT 更好，TBT 更差，过稳定区后三者都陡升。</li>
+      <li><strong>服务实验的 token 预算和 M 没有在结果节再次写明。</strong> 能从正文读到的具体预算是刻画用的图 4，C = 256。对比时两边使用同一个预算。</li>
+      <li><strong>仿射系数没有列表。</strong> c<sub>p</sub>、t<sub>p</sub>、c<sub>h</sub>、t′<sub>d</sub>、t′<sub>p</sub> 以及「混合开始慢于纯 prefill」的那个阈值，都只存在于图和不等式里。</li>
+      <li><strong>8B、单卡、频率锁在 1200 MHz。</strong> 更大的模型、未锁频的 GPU、多卡和分离式部署都没有测。未来工作自己把多 GPU 和分离式列成下一步。</li>
+      <li><strong>代码仓库论文未给出。</strong> 能核对的实现句子只有：改 <code>_schedule_default</code>，初始化解 LP，每步按 ν 抽样。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s10">
+    <h2>10. 数字速查</h2>
+    <table>
+      <thead><tr><th>项目</th><th>数字</th><th>口径</th></tr></thead>
+      <tbody>
+        <tr><td>最大可支撑到达率</td><td>16→20.5；20.8→26.8；7.19→10.81；9.1→12.6 请求/秒</td><td>表 2。增益 28.13%、28.85%、50.45%、38.46%。Granite、Qwen × LMSYS、ShareGPT4</td></tr>
+        <tr><td>摘要上限</td><td>最多约 50%</td><td>对应 ShareGPT4 × Granite 的 50.45%，不是 token 吞吐</td></tr>
+        <tr><td>平均长度</td><td>LMSYS 90.19/203.74 与 79/176；ShareGPT4 282/446 与 245/378</td><td>表 1，单轮，各自 tokenizer。Granite 在前，Qwen3 在后</td></tr>
+        <tr><td>刻画预算</td><td>图 4 的 C = 256</td><td>固定预算下扫 decode 占比。服务对比「使用同一预算」，正文未再给数字</td></tr>
+        <tr><td>时间分档</td><td>纯 prefill；prefill 数为 0 或 1 的 decode；其余为混合</td><td>定义 17。单 prefill token 被 vLLM 当成 decode</td></tr>
+        <tr><td>机器</td><td>A100-SXM4 80 GB，锁频 1200 MHz</td><td>22 vCPU EPYC 7643，120 GB 内存。驱动 580.178.04，CUDA 13.2</td></tr>
+        <tr><td>软件</td><td>vLLM V1 0.12.1.dev28</td><td>改 <code>vllm/core/scheduler.py</code> 的 <code>_schedule_default</code>。模型是两个 8B Base</td></tr>
+        <tr><td>延迟</td><td>TTFT 下降，TBT 上升</td><td>仅图 6，ShareGPT4 × Qwen。毫秒数正文未给出</td></tr>
+        <tr><td>代码</td><td>论文未给出仓库</td><td>也没有 SGLang 实验，没有多卡实验</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>
+    阅读笔记依据 arXiv:2612.08824v1（2026-12-05 提交，主分类 cs.LG）的 HTML 全文。到达率来自表 2，长度来自表 1，时间分档来自定义 17，策略来自定义 15 与第 7.1 节。图 3、图 4、图 5、图 6 的逐点坐标，HTML 正文没有列出。未给出的代码仓库、仿射系数、服务实验的 token 预算数字、TTFT/TBT 毫秒数，保持为「论文未给出」或「正文未列出」。
+  </footer>
+</div>
+</body>
+</html>
