@@ -1,0 +1,427 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Linear Indexer 论文分析 | 理解并加速 DeepSeek Sparse Attention</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.LG · 2026-12-23</span>
+      <span class="badge">arXiv:2612.38694v1</span>
+      <span class="badge">ICLR 2027 接收</span>
+      <span class="badge">长上下文 Prefill · DeepSeek Sparse Attention</span>
+      <span class="badge ok">腾讯 × 同济大学 × 中科院深圳先进院</span>
+      <span class="badge warn">代码尚未发布，原文写“将会发布”</span>
+    </div>
+    <h1>Linear Indexer：去掉 Lightning Indexer 的逐头 ReLU，把 64 个头折成一个</h1>
+    <p class="subtitle">Linear Indexer: Understanding and Accelerating DeepSeek Sparse Attention</p>
+    <p class="meta">
+      <strong>作者：</strong>Wangyun Gu（腾讯）、Fangyun Zhou（腾讯）、Zhen Huang（同济大学）、Jintao Meng（中国科学院深圳先进技术研究院）、Minwen Deng（腾讯，通讯作者）<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2612.38694" target="_blank" rel="noopener">arXiv:2612.38694</a>
+      · <a href="https://arxiv.org/html/2612.38694v1" target="_blank" rel="noopener">HTML</a><br />
+      本文是阅读笔记，不是译文。图是根据论文结构重画的示意，不是原文插图。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">核心问题：Indexer 仍是二次方</a></li>
+      <li><a href="#s3">观察：去掉 ReLU 仍能检索</a></li>
+      <li><a href="#s4">为什么线性分数有效</a></li>
+      <li><a href="#s5">方法：折叠、直接与精修</a></li>
+      <li><a href="#s6">实现：vLLM 上的 Triton 流水线</a></li>
+      <li><a href="#s7">实验设置</a></li>
+      <li><a href="#s8">结果怎么读</a></li>
+      <li><a href="#s9">泛化：DSA、CSA2、QSA</a></li>
+      <li><a href="#s10">落地可行性与局限</a></li>
+      <li><a href="#s11">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">DeepSeek 的 Lightning Indexer 让每个 query 给所有可见 key 打分，prefill 代价随上下文平方增长。作者发现，去掉它逐头的 ReLU，检索结果大体不变。去掉 ReLU 后分数对 key 是线性的，64 个加权 query 头可以在全局扫描之前精确地合成一个，每个候选 key 的 64 次点积变成 1 次。这个免训练的 Linear Indexer 在长上下文 prefill 上把 Indexer 本身加速最多一个数量级，端到端 TTFT 的收益随上下文变长而增大。</p>
+    <div class="kpi">
+      <div><div class="n">33.3%</div><div class="k">DeepSeek-V4-Flash 在 256K 上下文时，Indexer 占 prefill GPU 忙碌时间的比例</div></div>
+      <div><div class="n">10.4×</div><div class="k">V4-Flash、256K、H20 上直接模式的 Indexer 加速</div></div>
+      <div><div class="n">1.39×</div><div class="k">同一设置下端到端 prefill TTFT 加速（8×H20，TP8）</div></div>
+      <div><div class="n">1.73×</div><div class="k">DeepSeek-V3.2、128K 上直接模式的 TTFT 加速</div></div>
+    </div>
+    <div class="callout warn">Indexer 加速和端到端加速差得很远。256K 时 Indexer 快 6.0×–10.4×，TTFT 只快 1.33×–1.39×，因为 Indexer 只占 prefill 的一部分，其余组件没有改动。另外论文明确说，在它的服务场景下 Linear Indexer 不加速 decode。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 核心问题：Indexer 仍是二次方</h2>
+    <p>稀疏注意力只关注一小部分重要 token。DeepSeek Sparse Attention（DSA）用一个学习到的 Lightning Indexer 给候选 token 排序并选出 Top-K。对 query <code>t</code>、候选 <code>s</code>、头 <code>h</code>：</p>
+    <div class="callout navy"><code>I_{t,s} = Σ_h w_{t,h} · ReLU(q_{t,h}ᵀ k_s)</code>，然后 <code>T_t = TopK_s(I_{t,s})</code>。DSA 和 CSA 中 <code>H = 64</code>，<code>d = 128</code>，<code>w_{t,h}</code> 依赖 query。</div>
+    <p>设 <code>S</code> 是一个 query 可见的被索引 key 数。Indexer 每个 query 的代价是 <code>O(SHd)</code>，整个 prefill 是 <code>O(S²Hd)</code>，仍然是上下文长度的二次方。在 DeepSeek-V4-Flash 的 batch=1 剖析中，CSA indexer 占 prefill GPU 忙碌时间的比例从 16K 的 7.2% 升到 64K 的 15.0%，再到 256K 的 33.3%，此时它成为最大的单项。</p>
+    <table>
+      <thead><tr><th>模型</th><th>Indexer 形式</th><th>K</th></tr></thead>
+      <tbody>
+        <tr><td>DeepSeek-V3.2</td><td>DSA，作用在 token 级 KV 条目上</td><td>2,048 个 token</td></tr>
+        <tr><td>DeepSeek-V4-Flash</td><td>CSA，每四个 token 形成一个被索引条目，另有滑动窗口和 sink 路径</td><td>512 个条目</td></tr>
+        <tr><td>DeepSeek-V4.1-Flash</td><td>CSA2，32 头 Top-512 Indexer，跨层复用 KV 和索引，后续重索引时做层次化候选限制</td><td>512</td></tr>
+      </tbody>
+    </table>
+    <h3>现有加速都没动打分函数本身</h3>
+    <p>DeepSeek-V4 的 CSA 让被索引的 key 少约 4×；GLM-5 和 Hy4-preview 通过 IndexCache 让四层共用一个 Indexer。HISA 在层次上剪枝 key 空间，MISA 只路由 64 个 Indexer 头中的 8 个，PIVOT 减少 query 之间的重复计算，LongCat Sparse Attention 同时沿多个维度削减。论文指出，这些方法沿 key、头、query 或层的维度减少计算，但没有改变原来逐头非线性打分的代数形式，打分函数内部的冗余没有被利用。</p>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 观察：去掉 ReLU 仍能检索</h2>
+    <p>在一个六 prompt、64K 的先导实验中，线性分数直接恢复了原 Top-512 选择的 77.1%；把候选预算提到 <code>B = 2048</code>，召回升到 98.9%。这之所以有意义，是因为 Indexer 的分数本身不被主注意力使用，只有它导出的检索决定有用。</p>
+    <p>去掉逐头 ReLU 后，分数对 key 线性，加权 query 头可以精确重组：<code>Σ_h w_{t,h}(q_{t,h}ᵀ k_s) = (Σ_h w_{t,h} q_{t,h})ᵀ k_s</code>。于是 64 个加权 query 头在全局 key 扫描之前合并，每个候选从 64 次逐头点积变成一次点积。64K、单张 H20 上，<code>B = 512</code> 和 <code>B = 2048</code> 相对精确 CSA 的 Indexer 加速分别为 6.9× 和 2.6×。</p>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 为什么线性分数有效</h2>
+    <h3>4.1 对称玩具模型</h3>
+    <p>利用 <code>ReLU(x) = (x + |x|)/2</code>，精确分数可拆成带符号的线性分量 <code>L</code> 和非线性的绝对值分量 <code>A</code>。在命题 B.1 的对称假设下，<code>Corr(I, A) &lt; 1/√2 &lt; Corr(I, L)</code>；高斯激活下 <code>Corr(I, L) = √(π/[2(π−1)]) ≈ 0.856</code>。这说明线性偏好有一部分来自 ReLU 分解本身，但解释不了训练后 Indexer 的高 Top-K 召回。</p>
+    <h3>4.2 训练后的 Indexer 里符号很重要</h3>
+    <p>在同样的六 prompt 64K V4-Flash-0731 先导实验中，带符号线性分数与精确分数的平均 Pearson 相关为 0.922；它在每一层的相关性都高于绝对值分数，在 21 层中的 19 层 Top-512 召回更高。完全不带符号的分数平均相关为 −0.205，召回明显更低，说明学到的符号携带重要的检索结构。</p>
+    <h3>4.3 锥形 key 流形带来符号稳定的头</h3>
+    <ul>
+      <li>把正的 query–key 乘积比例 <code>p_h &lt; 0.1</code> 的头称为负主导（ND），<code>&gt; 0.9</code> 的称为正主导（PD）。训练后的 Indexer 中 23.1% 的头是 ND，21.1% 是 PD，分布呈 U 形；范数匹配的随机 query 方向则集中在 0.5 附近。</li>
+      <li>594 个 PD/ND 层–头对中，592 个在精确 Top-512 里保持同样的主导符号（99.7%）。</li>
+      <li>在 206 万个压缩 key 中，99.96% 满足 <code>k_sᵀ μ_k &gt; 0</code>；到均值方向的夹角中位数 58°，第 99 百分位 72°。压缩 key 形成一个几乎全在均值轴正半空间里的锥。</li>
+      <li>头与锥轴的平均对齐度几乎完全决定其正值比例，Spearman 相关 ρ = 0.986。</li>
+    </ul>
+    <h3>4.4 学到的权重把 PD 和 ND 头对齐到同一方向</h3>
+    <p>PD 和 ND 头相对 key 均值指向相反方向，直接相加可能抵消。但学到的头权重倾向于取与主导头符号相反的符号：PD/ND 头上两者 Pearson 相关 r = −0.65，81% 的头符号相反；逐 query 行看，PD/ND 的 query–头实例中 80.0% 符号相反，所有头中为 70.9%。结果是折叠后的 query <code>q̄_t = Σ_h w_{t,h} q_{t,h}</code> 成为一个一致的检索方向。打乱头权重或随机化其符号，同时保持训练好的 q、k 不变，会在几乎所有层显著降低线性检索召回。</p>
+    <h3>4.5 去掉 ReLU 引入的误差是有结构的</h3>
+    <p>去掉 ReLU 主要恢复了精确分数中被抑制的 ND 头贡献。ND 与 PD 贡献正相关，倾向于偏好同样的高分 key：16,128 个 query–层实例上，逐 query 平均 Pearson 相关 0.46，平均 Spearman 秩相关 0.44；两者 Top-512 集合重叠 28%，随机 Top-512 的期望约 4.1%。跨头打乱权重后两个平均相关变为负（−0.20、−0.19），重叠降到随机水平。</p>
+    <div class="callout teal">这套结构不是六 prompt 先导实验特有的：它跨领域、跨上下文长度成立，在 Base checkpoint 中已经出现并在后训练后保持，也出现在 DeepSeek-V3.2 的 DSA 和 DeepSeek-V4.1-Flash 的 CSA2 Indexer 中。</div>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 方法：折叠、直接与精修</h2>
+    <div class="callout navy"><code>L_{t,s} = Σ_h w_{t,h} q_{t,h}ᵀ k_s = q̄_tᵀ k_s</code>，其中 <code>q̄_t = Σ_h w_{t,h} q_{t,h}</code>。</div>
+    <p>对每个 query 和候选预算 <code>B ≥ K</code>，先取线性分数的 Top-B 作为候选集 <code>C_B(t)</code>。<code>B = K</code> 时直接返回线性 Top-K，称为<strong>直接模式</strong>；<code>B &gt; K</code> 时用原来的 64 头 ReLU 打分器只对这个候选集重新打分，再选最终 Top-K，称为<strong>精修模式</strong>。B 是控制检索–计算权衡的参数。该变换可用于 DSA、CSA 和 CSA2，不需要训练。</p>
+    <div class="fig">
+      <svg viewBox="0 0 760 190" role="img" aria-label="Linear Indexer 流程">
+        <rect x="16" y="30" width="160" height="70" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="96" y="58" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">64 个加权 query 头</text>
+        <text x="96" y="80" text-anchor="middle" font-size="12" fill="#57534e">折叠成一个 q̄，O(Hd)</text>
+        <rect x="216" y="30" width="170" height="70" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="301" y="58" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">线性扫描全部 key</text>
+        <text x="301" y="80" text-anchor="middle" font-size="12" fill="#57534e">每个 key 一次点积，O(Sd)</text>
+        <rect x="426" y="30" width="140" height="70" rx="6" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="496" y="58" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">线性 Top-B</text>
+        <text x="496" y="80" text-anchor="middle" font-size="12" fill="#57534e">生产 Top-k 核</text>
+        <rect x="606" y="30" width="140" height="70" rx="6" fill="#fef3c7" stroke="#d97706"/>
+        <text x="676" y="54" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">B &gt; K：精修</text>
+        <text x="676" y="74" text-anchor="middle" font-size="12" fill="#57534e">原打分器重排</text>
+        <text x="676" y="90" text-anchor="middle" font-size="12" fill="#57534e">O(BHd)</text>
+        <path d="M176 65 H216" stroke="#1c1917" stroke-width="1.6" marker-end="url(#a)"/>
+        <path d="M386 65 H426" stroke="#1c1917" stroke-width="1.6" marker-end="url(#a)"/>
+        <path d="M566 65 H606" stroke="#1c1917" stroke-width="1.6" marker-end="url(#a)"/>
+        <text x="380" y="140" text-anchor="middle" font-size="12" fill="#57534e">S ≤ S_min(B) 时回退到原来的非线性 Indexer；B = K 时跳过精修</text>
+        <text x="380" y="164" text-anchor="middle" font-size="12" fill="#57534e">代价从 O(SHd) 降到 O(Hd + Sd + BHd)，理想算术量减少趋近 H 倍</text>
+        <defs><marker id="a" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0 0 L6 3 L0 6 Z" fill="#1c1917"/></marker></defs>
+      </svg>
+      <p class="figcap">示意：折叠、线性扫描、Top-B、可选精修，以及按长度回退。</p>
+    </div>
+    <h3>复杂度</h3>
+    <p>单个 query 对 S 个被索引 key，原 Indexer 需要 <code>O(SHd)</code> 算术（不含选择开销）。Linear Indexer 用 <code>O(Hd)</code> 折叠，用 <code>O(Sd)</code> 扫描一次；精修模式再加 <code>O(BHd)</code>，总代价 <code>O(Hd + Sd + BHd)</code>。理想算术量减少为 <code>SH/(H + S + BH)</code>，在 B 固定、S 增大时趋近 H。直接模式没有精修，代价为 <code>O(Hd + Sd)</code>。</p>
+    <p>部署实现还带一个按长度回退：对每个 B，只有可见 key 数 S 超过实测交叉点 <code>S_min(B)</code> 时才启用 Linear Indexer，否则原样使用原来的非线性 Indexer。这个阈值是系统参数，不是模型参数。</p>
+    <table>
+      <thead><tr><th>B</th><th>模式</th><th>S_min（条目）</th><th>约合 token</th></tr></thead>
+      <tbody>
+        <tr><td>512</td><td>直接线性</td><td>0</td><td>0</td></tr>
+        <tr><td>1024</td><td>线性 + 精确精修</td><td>2,048</td><td>8K</td></tr>
+        <tr><td>2048</td><td>线性 + 精确精修</td><td>4,096</td><td>16K</td></tr>
+      </tbody>
+    </table>
+    <p>分块 prefill 时，调度按每个 chunk 的可见前缀决定，所以长请求的早期 chunk 仍可能使用原来的 Indexer。</p>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 实现：vLLM 上的 Triton 流水线</h2>
+    <p>所有服务实验使用 vLLM 0.25.0、PyTorch 2.11、Triton 3.7、CUDA 13.0，8×NVIDIA H20 96 GB，张量并行 8。DeepSeek-V4-Flash 使用其原生量化 MoE 配置和 <code>fp8_ds_mla</code> KV cache。开启分块 prefill，V4 的 chunk 为 8,192 token、最大模型长度约 256K；V3.2 的 chunk 为 2,048 token、最大长度约 128K。报告的服务 TTFT 开启 CUDA graph。投机解码和前缀缓存关闭。</p>
+    <div class="grid-3">
+      <div class="tile"><h4>1. 折叠与线性扫描</h4><p>两个 Triton 核。折叠核把 d = 128 分成 32 维分片，用四个 warp 按每组八个头归约 64 个头；FP32 累加，折叠后的 query 写入 FP16 缓冲。扫描核直接从 FP8 indexer 缓存流式读取 key，用 tensor-core MMA 和 FP32 累加计算点积，不物化原来的 H×S 头–key 分数张量。</p></div>
+      <div class="tile"><h4>2. Top-B 选择</h4><p>使用 <code>top_k_per_row_prefill</code>，即经 <code>vllm._custom_ops</code> 暴露、生产 Indexer（<code>vllm.model_executor.layers.sparse_attn_indexer</code>）使用的 radix-select Top-k CUDA 核。精修后的最终 Top-K 复用同一个选择器，避免两条路径因 Top-k 实现不同而产生差异。</p></div>
+      <div class="tile"><h4>3. 精确精修</h4><p>B &gt; K 时，一个融合 Triton 核收集 B 个候选 key 并计算原来的非线性分数；每个 tile 直接解引用候选索引，收集到的 key 从不物化。FP8 key 和 query 不扩展直接送入 MMA，d = 128 的归约用 FP8 MMA、FP32 累加；ReLU、头权重和反量化 scale 在 FP32 中施加。</p></div>
+    </div>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 实验设置</h2>
+    <ul>
+      <li><strong>主模型：</strong>DeepSeek-V4-Flash-0731，21 个 CSA 层，64 个 indexer 头，d = 128，压缩比 4，最终检索预算 K = 512。</li>
+      <li><strong>跨模型：</strong>DeepSeek-V3.2，61 个 DSA indexer 层，作用在未压缩 token 上，K = 2,048。</li>
+      <li><strong>预算：</strong>V4 候选级分析用 B ∈ {512, 1024, 2048, 4096}；服务 TTFT 和下游评测用 B ∈ {512, 1024, 2048}。</li>
+      <li><strong>硬件：</strong>Indexer 延迟在单张 NVIDIA H20 96GB 上测；服务 TTFT 为 8×H20 96GB、TP8、FP8 KV cache 上的单请求。</li>
+      <li><strong>V3.2 基线：</strong>Exact DSA、HISA、MISA 和直接 Linear Indexer，都用原生 K = 2,048。HISA 用 128-token 块、候选预算 B = 8,192；MISA 用 1,024-token 块做路由，每个 query 选 64 个头中的 8 个。这些替换只在 prefill 生效，decode 保留 Exact DSA。</li>
+      <li><strong>质量：</strong>V4 在 LongBench-v2 和 RULER 上评测，上下文最长 256K，使用 lm-evaluation-harness；LongBench-v2 的 503 个样本中保留 407 个（排除超过 256K 的输入）。V3.2 配置的最大上下文为 160K，所有方法在同样的 316 个输入不超过 128K 的 LongBench-v2 样本和 128K 的 RULER 上评测。质量评测用贪心解码和固定引擎种子。</li>
+      <li><strong>计时：</strong>Indexer 延迟每个设置 3 次预热、20 次计时，取 CUDA event 中位数，每层 8,192 个 query 行。服务 TTFT 每个点取三次试验的中位数。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 结果怎么读</h2>
+    <h3>检索与注意力保真度</h3>
+    <p>在 12 领域、64K 的 V4 Diverse 采集上，直接 B = 512 覆盖精确 Top-512 的 81.0%，保留压缩 key 注意力质量的 91.3%。B = 2048 时分别为 99.0% 和 99.5%；B = 4096 只带来很小的保真度提升，延迟却明显更高。</p>
+    <table>
+      <thead><tr><th>B</th><th>集合召回</th><th>保留注意力质量</th><th>输出余弦</th><th>相对误差</th></tr></thead>
+      <tbody>
+        <tr><td>512</td><td>0.810</td><td>0.913</td><td>0.9981</td><td>5.2%</td></tr>
+        <tr><td>1024</td><td>0.964</td><td>0.981</td><td>0.9998</td><td>1.3%</td></tr>
+        <tr><td>2048</td><td>0.990</td><td>0.995</td><td>1.0000</td><td>0.4%</td></tr>
+        <tr><td>4096</td><td>0.993</td><td>0.997</td><td>1.0000</td><td>0.3%</td></tr>
+      </tbody>
+    </table>
+    <p>六 prompt V4 先导采集上，直接线性 Top-512 的平均覆盖为 0.771，B = 2048 时升到 0.989，第 5 百分位从 0.621 升到 0.947。V3.2 上，四倍超额检索的平均覆盖为 0.980，八倍为 0.997。</p>
+
+    <h3>与 HISA、MISA 比较（V3.2）</h3>
+    <p>计算量按 query–key 打分算术计，以一次完整单头扫描为 1。直接 Linear Indexer 在代价 1.00 时 IoU 为 0.564，MISA 在代价 8.06 时为 0.498。共同的两阶段预算 B = 8192 下，Linear Indexer 在代价 18.53 时 IoU 0.954，MISA† 在 25.59 时为 0.927，HISA 在相近的 18.10 时为 0.751。B = 8192 时，Linear Indexer 在 61 层中的 54 层超过 MISA†，在 60 层超过 HISA。</p>
+    <table>
+      <thead><tr><th>方法</th><th>设置</th><th>延迟（ms）</th><th>相对精确 DSA 加速</th></tr></thead>
+      <tbody>
+        <tr><td>Exact DSA</td><td>–</td><td>18.26</td><td>1.00×</td></tr>
+        <tr><td>Linear Indexer，直接</td><td>B = 2048</td><td>2.51</td><td>7.26×</td></tr>
+        <tr><td>MISA</td><td>h = 8</td><td>10.14</td><td>1.80×</td></tr>
+        <tr><td>Linear Indexer + 精修</td><td>B = 4096</td><td>15.19</td><td>1.20×</td></tr>
+        <tr><td>MISA†</td><td>B = 4096</td><td>22.55</td><td>0.81×</td></tr>
+        <tr><td>HISA</td><td>B = 4096</td><td>7.20</td><td>2.54×</td></tr>
+        <tr><td>Linear Indexer + 精修</td><td>B = 8192</td><td>18.57</td><td>0.98×</td></tr>
+        <tr><td>HISA</td><td>B = 8192</td><td>11.45</td><td>1.60×</td></tr>
+        <tr><td>Linear Indexer + 精修</td><td>B = 16384</td><td>24.99</td><td>0.73×</td></tr>
+      </tbody>
+    </table>
+    <p>这是 64K DeepSeek-V3.2 采集上的索引选择延迟，计时包含最终 Top-2048 选择。直接模式最快；候选预算更大时，选择和重排的开销可能抵消打分算术的减少。注意 B = 8192 精修在这里比精确 DSA 还慢（0.98×），而 HISA 在同一预算下是 1.60×。</p>
+
+    <h3>Indexer 与 prefill 效率</h3>
+    <p>V4-Flash 上，Indexer 和 prefill 加速都随序列长度稳定增长。8K 时，直接模式 B = 512 已比精确 CSA Indexer 快 2.3×。256K 时，B = 2048、1024、512 的 Indexer 加速分别为 6.0×、7.4×、10.4×。</p>
+    <table>
+      <thead><tr><th>方法</th><th>16K</th><th>32K</th><th>64K</th><th>128K</th><th>256K</th></tr></thead>
+      <tbody>
+        <tr><td colspan="6"><strong>V4-Flash 单请求 prefill TTFT（秒），8×H20 TP8</strong></td></tr>
+        <tr><td>Exact CSA</td><td>1.323</td><td>2.770</td><td>6.050</td><td>14.131</td><td>36.517</td></tr>
+        <tr><td>Linear，B = 2048</td><td>1.323</td><td>2.734</td><td>5.706</td><td>12.192</td><td>27.391</td></tr>
+        <tr><td>Linear，B = 1024</td><td>1.318</td><td>2.694</td><td>5.587</td><td>11.931</td><td>26.853</td></tr>
+        <tr><td>Linear，B = 512</td><td>1.291</td><td>2.627</td><td>5.444</td><td>11.624</td><td>26.249</td></tr>
+        <tr><td colspan="6"><strong>相对 Exact CSA 加速</strong></td></tr>
+        <tr><td>Linear，B = 2048</td><td>0.999</td><td>1.013</td><td>1.060</td><td>1.159</td><td>1.333</td></tr>
+        <tr><td>Linear，B = 1024</td><td>1.003</td><td>1.028</td><td>1.083</td><td>1.184</td><td>1.360</td></tr>
+        <tr><td>Linear，B = 512</td><td>1.025</td><td>1.054</td><td>1.111</td><td>1.216</td><td>1.391</td></tr>
+      </tbody>
+    </table>
+    <table>
+      <thead><tr><th>V3.2 服务 TTFT（秒）</th><th>32K</th><th>64K</th><th>128K</th></tr></thead>
+      <tbody>
+        <tr><td>Exact DSA</td><td>10.45</td><td>25.27</td><td>69.49</td></tr>
+        <tr><td>HISA，B = 8192</td><td>11.03（0.95×）</td><td>22.48（1.12×）</td><td>45.70（1.52×）</td></tr>
+        <tr><td>MISA，h = 8</td><td>9.79（1.07×）</td><td>21.76（1.16×）</td><td>52.18（1.33×）</td></tr>
+        <tr><td>Linear 直接，B = 2048</td><td>8.80（1.19×）</td><td>18.34（1.38×）</td><td>40.08（1.73×）</td></tr>
+      </tbody>
+    </table>
+    <p>V3.2 上的端到端加速比 V4 更大，与它的索引工作量更大一致：DSA 给未压缩的 token 级 key 打分，并且每层都调用 Indexer。</p>
+
+    <h3>下游质量</h3>
+    <table>
+      <thead><tr><th>V4-Flash</th><th>B</th><th>RULER 32K</th><th>64K</th><th>128K</th><th>256K</th><th>Mean</th><th>LongBench-v2</th></tr></thead>
+      <tbody>
+        <tr><td>Exact CSA</td><td>–</td><td>0.954</td><td>0.938</td><td>0.948</td><td>0.942</td><td>0.945</td><td>0.484</td></tr>
+        <tr><td>Linear Indexer</td><td>2048</td><td>0.952</td><td>0.934</td><td>0.948</td><td>0.944</td><td>0.944</td><td>0.499</td></tr>
+        <tr><td>Linear Indexer</td><td>1024</td><td>0.959</td><td>0.943</td><td>0.951</td><td>0.944</td><td>0.949</td><td>0.484</td></tr>
+        <tr><td>Linear Indexer</td><td>512</td><td>0.956</td><td>0.939</td><td>0.944</td><td>0.943</td><td>0.945</td><td>0.484</td></tr>
+      </tbody>
+    </table>
+    <table>
+      <thead><tr><th>V3.2</th><th>设置</th><th>RULER 128K</th><th>LongBench-v2</th></tr></thead>
+      <tbody>
+        <tr><td>Exact DSA</td><td>–</td><td>0.889</td><td>0.481</td></tr>
+        <tr><td>HISA</td><td>B = 8192</td><td>0.592</td><td>0.421</td></tr>
+        <tr><td>MISA</td><td>h = 8</td><td>0.814</td><td>0.424</td></tr>
+        <tr><td>Linear Indexer</td><td>B = 2048</td><td>0.882</td><td>0.484</td></tr>
+      </tbody>
+    </table>
+    <p>V3.2 的 LongBench-v2 上，直接 Linear Indexer 答对 316 个样本中的 153 个，Exact DSA 152 个，HISA 133 个，MISA 134 个。逐任务看，HISA 和 MISA 在最简单的单针任务上保持性能，但在若干多 key 检索任务上明显下降，例如 niah_multikey_3 上 HISA 为 0.08，Exact DSA 和 Linear Indexer 都是 1.00。论文没有额外评测短输入基准，因为 V4 上被索引条目不超过 512、V3.2 上不超过 2,048 token 的输入，最小候选预算也会选中全部候选，结果与精确 Indexer 完全相同。</p>
+  </section>
+
+  <section class="card" id="s9">
+    <h2>9. 泛化：DSA、CSA2、QSA</h2>
+    <table>
+      <thead><tr><th>12 领域、64K 匹配采集</th><th>V4-Flash CSA</th><th>V3.2 DSA</th><th>V4.1-Flash 全部</th></tr></thead>
+      <tbody>
+        <tr><td>Indexer 头数 H</td><td>64</td><td>64</td><td>32</td></tr>
+        <tr><td>Indexer 层数</td><td>21</td><td>61</td><td>8</td></tr>
+        <tr><td>Top-K</td><td>512</td><td>2048</td><td>512</td></tr>
+        <tr><td>直接线性召回</td><td>0.809</td><td>0.732</td><td>0.691</td></tr>
+      </tbody>
+    </table>
+    <ul>
+      <li><strong>V3.2 在 128K：</strong>平均直接召回 72.30%，64K 时为 73.23%。可见 key 超过 96K 的 query 上，精修在 B = 8192 时召回 94.08%，B = 16384 时 97.62%。</li>
+      <li><strong>V4.1-Flash 的 CSA2：</strong>直接线性 Top-512 召回在八个打分层次上平均 0.691，全扫描层 0.712，重索引层 0.670。重索引层偏低主要因为 L24，其召回降到 0.489；但同一个线性 Top-512 保留了精确 Indexer Top-32 的 99.98%、Top-64 的 96.37%。L24 的 Top-512 边界最拥挤。候选源和重索引两级都替换时，直接选择下四个重索引层的平均召回从 67.00% 变为 66.41%；两级都精修后，L24 召回升到 98.01%。</li>
+      <li><strong>Qwen3.8-Flash-Next 的 QSA：</strong>只有四个 query 头，没有依赖 query 的头权重。直接模式保留原生 Top-512 的 85.02%，B = 2048 精修后为 98.22%。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s10">
+    <h2>10. 落地可行性与局限</h2>
+    <h3>接入难度</h3>
+    <ul>
+      <li><strong>免训练、免改权重：</strong>方法只替换 prefill 阶段的 Indexer 打分，decode 保留原来的精确 Indexer。</li>
+      <li><strong>已经在 vLLM 中实现：</strong>服务实验基于 vLLM 0.25.0，Top-k 直接复用 vLLM 生产 Indexer 的 radix-select 核，说明它可以接在现有稀疏注意力 Indexer 路径上。原文没有说明是否以插件形式接入，也没有提到 SGLang。</li>
+      <li><strong>需要按硬件标定阈值：</strong>回退阈值 S_min(B) 来自 H20 上单层延迟扫描的实测交叉点，换 GPU 需要重新测。</li>
+      <li><strong>实现尚未充分优化：</strong>论文说 Triton 实现没有完全优化，不代表 Linear Indexer 的性能上限。</li>
+    </ul>
+    <h3>论文给出的局限</h3>
+    <ul>
+      <li>机理解释是事后的：刻画了让线性分数成为有效检索代理的学习结构，但没有解释它在训练中如何出现。</li>
+      <li>更广泛的架构和更长上下文的泛化仍待探索。</li>
+      <li>在论文的服务场景下，Linear Indexer 不加速 decode：它减少 Indexer 算术，但不改变内存流量。</li>
+      <li>Triton 实现未完全优化。</li>
+    </ul>
+    <h3>阅读时要注意的地方</h3>
+    <ul>
+      <li>端到端收益依赖 Indexer 在 prefill 中的占比，短上下文收益很小：V4 在 16K 时 B = 512 只快 2.5%，B = 2048 为 0.999×。</li>
+      <li>精修模式在大候选预算下不一定更快，V3.2 64K 上 B = 8192 精修为 0.98×。</li>
+      <li>服务测量都是单请求、TP8、H20，没有给出多请求并发或吞吐数据。</li>
+      <li><strong>开源状态：</strong>原文“Reproducibility Statement”写明“We will release our analysis and kernel code”，即尚未发布，没有给出仓库链接。文中出现的 GitHub 链接 https://github.com/MuLabPKU/TransArch 是 MISA 和 HISA 的官方实现，不是本文代码。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s11">
+    <h2>11. 数字速查</h2>
+    <table>
+      <thead><tr><th>项目</th><th>数字</th><th>对照对象</th></tr></thead>
+      <tbody>
+        <tr><td>Indexer 占比</td><td>16K 7.2% → 64K 15.0% → 256K 33.3%</td><td>V4-Flash 精确 CSA，batch=1 prefill GPU 忙碌时间</td></tr>
+        <tr><td>V4 256K Indexer 加速</td><td>6.0× / 7.4× / 10.4×</td><td>B = 2048 / 1024 / 512，单张 H20</td></tr>
+        <tr><td>V4 256K TTFT</td><td>36.517 s → 27.391 / 26.853 / 26.249 s</td><td>1.333× / 1.360× / 1.391×，8×H20 TP8</td></tr>
+        <tr><td>V3.2 128K TTFT</td><td>69.49 s → 40.08 s，1.73×</td><td>HISA 45.70 s（1.52×），MISA 52.18 s（1.33×）</td></tr>
+        <tr><td>V3.2 64K 索引延迟</td><td>直接模式 2.51 ms，7.26×</td><td>精确 DSA 18.26 ms</td></tr>
+        <tr><td>直接召回</td><td>V4 先导 77.1%；B = 2048 时 98.9%</td><td>精确 Top-512</td></tr>
+        <tr><td>V4 下游</td><td>LongBench-v2 0.484–0.499；RULER 均值 0.944–0.949</td><td>Exact CSA 0.484 / 0.945</td></tr>
+        <tr><td>V3.2 下游</td><td>LongBench-v2 0.484；RULER 0.882</td><td>Exact DSA 0.481 / 0.889；HISA 0.421 / 0.592；MISA 0.424 / 0.814</td></tr>
+        <tr><td>符号结构</td><td>ND 23.1%，PD 21.1%；权重与主导符号相反 81%</td><td>训练后的 V4 Indexer</td></tr>
+        <tr><td>QSA</td><td>直接 85.02%，B = 2048 精修 98.22%</td><td>原生 Top-512</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>
+    阅读笔记依据 arXiv:2612.38694v1（2026-12-23）。所有数字来自论文摘要、第 1–6 节及附录 E、G、H。
+  </footer>
+</div>
+
+</body>
+</html>

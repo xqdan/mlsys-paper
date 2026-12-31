@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Atrium 论文分析 | 把分离式服务的 KV 缓存推向先知上界</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.DC · 2026-12-23</span>
+      <span class="badge">arXiv:2612.38356v1</span>
+      <span class="badge">LLM 推理 · KV Cache 管理 · 分离式服务</span>
+      <span class="badge ok">TensorRT-LLM + SGLang</span>
+      <span class="badge warn">原文未列出机构，未给出代码链接</span>
+    </div>
+    <h1>Atrium：把分离式服务的 KV 缓存推向“先知上界”</h1>
+    <p class="subtitle">Atrium: Toward Oracle-Level KV Cache Management</p>
+    <p class="meta">
+      <strong>作者：</strong>Yangmin Li、Mingyuan Ma、Zheyu Fu、Yueying Li 等共 38 人；原文 HTML 与 arXiv 摘要页均未列出作者机构<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2612.38356" target="_blank" rel="noopener">arXiv:2612.38356</a>
+      · <a href="https://arxiv.org/html/2612.38356v1" target="_blank" rel="noopener">HTML</a><br />
+      本文是阅读笔记，不是译文。图是根据论文结构重画的示意，不是原文插图。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">核心问题：命中率卡在“不同块”的容量上</a></li>
+      <li><a href="#s3">先知上界与容量模型</a></li>
+      <li><a href="#s4">核心洞察：交接本身就是写入</a></li>
+      <li><a href="#s5">八条设计决策</a></li>
+      <li><a href="#s6">实现与引擎接入</a></li>
+      <li><a href="#s7">实验设置</a></li>
+      <li><a href="#s8">结果怎么读</a></li>
+      <li><a href="#s9">开销与正确性</a></li>
+      <li><a href="#s10">落地可行性与局限</a></li>
+      <li><a href="#s11">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">Agent 多轮会话每轮都把整段历史重发一遍，所以分离式服务的吞吐几乎由“上一轮的 KV 还在不在、prefill 能不能读到”决定。Atrium 观察到分离式服务本来就要把每个 prompt 的 KV 从 prefill 交给 decode，于是把 decode 收到的那一份直接当作每个块唯一的主副本：存一轮不额外搬字节，正在运行的请求的 KV 也只算一次。一个全局目录在两个阶段的 HBM 和主机内存之间放置、降级和淘汰这些副本，任何 prefill GPU 都能单边读取。</p>
+    <div class="kpi">
+      <div><div class="n">1.48×</div><div class="k">GB300 NVL72 上 TensorRT-LLM 接入 Atrium 后的最大吞吐，相对不接 Atrium</div></div>
+      <div><div class="n">1.68×</div><div class="k">Vera Rubin NVL72 上 SGLang 接入 Atrium 后的最大吞吐，相对不接 Atrium</div></div>
+      <div><div class="n">99.1–100.0%</div><div class="k">实测命中率达到先知命中率的比例（两个引擎、两类 NVL72 系统）</div></div>
+      <div><div class="n">&lt; 1%</div><div class="k">decode 饱和时 Atrium 对 decode 步时的改变</div></div>
+    </div>
+    <div class="callout warn">1.68× 这个倍数的分母要看清：SGLang 不接 Atrium 的最高点是 160,731 tokens/s/GPU，跑在 44 张 GPU 上，P90 TTFT 14.2 s；Atrium 的最高点 269,338 跑在 36 张 GPU、1,700 个会话上，P90 TTFT 3.71 s。论文自己也说明，各点使用的 GPU 数不同，公开最好成绩只代表平台的公开状态，不是受控对比。受控对比要看第 8 节的 1.30× / 1.76×。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 核心问题：命中率卡在“不同块”的容量上</h2>
+    <p>Agent 会话每轮追加一个工具结果或用户消息，然后把整段历史作为一个请求重发。在论文 1,400 会话的运行里，一轮平均带 150,801 个输入 token，其中 prefill 只算了 6,469 个，其余都由缓存提供。长上下文下 prefill 要计算所有未命中的 token，通常是瓶颈阶段。prefill 每轮的工作量与未命中率成正比，所以命中率从 95% 提到 96%，就去掉了五分之一的 prefill 工作。</p>
+    <p>会话在几秒到几分钟后才回来。对 SGLang 部署所用的模型，一个返回的轮次要读回约 4.4 GB 的 KV，而所有会返回的会话的 KV 总量与整个系统的内存同量级。命中率的上限，是系统能在 prefill 读得到的地方放下多少个<strong>不同的</strong> KV 块：同一个块存第二份，就占掉了本可以放下另一个块的内存。</p>
+
+    <h3>现有缓存丢容量的三种方式</h3>
+    <div class="grid-3">
+      <div class="tile"><h4>容量被按服务器切开</h4><p>引擎自己的缓存只属于一个服务器，一轮只有被路由回算出它历史的那台服务器才命中。注意力数据并行下，每个 rank 还各有私有 KV 池。</p></div>
+      <div class="tile"><h4>同一份 KV 存了多次</h4><p>请求运行时，它的 KV 同时在 prefill 实例的缓存里和 decode GPU 上；每轮都写穿到主机内存还会再加一份主机副本。论文部署中，为每个运行请求存一份 store 副本所产生的重复 KV，占可放 KV 内存的 8.0–8.6%。</p></div>
+      <div class="tile"><h4>GPU 内存没有被池化</h4><p>decode GPU 在请求结束时释放刚收到的 KV，或者只留给自己这个实例。下一轮只能从主机内存读回或重算。prefill HBM 在负载高峰之间大多空闲。</p></div>
+    </div>
+    <p>论文在受控实验的测试床上量化了这些损失：32 张 GB300 GPU 加每节点 600 GiB 主机内存，可放 KV 的内存共 9.25 TiB；要达到无限缓存命中率，会返回的会话需要 3.9–4.5 TiB 的全注意力 KV。</p>
+    <table>
+      <thead><tr><th>设计</th><th>能保留的不同全注意力 KV</th><th>说明</th></tr></thead>
+      <tbody>
+        <tr><td>每服务器一份缓存</td><td>至多 3.03–3.29 TiB</td><td>按规则只能放在 16 个私有池里</td></tr>
+        <tr><td>共享 store</td><td>轮次之间保留 3.81–3.92 TiB</td><td>目录盘点：0.43 TiB 运行中 KV 被存了第二份，3.00 TiB 的 prefill 和 decode HBM 在 store 之外闲置</td></tr>
+        <tr><td>Atrium</td><td>4.89–4.91 TiB</td><td>decode 收到的副本是唯一主副本，并把 KV 停放在空闲的 prefill HBM</td></tr>
+      </tbody>
+    </table>
+    <p>换句话说，共享 store 保住的不同 KV 落在会话工作集的低端，而 Atrium 保住的比工作集还多。</p>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 先知上界与容量模型</h2>
+    <p>论文把 KV 缓存的目标定义为<strong>先知上界（oracle bound）</strong>：系统全部 KV 容量当作一个缓存运行时的“屋顶线命中率”，在零开销下达到，再加上 prefill 在这个命中率下允许的吞吐。零开销指没有引擎线程等待缓存，也没有前向变长。无限缓存命中率是从不淘汰的上界；当 KV 容量放得下所有会被复用的 KV 时，两者相等。</p>
+    <p>KV 容量 = 所有 prefill 和 decode GPU 的 HBM + 每个节点的主机内存，减去服务本身无论是否缓存都要用的内存（权重、激活、运行时缓冲、prefill 进行中批次的工作空间、传输中的临时第二副本、decode 生成 token 的空间）。其余内存，包括运行中请求常驻的 KV，都算 KV 容量。</p>
+    <h3>三条吞吐上界</h3>
+    <ul>
+      <li><strong>prefill：</strong>prefill 实例合计每秒计算 <code>C_P</code> 个新 token、命中率为 <code>h</code> 时，每 GPU 吞吐至多约 <code>C_P/((1−h)G)</code>。</li>
+      <li><strong>命中率：</strong>不能超过先知命中率；要达到它，KV 容量里每个块只能存一次。</li>
+      <li><strong>decode 与会话循环：</strong>decode 吞吐受批大小和步时限制；固定 <code>S</code> 个会话每秒至多发出 <code>S/(t_think + t_TTFT + t_dec)</code> 轮。</li>
+    </ul>
+    <p>三者合成一个容量模型：输入是一个设计在静止时保住的不同 KV <code>D</code>、淘汰策略的命中率随每会话容量 <code>D/S</code> 的函数、prompt 长度和 <code>C_P</code>。在命中率陡降的区域，满足 TTFT 目标的最大 <code>S</code> 与 <code>D</code> 成正比；其他区域由 prefill 单独决定。在受控运行上，用 55 次运行拟合的一个常数复现吞吐，残差 6.0%（R² = 0.86）；不使用某个设计自己的运行来拟合时，模型预测该设计在目标下的吞吐，误差在 −7.5% 到 +12.9% 之间。</p>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 核心洞察：交接本身就是写入</h2>
+    <p>存储缓存早就遇到过同样的重复问题，解法是<strong>排他式缓存层次</strong>：每个块只放在一层，各层容量相加，代价是层间搬移。论文观察到，分离式服务本来就把每个 prompt 的 KV 从 prefill 搬到 decode 一次。如果让 decode 收到的那份成为块的唯一主副本，缓存就成了一个排他层次，而且填充它不需要额外的数据搬运。</p>
+    <p>丢掉 prefill 的副本不会让任何块离开池子，因为交接落地后，decode 已经持有 prefill 算出的每个块。这样做也几乎不丢命中：在离线分析的 1,400 并发会话运行中，98.2% 的可复用前缀 token 是被同一会话的下一轮读取的，而客户端只在上一轮结束后才发下一轮。prefill 侧副本只能多覆盖在交接期间开始的读取，不到无限缓存命中率的 0.01 个百分点。</p>
+    <div class="fig">
+      <svg viewBox="0 0 760 250" role="img" aria-label="Atrium 架构示意">
+        <rect x="20" y="20" width="200" height="80" rx="6" fill="#ffedd5" stroke="#c2410c"/>
+        <text x="120" y="50" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">Prefill GPU HBM</text>
+        <text x="120" y="72" text-anchor="middle" font-size="12" fill="#57534e">T3：空闲部分作最后一级</text>
+        <text x="120" y="90" text-anchor="middle" font-size="12" fill="#57534e">不保留自己算出的 KV</text>
+        <rect x="280" y="20" width="200" height="80" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="380" y="50" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">Decode GPU HBM</text>
+        <text x="380" y="72" text-anchor="middle" font-size="12" fill="#57534e">T1：交接副本 = 主副本</text>
+        <text x="380" y="90" text-anchor="middle" font-size="12" fill="#57534e">请求结束后原地保留</text>
+        <rect x="540" y="20" width="200" height="80" rx="6" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="640" y="50" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">主机内存 arena</text>
+        <text x="640" y="72" text-anchor="middle" font-size="12" fill="#57534e">T2：有内存压力才降级</text>
+        <text x="640" y="90" text-anchor="middle" font-size="12" fill="#57534e">保留 2%–4% 空闲</text>
+        <path d="M220 60 H280" stroke="#1c1917" stroke-width="1.6" marker-end="url(#a)"/>
+        <text x="250" y="52" text-anchor="middle" font-size="11" fill="#57534e">交接</text>
+        <path d="M380 100 V140 H640 V100" stroke="#1e3a5f" stroke-width="1.4" fill="none" marker-end="url(#a)"/>
+        <text x="510" y="134" text-anchor="middle" font-size="11" fill="#57534e">压力下降级：先走 C2C 到本节点主机</text>
+        <path d="M540 40 H480" stroke="#0f766e" stroke-width="1.4" stroke-dasharray="5 4" marker-end="url(#a)"/>
+        <text x="120" y="125" text-anchor="middle" font-size="11" fill="#0f766e">单边读：任意 prefill GPU 逐层提前读取</text>
+        <rect x="200" y="170" width="360" height="60" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="380" y="195" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">一个目录（只走控制路径）</text>
+        <text x="380" y="216" text-anchor="middle" font-size="12" fill="#57534e">放置 · 降级 · 全局淘汰 · 读时租约；不碰任何 KV 字节</text>
+        <defs><marker id="a" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0 0 L6 3 L0 6 Z" fill="#1c1917"/></marker></defs>
+      </svg>
+      <p class="figcap">示意：交接把 KV 送到 decode，decode 的副本成为主副本并在轮次结束后留下；只有内存有压力时才降级到主机，主机快满时把将被淘汰的 KV 停放到空闲 prefill HBM。目录只传控制消息。</p>
+    </div>
+    <table>
+      <thead><tr><th>设计</th><th>共享内存</th><th>所有权与副本</th><th>轮次结束后的 decode 副本</th><th>引擎集成</th></tr></thead>
+      <tbody>
+        <tr><td>引擎分层 + Mooncake store</td><td>store 的主机层</td><td>每服务器的树 + store master；最多三份副本</td><td>释放</td><td>引擎源码</td></tr>
+        <tr><td>decode 侧保留</td><td>一个 decode 实例的内存</td><td>每实例索引；prefill 与 decode 各一份</td><td>只为该实例保留</td><td>引擎源码</td></tr>
+        <tr><td>Atrium</td><td>全部 GPU HBM 与主机 arena</td><td>一个目录；一个主副本，其余副本可回收</td><td>保留为主副本</td><td>只入队的钩子</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 八条设计决策</h2>
+    <p>Atrium 把控制与数据分开。目录是一个服务，保存前缀的块键链、每个块每个副本的位置和读者的租约，并决定放置、搬移和淘汰；它从不读写 KV 字节。每个 GPU 进程里的 agent 和 mover 负责搬字节。一轮向目录发七条消息，从到达时的 ADMIT 到结束时的 GEN_DONE，收到一个计划和一个授权；没有消息携带 KV。</p>
+
+    <h3>5.1 一个池、一个目录</h3>
+    <p>所有 GPU KV 池和主机 arena 组成一个池。块键把块的 token 和前一个键一起哈希成 128 位，所以键标识整个前缀。常驻关系是前缀闭合的（一个块常驻，则它链上更早的块都常驻），因此 <code>n</code> 个块的 prompt 的最长常驻前缀可用 <code>O(log n)</code> 次探测找到。请求到达时发一次键，拿到一个建议性计划；排队期间不持有锁、租约或 pin。一个池的代价是两次往返：到达时的 ADMIT/PLAN，以及读取前的授权。ADMIT 到 PLAN 的中位时间是 0.99 ms。</p>
+
+    <h3>5.2 每块一个主副本，固定槽位</h3>
+    <p>每个常驻块恰有一个<strong>主副本</strong>。其他副本要么是租约或搬移的源，要么是空闲空间里的次副本，空间一被需要就回收。decode 认领请求时，decode 收到的副本成为主副本，前缀读自的那份成为次副本，所以使用中的块不会被算两次。<strong>翻转（flip）</strong>是一种降级：把目标位置已有的次副本改标为主副本，不搬字节。副本放在与引擎页同大小的固定槽位里，任何页都能放进任何空槽，不需要整理。</p>
+
+    <h3>5.3 交接就是存储</h3>
+    <p>prefill 结束时报告新块（PREFILL），decode rank 在页落地时登记认领（CLAIM），两者顺序任意。两条消息都到齐后，目录一步把 decode 副本设为整个前缀的主副本，交接不会产生第二个主副本。请求结束时，它的页留在 decode HBM 里静止保存，所以存这一轮不搬字节。decode 侧主副本还能零字节成本地保住 decode 生成 token 的 KV；在论文的轨迹里，这些 token 占后续轮次新增 prompt token 的 25.1%。prefill 侧缓存只有在 decode 把它们送回时才有这部分。</p>
+
+    <h3>5.4 只在内存压力下降级，走旁路，按节奏切片</h3>
+    <ul>
+      <li>decode HBM 空闲低于 10% 时开始降级，回到 15% 时停止；主机内存保留 2% 到 4% 空闲。每个 rank 的空闲报告包含引擎接下来要分配的页，目录据此提前留出空间。</li>
+      <li>降级目标选路径代价最低且有空闲的位置。路径代价按“搬这个字节能让路径上繁忙 GPU 变慢多少”加权，所以从正在 decode 的 GPU 经 NVLink 搬出的代价最高，尽管这条链路最快。decode GPU 先经 C2C 降级到本节点主机内存；主机满了，再经自己的 NIC 降级到空闲主机内存最多的 prefill 节点。Atrium 从不在两块主机内存之间搬 KV。</li>
+      <li>拷到主机内存会和引擎自己的小拷贝共用 copy engine，所以按每 GPU 5 GB/s 的上限切成小片拷贝。微基准里，不分片地拷贝散落的页让一个合成 decode 步变长 2,400–2,800%。</li>
+      <li>decode GPU 缺页时不等降级：目录给每个 GPU 一份可自行丢弃的单元清单，先列次副本，再列空闲主副本的尾部，再列价值最低的单元。</li>
+    </ul>
+
+    <h3>5.5 prefill HBM 是池的最后一级</h3>
+    <p>只有主机内存本来要淘汰的 KV 才进入这一级。主机空闲低于 2% 时，目录把主机接下来要淘汰的单元拷进所有 prefill 实例空闲 HBM 中价值最低的位置，直到主机空闲回到 4%，并丢弃被挤掉的 KV。prefill 引擎需要页时，直接原地丢弃价值最低的停放页，不留预留。decode GPU 从不向 prefill HBM 降级。</p>
+    <p>静态切分必须为峰值留空闲。在实测的一小时里，进行中的请求平均占一个 prefill 实例 KV 池的 16.7%，最高到 90%；论文跑过的最好静态切分给缓存 55%。弹性使用时，prefill HBM 平均把池的 83.3% 留给缓存，比静态切分多 52%；这一级实际持有 71.7%，多 30%。</p>
+
+    <h3>5.6 全局淘汰</h3>
+    <p>目录把所有位置的每个单元（包括停放在最后一级的 KV）按同一策略排成一个顺序。只有没有任何允许的目标有空闲时才淘汰，并且淘汰全系统排名最低的单元。现有缓存各自淘汰，被淘汰的块只是某一个缓存里排名最低的，而别的缓存里可能还留着排名更低的块。</p>
+    <p>按每字节价值排序：单元 <code>u</code> 年龄为 <code>a_u</code> 时，价值 <code>v(u) = R(a_u) · T_pf(u) / B(u)</code>，其中 <code>R(a)</code> 是观测到的复用中前缀空闲超过 <code>a</code> 的比例，<code>T_pf</code> 是复用该单元省下的 prefill 时间，<code>B</code> 是字节数。LRU 是 <code>v(u) = −a_u</code> 的特例。自适应版本还估计<strong>死亡年龄</strong>：空闲超过这个时间的单元最先被淘汰。估计来自池服务的所有会话：每次请求结束开启一段空闲，每次命中前缀的查找按空闲年龄关闭它。只统计命中会有偏，因为只有被策略留得够久的前缀才可能命中。</p>
+
+    <h3>5.7 提前读：单边读，逐层进行</h3>
+    <p>计划为前缀的每一部分选出到读者路径代价最低的副本。读者自己拉取字节，持有者的引擎不参与。一层的 KV 只在前向到达该层时才需要，所以 prefill 调度一个批次时按层序一次发出所有层的读取；开启提前读后，下一批次的读取在当前批次计算时就开始。每层之前，前向在 GPU 上等待该层读取落地时设置的标志，没有 CPU 线程等字节。</p>
+    <p>decode HBM 里的主副本可以原地读，即使它的请求还在 decode，也不需要 pin 或给 decode 发消息。decode 释放页之前（retract 或按清单丢弃）会推进这些页的计数器；读者在字节落地后用一次小读取检查计数器，不一致只让这一次读取变成未命中。</p>
+    <p>隐藏条件：一个批次一层有 <code>Cb</code> 字节缓存 KV，经带宽 <code>B</code> 的路径读取，前向在该层花 <code>c</code>。按层序发出的读取每 <code>Cb/B</code> 落下一层；若 <code>Cb/B ≤ c</code>，除第一层外每层的 KV 都在前向需要之前落地，提前读再把第一层也藏起来。最慢的路径是一条 NIC rail，论文说这个条件在那里的第 99 百分位成立。</p>
+    <p>租约只在读取期间持有。读取前 prefill 发 ACQUIRE，目录对照当前状态重新解析键，对仍然存在的最长连续前缀加租约，直到读者报告 LANDED 或租约到期。</p>
+
+    <h3>5.8 引擎从不等待池</h3>
+    <p>每个钩子都是非阻塞的：只入队或读本地状态，不做 I/O、不加锁，其余工作由池线程完成。Atrium 不为 KV 分配 GPU 内存，它保留的页是引擎自己的，通过引擎分配器借用，引擎缺页时立即归还。引擎契约是第 3 节的消息，加上请求路径六个阶段的钩子：到达、调度、prefill 结束、收到交接、缺页、释放。负载下，钩子占 decode 调度线程时间的 0.25%。</p>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 实现与引擎接入</h2>
+    <p>Atrium 由与引擎无关的核心和两个引擎适配器组成。核心实现目录及其服务、mover 和块布局描述，约 10,900 行 Python，外加 mover 的原生辅助代码。NIC 传输是经 NIXL（基于 UCX）的单边 RDMA 读写。</p>
+    <table>
+      <thead><tr><th>适配器</th><th>规模</th><th>接入方式</th></tr></thead>
+      <tbody>
+        <tr><td>SGLang</td><td>6,713 行</td><td>使用 SGLang 插件系统，不需要修改源码</td></tr>
+        <tr><td>TensorRT-LLM</td><td>9,729 行</td><td>使用 TensorRT-LLM 的 KV 钩子接口，九个必需、七个可选回调，引擎里的调用点约 220 行</td></tr>
+      </tbody>
+    </table>
+    <h3>注意力机制</h3>
+    <ul>
+      <li>所有机制用同一种描述：块按层、KV 头、每头每 token 字节数描述，位置按每个进程持有的头描述。目录、单元和淘汰顺序不依赖注意力机制。</li>
+      <li>一个位置里每个块只有一种布局。读者布局不同（例如 prefill 的张量并行度与 decode 不同）时，在自己的 GPU 上把切片收进暂存缓冲并转换，一次 gather 加一次 scatter，按 HBM 带宽进行。在一张 Vera Rubin GPU 上，128k token、1 GiB 的前缀在张量并行 4 与 8 之间转换，gather 用 0.68 ms，scatter 用 0.76 ms。MLA 不需要转换，因为每个成员都持有一层每个 token 的完整缓存。</li>
+      <li>带窗口或递归状态的层（滑动窗口注意力、线性注意力）不能只从块恢复。Atrium 在<strong>可恢复末端</strong>保存状态：每个 prompt 末尾，以及分支点（请求前缀离开已存链的地方）。在带滑动窗口层的模型上，关闭分支点快照使吞吐下降 4.2% 到 4.3%。</li>
+      <li>一个单元是链尾回到上一个可恢复末端，加上它的可恢复末端；状态和它依赖的块作为一个单元估值、降级和淘汰，状态只算一次。</li>
+    </ul>
+    <h3>并行布局与故障</h3>
+    <p>各进程分别持有每个块一部分的组算作一个位置，由一个 leader 代表，例如注意力张量并行实例的成员、流水线并行 prefill 的各阶段。张量并行 decode 实例按成员对成员读取，主副本留在 decode 侧、保持 decode 布局。decode 的 retract 交给引擎处理，计数器会让与释放重叠的读取失效，被 retract 的请求重算。因为常驻是前缀闭合的，丢失只会缩短链而不会破坏链。与目录失联的 rank 按普通引擎运行；目录重启会清空池，服务继续。</p>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 实验设置</h2>
+    <table>
+      <thead><tr><th>项目</th><th>SGLang 部署</th><th>TensorRT-LLM 部署</th></tr></thead>
+      <tbody>
+        <tr><td>硬件</td><td>一台 Vera Rubin NVL72 的九个节点（36 GPU）</td><td>GB300 NVL72；受控实验用八个节点 32 GPU：16 个单 GPU prefill 实例 + 一个 16 GPU 的 decode 实例（注意力数据并行 + 专家并行）；图 5 左用 4–24 张 prefill 和 16–48 张 decode GPU</td></tr>
+        <tr><td>模型</td><td>GLM-5.2，NVFP4 权重，带投机解码 draft head</td><td>Muse Spark，MoE，含滑动窗口层和全注意力层，带投机解码 draft 模型</td></tr>
+        <tr><td>KV 内存</td><td>prefill KV 池 1.9 TB，decode KV 池 2.87 TB，decode 节点主机 arena 4.5 TB，prefill 节点 6.09 TB，1,300 会话配置共 15.4 TB</td><td>受控实验八个节点共 5.17 TiB arena</td></tr>
+        <tr><td>负载</td><td colspan="2">回放 AgentX 轨迹，固定并发会话数，保留记录的思考时间；预热后测一小时；客户端把会话空闲上限设为 300 s</td></tr>
+        <tr><td>指标</td><td colspan="2">吞吐 = 计分窗口内输入加输出 token 每秒，除以 GPU 数；每用户速度取 P90；goodput = P90 TTFT 在 10 s 以内的最高实测吞吐；命中率 = 未被计算的输入 token 占比</td></tr>
+      </tbody>
+    </table>
+    <p>硬件参数（厂商公布值）：Vera Rubin NVL72 每 GPU 288 GB HBM4、19.2 TB/s，36 CPU 的主机 LPDDR5X 最多 54 TB，NVLink-C2C 每个 CPU 及其两张 GPU 1.8 TB/s，每 GPU ConnectX-9 1.6 Tb/s，NVLink 每 GPU 3 TB/s。GB300 NVL72 每 GPU 288 GB HBM3e、8 TB/s，主机 17 TB，C2C 900 GB/s，ConnectX-8 800 Gb/s，NVLink 每 GPU 1.8 TB/s。</p>
+    <p>对比对象：公开最好成绩取自 SemiAnalysis 在基准公开看板上 2026-12-19 列出的结果；TensorRT-LLM 不接 Atrium 是同一引擎改用 Mooncake store；受控实验里，“引擎自带缓存”是 TensorRT-LLM 不接 Atrium，每个 prefill 服务器的 HBM 做块复用、每个 prefill 服务器有主机层，并按会话亲和路由；“共享 store”用 Atrium 的数据面，但以 prefill 副本为主副本，并使用共享主机池。</p>
+    <p>运行波动：SGLang 上同一配置两次一小时运行相差 0.22%，1,300 会话的三次运行彼此在 0.42% 以内；TensorRT-LLM 上基准调参组两次运行相差 1.2%。</p>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 结果怎么读</h2>
+    <h3>端到端：两个引擎</h3>
+    <p>TensorRT-LLM（Muse Spark，GB300 NVL72）：接 Atrium 的最大吞吐是 Mooncake store 的 1.48×。Atrium 最高点为 115,728 tokens/s/GPU，每用户 87.5 tokens/s，756 会话、32 GPU，P90 TTFT 5.15 s。Mooncake store 最高点为 78,098，每用户 147.4，790 会话。公开最好成绩为 85,846，每用户 85.8，64 会话。在相同每用户速度下，Atrium 在 218.3 时为 77,972，Mooncake store 在 218.4 时为 73,173。每用户约 400 tokens/s 以上，两条曲线重合（410.6 时 43,234，对 403.2 时 44,217）。使用最近性淘汰时，Atrium 最高点为 109,926，每用户 94.7。</p>
+    <p>SGLang（GLM-5.2，Vera Rubin NVL72）：公开最好成绩来自 TensorRT-LLM，149,865 tokens/s/GPU，每用户 203.3（920 会话）。SGLang 不接 Atrium 最高点为 160,731，每用户 207.8（44 GPU 上 1,248 会话，P90 TTFT 14.2 s）。接 Atrium 后，1,700 会话运行达到 269,338 tokens/s/GPU，P90 每用户速度 152.3，P90 TTFT 3.71 s（中位 1.71 s），命中率 95.18%，完成 249,285 个请求且无错误，是 SGLang 不接 Atrium 最高点的 1.68×。</p>
+    <table>
+      <thead><tr><th>系统</th><th>会话数</th><th>tokens/s/GPU</th><th>P90 每用户 tokens/s</th><th>P90 TTFT</th><th>运行次数</th></tr></thead>
+      <tbody>
+        <tr><td>SGLang 不接 Atrium（44 GPU）</td><td>1,248</td><td>160,731</td><td>207.8</td><td>14.2 s</td><td>1</td></tr>
+        <tr><td>SGLang 不接 Atrium</td><td>896</td><td>149,119</td><td>218.9</td><td>9.3 s</td><td>1</td></tr>
+        <tr><td>SGLang 接 Atrium</td><td>1,300</td><td>219,947</td><td>186.3–191.5</td><td>4.55–4.72 s</td><td>3</td></tr>
+        <tr><td>SGLang 接 Atrium</td><td>1,400</td><td>239,892</td><td>181.1</td><td>2.77 s</td><td>1</td></tr>
+        <tr><td>SGLang 接 Atrium（第二套系统）</td><td>1,400</td><td>239,970</td><td>185.6</td><td>2.69 s</td><td>1</td></tr>
+        <tr><td>SGLang 接 Atrium</td><td>1,500</td><td>247,786</td><td>179.1</td><td>3.57 s</td><td>1</td></tr>
+        <tr><td>SGLang 接 Atrium（第二套系统）</td><td>1,550</td><td>252,673</td><td>177.0</td><td>3.90 s</td><td>1</td></tr>
+        <tr><td>SGLang 接 Atrium</td><td>1,600</td><td>254,871</td><td>186.8</td><td>4.22 s</td><td>1</td></tr>
+        <tr><td>SGLang 接 Atrium</td><td>1,700</td><td>269,338</td><td>152.3</td><td>3.71 s</td><td>1</td></tr>
+      </tbody>
+    </table>
+    <p>SGLang 接 Atrium 的配置：五个 prefill worker 各在一个节点上跑四个流水线阶段（20 GPU），一个 decode 实例在四个节点上以注意力数据并行跨 16 GPU，每 rank 最多 24 个运行请求。一个 64-token KV 页为 1,965,568 字节。decode 以 8 MiB 切片降级，每 decode rank 上限 30 GB/s。淘汰按最近性分两个年龄类。</p>
+    <p>TensorRT-LLM 最近性淘汰的运行中，在每用户 155.4 到 331.8 tokens/s 区间，Atrium 比 Mooncake store 多服务 6.0–11.0%。在每会话 KV 容量不超过 10.7 GiB 的运行中，Atrium 从缓存提供 94.72–95.81% 的 prompt token，Mooncake store 为 88.37–92.81%，引擎自带缓存为 90.25–91.91%。</p>
+
+    <h3>受控对比：同一套部署</h3>
+    <p>所有组都在同样的 32 张 GB300 GPU（16 prefill + 16 decode）上服务 Muse Spark，KV 为 FP8，32-token 页。完整主机内存下，平均 goodput 为：Atrium 在 756 会话时 113.3k tokens/s/GPU，基准调参的 Atrium 在 756 会话时 113.9k，共享 store 在 525 到 600 会话时 87.5k，引擎自带缓存在 450 会话时 64.5k。</p>
+    <table>
+      <thead><tr><th>组</th><th>会话数</th><th>goodput（tokens/s/GPU）</th><th>P90 TTFT</th><th>P90 每用户速度</th><th>n</th></tr></thead>
+      <tbody>
+        <tr><td colspan="6"><strong>完整主机内存</strong></td></tr>
+        <tr><td>引擎自带缓存</td><td>450</td><td>64.5k</td><td>6.4–6.6 s</td><td>132</td><td>3</td></tr>
+        <tr><td>共享 store</td><td>525–600</td><td>87.5k</td><td>3.9–6.8 s</td><td>112</td><td>3</td></tr>
+        <tr><td>共享 store，基准调参淘汰</td><td>600</td><td>97.7k</td><td>4.9 s</td><td>107</td><td>1</td></tr>
+        <tr><td>Atrium</td><td>756</td><td>113.3k</td><td>5.4–6.6 s</td><td>90</td><td>3</td></tr>
+        <tr><td>Atrium，基准调参</td><td>756</td><td>113.9k</td><td>5.0–6.6 s</td><td>90</td><td>3</td></tr>
+        <tr><td colspan="6"><strong>每节点 600 GiB 主机内存</strong></td></tr>
+        <tr><td>共享 store</td><td>525</td><td>81.2k</td><td>5.9–6.5 s</td><td>117</td><td>3</td></tr>
+        <tr><td>共享 store，基准调参淘汰</td><td>600</td><td>90.7k</td><td>8.3 s</td><td>112</td><td>1</td></tr>
+        <tr><td>Atrium</td><td>756</td><td>108.9k</td><td>6.6–9.6 s</td><td>94</td><td>3</td></tr>
+        <tr><td>Atrium，基准调参；landing 等待</td><td>756</td><td>109.6k</td><td>7.5–7.9 s</td><td>93</td><td>3</td></tr>
+      </tbody>
+    </table>
+    <p>按种子配对，完整主机内存下 Atrium 的 goodput 是引擎自带缓存的 1.76×（95% 区间 1.69–1.83），是共享 store 的 1.30×（1.24–1.35）；每节点 600 GiB 时是共享 store 的 1.34×（1.30–1.39）。引言另写：受控对比中，Atrium 在延迟目标内维持的会话数是“用我们自己的数据面构建的共享 store”的 1.44×（第 6.3 节，表 12）。756 对 525–600 会话约为 1.26–1.44 倍，与这个说法量级一致；1.44× 说的是会话数，1.30× 说的是 goodput，两者不是同一个指标。</p>
+
+    <h3>结构贡献大头，淘汰策略贡献小头</h3>
+    <p>把结构（交接即存储、KV 静止存放在 decode 和 prefill HBM、一个主副本）与淘汰策略（最近性 vs 基准调参的价值顺序）交叉：共享 store 用最近性为 90.1k，用价值顺序为 97.7k；Atrium 结构分别为 107.5k 和 116.5k。结构在任一策略下都把 goodput 提高 1.19×，淘汰策略在任一结构下提高 1.08×。</p>
+    <p>逐项加入机制的阶梯（756 会话、每节点 600 GiB、所有 landing 等待空闲）中，最大的一步是把交接副本作为主副本、让 decode HBM 静止保存 KV，吞吐从 54.5k 升到 94.9k tokens/s/GPU；改用按价值淘汰而不是最近性后到 108.5k，这是第一个进入延迟目标的步骤。去掉 prefill-HBM 最后一级时，基准调参组少服务 8%、21%、11%，并且每个种子都没达到目标。</p>
+
+    <h3>不依赖负载先验的淘汰</h3>
+    <p>客户端空闲上限从基准的 300 s 改走时，自适应价值顺序跟上了按基准拟合的空闲年龄常数。Atrium 估计的死亡年龄稳定在每个上限稍上方：上限 300、600、1,200 s 时分别为 316、630、1,258 s。上限 600 s 时 Atrium 为 98.7k tokens/s/GPU，调参组 96.6k；上限 1,200 s 时为 83.9k 对 86.5k，每次运行都在目标内。</p>
+
+    <h3>容量与命中率</h3>
+    <ul>
+      <li>36 GPU 的 SGLang 部署在 1,300 会话时，Atrium 存了两份的 KV 不到 0.1 TB，运行中请求在主机内存里保留 0.006 TB。保留每个运行请求主机副本的运行存了两份 1.2 TB，占可放 KV 内存的 8.2%。</li>
+      <li>1,600 会话一小时运行结束 10 分钟后、期间无流量的盘点：decode HBM 和两类节点主机内存中有 13.1 TB 主副本，prefill HBM 中有 1.60 TB 次副本。</li>
+      <li>1,300 会话一小时运行命中率 95.82%，是先知命中率 96.47% 的 99.3%；无限缓存命中率 96.96%。第二套 Vera Rubin NVL72 上为 95.86%，是 96.48% 的 99.4%。</li>
+      <li>把每个运行请求的 KV 留在 decode HBM 作为主副本，加上更大的主机 arena，使 1,300 会话时的命中率从 94.0% 升到 95.9%。TensorRT-LLM 700 会话时，decode HBM 持有 7,684 GiB 不同 KV 中的 1,948 GiB。decode HBM 不在池内时，目标内最好的运行比池内最好的运行少服务 22.4%。</li>
+      <li>TensorRT-LLM 最近性淘汰、16+16 GPU，把主机内存减到 75% 和 50%，P90 TTFT 达到 8 s 的负载从 727 会话移到 611 和 528。运行前按计入 HBM 的容量预测为 630 和 535，只算主机内存则预测 545 和 364。</li>
+    </ul>
+
+    <h3>离先知上界多远</h3>
+    <p>36 GPU SGLang 在 1,700 会话的一小时运行服务 269,338 tokens/s/GPU，是该运行命中率下 prefill 上界的 0.82。prefill 是瓶颈：第一个 prefill 阶段在一小时的 84.6% 时间里运行前向，计算缓存未命中的 token。该运行命中率 95.18%，是按价值淘汰下先知命中率 95.78% 的 99.4%；无限缓存命中率 96.89%。TensorRT-LLM 的十二次最近性淘汰运行达到各自先知命中率的 99.1–100.0%；700 会话时命中率 95.24%，先知为 96.00%。</p>
+  </section>
+
+  <section class="card" id="s9">
+    <h2>9. 开销与正确性</h2>
+    <table>
+      <thead><tr><th>测量</th><th>结果</th></tr></thead>
+      <tbody>
+        <tr><td>负载下 decode 调度线程上的钩子</td><td>线程时间的 0.25%</td></tr>
+        <tr><td>一次钩子调用（GB300）</td><td>prefill 阶段 7.14 µs，decode rank 7.62 µs</td></tr>
+        <tr><td>ADMIT 到 PLAN 往返</td><td>中位 0.99 ms，第 99 百分位 85 ms</td></tr>
+        <tr><td>前向等待读取</td><td>每请求 1.1 ms，占第一阶段 0.9%</td></tr>
+        <tr><td>以最高 9 GB/s 读取 decode GPU 的 HBM</td><td>decode 步中位 −0.3%，第 99 百分位 −2.0%（在波动范围内）</td></tr>
+        <tr><td>单 GPU 降级拷贝，合成 decode 步 7.3 ms</td><td>不分片 +2,400% 到 +2,800%；10 GB/s 节奏 +0.92%；5 GB/s 节奏 +0.32%，在 0.49% 的噪声底以内</td></tr>
+        <tr><td>prefill 期间向 prefill HBM 停放 KV</td><td>前向在 ±0.2% 以内；页在中位 2.5 ms 内归还</td></tr>
+        <tr><td>一小时内的搬移</td><td>234,375 次，全部成功</td></tr>
+      </tbody>
+    </table>
+    <p><strong>decode 步：</strong>GLM-5.2 在 SGLang、GB300 上，一个 prefill 节点（四个流水线阶段）加一个 decode 节点（四 GPU）。decode 饱和、每 decode GPU 降级 0.04 GB/s 时，Atrium 的步时与同节点原生步时相差在 0.09 ms 以内，而两次原生运行相差最多 0.17 ms。在 0.38–0.39 GB/s 和 0.45–0.47 GB/s 时，步时变化为 −0.01 到 +0.45 ms，低于 1%。</p>
+    <p><strong>读取需求：</strong>1,600 会话一小时运行中，每 prefill GPU 的读取需求中位 9.2–10.0 GB/s，P90 33–39 GB/s，P99 55–72 GB/s，而每条 NIC rail 为 93–97 GB/s。逐层看，经一条 NIC rail 的读取在 P99 时占该层计算时间的 0.68–0.89，读取始终领先于前向。前向每请求等待读取 1.1 ms（第一阶段）和 0.4–0.8 ms（其他阶段），占阶段时间的 0.3–0.9%。1,700 会话运行中，提前读把第一阶段的等待降到每请求 0.27 ms。</p>
+    <p><strong>TTFT：</strong>从池中任一层级读回的整 prompt 命中，首 token 时间与 prefill GPU 自身缓存命中相差在 14 ms 以内，而本地命中的 TTFT 自身漂移最多 8 ms。读回命中比重新计算 prompt 早 0.45–3.40 s。</p>
+    <p><strong>目录：</strong>TensorRT-LLM 基准调参、756 会话运行中，目录每请求花 6.5 ms CPU，一小时内 32 GPU 占一个核的 17.5%。回放并扩展到一、二、四、八套系统时，一个核在约每秒 120 个请求时饱和，相当于该负载下 4.4 套系统。</p>
+    <p><strong>正确性：</strong>逐字节检查在从 decode GPU 读取的 686,512 页和从主机 arena 读取的 3,017,288 页中没有发现差异。读取仍在 decode 的请求页时，每个 prefill 阶段读回的 839,021 页全部与计算时的校验和一致。SGLang 运行没有请求错误、丢页报告、租约过期或搬移失败。核心在 400 个随机调度上没有错误读取。GSM8K 上，重算大部分共享前缀的版本答对 94.8%，从仍在 decode 的请求读取前缀的版本答对 95.4%（符号检验 p = 0.83）。</p>
+  </section>
+
+  <section class="card" id="s10">
+    <h2>10. 落地可行性与局限</h2>
+    <h3>接入条件与难度</h3>
+    <ul>
+      <li><strong>硬件前提：</strong>需要主机内存、每张 GPU 到其主机的拷贝路径、每张 GPU 一块 RDMA NIC；系统有 NVLink 时把它作为附加路径。论文研究的是 HBM 和主机 DRAM，没有涉及 SSD 或磁盘层。</li>
+      <li><strong>引擎前提：</strong>因为每个分离式部署本来就做交接，设计适用于任何通过钩子暴露自己的页和交接的引擎。SGLang 适配器走插件系统、不改源码；TensorRT-LLM 需要引擎里约 220 行调用点的 KV 钩子接口。</li>
+      <li><strong>vLLM：</strong>原文只在相关工作中提到 PagedAttention，没有给出 vLLM 实现或适配器。</li>
+      <li><strong>路由：</strong>任何 prefill GPU 都能单边、提前读取任何副本，所以命中不取决于请求在哪里运行，路由器只需要做负载均衡，不必做会话亲和。</li>
+    </ul>
+    <h3>局限与阅读时要注意的地方</h3>
+    <ul>
+      <li><strong>论文没有单独的局限性章节。</strong>下面几条来自原文附录对曲线和口径的说明，以及实验覆盖范围。</li>
+      <li><strong>端到端倍数不是同配置对比。</strong>SGLang 各点 GPU 数不同；SGLang 不接 Atrium 的两个最高点用七个和六个 prefill 服务器（44 和 40 GPU），接 Atrium 的运行用五个。每用户 191.5 到 218.9 tokens/s 之间没有运行，这一段曲线不是实测。191.5 以上，曲线与 SGLang 不接 Atrium 的距离是 SGLang 配置之间的差异，不是 Atrium 的效果。</li>
+      <li><strong>高每用户速度下收益消失。</strong>TensorRT-LLM 上每用户约 400 tokens/s 以上，Atrium 与 Mooncake store 曲线重合。</li>
+      <li><strong>模型与平台绑定。</strong>实验是 GLM-5.2 在 Vera Rubin NVL72、Muse Spark 在 GB300 NVL72，负载是 AgentX 的 Agent 编码会话轨迹，客户端空闲上限 300 s。结论依赖这类“几乎全是历史”的多轮负载。</li>
+      <li><strong>目录是单点服务。</strong>一个核约在每秒 120 个请求时饱和，约 4.4 套该负载的系统；更大的集群需要考虑目录扩展。目录重启会清空池。</li>
+      <li><strong>离 prefill 上界还有距离。</strong>最高吞吐点达到该命中率下 prefill 上界的 0.82，命中率本身已经接近先知。</li>
+      <li><strong>开源状态：</strong>原文未提及代码链接，正文和参考文献中出现的 GitHub 链接只指向 TensorRT-LLM、InferenceX 等第三方项目。</li>
+    </ul>
+    <div class="callout teal">对做 KV 分层的人，最值得带走的是“排他式层次”这个视角：分离式服务已经付费搬了一次数据，这次搬运就可以充当缓存的写入。论文结论也说，凡是系统已经在本可缓存数据的内存之间搬数据的地方，这个论证都适用。</div>
+  </section>
+
+  <section class="card" id="s11">
+    <h2>11. 数字速查</h2>
+    <table>
+      <thead><tr><th>项目</th><th>数字</th><th>对照对象</th></tr></thead>
+      <tbody>
+        <tr><td>TensorRT-LLM 最大吞吐</td><td>115,728 tokens/s/GPU，1.48×</td><td>TensorRT-LLM + Mooncake store，GB300 NVL72</td></tr>
+        <tr><td>SGLang 最大吞吐</td><td>269,338 tokens/s/GPU，1.68×</td><td>SGLang 不接 Atrium 最高点 160,731（44 GPU），Vera Rubin NVL72</td></tr>
+        <tr><td>受控 goodput</td><td>113.3k；1.76× / 1.30×</td><td>引擎自带缓存 64.5k / 共享 store 87.5k，32 张 GB300</td></tr>
+        <tr><td>目标内会话数</td><td>756</td><td>基线 450 到 600</td></tr>
+        <tr><td>命中率 / 先知</td><td>99.1–100.0%</td><td>两个引擎、两类 NVL72</td></tr>
+        <tr><td>prefill 上界</td><td>0.82</td><td>SGLang 1,700 会话最高吞吐点</td></tr>
+        <tr><td>不同 KV 容量</td><td>4.89–4.91 TiB</td><td>共享 store 3.81–3.92 TiB；每服务器缓存至多 3.03–3.29 TiB；工作集 3.9–4.5 TiB</td></tr>
+        <tr><td>重复 KV</td><td>8.0–8.6%</td><td>store 为每个运行请求存副本，占可放 KV 内存</td></tr>
+        <tr><td>decode 步</td><td>变化 &lt; 1%</td><td>decode 饱和时</td></tr>
+        <tr><td>读回 TTFT</td><td>与本地命中相差 ≤ 14 ms</td><td>比重新计算早 0.45–3.40 s</td></tr>
+        <tr><td>prefill HBM 最后一级</td><td>平均 83.3% 留给缓存</td><td>最好静态切分 55%</td></tr>
+        <tr><td>目录</td><td>ADMIT→PLAN 中位 0.99 ms；约 120 请求/秒饱和一个核</td><td>P99 85 ms</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>
+    阅读笔记依据 arXiv:2612.38356v1（2026-12-23）。所有数字来自论文摘要、第 2–6 节及附录 C、D；1.44×（会话数）与 1.30×（goodput）的区别在第 8 节写出。
+  </footer>
+</div>
+
+</body>
+</html>
