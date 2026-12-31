@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Orrery 论文分析 | 结构感知稀疏仿真与零 FP64 Tensor Core 数据通路</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    pre.ascii {
+      font-family: "Cascadia Code", Consolas, monospace; font-size: 12.5px;
+      background: #faf8f4; border: 1px solid var(--line); padding: 14px 16px; overflow-x: auto;
+      line-height: 1.45; color: #292524;
+    }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="hero">
+      <div class="badge-row">
+        <span class="badge hot">arXiv cs.AR · 2026-12-28</span>
+        <span class="badge">arXiv:2612.44817v1</span>
+        <span class="badge">稀疏 SpMM · Ozaki-II / CRT · 零 FP64 Tensor Core</span>
+        <span class="badge ok">三代消费级 GPU 真机实测</span>
+        <span class="badge warn">未开源 · 无面积/功耗测量</span>
+      </div>
+      <h1>Orrery：用结构感知稀疏仿真，在零 FP64 指令的 Tensor Core 上逼近双精度 SpMM</h1>
+      <p class="subtitle">科学计算需要 FP64，消费级 GPU 的原生 FP64 只有 1:64——Orrery 把稀疏结构写进 Ozaki-II 残差平面，让 INT8 Tensor Core 做主路径，再用定向舍入 FP32 证书把列误差钉在 2×10⁻¹⁵ 以下。</p>
+      <p class="meta">
+        <strong>论文：</strong>Orrery: Structure-Aware Sparse Emulation with a Zero-FP64 Tensor Core Datapath<br />
+        <strong>作者：</strong>Yunxiang He*、Quanyu Chen*、Xin Lou†（上海科技大学信息科学与技术学院；*同等贡献，†通讯作者）<br />
+        <strong>来源：</strong><a href="https://arxiv.org/abs/2612.44817" target="_blank" rel="noopener">arXiv:2612.44817</a>
+        · <a href="https://arxiv.org/html/2612.44817" target="_blank" rel="noopener">HTML</a>
+        · <a href="https://arxiv.org/pdf/2612.44817" target="_blank" rel="noopener">PDF</a>
+        （Submitted 2026-12-28；v1 2026-12-28 13:08 UTC；16 pages / 8 figures / 6 tables）。会议录用状态原文未提供，按预印本处理。<br />
+        <strong>开源：</strong>未开源。原文未提供 GitHub / artifact / Zenodo 链接；实现描述为 C++17 + CUDA 三模块结构。<br />
+        <strong>笔记：</strong>2026-12-30 读，UTC。只分析文档，不上传 PDF。
+      </p>
+    </header>
+
+    <nav class="toc">
+      <h2>目录</h2>
+      <ol>
+        <li><a href="#s1">一句话结论</a></li>
+        <li><a href="#s2">问题：稀疏科学矩阵撞上 1:64 FP64</a></li>
+        <li><a href="#s3">现有方案的本质缺陷</a></li>
+        <li><a href="#s4">核心做法：结构感知 Ozaki-II</a></li>
+        <li><a href="#s5">零 FP64 数据通路与证书</a></li>
+        <li><a href="#s6">实验怎么做的</a></li>
+        <li><a href="#s7">结果怎么读</a></li>
+        <li><a href="#s8">落地可行性与架构启发</a></li>
+        <li><a href="#s9">局限</a></li>
+        <li><a href="#s10">数字速查</a></li>
+      </ol>
+    </nav>
+
+    <section class="card" id="s1">
+      <h2>1. 一句话结论</h2>
+      <p class="lead">Orrery 是结构感知的稀疏 Ozaki-II 引擎：从位级量化、稀疏 INT8 Tensor Core 乘、溢出累加、192-bit CRT 重构到逐列误差认证，核心仿真数据通路不发射原生 FP64 指令（SASS 验证默认构建 70 个核心核、严格构建 85 个设备核均为零 FP64）。在 RTX 5090 / 4090 / 3090 Ti 上，九个 SuiteSparse 矩阵相对同模数 GEMMul8 几何平均加速 2.36–2.77×，工作区最多小 6.0×；Orrery-CSR 在 \(N_{\mathrm{rhs}}=4096\) 上相对调优 cuSPARSE CSR 稳态加速 2.18–2.50×；设备端整数执行相对 PCIe 5.0 多流 CPU 卸载 9.32×。</p>
+      <div class="kpi">
+        <div>
+          <div class="n">2.36–2.77×</div>
+          <div class="k">九矩阵三代 GPU vs GEMMul8 s=17, fast=1（几何平均；真机）</div>
+        </div>
+        <div>
+          <div class="n">6.0×</div>
+          <div class="k">olafu / ex11 峰值工作区相对 GEMMul8：14.56→2.41 GB、15.02→2.49 GB</div>
+        </div>
+        <div>
+          <div class="n">2.18–2.50×</div>
+          <div class="k">Orrery-CSR，25 活跃矩阵，N_rhs=4096，vs 调优 cuSPARSE CSR</div>
+        </div>
+        <div>
+          <div class="n">&lt;2×10⁻¹⁵</div>
+          <div class="k">形式化列证书 rel_L2 上界；27 次稠密运行最大 err_F ≈ 9.52×10⁻¹⁶</div>
+        </div>
+      </div>
+      <div class="callout warn">全部性能数字来自<strong>真实 GPU 硅片</strong>（sm_86 / sm_89 / sm_120a），不是仿真、不是综合、不是流片。面积 / 功耗 / 能耗原文未提供。默认构建的回退仍用原生 cuBLAS/cuSPARSE FP64；无 FP64 硬件需 <code>STRICT_ZERO_FP64=1</code> + 主机 <code>long double</code>，该路径尚未在无 FP64 加速器上实测。</div>
+    </section>
+
+    <section class="card" id="s2">
+      <h2>2. 问题：稀疏科学矩阵撞上 1:64 FP64</h2>
+      <p>有限元、流体、电子结构、块 Krylov 依赖 IEEE-754 FP64。典型瓶颈是稀疏 \(A\)（常 CSR）乘稠密多右端 \(B\)，即 SpMM。消费级 / 推理 GPU 上原生 FP64 吞吐只有单精度的 <strong>1:64</strong>；若干 AI 加速器甚至完全省略 FP64 流水线。</p>
+      <p>动机矩阵 <strong>olafu</strong>（M=K=16,146，nnz=1,015,156，99.61% 零），填充到 \(N_{\mathrm{rhs}}=16{,}384\)，且 \(\mathrm{err}_F\le 2\times 10^{-15}\)：</p>
+      <table>
+        <thead><tr><th>方法</th><th>延迟</th><th>工作区</th></tr></thead>
+        <tbody>
+          <tr><td>默认 cuSPARSE CSR</td><td>123.4 ms</td><td>—</td></tr>
+          <tr><td>cuSPARSE BSR 16</td><td>48.7 ms</td><td>—</td></tr>
+          <tr><td>GEMMul8（s=17, fast=1）</td><td>221.0 ms</td><td>14.6 GB</td></tr>
+          <tr><td>cuBLASLt 定点仿真</td><td>5,058.7 ms</td><td>5.4 GB</td></tr>
+          <tr><td><strong>Orrery PAIR16，同 s=17</strong></td><td><strong>42.5 ms</strong></td><td><strong>2.4 GB</strong></td></tr>
+        </tbody>
+      </table>
+      <p>Orrery 吞吐 198.1 dense-equivalent TFLOP/s（或 771.3 sparse GFLOP/s）；相对默认 CSR 2.9×，相对 BSR 16 1.14×，工作区比 GEMMul8 小 6.0×。</p>
+    </section>
+
+    <section class="card" id="s3">
+      <h2>3. 现有方案的本质缺陷</h2>
+      <div class="grid-3">
+        <div class="tile">
+          <h4>稠密仿真忽略稀疏</h4>
+          <p>GEMMul8、cuBLASLt 定点仿真在 95–99.9% 零的矩阵上仍付稠密算术与数 GB 工作区。</p>
+        </div>
+        <div class="tile">
+          <h4>缩放 / CRT 依赖原生 FP64</h4>
+          <p>GEMMul8 的 Stage 1/4 跑在 FP64 核上。1:64 GPU 上这两段占比随 TC 加速上升；无 FP64 硬件上无法设备端运行。</p>
+        </div>
+        <div class="tile">
+          <h4>CPU 卸载放大 PCIe</h4>
+          <p>操作数流量按 s/8 膨胀（s=15 为 1.875×，s=17 为 2.125×）。olafu 上钉扎 OpenMP 卸载 70.87 ms vs 设备端 5.89 ms（12.03×）。</p>
+        </div>
+      </div>
+      <p>Ozaki-I 位置切片交叉项 \(O(s^2)\)；CRT Ozaki-II 随模数线性 \(O(s)\)。并发预印本 EmuSpMM 用 54 个活跃 INT8 slice-pair，相对 s=17 为 3.2× 更多矩阵积项；评估期间无公开代码，论文未做直接速度对比。</p>
+    </section>
+
+    <section class="card" id="s4">
+      <h2>4. 核心做法：结构感知 Ozaki-II</h2>
+      <pre class="ascii">[1] Zero-FP64 位分析与结构路由
+      整数移位/掩码拆 64-bit IEEE-754 → 行/列尺度 + 稀疏统计
+      ├─ dense/block 引擎（ZERO / SP24 / FULL / PAIR16）
+      └─ Orrery-CSR；nnz/row&lt;6.5 或 N_rhs&lt;64 → 旁路
+
+[2] 结构感知残差打包 + Tensor Core
+      全部 s 个 SP24 平面共享一张 2:4 mask（元数据 ↓14–17×）
+      过满 quartet → Int-OVF（int64 CSR）；模约化融合进寄存器尾声 → uint8
+
+[3] 合并整数溢出 + 192-bit 单次舍入 CRT
+      复用已用完的 B 残差缓冲（零额外峰值工作区）
+      三肢累加 → 14 步无分支移位减 → 一次 RNE 打包 FP64
+
+[4] 定向舍入 FP32 列证书 + 选择性重试
+      通过：rel_L2 &lt; 2e-15；失败列只重算；非有限 / B 下溢 → 整矩阵回退</pre>
+      <p class="figcap">Fig. 2 示意：四阶段流水；核心通路零 FP64 指令。</p>
+
+      <h3>4.1 共享 2:4 元数据</h3>
+      <p>关键性质：\(A_{ik}=0\) ⇒ 每个残差平面都为 0。一张结构 mask 覆盖全部 s 个平面。按 64 列 K-tile 划分；64×64 块标 ZERO / FULL（quartet 溢出 &gt;122）/ SP24。PAIR16 跳过空 16×16 tile。过满 quartet 把两个最大幅值打进 2:4，其余量化 int64 进 Int-OVF。</p>
+
+      <h3>4.2 Orrery-CSR</h3>
+      <p>阶数到 20,000–150,000 行时不分配 A 的稠密副本。16 行条带对齐 TC M=16；COND16 对活跃列去重打成 16×16 tile，相对 FIXED16 活跃列 tile 数减 1.1–3.2×。自动路由：≥6.5 nnz/row 且 \(N_{\mathrm{rhs}}\ge 64\) 才走 COND16。B 经两步 staging：列主序 FP64 → INT8 残差 + 128-byte 合并存储；SpMM 侧 XOR 置换共享内存消 bank conflict。</p>
+    </section>
+
+    <section class="card" id="s5">
+      <h2>5. 零 FP64 数据通路与证书</h2>
+      <div class="grid-2">
+        <div class="tile">
+          <h4>位精确整数量化</h4>
+          <p>正规/次正规用 64-bit 移位、掩码、sticky OR、条件加 1；无浮点乘或舍入指令。有符号 64-bit 拆成三个 23-bit 块，模约化在 32-bit 整数中完成。</p>
+        </div>
+        <div class="tile">
+          <h4>192-bit 单次舍入 CRT</h4>
+          <p>三肢累加器；W_r 在 constant 内存；14 步无分支移位减；Int-OVF 在任何浮点转换前加入。Pure-2:4 + Int-OVF 与稠密 Ozaki-II 在相同缩放整数上逐位一致。</p>
+        </div>
+      </div>
+      <h3>列证书（Proposition 1）</h3>
+      <p>量化残差用 Hölder 界；全程 24-bit 有效数 + 整数指数，硬件 FP32 定向舍入（<code>__fadd_ru/__fmul_ru</code> 等），零 FP64。认证阈值 \(t\approx 1.85\times 10^{-15}\)，保证通过列 \(\mathrm{rel}_{L_2}&lt;2\times 10^{-15}\)。仅证书失败 → 列位掩码选择性重试；非有限 / B-underflow → 整矩阵回退。主配置 \(s=17\)：\(\log_2 P\approx 132.69\) bit。</p>
+      <div class="callout teal">SASS 验证：默认构建 70 个核心仿真核零 FP64；严格构建 85 个设备核、零排除。平台 sm_86 / sm_89 / sm_120a，工具 <code>cuobjdump --dump-sass</code>。</div>
+    </section>
+
+    <section class="card" id="s6">
+      <h2>6. 实验怎么做的</h2>
+      <table>
+        <thead><tr><th>GPU</th><th>架构</th><th>显存 / TDP</th><th>FP64 比</th><th>PCIe H2D</th></tr></thead>
+        <tbody>
+          <tr><td>RTX 5090</td><td>sm_120a Blackwell</td><td>32 GB / 575 W</td><td>1:64</td><td>56.56 GB/s</td></tr>
+          <tr><td>RTX 4090</td><td>sm_89 Ada</td><td>24 GB / 450 W</td><td>1:64</td><td>1.69 GB/s（受限槽）</td></tr>
+          <tr><td>RTX 3090 Ti</td><td>sm_86 Ampere</td><td>24 GB / 450 W</td><td>1:64</td><td>7.47 GB/s</td></tr>
+        </tbody>
+      </table>
+      <ul>
+        <li><strong>负载：</strong>SuiteSparse；九个中等稠密/分块矩阵（M=6,001–16,614）；27 个大规模 CSR（至 150,102 行）；合成 85% 稀疏指数扩散；消融与卸载子集。</li>
+        <li><strong>基线：</strong>cuSPARSE CSR / BSR 16；GEMMul8 v3.5.8；cuBLASLt 定点仿真（仅 5090/4090）；自研钉扎 OpenMP CPU 卸载。</li>
+        <li><strong>精度：</strong>列证书 + 经验 \(\mathrm{err}_F\)；稠密对照单次 DGEMM；CSR 对照 cuSPARSE FP64；合成对照 IEEE binary128。</li>
+        <li><strong>无：</strong>ASIC/FPGA 综合、面积、功耗、能耗测量。TDP 仅为平台规格。</li>
+      </ul>
+    </section>
+
+    <section class="card" id="s7">
+      <h2>7. 结果怎么读</h2>
+      <h3>7.1 九矩阵稠密/分块（RTX 5090，s=17）</h3>
+      <p>八个走 PAIR16，exdata_1 走 Hybrid-64。相对默认 CSR 几何平均跨卡 <strong>3.69–4.01×</strong>；vs BSR 16 <strong>1.93–2.13×</strong>；vs GEMMul8 s=17 <strong>2.36–2.77×</strong>。峰值：exdata_1 vs CSR 17.23×（3090 Ti 上 21.06×）；olafu vs GEMMul8 5.20×。27 次稠密运行中 8/9 矩阵零重试；bcsstk38 重试 11/8,032 列（0.14%），已计入延迟。最大 \(\mathrm{err}_F\approx 9.52\times 10^{-16}\)。</p>
+      <p>工作区：八个 PAIR16 相对 GEMMul8 小 3.3–6.0×；exdata_1 比 GEMMul8 小 2.04×，但比 cuBLASLt 略大（1.24 vs 0.82 GB），却快 45.4×。</p>
+
+      <h3>7.2 大规模 CSR</h3>
+      <p>\(N_{\mathrm{rhs}}=4096\)：75 个活跃矩阵–GPU 对中 74 个稳态快于最快 cuSPARSE CSR；峰值 13.71×（nd3k，4090）。25 活跃矩阵几何平均 2.18–2.50×。G2_circuit / epb3（低度）旁路。\(N_{\mathrm{rhs}}=64\) 平均仅 1.11–1.29×；窄宽度上原生旁路可快 3.3–42.3×。首次求解（R=1）几何平均仍 &gt;1，但最小可到 0.65×。</p>
+
+      <h3>7.3 证书、消融与卸载</h3>
+      <ul>
+        <li>认证版本：63 个返回输出相对 binary128 误差均 &lt;5.01×10⁻¹⁶；s=17 至 φ=2 全部列零 FP64 认证。</li>
+        <li>共享 2:4 mask：存储 142.6→8.4 MB（s=17），吞吐差仅 +0.17%。</li>
+        <li>Int-OVF vs Dense：盈亏平衡稀疏度约 74.1%（5090）；95% 稀疏时 1.34× 更快。</li>
+        <li>设备端 vs CPU 卸载（s=15，十 CSR）：PCIe 5.0 上 DD 模式 9.32×；受限槽 4090 达 123.44×。</li>
+      </ul>
+    </section>
+
+    <section class="card" id="s8">
+      <h2>8. 落地可行性与架构启发</h2>
+      <ul>
+        <li><strong>可立即部署的平台：</strong>已有 INT8 Tensor Core（含 2:4）的 Ampere / Ada / Blackwell；依赖 CUDA 12.8/13.0 与 cuBLASLt/cuSPARSE/CUB。默认回退需要 GPU FP64。</li>
+        <li><strong>最适合：</strong>中高稀疏、块结构或 CSR、\(N_{\mathrm{rhs}}\ge 64\)、需要接近 FP64 的 SpMM；设备驻留、PCIe 带宽有限时收益更大。</li>
+        <li><strong>不适合直接替换：</strong>极低度网格、单 RHS / 极窄 RHS、无 Tensor Core 的设备。</li>
+        <li><strong>软件栈改造：</strong>无产品级库发布；工作区随规模增长（cage12 Prep+Work 约 487.9+9069.6 MB）。面积/功耗代价原文未提供，无法判断能效。</li>
+        <li><strong>架构启发：</strong>稀疏结构可以跨全部残差平面共享；「零 FP64 核心通路 + 形式化证书 + 窄范围回退」比把仿真永远绑在原生 FP64 上更可移植。对国产无 FP64 / 弱 FP64 AI 芯片，这是一条把科学 SpMM 接到 INT8 MMA 上的清晰路线——但严格主机回退尚未在此类硬件上验证。</li>
+      </ul>
+    </section>
+
+    <section class="card" id="s9">
+      <h2>9. 局限</h2>
+      <ul>
+        <li>低度 / 窄 RHS 旁路；个别矩阵不加速（3090 Ti 上 benzene 0.99×）；病态矩阵需选择性重试。</li>
+        <li>证书是列范数界不是逐元素界；s=14 在指数扩散扫描中全部触发回退；s=15 随机稠密 err_F 可达 3.1e-15–4.3e-15。</li>
+        <li>Algorithm 1 阈值偏保守；Dual-2:4 在九个真实矩阵上未触发；NVLink-C2C 450 GB/s 是模型外推。</li>
+        <li>无 FP64 加速器上的严格构建未实测；面积 / 功耗 / 能耗 / 制程节点原文未提供。</li>
+        <li><strong>未见开源</strong>：第三方无法从本文复现工程代码。</li>
+      </ul>
+    </section>
+
+    <section class="card" id="s10">
+      <h2>10. 数字速查</h2>
+      <table>
+        <thead><tr><th>项目</th><th>数字</th><th>对照 / 条件</th></tr></thead>
+        <tbody>
+          <tr><td>vs GEMMul8 s=17</td><td>几何平均 2.36–2.77×</td><td>九矩阵 × 三 GPU；真机</td></tr>
+          <tr><td>vs 默认 CSR / BSR16</td><td>3.69–4.01× / 1.93–2.13×</td><td>同上</td></tr>
+          <tr><td>olafu 延迟 / 工作区</td><td>42.5 ms / 2.41 GB</td><td>vs GEMMul8 221.0 ms / 14.56 GB</td></tr>
+          <tr><td>Orrery-CSR @ 4096</td><td>2.18–2.50×</td><td>25 活跃矩阵 vs 调优 CSR</td></tr>
+          <tr><td>设备端 vs 卸载</td><td>9.32×（PCIe 5.0 DD）</td><td>s=15，十 CSR；受限槽可达 123.44×</td></tr>
+          <tr><td>列证书</td><td>rel_L2 &lt; 2×10⁻¹⁵</td><td>定向舍入 FP32；零 FP64</td></tr>
+          <tr><td>最大 err_F（稠密）</td><td>≈9.52×10⁻¹⁶</td><td>27 次运行；相对 DGEMM</td></tr>
+          <tr><td>共享 2:4 mask</td><td>142.6 → 8.4 MB（s=17）</td><td>吞吐差 +0.17%</td></tr>
+          <tr><td>SASS 零 FP64</td><td>70 核心 / 85 严格</td><td>cuobjdump；sm_86/89/120a</td></tr>
+          <tr><td>s=17 模数积</td><td>log₂ P ≈ 132.69 bit</td><td>主认证配置</td></tr>
+          <tr><td>面积 / 功耗</td><td>原文未提供</td><td>无综合；TDP 仅为规格</td></tr>
+          <tr><td>开源</td><td>未开源</td><td>原文无仓库链接</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <footer>
+      阅读笔记依据 <a href="https://arxiv.org/html/2612.44817">arXiv:2612.44817v1 HTML</a>（Orrery: Structure-Aware Sparse Emulation with a Zero-FP64 Tensor Core Datapath；Submitted 2026-12-28；2026-12-30 读，UTC）。全部性能数字来自 RTX 5090 / 4090 / 3090 Ti 真机；面积与功耗原文未提供；论文未开源。未上传 PDF。本页是分析笔记，不代表论文作者立场。
+    </footer>
+  </div>
+</body>
+</html>

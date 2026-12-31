@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VigenFlow 论文分析 | Ryzen AI NPU 上的全栈 DiT 框架</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    pre.ascii {
+      font-family: "Cascadia Code", Consolas, monospace; font-size: 12.5px;
+      background: #faf8f4; border: 1px solid var(--line); padding: 14px 16px; overflow-x: auto;
+      line-height: 1.45; color: #292524;
+    }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="hero">
+      <div class="badge-row">
+        <span class="badge hot">arXiv cs.AR · 2026-12-28</span>
+        <span class="badge">arXiv:2612.45582v1</span>
+        <span class="badge">DiT · Ryzen AI NPU · 全栈软硬件协同</span>
+        <span class="badge ok">真机实测（XDNA 2 / Radeon 890M）</span>
+        <span class="badge ok">已开源：jia1217/vigenflow</span>
+      </div>
+      <h1>VigenFlow：把 DiT 文本编码、去噪、VAE 一起塞进 Ryzen AI NPU</h1>
+      <p class="subtitle">Visual generation dataflow：不是只加速去噪 GEMM，而是在 64 KiB CT 本地内存约束下，把整条客户端图像生成/编辑流水线做成可复用的 NPU dataflow。</p>
+      <p class="meta">
+        <strong>论文：</strong>VigenFlow: A Full-Stack DiT Framework for Ryzen AI NPUs<br />
+        <strong>作者：</strong>Yazhe Zhang、Shouyu Du、Zhenyu Xu、Miaoxiang Yu、Dingjiang Yan、Zhiheng Ni（Clemson University）；Qing Yang（University of Rhode Island）；Tao Wei（Clemson University）<br />
+        <strong>来源：</strong><a href="https://arxiv.org/abs/2612.45582" target="_blank" rel="noopener">arXiv:2612.45582</a>
+        · <a href="https://arxiv.org/html/2612.45582" target="_blank" rel="noopener">HTML</a>
+        · <a href="https://arxiv.org/pdf/2612.45582" target="_blank" rel="noopener">PDF</a>
+        （Submitted 2026-12-28；v1 2026-12-28 21:32 UTC；11 pages / 8 figures / 6 tables）。会议录用状态原文未提供，按预印本处理。<br />
+        <strong>开源：</strong>脚注给出 <a href="https://github.com/jia1217/vigenflow" target="_blank" rel="noopener">github.com/jia1217/vigenflow</a>（Releases and setup guide；仓库标注 Apache-2.0；2026-12-30 检索 HTTP 200）。论文未写完整源码范围清单。<br />
+        <strong>笔记：</strong>2026-12-30 读，UTC。只分析文档，不上传 PDF。
+      </p>
+    </header>
+
+    <nav class="toc">
+      <h2>目录</h2>
+      <ol>
+        <li><a href="#s1">一句话结论</a></li>
+        <li><a href="#s2">问题：端侧 DiT 被搬运拖死</a></li>
+        <li><a href="#s3">现有方案的缺口</a></li>
+        <li><a href="#s4">全栈流水线与四项技术</a></li>
+        <li><a href="#s5">Dataflow–runtime 协同</a></li>
+        <li><a href="#s6">实验怎么做的</a></li>
+        <li><a href="#s7">结果怎么读</a></li>
+        <li><a href="#s8">落地可行性与架构启发</a></li>
+        <li><a href="#s9">局限</a></li>
+        <li><a href="#s10">数字速查</a></li>
+      </ol>
+    </nav>
+
+    <section class="card" id="s1">
+      <h2>1. 一句话结论</h2>
+      <p class="lead">VigenFlow 把 DiT 的文本编码器投影、去噪器（GEMM + ChunkAttn）和 VAE 卷积（FlowCNN）映射到 AMD Ryzen AI 的 XDNA 2 NPU，在 CT 仅 64 KiB L1、MT 512 KiB L2 的约束下，用 ATB-PR 权重复用、在线 softmax 分块注意力、片上 im2row 卷积，以及「编译期固定 binary + 运行期填 RTP/DMA」的协同，做到客户端真机上的端到端生成与编辑。相对 Ryzen AI Software 1.8 NPU demo，FLUX.2 / FLUX.1 端到端加速 1.47× / 1.25×；相对同机 Radeon 890M iGPU，三模型 3.93–5.39×，best power efficiency 能效 3.12–4.17×。</p>
+      <div class="kpi">
+        <div>
+          <div class="n">6.84 s / 1.47×</div>
+          <div class="k">FLUX.2-klein-4B，1024²，4 步，256-token；相对 AMD NPU demo（真机）</div>
+        </div>
+        <div>
+          <div class="n">3.93–5.39×</div>
+          <div class="k">三模型相对同机 iGPU 的 E2E 加速；能效（BPE）3.12–4.17×</div>
+        </div>
+        <div>
+          <div class="n">35.9 / 40.2</div>
+          <div class="k">TFLOPS：ATB-PR microbenchmark / FFN expansion 隔离实验峰值（32 CT @ 1.81 GHz）</div>
+        </div>
+        <div>
+          <div class="n">17.71 s</div>
+          <div class="k">FLUX.2 编辑，1024² 参考图与出图；Z-Image / 512-token FLUX.2 在 AMD demo 中不可用</div>
+        </div>
+      </div>
+      <div class="callout warn">论文全部延迟、能耗、质量数字来自 <strong>Ryzen AI 9 HX PRO 370</strong> 真机（XDNA 2 NPU + Radeon 890M），不是仿真。能耗是 HWiNFO 整机功率积分（J），不是芯片瞬时瓦数。质量总分比 iGPU 低 0.8–2.2 分；VAE 解码 Ours 1.05 s，AMD 基线反而更快（0.84 s）。</div>
+    </section>
+
+    <section class="card" id="s2">
+      <h2>2. 问题：端侧 DiT 被搬运拖死</h2>
+      <p>客户端跑 DiT 图像生成/编辑时，权重与中间激活在处理器与外存之间反复搬运。NPU 可以靠 compute tile 间共享数据降流量，但端到端必须同时覆盖<strong>文本编码器、去噪器、VAE</strong>三类不同访存模式——只加速去噪 GEMM 不够。</p>
+      <p>硬件很紧：每个 CT 只有 <strong>64 KiB</strong> L1；MT 有 <strong>512 KiB</strong> L2，可把 weight tile 多播到多个 CT；实验阵列 <strong>32 CTs @ 1.81 GHz</strong>，引用 DRAM 带宽约 65 GB/s。以 FLUX.2-klein-4B、1024²、512-token（→ 4,608 tokens）为例：四步去噪占 E2E 的 <strong>79.4%</strong>；每步内 GEMM 61.4%、joint attention 23.7%。FFN expansion 无权重复用时，60.75 MiB 权重被取 6 次，共 <strong>364.50 MiB</strong> 读；完整 BF16 score 矩阵每 head 40.5 MiB，加参考图后到 144.5 MiB。</p>
+    </section>
+
+    <section class="card" id="s3">
+      <h2>3. 现有方案的缺口</h2>
+      <div class="grid-3">
+        <div class="tile">
+          <h4>同组前作（FCCM 2026）</h4>
+          <p>只把去噪映射到 NPU，文本编码与 VAE 仍在 CPU。VigenFlow 扩展到编码器投影、VAE 卷积与 FLUX.2 编辑。</p>
+        </div>
+        <div class="tile">
+          <h4>ATB（Wang et al.）</h4>
+          <p>CT 内保留 192×128×96 tile，但参考实现仍每个 token block 重载权重。ATB-PR 改循环顺序，固定 weight panel、遍历 token block。</p>
+        </div>
+        <div class="tile">
+          <h4>AMD Software 1.8 demo</h4>
+          <p>仅支持 256-token FLUX；不支持 512-token FLUX.2，也不支持 Z-Image-Turbo。覆盖面不够做完整客户端对比。</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="card" id="s4">
+      <h2>4. 全栈流水线与四项技术</h2>
+      <pre class="ascii">Prompt ──► Text encoder（每 prompt 一次）
+              ├─ General GEMM 投影：NPU（BFP16 入，BF16 出）
+              └─ Attention：CPU
+
+Reference（仅编辑）──► VAE encoder：FlowCNN（NPU）
+
+Denoiser（每步）
+  CPU：LayerNorm / RoPE / SwiGLU pack …
+  NPU：QKV（ATB-PR）→ FFN expand（ATB-PR）→ ChunkAttn → Joint out（ATB-WS）
+  CPU ‖ NPU 在 FFN expansion 与 attention 期间并行
+
+Latents ──► VAE decoder：GN stats on CPU；FlowCNN on NPU
+Host：按 shape 填 RTP / DMA，兼容 binary 不重编译</pre>
+      <p class="figcap">Fig. 1 示意：三阶段顺序执行；去噪步内 attention 与 FFN 分支可并发。</p>
+
+      <h3>4.1 ATB-PR：带宽高效 GEMM</h3>
+      <p>继承 ATB 的不对称 tile（ρ=6），但把循环改成「固定 weight panel，扫全部 token block」。R=6、T=24 时，八列每 panel 权重 tile 从 <strong>1,152 → 312（−72.9%）</strong>。放不下时退回 ATB-WS（每 token block 重载整 panel）。计入 joint output 后，单流块五个 GEMM、M=4608 的权重读估计从 789.75 → <strong>391.08 MiB（−50.5%）</strong>。另有 General GEMM 给文本编码器投影，便于 CPU 直接消费。</p>
+
+      <h3>4.2 ChunkAttn</h3>
+      <p>一次处理一个 head，每组 1,536 queries；32 CT 各 48 queries。K/V 按 64 行 chunk 多播；Q/K/V 用 BFP16；online softmax 保留 m、ℓ、y。1024² 一次 attention 约搬运 133 MiB / 14.0 ms，平均 10 GB/s，低于约 65 GB/s——瓶颈在计算。四步内核优化把 18.34 ms 压到 <strong>13.8 ms（约 −25%）</strong>，与原内核逐字节一致。</p>
+
+      <h3>4.3 FlowCNN</h3>
+      <p>CPU im2row + NPU GEMM 会把 3×3、1024²×128 的 BF16 特征从 256 MiB 扩到 2.25 GiB。FlowCNN 在 NPU 流水线内做 im2row，可融合 GN affine / SiLU / bias。完整 VAE 解码卷积合计：Ours <strong>649.2 ms</strong>，相对 iGPU 3.0×、相对 Split 4.0×；但端到端 VAE 解码 Ours 1.05 s，AMD 基线 0.84 s 仍更快。</p>
+    </section>
+
+    <section class="card" id="s5">
+      <h2>5. Dataflow–runtime 协同</h2>
+      <div class="grid-2">
+        <div class="tile">
+          <h4>编译期固定</h4>
+          <p>每 CT 代码、缓冲放置、tile 间路由、复用方式；输出含 control / DMA / wait 的 transaction template。</p>
+        </div>
+        <div class="tile">
+          <h4>运行期填充</h4>
+          <p>主机按 tensor shape 选兼容 binary → 填 RTP / DMA → XRT 提交。形状变则 instruction stream 变，binary 不变。</p>
+        </div>
+      </div>
+      <p>作者<strong>未使用</strong> MLIR-AIE 已有的 dynamic DMA descriptor，也未与之比较 host build 时间。Host 建一条 instruction stream 需 <strong>10.1–139.0 μs</strong>（中位数）；一个 7.69 KiB 的 ChunkAttn template 替代生成+编辑两条 stream（510.6 KiB），减少 98.5%。ATB-PR 编译期固定 K，且至少 2 个 token block；ATB-WS 可按 512 为步长改 K。</p>
+    </section>
+
+    <section class="card" id="s6">
+      <h2>6. 实验怎么做的</h2>
+      <table>
+        <thead><tr><th>项目</th><th>原文设置</th></tr></thead>
+        <tbody>
+          <tr><td>SoC</td><td>AMD Ryzen AI 9 HX PRO 370</td></tr>
+          <tr><td>NPU / iGPU</td><td>XDNA 2（32 CTs @ 1.81 GHz）/ Radeon 890M</td></tr>
+          <tr><td>模型</td><td>FLUX.1-schnell、FLUX.2-klein-4B、Z-Image-Turbo</td></tr>
+          <tr><td>步数</td><td>Table 4：四步；其余实验两 FLUX 4 步、Z-Image 8 步</td></tr>
+          <tr><td>NPU 基线</td><td>Ryzen AI Software 1.8 demo（仅 256-token FLUX）</td></tr>
+          <tr><td>iGPU 基线</td><td>Diffusers 0.40，PyTorch 2.11.0，ROCm 7.13.0 Preview，Windows</td></tr>
+          <tr><td>能耗</td><td>HWiNFO Total System Power，2 s 采样，30 张图，5 min cooldown；两种电源模式</td></tr>
+          <tr><td>质量</td><td>Qwen2.5-VL-72B 评 PRISM-Bench；匹配 prompt / seed</td></tr>
+          <tr><td>实现栈</td><td>MLIR-AIE IRON Python + XRT</td></tr>
+        </tbody>
+      </table>
+      <div class="callout navy">论文未报告任何周期级 / RTL / 系统仿真结果。Table 2 中 Config. 1/2/3 部分数字来自 Wang et al. 已发表结果，不是同机重测；Peano / General GEMM / ATB-PR 是本文同机实测。</div>
+    </section>
+
+    <section class="card" id="s7">
+      <h2>7. 结果怎么读</h2>
+      <h3>7.1 端到端生成（Table 4，真机）</h3>
+      <table>
+        <thead><tr><th>模型</th><th>Ours E2E</th><th>vs AMD NPU</th><th>vs iGPU</th><th>Energy BPE 相对 iGPU</th></tr></thead>
+        <tbody>
+          <tr><td>FLUX.2-klein-4B（256 tok）</td><td>6.84 s</td><td>1.47×（10.07 s）</td><td>4.75×（32.5 s）</td><td>3.92×</td></tr>
+          <tr><td>FLUX.1-schnell（256 tok）</td><td>18.2 s</td><td>1.25×（22.70 s）</td><td>5.39×（98.1 s）</td><td>4.17×</td></tr>
+          <tr><td>Z-Image-Turbo（512 tok）</td><td>17.04 s</td><td>—（demo 未跑）</td><td>3.93×（67.0 s）</td><td>3.12×</td></tr>
+        </tbody>
+      </table>
+      <p>512-token FLUX.2：<strong>7.44 s</strong>；1536² 升至 19.47–76.46 s（视模型）。峰值主机 RSS：FLUX.2 6.96 GiB、Z-Image 8.35 GiB、FLUX.1 10.63 GiB。Best performance 下 FLUX.1 能耗略差于 AMD NPU（1025.8 vs 1018.5 J）。</p>
+
+      <h3>7.2 Kernel 与剖析</h3>
+      <ul>
+        <li>ATB-PR microbenchmark <strong>35.9 TFLOPS</strong>，比已发表 Config. 2 高 14.7%；同机 Peano 重跑 32.5 TFLOPS。</li>
+        <li>FFN expansion 隔离：权重读 364.50→98.72 MiB；ATB-PR 40.2 TFLOPS，相对 ATB-WS 1.15×。</li>
+        <li>去噪步（FLUX.2，512-token）：NPU GEMM 61.4%（32.2 TFLOPS）、Attention 23.7%（18.6 TFLOPS）；exposed CPU+sync 另占 13.5%。</li>
+      </ul>
+
+      <h3>7.3 质量</h3>
+      <p>PRISM-Bench overall average：FLUX.1 / Z-Image / FLUX.2 相对 iGPU 分别低 <strong>0.8 / 1.8 / 2.2</strong> 分。Z-Image Long Text 从 68.9→53.6；FLUX.1 Text Rendering 从 49.5→45.9。FLUX.2 美学分差距最大（4.1），alignment 仅差 0.1。</p>
+    </section>
+
+    <section class="card" id="s8">
+      <h2>8. 落地可行性与架构启发</h2>
+      <ul>
+        <li><strong>真机可跑：</strong>已在 HX PRO 370 上跑通三模型生成与 FLUX.2 编辑；换分辨率/参考图不必重编译兼容 kernel。</li>
+        <li><strong>软件栈成本：</strong>依赖 MLIR-AIE / XRT / XDNA 2；主机峰值 RSS 约 7–11 GiB。其他 Ryzen AI SKU 是否可直接部署，原文未提供。</li>
+        <li><strong>适用边界：</strong>客户端端侧视觉生成，不是数据中心吞吐服务。文本编码器 attention 仍在 CPU；joint output（K=12,288）只能 ATB-WS。</li>
+        <li><strong>架构启发：</strong>在极紧片上存储下，「编译期固定复用拓扑 + 运行期填 shape」比每次重编译更务实；权重复用循环顺序的改动，收益可以大过单纯换更大 tile。</li>
+      </ul>
+    </section>
+
+    <section class="card" id="s9">
+      <h2>9. 局限</h2>
+      <ul>
+        <li>质量低于 iGPU；VAE 未全面超过 AMD 基线；FLUX.1 best-performance 能耗略差。</li>
+        <li>文本编码器 attention 仍在 CPU；ATB-PR 固定 K 且至少两 token block；未对比 MLIR-AIE 原生 dynamic DMA。</li>
+        <li>AMD demo 不支持的配置无法做 NPU 基线对比；Table 2 部分对照来自不同实验的已发表数字。</li>
+        <li>会议录用、多平台移植、峰值功耗瓦数、INT4/INT8 模型结果：原文未提供。</li>
+        <li>开源仓库 README 部分延迟与论文不完全一致（例如 README 写 FLUX.2 7.7 s / 512 tokens）；写笔记以<strong>论文数字</strong>为准。评测机型号字符串：论文 HX PRO 370，README 写 HX 370。</li>
+      </ul>
+    </section>
+
+    <section class="card" id="s10">
+      <h2>10. 数字速查</h2>
+      <table>
+        <thead><tr><th>项目</th><th>数字</th><th>对照 / 条件</th></tr></thead>
+        <tbody>
+          <tr><td>FLUX.2 E2E</td><td>6.84 s（256 tok）/ 7.44 s（512 tok）</td><td>1024²，4 步；真机 NPU</td></tr>
+          <tr><td>vs AMD / iGPU</td><td>1.47× / 4.75×（FLUX.2）；1.25× / 5.39×（FLUX.1）</td><td>Table 4</td></tr>
+          <tr><td>Z-Image E2E</td><td>17.04 s；vs iGPU 3.93×</td><td>512 tok，4 步（Table 4）</td></tr>
+          <tr><td>编辑</td><td>17.71 s</td><td>FLUX.2，1024² 参考与出图</td></tr>
+          <tr><td>Energy BPE vs iGPU</td><td>3.12–4.17×</td><td>整机积分，非芯片瓦数</td></tr>
+          <tr><td>ATB-PR</td><td>35.9 TFLOPS；隔离峰值 40.2</td><td>32 CT @ 1.81 GHz</td></tr>
+          <tr><td>权重读（FFN expand）</td><td>364.50 → 98.72 MiB（−72.9%）</td><td>ATB-PR vs 无复用</td></tr>
+          <tr><td>ChunkAttn 优化</td><td>18.34 → 13.8 ms</td><td>约 −25%；逐字节一致</td></tr>
+          <tr><td>VAE conv Total</td><td>649.2 ms；vs iGPU 3.0× / vs Split 4.0×</td><td>完整解码仍 1.05 s vs AMD 0.84 s</td></tr>
+          <tr><td>质量差距</td><td>−0.8 / −1.8 / −2.2 分</td><td>FLUX.1 / Z-Image / FLUX.2 vs iGPU</td></tr>
+          <tr><td>Host RSS</td><td>6.96 / 8.35 / 10.63 GiB</td><td>FLUX.2 / Z-Image / FLUX.1</td></tr>
+          <tr><td>开源</td><td>github.com/jia1217/vigenflow</td><td>论文脚注；Apache-2.0</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <footer>
+      阅读笔记依据 <a href="https://arxiv.org/html/2612.45582">arXiv:2612.45582v1 HTML</a>（VigenFlow: A Full-Stack DiT Framework for Ryzen AI NPUs；Submitted 2026-12-28；2026-12-30 读，UTC）。全部性能与能耗数字来自 Ryzen AI 9 HX PRO 370 真机，不是仿真。开源链接已按论文脚注核对。未上传 PDF。本页是分析笔记，不代表论文作者立场。
+    </footer>
+  </div>
+</body>
+</html>

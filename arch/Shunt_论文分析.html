@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Shunt 论文分析 | Tensor Core 位级操作数功耗建模与列共享协同设计</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    pre.ascii {
+      font-family: "Cascadia Code", Consolas, monospace; font-size: 12.5px;
+      background: #faf8f4; border: 1px solid var(--line); padding: 14px 16px; overflow-x: auto;
+      line-height: 1.45; color: #292524;
+    }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="hero">
+      <div class="badge-row">
+        <span class="badge hot">arXiv cs.AR · 2026-12-29</span>
+        <span class="badge">arXiv:2612.46610v1</span>
+        <span class="badge">GPU Tensor Core · 功耗墙 DVFS · 软硬件协同</span>
+        <span class="badge ok">商业硅实测 + 45 nm 代理综合</span>
+        <span class="badge warn">硬件加速为条件投影，非改硅实测</span>
+        <span class="badge warn">未开源</span>
+      </div>
+      <h1>Shunt：位级操作数感知的 Tensor Core 功耗建模，再加列共享协同设计</h1>
+      <p class="subtitle">同一套 GEMM 指令，只改操作数比特翻转，就能在功耗墙上换出更高时钟——前提是你能预测「哪几位在抖」。</p>
+      <p class="meta">
+        <strong>论文：</strong>Shunt: Bit-Level Operand-Aware Power Modeling and Column-Shared Co-Design for GPU Tensor Cores<br />
+        <strong>作者：</strong>Yunxiang He*、Quanyu Chen*、Xin Lou†（上海科技大学信息科学与技术学院；*同等贡献注，†通讯作者）<br />
+        <strong>来源：</strong><a href="https://arxiv.org/abs/2612.46610" target="_blank" rel="noopener">arXiv:2612.46610</a>
+        · <a href="https://arxiv.org/html/2612.46610" target="_blank" rel="noopener">HTML</a>
+        · <a href="https://arxiv.org/pdf/2612.46610" target="_blank" rel="noopener">PDF</a>
+        （Submitted 2026-12-29；v1 2026-12-29 13:44 UTC；24 pages / 11 figures / 7 tables）。会议录用状态原文未提供，按预印本处理。<br />
+        <strong>开源：</strong>未开源。正文仅引用第三方 MMA-Sim（Microsoft）与 MMAscope Zenodo 归档；未见 Shunt 自身代码 / RTL / artifact 链接。<br />
+        <strong>笔记：</strong>2026-12-30 读，UTC。只分析文档，不上传 PDF。
+      </p>
+    </header>
+
+    <nav class="toc">
+      <h2>目录</h2>
+      <ol>
+        <li><a href="#s1">一句话结论</a></li>
+        <li><a href="#s2">问题：指令数相同，功耗却变</a></li>
+        <li><a href="#s3">现有方案的本质缺陷</a></li>
+        <li><a href="#s4">三层框架：活动 → 板级功耗 → 功耗墙</a></li>
+        <li><a href="#s5">软件整形与列共享硬件</a></li>
+        <li><a href="#s6">实验怎么做的</a></li>
+        <li><a href="#s7">结果怎么读</a></li>
+        <li><a href="#s8">落地可行性与架构启发</a></li>
+        <li><a href="#s9">局限</a></li>
+        <li><a href="#s10">数字速查</a></li>
+      </ol>
+    </nav>
+
+    <section class="card" id="s1">
+      <h2>1. 一句话结论</h2>
+      <p class="lead">Shunt 的判断是：在固定板级功耗上限下，Tensor Core 的吞吐不只取决于指令与名义字节流量，还取决于操作数内部哪些比特在翻转。它用对齐商业 GPU 数值语义的 fused dot-product array（FDPA）活动特征建模板级功耗，再用 isotonic DVFS 求解器预测「省下来的功耗能换多少时钟」。在未改硬件的商业卡上，离线 RNE 清低 mantissa bits 就能在紧功耗帽下拿到约 1.6%–3.7% 的配对加速；45 nm 代理上再加列共享 Col-RNE + Static ICG（面积约 +1.82%），系统级条件投影可把收益推到更高区间——但那一层不是改硅实测。</p>
+      <div class="kpi">
+        <div>
+          <div class="n">3.66% / 3.65% / 1.58%</div>
+          <div class="k">紧帽下 Offline RNE 配对中位加速（3090 Ti 250 W / 4090 200 W / 5090 400 W；硅实测）</div>
+        </div>
+        <div>
+          <div class="n">≤1.07 pp</div>
+          <div class="k">紧帽上 Shunt 对 RNE 加速的绝对误差；Counter-Only 在 5090 漏掉实测增益的 82.4%</div>
+        </div>
+        <div>
+          <div class="n">−13.59%</div>
+          <div class="k">45 nm 代理上纯 pre-round q=6：24.74→21.38 mW，0 面积；glitch 约占 timed 功耗 41.95%</div>
+        </div>
+        <div>
+          <div class="n">+1.82%</div>
+          <div class="k">Col-RNE + Static ICG（M=16）面积增量；Offline RNE+Static ICG 投影最高可达约 4.97–7.67%（Ada，条件投影）</div>
+        </div>
+      </div>
+      <div class="callout warn">三类数字必须分开读：① 商业硅上的板级功耗、锁频 RMSE、功耗帽加速；② Nangate 45 nm post-route 的 mW / 面积 / Fmax；③ 把 45 nm 功耗比投进 Shunt 的<strong>条件系统投影</strong>。第三类不是改过硬件后的墙钟。小 batch decode 常已 memory-bound，只降算术 switching 吞吐可以不变。</div>
+    </section>
+
+    <section class="card" id="s2">
+      <h2>2. 问题：指令数相同，功耗却变</h2>
+      <p>动机实验很直白：两个 dense GEMM 跑同一 binary、发相同指令、传相同名义 tensor 字节；其中一个在写入内存前清掉若干低 mantissa bits。在 RTX 5090 上，默认功耗下 Dense 板级约 <strong>352 W</strong>，清 6 bit 的 B-trim 降到 <strong>303 W</strong>，All-zero 低到 <strong>214 W</strong>；把一半 +0.0 换成 −0.0 反而升到 <strong>354 W</strong>——符号位翻转也在烧电。</p>
+      <p>锁频 1,492 MHz 的 register-resident 探针进一步拆开：只清 B 的 6 个低 FP16 mantissa bits 降 <strong>12.05 W</strong>，A+B 一起清降 <strong>19.89 W</strong>；把散射的 +0 换成 −0，锁频功耗上升 FP16 <strong>+10.2 W</strong>、FP8-E4M3 <strong>+20.6 W</strong>。50% 稀疏时，group/warp 对齐的零比均匀散射更省电——存活乘积的空间占位也进模型。</p>
+      <p>在紧功耗帽上，这种操作数差异会变成吞吐：Offline RNE 在 3090 Ti / 4090 / 5090 最紧帽上分别给出配对中位加速 <strong>3.7% / 3.7% / 1.6%</strong>；破坏性的 All-Zero 上界到 <strong>32.3% / 38.7% / 18.0%</strong>。离线 NCU 确认：RNE 前后 L1 traffic 与 non-Tensor warp 指令不变——计数器看不见 mantissa 里少翻了几位。</p>
+    </section>
+
+    <section class="card" id="s3">
+      <h2>3. 现有方案的本质缺陷</h2>
+      <div class="grid-3">
+        <div class="tile">
+          <h4>事件 / 计数器功耗模型</h4>
+          <p>AccelWattch、G-Power、EnergAIzer 等给指令与 DRAM/cache 事务赋固定成本。指令数和名义字节都说不出「乘法器里哪些位在抖」。</p>
+        </div>
+        <div class="tile">
+          <h4>功耗墙频率模型</h4>
+          <p>Joule is FLOP 一类把上述成本映射到 TDP 下的性能，但仍不看 bit-level switching。5090 上 Counter-Only 预测中位加速仅 0.28%，比实测 1.58% 低 82.4%。</p>
+        </div>
+        <div class="tile">
+          <h4>商业 ISA 边界</h4>
+          <p>商业 GPU 指令无法显式控制低 mantissa datapath；内部 pipeline 寄存器与时钟树软件碰不到。软件只能整形输入，硬件才能关 glitch / 关时钟。</p>
+        </div>
+      </div>
+      <div class="callout navy">作者要的不是「再拟合一个常数」，而是同时建模两个乘数、跟踪 exponent alignment 后仍存活的乘积，并在 magnitude 为 0 时仍保留符号与空间占位。</div>
+    </section>
+
+    <section class="card" id="s4">
+      <h2>4. 三层框架：活动 → 板级功耗 → 功耗墙</h2>
+      <pre class="ascii">Layer 1  FDPA 活动特征
+         A,B ──► Booth digits / exponent toggles / sign / live fractions / stream τ
+              （对齐 MMA-Sim 数值语义；Ampere/Ada (L,F)=(8,24)；Blackwell (16,25)）
+
+Layer 2  板级功耗分解（参考时钟 f_ref）
+         P_ref = P_idle + P_tc + P_smem + P_L2 + P_DRAM + e_nt · r_nt
+         P_tc  = min(1,u_tc)·(w0 + wᵀx)     # 非负最小二乘；w≥0
+
+Layer 3  Isotonic DVFS 功耗墙求解
+         对 energy/cycle 做非降 isotonic 回归 → g(f)
+         50 步二分求 f* s.t. P(f,X) ≤ P_cap
+         ρ = min(f*/f_ref, 1/u_DRAM)；配对加速 = 100·(ρ1/ρ0 − 1)%</pre>
+      <p class="figcap">Fig. 示意：三层全用 synthetic 校准，held-out Transformer projections 只进推理。</p>
+
+      <h3>4.1 数值语义 vs 45 nm 代理</h3>
+      <p>Warp 发 <code>D = AB + C</code>。融合组内 L 个 products + accumulator 共享 alignment exponent，保留有效 significand 宽度 F。数值探针约束的是语义（含 RTZ rounding），不是商业 netlist。45 nm 四段 proxy FDPA（L=16, F=25, FP16→FP32）里的 Booth、符号通路、加法树是<strong>代理设计选择</strong>。</p>
+      <p>Layer 1 用 CUDA+Python 仿真 fused reduction，消除 RTX 5090 上 2,730 / 66,048 个数值 mismatch。矩阵投影用边际估计提取 Booth digit、B mantissa toggle、sign、accumulator feedback、五个 live fractions 与 stream toggles，避免上千维逐比特跟踪。</p>
+
+      <h3>4.2 板级分解与对照模型</h3>
+      <p>Tensor Core 项用非负回归；L2/DRAM 按 A/B/D 解析比例拆分字节，因此<strong>只 round B 也会改传输能量</strong>。L1 只做诊断，不加 additive 项。<code>e_nt</code> 对 synthetic 4096³ residual 做一次非负回归。Fig. 5(b) 锁频 1.5 GHz 时，三卡 synthetic FP16 预测总功耗约 211 / 192 / 232 W，其中 FDPA share 约 <strong>16.7% / 26.8% / 21.6%</strong>——Ada 的动态 FDPA 占比最高，所以同样的阵列节省在 Ada 上板级收益最大。</p>
+      <p>对照：Tile-Traffic Proxy、Shunt-Bytes、Counter-Only、Static-Coeff.、Shunt-Anchor（加实测 all-zero residual）。Counter-Only 在固定 counts 下 operand sensitivity = 0。</p>
+    </section>
+
+    <section class="card" id="s5">
+      <h2>5. 软件整形与列共享硬件</h2>
+      <h3>5.1 软件：Offline RNE</h3>
+      <p>零 kernel overhead，可在未改商业 GPU 上立刻用。相对 FP8 量化：mantissa rounding 保持格式、维度、layout 与 dense GEMM，无需 retune / dequant。Qwen3.5-4B 上 interior FFN 占 linear work 的 55.53%；保护 attention 与 boundary layers（0,1,30,31）。部署 schedule 只动 weight operand B；A+B 仅作敏感性扫描。RNE 相对 truncation 在九组 matched pairs 上把 KL 降 <strong>1.9–8.6×</strong>。</p>
+
+      <h3>5.2 硬件：两档 B-column 协同</h3>
+      <pre class="ascii">B ──► [Col-RNE 16-lane registered front-end] ──► shared B-column register
+                                                      │ broadcast
+                    ┌──────────────┬──────────────┬───┴──────────┐
+                    ▼              ▼              ▼              ▼
+                 FDPA 0 … FDPA 15（M=16）  + Mask(q) + Zero-detect + ICG</pre>
+      <div class="grid-2">
+        <div class="tile">
+          <h4>Tier 1：静态权重（首选）</h4>
+          <p>Offline RNE + Static ICG。3-bit 精度 <code>q</code> mask 低 significand；零积检测关时钟。纯 pre-round q=6：−13.59% 功耗、0 面积；+Static ICG（+0.99%）再到 21.23 mW。</p>
+        </div>
+        <div class="tile">
+          <h4>Tier 2：运行时可变精度</h4>
+          <p>Col-RNE 摊到 M=16（front-end 面积 +0.83%），合计 +1.82%。代价：丢上游 memory-bus savings；切换 <code>q</code> 要把 precision tag 与数据一起 forward。</p>
+        </div>
+      </div>
+      <div class="callout teal">Dynamic comparator gating 在 45 nm 上反而<strong>更费电</strong>（q=0 +9.74%，q=6 +13.83%），面积 +4.86%。Per-channel 完整 rounder 面积 +9.16%。作者因此坚持「静态 mask + 列共享」，不走每周期 magnitude 比较。</div>
+    </section>
+
+    <section class="card" id="s6">
+      <h2>6. 实验怎么做的</h2>
+      <table>
+        <thead><tr><th>GPU</th><th>架构</th><th>SMs / TDP</th><th>FP16 L/F</th><th>功耗帽 (W)</th></tr></thead>
+        <tbody>
+          <tr><td>RTX 3090 Ti</td><td>Ampere</td><td>84 / 450 W</td><td>8/24</td><td>250–450</td></tr>
+          <tr><td>RTX 4090</td><td>Ada</td><td>128 / 450 W</td><td>8/24</td><td>200–450</td></tr>
+          <tr><td>RTX 5090</td><td>Blackwell</td><td>170 / 575 W</td><td>16/25</td><td>400–575</td></tr>
+        </tbody>
+      </table>
+      <ul>
+        <li><strong>硅实测：</strong>NVML 板级能量差 / 窗口；NCU 另跑。Held-out：Qwen3.5-4B dense projections + Qwen4-35B-A3B expert；BF16 forward-pass proxy activations。1,008 个功耗帽窗口；每 cap 独立 1.5 GHz original-weight reference。</li>
+        <li><strong>45 nm 代理：</strong>Yosys 0.68 + OpenROAD 26Q4，Nangate 45 nm，目标 250 MHz。7 个四段 FDPA + 16-lane column front-end；OpenRCX + VCD power。主刺激：Layer-0 gate 509 vectors。<strong>未使用 Accel-Sim</strong>；AccelWattch 仅作 related work。</li>
+        <li><strong>质量：</strong>WikiText-2，32,768 tokens / 32,704 scored targets；RTL 用 128 KiB FP16 LUT。</li>
+      </ul>
+    </section>
+
+    <section class="card" id="s7">
+      <h2>7. 结果怎么读</h2>
+      <h3>7.1 锁频功耗精度（硅）</h3>
+      <p>Held-out Qwen，1.5 GHz。Shunt RMSE：3090 Ti <strong>19.36 W</strong>（MAPE 7.12%）、4090 <strong>10.53 W</strong>（5.63%）、5090 <strong>16.23 W</strong>（7.03%）。Counter-Only 在 Ampere 上 RMSE 更低（10.04 W），是因为它把 fitted control cost 从 641.0 抬到 2,858.2 pJ/instruction 吸收负偏置，但对操作数变化的敏感度为 0——紧帽加速因此塌掉。</p>
+
+      <h3>7.2 功耗帽吞吐（硅）</h3>
+      <p>最紧帽 Offline RNE 配对中位：<strong>3.66% / 3.65% / 1.58%</strong>；正增益对数 21/24、24/24、24/24。Shunt 紧帽绝对误差 ≤ <strong>1.07 pp</strong>，全部 14 个 setting ≤ 1.81 pp。Ada 200 W：blind Shunt 3.45%、Anchor 3.55%、实测 3.65%。锁频 1.5 GHz 下 software RNE 降 energy/FLOP：<strong>2.44% / 5.11% / 3.18%</strong>（Ampere / Ada / Blackwell）。</p>
+      <p>唯一紧帽方向错误：Ampere FP16 expert，实测三轮中位 −0.25%，Shunt 预测 +3.19%。Ampere 250 W 上 raw TC utilization 1.254 被 clip 到 1.0，频率 RMSE 396 MHz，但配对 RNE delta 误差仍仅 −1.07 pp——作者强调配对相对量比绝对频率更稳。</p>
+
+      <h3>7.3 45 nm 电路（非硅）</h3>
+      <p>Baseline timed 功耗 24.74 mW，其中 delay-induced glitch 占 <strong>41.95%</strong>。Offline pre-rounding 贡献 dense 阵列功耗下降的 <strong>95.6%</strong>；Static ICG 的增量在 dense 上只有 0.15 mW / 0.72%，在 2:4 sparse Gaussian 上才到 1.16 mW / 5.28%。Col-RNE front-end 跑到 639.5 MHz，对全部 524,288 个 FP16 input–precision 组合与 RTL 匹配。</p>
+
+      <h3>7.4 质量与条件投影</h3>
+      <p>FP16 Uniform RNE-6（只动 B）：ΔPPL −0.0210，Top-1 98.227%，KL 1.30e-3。Layer-Mixed RNE：ΔPPL +0.0122，Top-1 98.749%。RTL front-end 与软件 RNE 数字几乎重合。条件投影（仅软件 RNE 在硅上跑过）：Offline RNE+Static ICG 在 cross-format 上 blind 区间约 <strong>2.33–3.66% / 4.85–7.63% / 1.82–3.18%</strong>（3090/4090/5090）；Ampere 上实测软件增益与 blind Full-TC 上界都四舍五入到 3.66%，作者明确说<strong>不能据此宣称硬件增量收益</strong>。</p>
+    </section>
+
+    <section class="card" id="s8">
+      <h2>8. 落地可行性与架构启发</h2>
+      <ul>
+        <li><strong>软件可立刻部署：</strong>Offline RNE 对已有 FP16/BF16 kernel 零 launch overhead；质量上优于同预算 truncation。代价是多精度副本涨内存，在线 round activations 会加 critical-path 指令。</li>
+        <li><strong>硬件仍是 45 nm 代理：</strong>Static ICG +0.99%、Col-RNE+ICG +1.82%。更深商业 pipeline 的 glitch / enable 分布必须在目标 netlist 上重评；column broadcast wiring 延迟与电容未计入。</li>
+        <li><strong>适用边界：</strong>compute-bound dense training / prefill GEMM。Small-batch decode 常先撞 memory wall。FP8 / NVFP4 端到端列为后续工作；Ada FP8 rounding mode 未识别，校准用 RNE 近似。</li>
+        <li><strong>对国产 AI 芯片的启发：</strong>功耗墙 DVFS 下，「格式不变的低位整形」是比另开一条量化栈更轻的旋钮；建模必须进到 Booth / alignment / sign，否则 Counter-Only 会系统性低估。微结构上优先做列共享静态门控，而不是每周期动态比较。</li>
+      </ul>
+    </section>
+
+    <section class="card" id="s9">
+      <h2>9. 局限</h2>
+      <ul>
+        <li>验证范围：三块消费级 NVIDIA GPU；synthetic 校准；isolated projection；单模型 WikiText-2；standalone 45 nm FP16 macro。</li>
+        <li>硬件加速是条件投影，不是 tape-out 或改卡实测；2:4 sparse 只做 circuit stress，未评估 pruning accuracy。</li>
+        <li>5090 用了三块同 SKU 卡，存在 cross-card variance；Ampere 有 legacy counters 共享与 utilization clip。</li>
+        <li>Dynamic vs Static 在同一 q 下输出保真度不同，不能当 equal-error 比较。</li>
+        <li><strong>未见开源</strong>：probe kernels、校准数据、45 nm RTL、LUT 是否另有匿名 artifact，原文未提供。</li>
+      </ul>
+    </section>
+
+    <section class="card" id="s10">
+      <h2>10. 数字速查</h2>
+      <table>
+        <thead><tr><th>项目</th><th>数字</th><th>对照 / 条件</th></tr></thead>
+        <tbody>
+          <tr><td>紧帽 Offline RNE（硅）</td><td>3.66% / 3.65% / 1.58%</td><td>3090 Ti 250 W / 4090 200 W / 5090 400 W；配对中位</td></tr>
+          <tr><td>All-Zero 上界（硅）</td><td>32.32% / 38.69% / 18.00%</td><td>同紧帽；破坏计算</td></tr>
+          <tr><td>Shunt 紧帽误差</td><td>≤1.07 pp（全 setting ≤1.81 pp）</td><td>相对实测配对中位</td></tr>
+          <tr><td>Counter-Only 漏估</td><td>0.28% vs 1.58%（漏 82.4%）</td><td>5090 400 W，8 projections</td></tr>
+          <tr><td>锁频 RMSE（硅）</td><td>19.36 / 10.53 / 16.23 W</td><td>Shunt；Ampere / Ada / Blackwell</td></tr>
+          <tr><td>Energy/FLOP（硅）</td><td>−2.44% / −5.11% / −3.18%</td><td>1.5 GHz，software RNE</td></tr>
+          <tr><td>45 nm baseline → RNE q=6</td><td>24.74 → 21.38 mW（−13.59%）</td><td>0 area；glitch share 41.95%</td></tr>
+          <tr><td>Static ICG / Col-RNE+ICG</td><td>+0.99% / +1.82% area</td><td>M=16；Dynamic Comp. 反而 +功耗</td></tr>
+          <tr><td>质量 RNE-6 (B)</td><td>ΔPPL −0.0210；Top-1 98.227%</td><td>WikiText-2；相对 truncation KL ↓4.7×</td></tr>
+          <tr><td>投影 Offline+ICG（blind）</td><td>约 2.33–3.66% / 4.85–7.63% / 1.82–3.18%</td><td>cross-format；条件投影，非硅</td></tr>
+          <tr><td>开源</td><td>未开源</td><td>仅引用 MMA-Sim / MMAscope</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <footer>
+      阅读笔记依据 <a href="https://arxiv.org/html/2612.46610">arXiv:2612.46610v1 HTML</a>（Shunt: Bit-Level Operand-Aware Power Modeling and Column-Shared Co-Design for GPU Tensor Cores；Submitted 2026-12-29；2026-12-30 读，UTC）。硅实测数字来自 RTX 3090 Ti / 4090 / 5090；电路数字来自 Nangate 45 nm post-route；系统硬件加速为条件投影。论文未开源。未上传 PDF。本页是分析笔记，不代表论文作者立场。
+    </footer>
+  </div>
+</body>
+</html>
