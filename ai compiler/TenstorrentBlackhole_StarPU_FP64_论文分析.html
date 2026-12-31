@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tenstorrent Blackhole + StarPU FP64 论文分析 | 无原生双精度 AI 加速器上的任务式线性代数</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.DC · 2026-12-29</span>
+      <span class="badge">arXiv:2612.47031v1</span>
+      <span class="badge">AI 编译器 · 运行时 / FP64 仿真</span>
+      <span class="badge ok">StarPU tt-driver + tt-linalg 已公开</span>
+      <span class="badge warn">对比基线是 8 核桌面 CPU，非 FP64 GPU</span>
+    </div>
+    <h1>在无原生 FP64 的 Tenstorrent Blackhole 上，用 StarPU + Ozaki II 跑出可用的双精度分解</h1>
+    <p class="subtitle">Task-based double-precision linear algebra on Tenstorrent Blackhole</p>
+    <p class="meta">
+      <strong>作者：</strong>Camille Coti（École de technologie supérieure – Université du Québec）<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2612.47031" target="_blank" rel="noopener">arXiv:2612.47031</a>
+      · <a href="https://arxiv.org/html/2612.47031v1" target="_blank" rel="noopener">HTML v1</a><br />
+      <strong>代码：</strong>StarPU 驱动 <a href="https://framagit.org/ParallETS/starpu" target="_blank" rel="noopener">framagit.org/ParallETS/starpu</a>（branch <code>tt-driver</code>）；
+      线性代数 <a href="https://framagit.org/ParallETS/tt-linalg" target="_blank" rel="noopener">tt-linalg</a><br />
+      本文是阅读笔记，不是译文。数字均来自原文，未另行复现。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：AI 加速器没有可用的 FP64</a></li>
+      <li><a href="#s3">方法：StarPU 驱动 + Ozaki II 任务图</a></li>
+      <li><a href="#s4">实验设置与核心结果</a></li>
+      <li><a href="#s5">消融与混合精度对比</a></li>
+      <li><a href="#s6">部署可行性</a></li>
+      <li><a href="#s7">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">作者发布据称首个公开的 <strong>StarPU × Tenstorrent Blackhole</strong> 驱动（支持芯片间以太网直拷），并在 4 颗无原生 FP64 单元的 Blackhole 上，用 CPU 做对角块/panel 的真 FP64 分解、芯片侧用 <strong>Ozaki Scheme II</strong> 仿真矩阵乘，跑出接近 FP64 精度的稠密分解：Cholesky（n=65,536）达 <strong>15.1 TFlop/s</strong>，比宿主机 8 核 OpenBLAS 快 <strong>18×</strong>，相对误差约 <strong>4×10⁻¹⁵</strong>；优化叠加相对初版再提速 <strong>3.2×</strong>。</p>
+    <div class="kpi">
+      <div><div class="n">15.1</div><div class="k">TFlop/s · Cholesky n=65,536 · 6.20 s</div></div>
+      <div><div class="n">18× / 12× / 19×</div><div class="k">相对 8 核 OpenBLAS：Chol / LU / QR</div></div>
+      <div><div class="n">3.2×</div><div class="k">消融叠加相对初版 Cholesky</div></div>
+      <div><div class="n">1.2–9.4×</div><div class="k">相对 FP32 分解 + 迭代精化（IR）</div></div>
+    </div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：AI 加速器没有可用的 FP64</h2>
+    <p>面向机器学习的加速器通常只给低精度峰值，很多根本没有 FP64 单元。Tenstorrent Blackhole 是典型：矩阵引擎只做小位宽整数乘；FP32 矩阵乘会截断操作数；向量单元也非完整 IEEE 754。但科学计算里的稠密/稀疏线性代数仍大量依赖 FP64。</p>
+    <p>两条常见出路：</p>
+    <ul>
+      <li><strong>混合精度 + 迭代精化（IR）</strong>：低精度分解再精化；代价依赖条件数，病态时可能不收敛。</li>
+      <li><strong>高精度仿真（如 Ozaki）</strong>：把高精度乘积拆成多个低精度精确乘再重组；成本可预测，但不依赖条件数。</li>
+    </ul>
+    <div class="callout navy">本文问的是：在 4 颗 Blackhole + 桌面 CPU 上，任务运行时能否把第二种路走通，并叠上芯片间直连通信，使稠密分解达到“可用速度 + FP64 量级误差”。</div>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 方法：StarPU 驱动 + Ozaki II 任务图</h2>
+    <h3>3.1 StarPU Blackhole 驱动</h3>
+    <div class="grid-3">
+      <div class="tile"><h4>设备与内存</h4><p>每芯片作为 StarPU worker；块在设备上以 double-fp32（两份 FP32 之和，约 48 bit 精度）存放。</p></div>
+      <div class="tile"><h4>Ready-first</h4><p>工人优先启动数据已到齐的任务，避免紧急但数据未到的任务堵住队列（消融中贡献最大）。</p></div>
+      <div class="tile"><h4>以太网直拷</h4><p>邻接 2 条链路成环 0–1–2–3–0；实测邻接带宽约 17.9 GB/s；绕过 host 中转。</p></div>
+    </div>
+    <h3>3.2 Ozaki Scheme II 仿真 FP64 乘</h3>
+    <p>芯片矩阵单元对小整数乘精确。Ozaki II 把 FP64 矩阵乘拆成多组小整数精确乘，再经模数/CRT 重组。Cholesky 中，对角给出的尺度可共享整数转换（splitting/conversion），更新可用 <strong>17 个模</strong>（panel 仍用 19 个）。任务图让多个矩阵乘共享转换开销，并把 CPU 分解与芯片计算/通信流水重叠。</p>
+    <h3>3.3 分解算法角色分工</h3>
+    <ul>
+      <li><strong>CPU（原生 FP64）</strong>：对角块与 panel 分解（Cholesky 的 Potrf 等）；QR 的 panel 仍是瓶颈。</li>
+      <li><strong>芯片</strong>：块更新/矩阵乘（Ozaki 仿真）；长更新把多步拼成一个任务（K 可到 8192）。</li>
+      <li><strong>调度</strong>：写块归属决定跑哪颗芯片；关键路径（对角→下一块）最高优先级；ready-first 减少空闲。</li>
+    </ul>
+    <p>另评估稀疏矩阵乘、共轭梯度（CG，13 个 SPD SuiteSparse 矩阵）与稀疏 Cholesky；大型三维问题上芯片侧表现较好。</p>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 实验设置与核心结果</h2>
+    <h3>4.1 平台与软件栈</h3>
+    <table>
+      <thead><tr><th>项</th><th>配置</th></tr></thead>
+      <tbody>
+        <tr><td>机器</td><td>Tenstorrent QuietBox 2：2× p300c = 4 颗 Blackhole；以太网环 0-1-2-3-0</td></tr>
+        <tr><td>主机</td><td>AMD Ryzen 7 9700X（8 核）、256 GB RAM</td></tr>
+        <tr><td>OS / 栈</td><td>Ubuntu 24.04；TT-Metalium 0.82.0（Tensix 计算核 -O3，搬运核 -O2）</td></tr>
+        <tr><td>编译与库</td><td>GCC 13.3；OpenBLAS 0.3.26；PETSc 3.19.6；CHOLMOD（SuiteSparse 7.6.1）；MUMPS 5.9.1</td></tr>
+      </tbody>
+    </table>
+    <div class="callout warn">作者明确说明：宿主机是 <strong>8 核桌面 CPU</strong>，加速比只说明芯片相对本机 OpenBLAS 的增益；<strong>未与 FP64 GPU 或服务器级 CPU 直接对比</strong>，该对比留待后续。</div>
+    <h3>4.2 稠密分解主结果（相对 8 线程 OpenBLAS）</h3>
+    <table>
+      <thead><tr><th>算法</th><th>规模</th><th>性能 / 加速</th><th>精度相关</th></tr></thead>
+      <tbody>
+        <tr><td>Cholesky</td><td>n=65,536</td><td>6.20 s · <strong>15.1 TFlop/s</strong> · <strong>18×</strong></td><td>‖A−LLᵀ‖_F/‖A‖_F ≈ <strong>4×10⁻¹⁵</strong>（终版约 2.4–4.0×10⁻¹⁵）</td></tr>
+        <tr><td>LU</td><td>n=32,768</td><td>比 OpenBLAS 快 <strong>12×</strong></td><td>对角块内主元 + 随机 butterfly；需求两次精化</td></tr>
+        <tr><td>QR</td><td>n=32,768</td><td>比 OpenBLAS 快 <strong>19×</strong></td><td>精度可用；速度受全高 panel 限制</td></tr>
+      </tbody>
+    </table>
+    <h3>4.3 Figure 2：Cholesky 三版本速度（TFlop/s，n³/3 操作）</h3>
+    <table>
+      <thead>
+        <tr><th>n</th><th>Scheme I</th><th>Scheme II（4 panel chunk）</th><th>Final</th><th>OpenBLAS 8 线程</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>8,192</td><td>0.75</td><td>1.0</td><td>1.3</td><td>0.66</td></tr>
+        <tr><td>16,384</td><td>2.1</td><td>3.3</td><td>4.4</td><td>0.75</td></tr>
+        <tr><td>32,768</td><td>3.5</td><td>7.5</td><td>9.9</td><td>0.80</td></tr>
+        <tr><td>65,536</td><td>4.7</td><td>11.4</td><td><strong>15.1</strong></td><td>0.82</td></tr>
+      </tbody>
+    </table>
+    <p>Final 相对 Scheme I 约 <strong>3.2×</strong>（15.1/4.7），相对 Scheme II 约 <strong>1.3×</strong>（15.1/11.4）。小规模（n=8,192）仅约 2× OpenBLAS，芯片侧收益主要在大矩阵。</p>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 消融与混合精度对比</h2>
+    <h3>5.1 从 Final 逐项拿掉（Figure 3，n=65,536）</h3>
+    <p>五项影响 ≥8%：</p>
+    <table>
+      <thead><tr><th>优化</th><th>去掉后的大致惩罚</th><th>备注</th></tr></thead>
+      <tbody>
+        <tr><td>Ready tasks first</td><td>最大：约 <strong>17%</strong>（n=65,536）；n=32,768 时约 <strong>23%</strong> 更慢</td><td>空闲从约 1.6/7.3 s 降到 0.5/6.2 s</td></tr>
+        <tr><td>芯片间直拷</td><td>约 <strong>8–9%</strong></td><td>邻接走 fabric，对角芯片仍可能经 host</td></tr>
+        <tr><td>8-panel 长 chunk</td><td>约 <strong>8–9%</strong></td><td>与两级 chunk 调度折中</td></tr>
+        <tr><td>17 模（相对 19）</td><td>约 <strong>8–9%</strong></td><td>依赖对角尺度界</td></tr>
+        <tr><td>共享 residues</td><td>与 17 模耦合，非独立</td><td>同尺度下多更新复用整数残差</td></tr>
+      </tbody>
+    </table>
+    <p>负结果也重要：部分优化在其它项到位后<strong>不再可测</strong>（例如为环网设计的数据布局对最终 Cholesky 无额外收益；关键路径优先级在大 n 终版上拿掉也不变慢）。</p>
+    <h3>5.2 相对 FP32 分解 + IR</h3>
+    <p>在作者实现与本机上，Ozaki 仿真比 FP32 分解 + 迭代精化快 <strong>1.2×–9.4×</strong>，且耗时<strong>不依赖条件数</strong>。作者提醒：其 FP32 路径仍用 Scheme I、未吃到全部仿真侧优化，精化也在 CPU 上——结论限于“本机本实现”，不是一般性证明 Ozaki 恒优于 IR。</p>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 部署可行性</h2>
+    <p><strong>落地收益：</strong>若你已有 QuietBox / Blackhole，又要在同一盒子上做科学计算稠密分解，这篇提供了可复现的 StarPU 驱动与 tt-linalg 路径，证明“无 FP64 单元 ≠ 不能做 FP64 量级分解”。任务模型让通信、转换共享和 ready-first 成为局部改动，算法骨架可保持。</p>
+    <p><strong>硬件/软件栈前提：</strong>TT-Metalium 0.82.0 级栈、StarPU <code>tt-driver</code> 分支、4 芯片以太网环、足够大的 n（对角块 CPU 路径在小矩阵占比过高：n=16,384 时对角+转换约占 42%，n=65,536 降至约 10%）。</p>
+    <div class="callout warn">
+      <strong>明显局限与风险：</strong>
+      <ul style="margin-bottom:0">
+        <li>对比基线是桌面 8 核 OpenBLAS，<strong>不能</strong>据此宣称超过 A100/H100 FP64 或服务器 CPU。</li>
+        <li>芯片存储是 double-fp32（~48 bit，指数范围同 FP32）；超大/过小条目需先缩放；相对 OpenBLAS FP64 的 Cholesky 误差同量级（约 4.0 vs 3.3×10⁻¹⁵）。</li>
+        <li>LU 限制主元在对角块，需精化；QR panel 仍吃 CPU，大规模加速结构不同于 Cholesky。</li>
+        <li>任务绑定写块所属芯片，未评估动态选芯片调度；稀疏问题上 CPU 直接法有时仍更快。</li>
+        <li>代码在 Framagit 分支，生产集成需自行对接你们的构建与驱动版本。</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 数字速查</h2>
+    <table>
+      <thead><tr><th>条目</th><th>数字或事实</th><th>口径</th></tr></thead>
+      <tbody>
+        <tr><td>Cholesky 峰值</td><td>15.1 TFlop/s · 6.20 s · 18× OpenBLAS</td><td>n=65,536 · 4 芯片</td></tr>
+        <tr><td>误差</td><td>~4×10⁻¹⁵（终版 ≤4.0×10⁻¹⁵）</td><td>‖A−LLᵀ‖_F/‖A‖_F</td></tr>
+        <tr><td>LU / QR</td><td>12× / 19×</td><td>n=32,768 vs OpenBLAS</td></tr>
+        <tr><td>初版→终版</td><td>3.2×（4.7→15.1 TFlop/s）</td><td>同 n=65,536</td></tr>
+        <tr><td>邻接带宽</td><td>~17.9 GB/s</td><td>实测</td></tr>
+        <tr><td>vs IR</td><td>1.2×–9.4×，时间不随条件数变</td><td>本机本实现</td></tr>
+        <tr><td>Ready-first</td><td>+17% / +23% 量级</td><td>去掉后 n=65k / 32k</td></tr>
+        <tr><td>基线声明</td><td>桌面 8 核；无 FP64 GPU / 服务器 CPU 对比</td><td>§7.1 / §8</td></tr>
+      </tbody>
+    </table>
+    <p>本笔记根据 <a href="https://arxiv.org/html/2612.47031v1">arXiv:2612.47031v1</a> 整理，未上传 PDF，未修改仓库已有文件。</p>
+  </section>
+
+  <footer>AI 编译器跟踪笔记 · Tenstorrent Blackhole StarPU FP64 · 2026-12-31 · 原文：arXiv:2612.47031v1</footer>
+</div>
+</body>
+</html>
