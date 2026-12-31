@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FlashAttention Backward Core Grid 论文分析 | 无原子累加的 NoC 中继反向</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.LG · 2026-12-18</span>
+      <span class="badge">arXiv:2612.30497v1</span>
+      <span class="badge">Attention 反向 · NoC 核网格</span>
+      <span class="badge ok">Tenstorrent Blackhole</span>
+      <span class="badge warn">专为因果掩码；对照含理论带宽下界与两趟实现</span>
+    </div>
+    <h1>FlashAttention Backward on Core Grid：用循环调度去掉原子累加，再用 parity-snake 中继躲开主存瓶颈</h1>
+    <p class="subtitle">FlashAttention Backward Pass on a NoC-Connected Core Grid</p>
+    <p class="meta">
+      <strong>论文</strong>：Bazyli Klockiewicz.
+      <em>FlashAttention Backward Pass on a NoC-Connected Core Grid</em>.
+      <a href="https://arxiv.org/abs/2612.30497">arXiv:2612.30497v1</a> ·
+      <a href="https://arxiv.org/pdf/2612.30497">PDF</a>。<br />
+      <strong>单位</strong>：Tenstorrent（bklockiewicz@tenstorrent.com）。文首日期 December 2026；arXiv 标注 2026-12-18。<br />
+      本文是阅读笔记，不是译文；数字均取自 Blackhole p150 实测与论文推导的理论下界，未另行复现。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#takeaway">一句话结论</a></li>
+      <li><a href="#problem">问题：没有主存原子时，反向怎么并行</a></li>
+      <li><a href="#cyclic">CyclicFlashAttention：循环调度</a></li>
+      <li><a href="#relay">RelayFlashAttention：parity-snake 中继</a></li>
+      <li><a href="#hw">映射到 Blackhole</a></li>
+      <li><a href="#kernel">Kernel 结果 vs 理论下界</a></li>
+      <li><a href="#train">训练与八卡 ring attention</a></li>
+      <li><a href="#deploy">落地可行性</a></li>
+      <li><a href="#numbers">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="takeaway">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">FlashAttention-2 反向在 GPU 上常用原子把各列块对 dQ 的贡献累加进全局内存；Tenstorrent Blackhole 没有主存原子累加，但有可编程 NoC 与每核大 SRAM。论文给出 Causal 掩码下的 CyclicFlashAttention：同一时间步任一 dQ 块最多被一个核更新，工作完美均衡，列状态常驻。再叠 RelayFlashAttention：按 parity-snake 把行包在相邻核间中继，主存只做偶发 spill/reload。Blackhole p150 上 Relay 为计算受限，相对“经主存通信的 FlashAttention-2 带宽下界”快 1.25–2.3×；纯数据移动可到该下界的约 1/6。相对软件栈两趟实现，单卡反向最高约 5.6×，八卡 ring attention 反向最高约 5.7×，nanoGPT 训练步约 2.6–2.9×。</p>
+    <div class="kpi">
+      <div><div class="n">1.25–2.3×</div><div class="k">Relay 相对主存通信 FA-2 理论下界（Table 2）</div></div>
+      <div><div class="n">~1/6</div><div class="k">纯数据移动相对同一下界（最低约六分之一）</div></div>
+      <div><div class="n">5.6×</div><div class="k">单卡整次反向 vs 两趟实现（28160×64）</div></div>
+      <div><div class="n">5.7×</div><div class="k">八卡 ring attention 反向（32/8 heads, d=128）</div></div>
+    </div>
+  </section>
+
+  <section class="card" id="problem">
+    <h2>2. 问题：没有主存原子时，反向怎么并行</h2>
+    <p>FlashAttention-2 反向把注意力矩阵的列块分给不同 thread block，用原子累加 dQ。NVIDIA GPU 有全局原子与 L2 缓存，适合这种模式，但仍有争用与非确定性求和顺序。Blackhole 类 NoC 芯片缺少主存原子，却有软件可控的核间直连与大片上 SRAM。既有做法常拆成两个 kernel（先 dK/dV，再 dQ），两边都重算 attention 概率，主存流量随块数近似二次增长。</p>
+    <div class="callout navy">目标：单 kernel、无主存原子、因果掩码下负载均衡，并尽量让数据在核间接力而不是反复打 DRAM（峰值 512 GB/s）。</div>
+  </section>
+
+  <section class="card" id="cyclic">
+    <h2>3. CyclicFlashAttention：循环调度</h2>
+    <p>给定 C 个核，把 Q/K/V 划成 T=2C 个等长块。时间步共 T+1；块对 (i,j) 在时间步 <code>t ≡ i + (T/2)·j (mod T+1)</code> 处理。核 c 拥有列状态 W_c 与 W_{T−c+1}，SRAM 中同时只驻留一个。Theorem 1 保证：</p>
+    <ul>
+      <li>恰好覆盖全部因果块对 {(i,j): j≤i}，每个一次；</li>
+      <li>同一时间步不同核更新不同行块 → 一次全局同步即可避免 dQ 竞争；</li>
+      <li>每核恰好 T+1 个块对（含两个对角块）→ 完美均衡；</li>
+      <li>t≥1 时每步恰好一核换列状态，且发生在对角块（掩码下算术最轻），可与其他核计算重叠。</li>
+    </ul>
+    <p>Algorithm 1 仍经 DRAM 读写行包与 dQ；它解决的是<strong>正确性与均衡</strong>，尚未吃满 NoC。</p>
+  </section>
+
+  <section class="card" id="relay">
+    <h2>4. RelayFlashAttention：parity-snake 中继</h2>
+    <p>行包 <code>R_i = (Q_i, dO_i, L_i, D_i, dQ_i)</code> 在连续活跃时间步的消费者，在 parity-snake 序上相邻或相同（Lemma 1）。Parity-snake：先递增偶数核，再递减奇数核。活跃时间步至多三段连续区间（Lemma 2）；t≥1 每步至多两个行包开始新 streak（Lemma 3）；相邻时间步每条 snake 链路至多一个包（Lemma 4，无碰撞）。</p>
+    <div class="grid-2">
+      <div class="tile">
+        <h4>中继中的数据</h4>
+        <p>列状态所有权不变；行包在活跃 streak 内相邻转发。streak 间隙把 dQ 写回主存，下次再装入。也可行列角色对换；论文中继行包，因其更小（列状态 12Bd 字节 vs 行包 8Bd+8B）。</p>
+      </div>
+      <div class="tile">
+        <h4>同步</h4>
+        <p>中继本身可充当 streak 内同步：下游核拿不到更新包就不能算。跨 streak 的 DRAM spill 由端点性质保证结束在核 1 或 2（Lemma 5），用两个单调计数器即可，可去掉全片 barrier（Algorithm 4）。</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="card" id="hw">
+    <h2>5. 映射到 Blackhole</h2>
+    <p>p150 的 Blackhole：120 核矩形网格；实验留一列 10 核做 dispatch，计算用 11×10=110 核。双单向 2D torus NoC，链路基宽约 86.4 GB/s（64 B/cycle @1.35 GHz）；GDDR6 合计 512 GB/s；每核 1.5 MB SRAM。作者论证：除首末步外，每步主存读写约 ≤5.5 个行包量级，与“整卡 DRAM 带宽 / 单链路带宽 ≈6”相近，故主存不应卡住中继。建议把 snake 端点 C1/C2 放在靠近 DRAM 端口的列。</p>
+  </section>
+
+  <section class="card" id="kernel">
+    <h2>6. Kernel 结果 vs 理论下界</h2>
+    <p>实现 Cyclic 与 Relay 两种 kernel；另做 movement-only（去掉算术）与 Relay 的 compute-only（SRAM 哑张量上算、跳过通信）。精度（Appendix F）：Q/K/V/dO 为 bf16；dQ/dK/dV 与 L/D 为 fp32。理论下界：任意经主存通信的 FA-2 反向，在 512 GB/s、无共享缓存、带宽恒满载假设下的时间下界（Appendix F），与块对处理顺序无关。论文未给独立数值误差表。</p>
+    <p>Table 2（单次 backward launch，ms，五次中位数）：</p>
+    <table>
+      <thead>
+        <tr><th>形状 (N,d) / C,B</th><th>Cyclic 全核</th><th>Cyclic 仅搬运</th><th>FA-2 下界</th><th>Relay 全核</th><th>Relay 仅计算</th><th>Relay 仅搬运</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>7040, 64 / 110, 32</td><td>2.08</td><td>1.93</td><td>1.19</td><td>0.84</td><td>0.80</td><td>0.57</td></tr>
+        <tr><td>14080, 64 / 110, 64</td><td>4.09</td><td>3.93</td><td>2.38</td><td>1.56</td><td>1.52</td><td>0.71</td></tr>
+        <tr><td>28160, 64 / 110, 128</td><td>8.05</td><td>7.57</td><td>4.76</td><td>3.79</td><td>3.76</td><td>0.99</td></tr>
+        <tr><td>14080, 128 / 110, 64</td><td>7.68</td><td>7.55</td><td>4.73</td><td>2.09</td><td>2.04</td><td>0.98</td></tr>
+        <tr><td>28160, 128 / 110, 128</td><td>15.85</td><td>15.71</td><td>9.47</td><td>5.37</td><td>5.31</td><td>1.61</td></tr>
+        <tr><td>5632×5, 64 / 22, 128</td><td>1.85</td><td>1.83</td><td>1.00</td><td>0.78</td><td>0.74</td><td>0.29</td></tr>
+        <tr><td>5632×5, 128 / 22, 128</td><td>3.84</td><td>3.86</td><td>2.00</td><td>1.12</td><td>1.06</td><td>0.60</td></tr>
+      </tbody>
+    </table>
+    <p>读法：Cyclic 接近其 movement-only → 内存受限；Relay 接近 compute-only → 计算受限。Relay 全核相对下界约 1.25–2.3×；movement-only 相对下界最低约六分之一。Table 3 把同等 runtime 换算成“FA-2 若只走主存需要的等效带宽”：全核约 0.64–1.16 TB/s（1.3–2.3× DRAM 峰值），仅搬运最高约 3.00 TB/s（5.9× 峰值）。</p>
+    <div class="callout warn">下界假设主存恒满载；作者注明其内存受限 kernel 实际达不到该饱和。因此“相对下界 ×N”是对比通信架构的上界式收益，不是对某个已发布 GPU kernel 的实测加速比。</div>
+  </section>
+
+  <section class="card" id="train">
+    <h2>7. 训练与八卡 ring attention</h2>
+    <p>两趟基线：一趟驻留行块读 K/V，一趟驻留列块读 Q；两侧重算 S/P/dP/dS。软件栈实现固定 32 行块，块对数随 N 二次涨；本文 T=2C、块高最高 128。Table 4 为整次 backward 调用（含算 D 与输出初始化；七次中位数、两 run 平均）：</p>
+    <table>
+      <thead>
+        <tr><th>配置</th><th>两趟 ms / GB/s</th><th>Relay ms / GB/s</th><th>加速</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>1/1, 7040, d=64</td><td>1.64 / 279</td><td>1.23 / 32</td><td>1.3×</td></tr>
+        <tr><td>1/1, 14080, d=64</td><td>6.10 / 296</td><td>1.87 / 42</td><td>3.3×</td></tr>
+        <tr><td>1/1, 28160, d=64</td><td>24.10 / 298</td><td>4.31 / 37</td><td>5.6×</td></tr>
+        <tr><td>20/10, 5632, d=64</td><td>19.52 / 300</td><td>4.00 / 164</td><td>4.9×</td></tr>
+        <tr><td>32/8, 5632, d=128</td><td>53.52 / 329</td><td>10.54 / 182</td><td>5.1×</td></tr>
+      </tbody>
+    </table>
+    <p>Relay 主存带宽用量约为两趟的 12–55%。八卡 TT-LoudBox、zigzag context-parallel：访程外块无掩码时行包绕核两圈（每核两个列状态各一圈），同一 kernel 只换调度。Table 5 单层 attention 反向：2.4× / 5.6× / 5.7×。Table 6 nanoGPT+AdamW 训练步（前向相同，仅反向不同）：约 2.6–2.9×；例如 75M 模型 batch1：反向 5.6× 带来整步 2.8×（1062→383 ms）。</p>
+  </section>
+
+  <section class="card" id="deploy">
+    <h2>8. 落地可行性</h2>
+    <p><strong>落地收益</strong>：在 Blackhole / 同类“多核 + 大 SRAM + 可编程 NoC、无主存原子”的训练栈上，这篇给出可落地的单 kernel 因果反向与 ring 步骤融合路径。相对两趟实现，长序列与多头配置收益最大；movement-only 与全核差距说明后续仍有算力优化空间。</p>
+    <p><strong>前提</strong>：因果（或对称可变换）掩码；核网格可做 parity-snake 局部放置；块大小与 SRAM 放得下所选 B、d；训练侧能接入单 kernel ring 步进。</p>
+    <ul>
+      <li><strong>掩码专用。</strong>结论写明其他掩码/注意力变体可能要不同调度；一般掩码的自动调度是未来工作。</li>
+      <li><strong>平台绑定。</strong>数字来自 Blackhole p150 与当时软件栈两趟实现；不要直接当成 GPU FlashAttention 的加速比。</li>
+      <li><strong>对照是理论下界 + 两趟，不是 FA-3/4 实测。</strong>Related work 讨论了 GPU atomics / DSMEM 路径，但实验未与之对跑。</li>
+      <li><strong>计算尚未挖尽。</strong>Relay 已是计算受限；作者把进一步算子优化留作未来工作。</li>
+      <li><strong>工程来源。</strong>算法由人设计；Claude+Fable 5.1 与 Codex+GPT-6 Astra 用于快速原型（Conclusions）。</li>
+    </ul>
+    <div class="callout">对仓库读者：这是“把 FA-2 反向改造成 NoC 友好的确定性中继调度”，与 agent 自动写核正交，但和“可编程数据搬运芯片上如何映射训练热点”直接相关。</div>
+  </section>
+
+  <section class="card" id="numbers">
+    <h2>9. 数字速查</h2>
+    <table>
+      <thead>
+        <tr><th>条目</th><th>数字</th><th>口径</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>芯片</td><td>120 核；实验 110 计算核；DRAM 512 GB/s；链路 ~86.4 GB/s；SRAM 1.5 MB/核</td><td>Blackhole p150</td></tr>
+        <tr><td>调度参数</td><td>T=2C 块；T+1 时间步</td><td>因果 Cyclic 调度</td></tr>
+        <tr><td>Relay vs 理论下界</td><td>全核 1.25–2.3×；搬运可到 ~1/6</td><td>Table 2</td></tr>
+        <tr><td>等效带宽</td><td>全核最高 1.16 TB/s（2.3× peak）；搬运最高 3.00 TB/s（5.9×）</td><td>Table 3</td></tr>
+        <tr><td>vs 两趟单卡</td><td>1.3–5.6×；DRAM 流量 12–55%</td><td>Table 4，整次 backward</td></tr>
+        <tr><td>八卡 ring 反向</td><td>2.4× / 5.6× / 5.7×</td><td>Table 5，batch 1</td></tr>
+        <tr><td>训练步</td><td>约 2.6–2.9×</td><td>Table 6，nanoGPT+AdamW，八卡</td></tr>
+        <tr><td>计时</td><td>kernel 五次中位；训练相关七次中位</td><td>Section 4</td></tr>
+      </tbody>
+    </table>
+    <p>本笔记根据 <a href="https://arxiv.org/abs/2612.30497">arXiv:2612.30497v1</a> 原文整理，数字均来自论文，未另行复现实验。</p>
+  </section>
+
+  <footer>AI 编译器跟踪笔记 · FlashAttention Backward Core Grid · 2026-12-22 · 原文：arXiv:2612.30497v1</footer>
+</div>
+</body>
+</html>
