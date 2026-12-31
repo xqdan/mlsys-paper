@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Beyond Token Balance 论文分析 | MoE 推理专家放置从「均衡 Token」转向「跟踪漂移的时延最优」</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      border-bottom: none; padding-bottom: 0;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">MoE 推理服务 / 专家并行</span>
+      <span class="badge ok">已开源 · vLLM 实现</span>
+      <span class="badge">arXiv:2612.37069</span>
+    </div>
+    <h1>Beyond Token Balance：打破「Token 均衡即最优」，在三尺度漂移下在线跟踪 MoE 专家放置</h1>
+    <p class="subtitle">Beyond Token Balance: Chasing the Drifting Optimum of Expert Placement in MoE Serving</p>
+    <div class="meta">
+      <strong>作者与机构：</strong>Yicheng Xing, Dahu Feng, Rong Zhao（清华大学）；Xiayi Wang, Jianan Zhang, Yuping Zhao（北京大学） &nbsp;|&nbsp;
+      <strong>发布日期：</strong>2026-12-22 &nbsp;|&nbsp;
+      <strong>开源代码：</strong><a href="https://github.com/myonie-git/moeving">github.com/myonie-git/moeving</a> &nbsp;|&nbsp;
+      <strong>链接：</strong><a href="https://arxiv.org/abs/2612.37069">arXiv:2612.37069</a>
+    </div>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：为什么 Token 均衡会严重误排专家放置</a></li>
+      <li><a href="#s3">核心做法：时延评估器 + 增量优化器 + 三尺度漂移跟踪</a></li>
+      <li><a href="#s4">实验设置与结果怎么读</a></li>
+      <li><a href="#s5">局限与落地可行性</a></li>
+      <li><a href="#s6">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">
+      现有生产 MoE 推理系统（如 DeepSeek EPLB）普遍按近期窗口的「每卡 Token 数量均衡」来调整专家并行（EP）放置，但作者在 8×A100 SXM4 与 8×RTX 3090 上实测发现：<strong>实测最快的放置方案，其 Token 不均衡度反而比最均衡候选高出 5.8×（A100）和 88×（RTX 3090）</strong>——在 PCIe 平台上按 Token 均衡甚至比默认放置更慢。原因在于步进时延由「分桶 GEMM 阶梯计算、Dispatch/Combine 流量矩阵与链路争用、以及计算通信重叠」耦合决定，且线上路由负载同时存在 <strong>Token 级、请求级、语义级</strong>三尺度漂移。作者提出并开源了集成在 vLLM 中的系统（MoEving）：用高精度时延评估器驱动约 1 秒增量搜索，并按三尺度分别用「少量副本吸收、触发式热启动重排、到达即预测重加权」跟踪漂移。在一天 40,115 请求的 Qwen3-235B 轨迹回放中，相对 Token 均衡放置端到端时延降低 <strong>18.0%（8×A100）</strong>、<strong>43.4%（8×RTX 3090）</strong>、<strong>22.2%（晶圆级芯片）</strong>，且每次触发重排搬运的专家权重减少 <strong>83%</strong>。
+    </p>
+    <div class="kpi">
+      <div><div class="n">-18.0%</div><div class="k">8×A100 SXM 端到端时延（vs Token 均衡）</div></div>
+      <div><div class="n">-43.4%</div><div class="k">8×RTX 3090 PCIe 端到端时延（vs Token 均衡）</div></div>
+      <div><div class="n">-22.2%</div><div class="k">Waferscale 端到端时延（vs Token 均衡）</div></div>
+      <div><div class="n">-83%</div><div class="k">每次漂移触发重排的权重搬运量</div></div>
+    </div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：为什么 Token 均衡会严重误排专家放置</h2>
+    <p>
+      在 EP（Expert Parallelism）推理中，每个 MoE 层依次执行 Dispatch → Expert 计算 → Combine。传统负载均衡器假设「各 rank 分到的 token 数越平均，步进越快」，但真实硬件上有三个反直觉机制打破了这个假设：
+    </p>
+    <div class="grid-3">
+      <div class="tile">
+        <h4>1. 计算非线性阶梯增长</h4>
+        <p>专家以 batched GEMM kernel 执行，算子耗时随 batch size 呈粗粒度 tile 阶梯上升而非线性正比。即使两张卡总 token 数相同，切分到不同专家的分布不同，完成时间仍可明显拉开。</p>
+      </div>
+      <div class="tile">
+        <h4>2. 通信取决于流量矩阵与路由争用</h4>
+        <p>每卡 token 总数相等不等于通信量相等，通信量相等也不等于通信耗时相等——共同被激活的专家放在哪两张卡上，决定了 Dispatch/Combine 的点对点流量矩阵及 PCIe/互联链路争用。</p>
+      </div>
+      <div class="tile">
+        <h4>3. 计算与通信在时间上耦合</h4>
+        <p>下一阶段需等输入就绪才能启动，各 rank 的就绪时刻决定了计算与通信能否有效重叠，进而让同一组候选放置在不同互联拓扑平台上的快慢排名完全倒挂。</p>
+      </div>
+    </div>
+    <p>
+      更麻烦的是，静态找到一个好放置很快会过时——线上 MoE 负载同时在三个时间尺度上漂移：<strong>Token 级</strong>（相邻 decode 步间波动但短期有界）、<strong>请求级</strong>（持续批处理中请求进出在数百到数千步内换血）、<strong>语义级</strong>（语言、地区、任务类型随昼夜和星期演变）。
+    </p>
+
+    <div class="fig">
+      <svg viewBox="0 0 880 230" width="880" height="230" xmlns="http://www.w3.org/2000/svg" font-family="Segoe UI, PingFang SC, sans-serif">
+        <rect x="15" y="15" width="265" height="200" rx="6" fill="#fff7ed" stroke="#fdba74"/>
+        <text x="147" y="40" text-anchor="middle" font-size="13.5" font-weight="700" fill="#9a3412">1. Token 级漂移（数步~数十步）</text>
+        <text x="147" y="64" text-anchor="middle" font-size="11.5" fill="#57534e">单 token 波动大，聚合负载有界</text>
+        <rect x="33" y="84" width="229" height="112" rx="4" fill="#fff" stroke="#fed7aa"/>
+        <text x="147" y="110" text-anchor="middle" font-size="12" font-weight="700" fill="#1c1917">策略：不搬权重，用副本吸收</text>
+        <text x="147" y="134" text-anchor="middle" font-size="11.5" fill="#57534e">挑选少量高收益专家副本</text>
+        <text x="147" y="154" text-anchor="middle" font-size="11.5" fill="#57534e">通过 token→副本路由动态分流热点</text>
+        <text x="147" y="176" text-anchor="middle" font-size="11" fill="#9a3412">避免逐 step 搬迁权重的不可摊销开销</text>
+
+        <rect x="307" y="15" width="265" height="200" rx="6" fill="#f0fdfa" stroke="#5eead4"/>
+        <text x="439" y="40" text-anchor="middle" font-size="13.5" font-weight="700" fill="#0f766e">2. 请求级漂移（百~千步批换血）</text>
+        <text x="439" y="64" text-anchor="middle" font-size="11.5" fill="#57534e">请求到达与完成改写活批分布</text>
+        <rect x="325" y="84" width="229" height="112" rx="4" fill="#fff" stroke="#99f6e4"/>
+        <text x="439" y="110" text-anchor="middle" font-size="12" font-weight="700" fill="#1c1917">策略：距离触发 + 热启动 + 路由</text>
+        <text x="439" y="134" text-anchor="middle" font-size="11.5" fill="#57534e">监测分布距离超阈值时才触发重排</text>
+        <text x="439" y="154" text-anchor="middle" font-size="11.5" fill="#57534e">从现部署热启动搜索，搬运量 -83%</text>
+        <text x="439" y="176" text-anchor="middle" font-size="11" fill="#0f766e">多集群按放置适配度联合调度请求</text>
+
+        <rect x="600" y="15" width="265" height="200" rx="6" fill="#f0f4f8" stroke="#93c5fd"/>
+        <text x="732" y="40" text-anchor="middle" font-size="13.5" font-weight="700" fill="#1e3a5f">3. 语义级漂移（小时~天级）</text>
+        <text x="732" y="64" text-anchor="middle" font-size="11.5" fill="#57534e">语言 / 任务配比随时间迁移</text>
+        <rect x="618" y="84" width="229" height="112" rx="4" fill="#fff" stroke="#bfdbfe"/>
+        <text x="732" y="110" text-anchor="middle" font-size="12" font-weight="700" fill="#1c1917">策略：到达即识别 + 重加权预判</text>
+        <text x="732" y="134" text-anchor="middle" font-size="11.5" fill="#57534e">请求到达时识别语言/任务指纹</text>
+        <text x="732" y="154" text-anchor="middle" font-size="11.5" fill="#57534e">将当前负载与前 400 步新配比混合</text>
+        <text x="732" y="176" text-anchor="middle" font-size="11" fill="#1e3a5f">比被动跟踪额外多拿 +2.88~3.11 pp</text>
+      </svg>
+    </div>
+    <p class="figcap">图 1：MoEving 针对三尺度负载漂移的分层响应机制。</p>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 核心做法：时延评估器 + 增量优化器 + 三尺度漂移跟踪</h2>
+    <h3>3.1 时延引导的评估器（Placement Evaluator）</h3>
+    <p>
+      给定一段路由 trace 与候选放置方案，评估器不数 token 总量，而是直接重构每个 rank 的专家分桶计算耗时与 Dispatch/Combine 点对点通信流量、模拟硬件链路争用与计算通信重叠，输出候选放置的预测步进时延。实测在 A100、RTX 3090、晶圆级芯片上的中位 Spearman 排序相关系数分别达 <strong>0.98、0.95、0.97</strong>，预测时延变化的中位绝对误差仅 <strong>3.3、2.0、0.6 个百分点</strong>。
+    </p>
+
+    <h3>3.2 增量定价 + 按层并行优化器</h3>
+    <p>
+      全量重算一次步进时延太慢，作者提出增量定价（incremental pricing）并按 MoE 层独立并行搜索。在 AMD EPYC 9554 服务器上对 Qwen3-235B（batch 4096）搜优：<strong>约 1 秒</strong>即可产出高质量放置，而全步重算需 <strong>32–49 秒</strong>才能追平，单核全局交换在 <strong>300 秒</strong>内都追不上。线上将搜索预算限制在 5 秒以内即可实用。
+    </p>
+
+    <h3>3.3 三尺度漂移与多集群请求调度</h3>
+    <ul>
+      <li><strong>Token 级：</strong>通过少量精心挑选的专家副本 + 动态 token-to-replica 分配吸收抖动，不触发权重搬运。</li>
+      <li><strong>请求级：</strong>计算实时路由分布与上次部署分布的距离，超阈值才重排，并且从当前放置热启动搜索，大幅削减专家权重迁移量；同时当机房存在多个不同放置的集群（4–32 集群）时，用同一评估器对排队请求做配额均衡的放置感知调度（平均降预测步进时延 1.2%）。</li>
+      <li><strong>语义级：</strong>利用不同语言/任务具有稳定专家指纹的特点，在请求到达即估计配比偏移，混合当前批与前 400 步新进请求配比重加权搜索，提前迎合漂移。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 实验设置与结果怎么读</h2>
+    <p>
+      <strong>平台与模型：</strong>8×A100 SXM4、8×RTX 3090（PCIe）、晶圆级芯片（Waferscale）；评估模型覆盖 Qwen3-30B、Qwen3-235B、DeepSeek-V3/R1、DeepSeek-V4-Flash、Hunyuan-3，系统实现在 <strong>vLLM</strong> 中。
+    </p>
+    <table>
+      <thead>
+        <tr>
+          <th>实验项目</th>
+          <th>8×A100 SXM4</th>
+          <th>8×RTX 3090 (PCIe)</th>
+          <th>Waferscale</th>
+          <th>说明 / 参照基准</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>评估器排序相关性 ρ / 误差</td>
+          <td>0.98 / 3.3 pp</td>
+          <td>0.95 / 2.0 pp</td>
+          <td>0.97 / 0.6 pp</td>
+          <td>跨多 batch（128–16K）实测</td>
+        </tr>
+        <tr>
+          <td>静态搜索（5 s 预算）最大时延降幅</td>
+          <td><strong>24.2%</strong></td>
+          <td><strong>59.5%</strong></td>
+          <td><strong>37.6%</strong></td>
+          <td>相对默认放置；相对 Token 均衡领先幅度占总收益的 33.0% / 138.8% / 32.4%</td>
+        </tr>
+        <tr>
+          <td>端到端 1 天轨迹回放时延降幅</td>
+          <td><strong>18.0%</strong></td>
+          <td><strong>43.4%</strong></td>
+          <td><strong>22.2%</strong></td>
+          <td>Qwen3-235B，40,115 请求 / 31.9M decode tokens，EP8，batch=16,384，对比 Token 均衡</td>
+        </tr>
+        <tr>
+          <td>漂移触发重排权重搬运量</td>
+          <td colspan="3">比重建 Token 均衡放置减少 <strong>83%</strong></td>
+          <td>热启动搜索 + 距离阈值触发</td>
+        </tr>
+        <tr>
+          <td>语义级预判增益（vs 被动跟踪）</td>
+          <td colspan="3">部署后 256 / 384 / 512 步分别多赚 <strong>+2.88 / +3.11 / +3.00 pp</strong></td>
+          <td>混合当前批与前 400 步到达配比</td>
+        </tr>
+      </tbody>
+    </table>
+    <div class="callout warn">
+      <strong>读数注意（分母与评测口径）：</strong>1）在 8×RTX 3090 PCIe 上，Token 均衡相对默认放置反而变慢，因此 MoEving 领先 Token 均衡的幅度超过其相对默认放置的 100%（138.8%）；在 NVLink 带宽更充裕的 A100 SXM 上收益虽收窄但仍有 18.0% 端到端降幅。2）端到端 1 天回放是通过重放轨迹后抽取分布在全天的 <strong>8 个代表性时段</strong>在各硬件平台上实测计时，而非连续跑满 24 小时挂钟实测。
+    </div>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 局限与落地可行性</h2>
+    <div class="grid-2">
+      <div class="tile">
+        <h4>核心局限</h4>
+        <p><strong>1. 平台标定成本：</strong>评估器依赖目标硬件的 batched GEMM 阶梯曲线与互联争用模型，换新卡（如 H200/B200 或异构跨机拓扑）需重新 profile 标定。<br/>
+        <strong>2. 语义预判前提：</strong>假设到达请求的语言/任务可低开销准确识别，且对应专家指纹长期稳定；对多任务混杂的长 agent prompt 可能存在分类噪声。<br/>
+        <strong>3. 超大 EP 规模未完全展开：</strong>端到端实验为 EP8 单机规模，跨机多节点（如 EP32/EP64 + RDMA）下的通信争用建模与热迁移开销仍待验证。</p>
+      </div>
+      <div class="tile">
+        <h4>落地可行性评估</h4>
+        <p><strong>落地可行性高：</strong>代码已开源（<code>myonie-git/moeving</code>）且直接落地在 <strong>vLLM</strong>，优化器跑在 CPU 侧（约 1–5 秒）不抢 GPU 算力，热启动重排把权重搬运压低 83%，非常贴合线上 continuous batching MoE 服务。<br/>
+        <strong>推荐切入点：</strong>PCIe 互联或通信受限的 MoE 推理集群收益最立竿见影（可达 40%+）；即便在 SXM 节点上，也值得用时延评估器替换纯 token 计数式的 EPLB 目标函数。</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 数字速查</h2>
+    <table>
+      <thead><tr><th>指标</th><th>数值</th><th>条件 / 备注</th></tr></thead>
+      <tbody>
+        <tr><td>最快放置 vs 最均衡放置的 token 不均衡倍差</td><td>5.8×（A100）/ 88×（RTX 3090）</td><td>说明 token 均衡严重误排</td></tr>
+        <tr><td>增量优化器收敛时间</td><td>~1 s（上限 5 s）</td><td>EPYC 9554，Qwen3-235B batch 4096；全步重算需 32–49 s</td></tr>
+        <tr><td>端到端时延降幅（vs Token 均衡）</td><td>18.0% / 43.4% / 22.2%</td><td>8×A100 / 8×RTX 3090 / Waferscale</td></tr>
+        <tr><td>重排权重搬运降幅</td><td>-83%</td><td>热启动 + 分布距离触发</td></tr>
+        <tr><td>多集群放置感知请求调度</td><td>-1.2% 预测步进时延</td><td>4–32 集群车队</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>整理自 arXiv:2612.37069（2026-12-22）· LLM 推理跟踪笔记</footer>
+</div>
+</body>
+</html>

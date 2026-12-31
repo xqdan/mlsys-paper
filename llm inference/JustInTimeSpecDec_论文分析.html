@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Just-in-Time Speculative Decoding 论文分析 | 在线闭式核回归实现免训练投机解码</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      border-bottom: none; padding-bottom: 0;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">投机解码 / 免离线训练</span>
+      <span class="badge ok">已开源 · 含 SGLang CUDA Graph 实测</span>
+      <span class="badge">arXiv:2612.35758</span>
+    </div>
+    <h1>Just-in-Time Speculative Decoding：生成过程中在线闭式拟合核回归草稿模型</h1>
+    <p class="subtitle">Just-in-Time Speculative Decoding</p>
+    <div class="meta">
+      <strong>作者与机构：</strong>Ayoub Hammal, Pierre Zweigenbaum（Université Paris-Saclay, CNRS, LISN）；Caio Corro（INSA Rennes, IRISA, CNRS） &nbsp;|&nbsp;
+      <strong>发布日期：</strong>2026-12-21 &nbsp;|&nbsp;
+      <strong>开源代码：</strong><a href="https://github.com/ayoubhammal/jit-speculation">github.com/ayoubhammal/jit-speculation</a> &nbsp;|&nbsp;
+      <strong>链接：</strong><a href="https://arxiv.org/abs/2612.35758">arXiv:2612.35758</a>
+    </div>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：离线草稿模型成本高，现有免训练方法提速弱</a></li>
+      <li><a href="#s3">核心做法：隐藏态核岭回归 + 拒绝分支复用 + 闭式在线更新</a></li>
+      <li><a href="#s4">实验设置与结果怎么读（PyTorch 与 SGLang）</a></li>
+      <li><a href="#s5">局限与落地可行性</a></li>
+      <li><a href="#s6">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">
+      EAGLE-2/3 等 SOTA 投机解码需要为每个目标大模型单独离线训练草稿模型，新模型发布首日无可用权重且在长思维链/分布外场景容易退化；而 PLD、SAM-D 等免训练方法只靠 n-gram 匹配，提速通常卡在 1.1–1.6×。<strong>Just-in-Time (JIT) Speculative Decoding</strong> 在生成过程中实时把目标模型的隐藏状态与 token 嵌入喂给一个<strong>对偶核岭回归（线性 + 高斯核）</strong>草稿器，每次验证后不仅用接受 token、还把<strong>被拒绝树节点已算出的精确目标隐藏态</strong>一并纳入，用 Schur 补在有界内存预算内做<strong>精确闭式在线更新</strong>，保持投机采样分布完全无损。在 0.6B–70B 共 7 个模型、10 个数据集上取得 <strong>2.0×–2.7×</strong> 加速，远超其他免训练方法；在 SGLang（含 CUDA Graph）中，Qwen3-32B 上全线超越 EAGLE-3（<strong>2.53–2.91× vs 1.87–2.15×</strong>），且越到长生成越快（8k token 后平均接受长度 τ 从 3.4 爬升至 <strong>5.0</strong>）。
+    </p>
+    <div class="kpi">
+      <div><div class="n">2.0–2.7×</div><div class="k">7 个模型（0.6B–70B）10 数据集均值加速</div></div>
+      <div><div class="n">2.53–2.91×</div><div class="k">SGLang + CUDA Graph 下 Qwen3-32B 加速（全胜 EAGLE-3）</div></div>
+      <div><div class="n">3.4 → 5.0</div><div class="k">Qwen3-8B 平均接受长度 τ 随生成长度持续增长</div></div>
+      <div><div class="n">0 离线训练</div><div class="k">任意目标模型开箱即用，严格保持精确采样分布</div></div>
+    </div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：离线草稿模型成本高，现有免训练方法提速弱</h2>
+    <p>
+      投机解码（Speculative Decoding）通过小草稿模型提议草稿树、目标模型单次前向并行验证实现无损加速，但工程上长期面临两难：
+    </p>
+    <div class="grid-2">
+      <div class="tile">
+        <h4>离线训练草稿器（EAGLE-2 / EAGLE-3 / SpS）</h4>
+        <p>每个新发布或微调的目标模型都得重训专属草稿权重；若用同家族小模型（如 Qwen3-0.6B 给 Qwen3-8B/32B 做 SpS），虽然接受长度高，但草稿树每层都要跑一遍小模型前向，在 8B 上甚至比原生自回归还慢。</p>
+      </div>
+      <div class="tile">
+        <h4>现有免训练方法（PLD / SAM-D）</h4>
+        <p>依赖提示或已生成文本的精确字面/后缀匹配，在数学推理、开放问答等非高度重复任务上接受长度常低于 1.6，实测加速多停留在 1.1–1.6×。</p>
+      </div>
+    </div>
+    <p>
+      论文的切入点与 EAGLE 一脉相承——<strong>在特征空间（目标模型最后一层隐藏态 <code>h</code>）而非离散 token 空间递归预测下一步特征</strong>，再复用目标模型现成的 <code>lm_head</code> 出分布；区别在于草稿器本身不靠离线 SGD，而是直接从当前请求已经算出的精确隐藏态里在线学习。
+    </p>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 核心做法：隐藏态核岭回归 + 拒绝分支复用 + 闭式在线更新</h2>
+    <h3>3.1 为什么必须用核回归而非线性回归</h3>
+    <p>
+      草稿器输入拼接了上一位置隐藏态与刚采样 token 的嵌入：<code>z(h, y) = [h; β·f_emb(y)] ∈ R^(2h)</code>。如果只用线性回归 <code>W^T z</code>，同一个 token（例如 <em>bank</em>）对任何上下文隐藏态都只能加一个固定偏移向量；而真实 Transformer 层是上下文与 token 的非线性交互。因此作者采用<strong>对偶核岭回归</strong>，核函数取<strong>线性核 + 高斯 RBF 核</strong>之和：
+    </p>
+    <div class="callout navy">
+      <code>κ(z, z') = z^T z' + α · exp(-‖z - z'‖₂² / (2σ²))</code><br/>
+      预测函数：<code>f_draft(h, y) = Σ C_j · κ(Z_j, z(h, y))</code>，其中对偶系数 <code>C = P · T</code>，<code>P = (D + λI)⁻¹</code>。
+    </div>
+
+    <h3>3.2 免费训练样本：连「被拒绝的草稿树节点」都是精确真值</h3>
+    <p>
+      这是论文最巧妙的观察之一。一次验证前向评估了包含 <code>m</code> 个节点的草稿树（假设接受了 <code>k</code> 个 token）：虽然另外 <code>m - k</code> 个节点不在最终采纳路径上，但目标模型的前向传播<strong>已经顺手算出了这些节点的精确目标隐藏态</strong>！因此每一步验证都能白嫖 <code>m + 1</code> 条精确状态转移样本（<code>k + 1</code> 条接受边 + <code>m - k</code> 条拒绝边）。消融实验表明，扔掉拒绝样本会让 Qwen3-8B 在 MT-Bench 上的加速从 <strong>2.62× 暴跌到 1.74×</strong>。
+    </p>
+
+    <div class="fig">
+      <svg viewBox="0 0 880 215" width="880" height="215" xmlns="http://www.w3.org/2000/svg" font-family="Segoe UI, PingFang SC, sans-serif">
+        <rect x="16" y="24" width="190" height="165" rx="6" fill="#fff7ed" stroke="#fdba74"/>
+        <text x="111" y="50" text-anchor="middle" font-size="13" font-weight="700" fill="#9a3412">1. Prompt / 历史前缀</text>
+        <text x="111" y="78" text-anchor="middle" font-size="11.5" fill="#57534e">Prefill 产出 n-1 条</text>
+        <text x="111" y="98" text-anchor="middle" font-size="11.5" fill="#57534e">精确 (z(h, y), h_next)</text>
+        <text x="111" y="128" text-anchor="middle" font-size="11.5" fill="#9a3412">初始化对偶逆矩阵 P</text>
+        <text x="111" y="150" text-anchor="middle" font-size="11" fill="#57534e">Cholesky 求解，无需离线权重</text>
+
+        <line x1="206" y1="106" x2="238" y2="106" stroke="#1e3a5f" stroke-width="2"/>
+        <polygon points="238,101 248,106 238,111" fill="#1e3a5f"/>
+
+        <rect x="248" y="24" width="195" height="165" rx="6" fill="#f0fdfa" stroke="#5eead4"/>
+        <text x="345" y="50" text-anchor="middle" font-size="13" font-weight="700" fill="#0f766e">2. 核回归生成草稿树</text>
+        <text x="345" y="78" text-anchor="middle" font-size="11.5" fill="#57534e">动态草稿树 (b=10, m=59, γ=6)</text>
+        <text x="345" y="100" text-anchor="middle" font-size="11.5" fill="#57534e">核函数 = 线性 + 高斯 RBF</text>
+        <text x="345" y="124" text-anchor="middle" font-size="11.5" fill="#0f766e">复用目标 lm_head 出分布</text>
+        <text x="345" y="150" text-anchor="middle" font-size="11" fill="#57534e">目标模型单次 tree-mask 验证</text>
+
+        <line x1="443" y1="106" x2="475" y2="106" stroke="#1e3a5f" stroke-width="2"/>
+        <polygon points="475,101 485,106 475,111" fill="#1e3a5f"/>
+
+        <rect x="485" y="24" width="380" height="165" rx="6" fill="#f0f4f8" stroke="#93c5fd"/>
+        <text x="675" y="50" text-anchor="middle" font-size="13" font-weight="700" fill="#1e3a5f">3. 双队列 + Schur 补精确闭式在线更新</text>
+        <rect x="505" y="66" width="160" height="52" rx="4" fill="#fff" stroke="#60a5fa"/>
+        <text x="585" y="88" text-anchor="middle" font-size="11.5" font-weight="700" fill="#0f766e">接受队列 (k+1 条)</text>
+        <text x="585" y="106" text-anchor="middle" font-size="10.5" fill="#57534e">主生成路径上的精确转移</text>
+        <rect x="685" y="66" width="160" height="52" rx="4" fill="#fff" stroke="#fbbf24"/>
+        <text x="765" y="88" text-anchor="middle" font-size="11.5" font-weight="700" fill="#92400e">拒绝队列 (m-k 条)</text>
+        <text x="765" y="106" text-anchor="middle" font-size="10.5" fill="#57534e">已算出的分支精确隐藏态</text>
+        <text x="675" y="144" text-anchor="middle" font-size="11.5" fill="#1e3a5f">固定总样本预算 ω（SGLang 中 ω = h），满后按队列驱逐旧样本</text>
+        <text x="675" y="166" text-anchor="middle" font-size="11" fill="#57534e">仅对新增块求 k_new×k_new Schur 补逆，O(1) 步内完成精确增量更新</text>
+      </svg>
+    </div>
+    <p class="figcap">图 1：JIT Speculative Decoding 在线拟合与双队列闭式更新闭环。</p>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 实验设置与结果怎么读（PyTorch 与 SGLang）</h2>
+    <p>
+      <strong>实验设置：</strong>H100 GPU、BF16、<strong>batch size = 1</strong>（≤14B 单卡，Qwen3-32B 2 卡，DeepSeek-R1-Distill-Llama-70B 4 卡），评测 7 个模型与 10 个数据集（含 MT-Bench、HumanEval、GSM8K、MATH-500、AIME 等），采样采用各模型官方温度（Phi-4-reasoning-plus 0.8，其余 0.6）。除原生 PyTorch 对比外，论文还在 <strong>SGLang（开启 CUDA Graph）</strong>中实现了 JIT，与 SGLang 原生 EAGLE-3 同草稿树、同 32k 草稿词表正面对比。
+    </p>
+    <table>
+      <thead>
+        <tr>
+          <th>SGLang + CUDA Graph 对比（Table 2）</th>
+          <th>MT-Bench</th>
+          <th>HumanEval</th>
+          <th>MATH-500</th>
+          <th>AIME</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Qwen3-8B</strong> — EAGLE-3 / <strong>JIT (ours)</strong></td>
+          <td><strong>2.32</strong> (4.55) / 2.23 (3.74)</td>
+          <td><strong>2.52</strong> (4.96) / 2.45 (4.30)</td>
+          <td>2.26 (4.27) / <strong>2.45</strong> (4.24)</td>
+          <td>2.04 (4.26) / <strong>2.43</strong> (4.40)</td>
+        </tr>
+        <tr>
+          <td><strong>Qwen3-32B</strong> — EAGLE-3 / <strong>JIT (ours)</strong></td>
+          <td>1.93 (2.85) / <strong>2.53</strong> (3.43)</td>
+          <td>1.99 (2.88) / <strong>2.61</strong> (3.72)</td>
+          <td>2.15 (3.06) / <strong>2.91</strong> (4.07)</td>
+          <td>1.87 (2.97) / <strong>2.75</strong> (4.15)</td>
+        </tr>
+        <tr>
+          <td><strong>DeepSeek-R1-Distill-Llama-8B</strong> — EAGLE-3 / JIT</td>
+          <td><strong>2.87</strong> (5.54) / 2.12 (3.62)</td>
+          <td><strong>3.17</strong> (5.75) / 2.35 (4.19)</td>
+          <td><strong>3.63</strong> (6.65) / 2.60 (4.39)</td>
+          <td><strong>3.04</strong> (5.92) / 2.46 (4.38)</td>
+        </tr>
+      </tbody>
+    </table>
+    <p><em>注：括号内为平均接受长度 τ，加粗为该项更快。</em></p>
+
+    <h3>关键消融（Qwen3-8B, γ=6, Table 3）</h3>
+    <table>
+      <thead><tr><th>变体</th><th>MT-Bench</th><th>HumanEval</th><th>MATH-500</th><th>AIME</th><th>说明</th></tr></thead>
+      <tbody>
+        <tr><td><strong>JIT 完整版</strong></td><td><strong>2.62</strong> (4.06)</td><td><strong>2.72</strong> (4.58)</td><td><strong>2.78</strong> (4.65)</td><td><strong>2.49</strong> (4.82)</td><td>线性+高斯核 + 双队列 + 在线更新</td></tr>
+        <tr><td>仅线性回归（Primal）</td><td>2.13 (3.06)</td><td>2.16 (3.20)</td><td>2.20 (3.30)</td><td>1.76 (3.16)</td><td>AIME 掉 0.73×，证明非线性核关键</td></tr>
+        <tr><td>冻结上一条请求的权重（Frozen）</td><td>1.15 (1.56)</td><td>1.21 (1.71)</td><td>1.09 (1.74)</td><td>0.95 (1.69)</td><td>说明 JIT 学的是当前请求的局部流形，必须在线更新</td></tr>
+        <tr><td>不学拒绝样本（No rejected pairs）</td><td>1.74 (2.55)</td><td>2.11 (3.32)</td><td>2.05 (3.13)</td><td>1.98 (3.71)</td><td>丢掉树分支真值损失极大</td></tr>
+        <tr><td>单队列（One queue）</td><td>2.61 (3.85)</td><td>2.57 (4.41)</td><td>2.66 (4.42)</td><td>2.36 (4.55)</td><td>双队列保护主路径样本不被大量拒绝样本冲刷</td></tr>
+      </tbody>
+    </table>
+    <div class="callout teal">
+      <strong>为什么长推理（CoT / AIME / MATH）越跑越快？</strong> JIT 初始没有样本，前 256 token 接受长度约 3.4（低于 EAGLE-3），但随着生成推进样本不断累积，在 1,000 token 左右反超第三方 EAGLE-3，8,192 token 之后 τ 攀升至 <strong>5.0</strong>；而 EAGLE-2 在 2,048 token 后反而衰减。
+    </div>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 局限与落地可行性</h2>
+    <div class="grid-2">
+      <div class="tile">
+        <h4>核心局限与边界</h4>
+        <p><strong>1. 仅评测 Batch Size = 1：</strong>每条请求维护独立的核逆矩阵 <code>P ∈ R^(ω×ω)</code> 与原型矩阵 <code>C ∈ R^(ω×h)</code>（SGLang 中 <code>ω = h</code>，若 h=5120 则单请求约百 MB 级状态）。在高并发 continuous batching 线上服务里，多请求并发会带来显著显存与 batched 矩阵求逆开销，论文尚未给出多 batch 方案。<br/>
+        <strong>2. 短输出与官方 EAGLE-3 差距：</strong>当目标模型拥有高质量官方 EAGLE-3 权重（如 DeepSeek-R1-Distill-Llama-8B）或生成较短时，官方离线草稿器仍更快。<br/>
+        <strong>3. SGLang 草稿词表依赖：</strong>Table 2 为公平对比复用了 EAGLE-3 的 32k 草稿词表；真正零离线资产部署时，若直接投影完整 128k–152k 词表 <code>lm_head</code>，草稿步开销会变重。</p>
+      </div>
+      <div class="tile">
+        <h4>落地可行性评估</h4>
+        <p><strong>特定场景落地价值极高：</strong>代码已开源且已有 <strong>SGLang + CUDA Graph</strong> 参考实现，非常契合两类场景：① <strong>长思维链 / Agent 个人或低并发推理</strong>（batch 小、输出动辄数千到上万 token，正好发挥 JIT 越写越快的优势）；② <strong>新发布模型或私有微调模型的 Day-0 加速</strong>（无需花数天训练和对齐 EAGLE 草稿模型）。<br/>
+        <strong>线上高并发集群仍需补课：</strong>要进高吞吐在线服务，还需解决多请求共享/压缩 <code>ω</code> 预算及大 batch 下核矩阵更新的开销问题。</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 数字速查</h2>
+    <table>
+      <thead><tr><th>指标</th><th>数值</th><th>条件 / 备注</th></tr></thead>
+      <tbody>
+        <tr><td>7 模型 10 数据集平均加速</td><td>2.0× – 2.7×</td><td>0.6B–70B，H100 BF16，batch=1，γ=6</td></tr>
+        <tr><td>SGLang Qwen3-32B 加速</td><td>2.53 / 2.61 / 2.91 / 2.75×</td><td>MT-Bench / HumanEval / MATH-500 / AIME（全胜 EAGLE-3）</td></tr>
+        <tr><td>Qwen3-8B 接受长度 τ 演化</td><td>3.4（0–256）→ 5.0（8k–16k）</td><td>约 1k token 后反超 EAGLE-3</td></tr>
+        <tr><td>草稿树配置</td><td>b=10, m=59, γ=6</td><td>与 EAGLE-2/3 相同动态树，严格无损采样</td></tr>
+        <tr><td>SGLang 样本预算 ω</td><td>ω = h</td><td>搭配 32k 草稿词表与 CUDA Graph</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>整理自 arXiv:2612.35758（2026-12-21）· LLM 推理跟踪笔记</footer>
+</div>
+</body>
+</html>
