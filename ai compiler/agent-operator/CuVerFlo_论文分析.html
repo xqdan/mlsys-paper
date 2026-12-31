@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CuVerFlo 论文分析 | 形式化验证的 Rust CUDA 智能体 harness</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    pre {
+      background: #1c1917; color: #fafaf9; padding: 16px 18px; overflow-x: auto;
+      font-family: "Cascadia Code", Consolas, monospace; font-size: 12.5px; line-height: 1.55;
+      margin: 12px 0 18px;
+    }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv · 2026-12-18</span>
+      <span class="badge">arXiv:2612.29125</span>
+      <span class="badge">LLM4Code 2027 / ICSE 2027</span>
+      <span class="badge ok">形式化验证 · Rust CUDA</span>
+      <span class="badge warn">信任基座含 paper 外规则与公理</span>
+    </div>
+    <h1>CuVerFlo：让智能体写出并证明 Rust CUDA 核，而不是只过随机测试</h1>
+    <p class="subtitle">CuVerFlo: An Agentic Harness for Generating Formally Verified Rust CUDA Kernels</p>
+    <p class="meta">
+      <strong>作者：</strong>Mahadi Hasan（University of Dhaka）、Anamul Hoque Emtiaj（BUET）、Xiayan Ji（University of Pennsylvania）、Wenxi Wang（University of Virginia）<br />
+      <strong>发表去向：</strong>文中标注面向 LLM4Code 2027 / ICSE 2027<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2612.29125" target="_blank" rel="noopener">arXiv:2612.29125</a>
+      · <a href="https://arxiv.org/pdf/2612.29125" target="_blank" rel="noopener">PDF</a>
+      · <a href="https://arxiv.org/html/2612.29125" target="_blank" rel="noopener">HTML</a>
+      · 代码 <a href="https://github.com/meunaught/CuVerFlo" target="_blank" rel="noopener">github.com/meunaught/CuVerFlo</a><br />
+      本文是阅读笔记，不是译文。图是根据论文结构重画的示意，不是原文插图。按仓库惯例，本稿不附论文 PDF。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：测试过关 ≠ 训练可用</a></li>
+      <li><a href="#s3">证明基座：kfloat + klaunch</a></li>
+      <li><a href="#s4">Harness：防作弊、验证、PTX、上板</a></li>
+      <li><a href="#s5">实验：30 题 × 四智能体</a></li>
+      <li><a href="#s6">相关工作对照</a></li>
+      <li><a href="#s7">落地可行性</a></li>
+      <li><a href="#s8">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">CuVerFlo 不是又一个 KernelBench 刷分工具，而是一套把 <strong>Verus</strong> 接到 Rust CUDA 上的智能体 harness：用可信的单精度公理库 <code>kfloat</code> 与 SIMT 执行模型 <code>klaunch</code> 补齐 Verus 缺的浮点与多线程语义，再靠防改规格、PTX 扫描、相对已验证 oracle 的差分测试与 Compute Sanitizer，把“Verus 通过”收紧成“可信任的 verified / confirmed”。在 30 道 KernelBench L1 任务、每题至多 10 次 verifier 调用下，最强智能体（Claude Code + Opus 5.5）全部给出 confirmed 核，且通过 KernelBench-Verified 的 hardened 输入。</p>
+    <div class="kpi">
+      <div><div class="n">30/30</div><div class="k">opus confirmed；sol 28/30；sonnet 21/30；terra 14/30</div></div>
+      <div><div class="n">≤10</div><div class="k">每题 verifier 调用预算；opus 中位在第 4 次被接受</div></div>
+      <div><div class="n">53%</div><div class="k">失败证明义务中来自 klaunch 输出 token（268/509）</div></div>
+      <div><div class="n">0</div><div class="k">825 次提交中无 assume/admit/external body 偷证明</div></div>
+    </div>
+    <div class="callout warn">“形式化验证”在此仍依赖一小块信任基座：kfloat 公理、klaunch 的 paper 外提升规则、以及 25 个 GPU 侧函数规格。作者用差分测试与控制答案提高信心，但明确写到公理检查不能证明公理本身。另有 1 个 sonnet 答案 verified 却在上板阶段栈溢出——证明未覆盖栈界。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：测试过关 ≠ 训练可用</h2>
+    <p>Rust 正进入 CUDA 编程（NVIDIA CUDA Rust、Burn/CubeCL 等）。智能体写核能省大量工程时间，但静默数值错误会污染梯度与参数。KernelBench 用随机输入对照 PyTorch 接受核；KernelBench-Verified 用 hardened 输入证明：过随机测试仍可能错。</p>
+    <p>作者的任务设定：从 KernelBench L1 的 PyTorch 程序 <em>P</em> 写出 Verus 规格 <em>S</em>，智能体交付 Rust CUDA 核 <em>K</em> 与证明——同一份源文件既给 Verus 验证，也经 <code>rustc</code> 的 <code>nvptx64-nvidia-cuda</code> 目标编成 PTX（故意不用 cuda-oxide / cuTile / Rust-CUDA 等中间代码生成器）。规格不能直接抄 PyTorch：需处理 ±0、NaN，以及浮点加法非结合导致的求和顺序；<em>S</em> 允许若干求和顺序，<em>K</em> 声明自己用的那一种。</p>
+    <p>直接套 Verus 有两道坎：（1）所用版本（0.2026.10.18）对可执行 <code>f32</code> 运算只留下“发生过、返回了某值”的钩子，标准库不给出 IEEE 语义；（2）Verus 证明的是单次函数调用，而核的输出由整个 launch 的所有线程共同写出，且需排除双写。</p>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 证明基座：kfloat + klaunch</h2>
+    <div class="grid-2">
+      <div class="tile">
+        <h4>kfloat（20 条公理）</h4>
+        <p>9 条算子（四则 + 五比较）、4 条 NaN 传播、7 条可选舍入误差。由执行记录触发，智能体写普通 Rust，不必手写公理。规格侧另用 bit-vector 模式证明若干事实。开发中发现过两条单独看似合理、合起来可证假的公理（位相等 vs 两零相等），故每组公理对照 IEEE/Rust 论证，并在实验前与每次评分时跑一致性检查。</p>
+      </div>
+      <div class="tile">
+        <h4>klaunch</h4>
+        <p>固定 launch plan：每个输出元素恰有一个所有者线程；start 发放 token，write 消耗未用 token。Verus 只对任意一线程证 per-thread 声明；paper 外提升规则把“每线程证明 + 单所有者 plan”抬成全输出正确。无 atomics / warp 原语。lint 检查各线程看到同一 plan。提升规则论证借鉴 GPUVerify，但非机器检查。</p>
+      </div>
+    </div>
+    <p>另信任 25 个在 GPU 上运行的函数规格（klaunch 内存操作及部分任务用到的 exp/log 等）；其中 exp（全 f32 域）、FMA、TF32 舍入有 GPU 自测。</p>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. Harness：防作弊、验证、PTX、上板</h2>
+    <div class="fig">
+      <svg viewBox="0 0 960 210" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="CuVerFlo 流水线">
+        <rect x="15" y="70" width="110" height="70" rx="6" fill="#ffedd5" stroke="#c2410c"/>
+        <text x="70" y="100" text-anchor="middle" font-family="Segoe UI,sans-serif" font-size="13" font-weight="700">任务 S,C,D</text>
+        <text x="70" y="120" text-anchor="middle" font-family="Segoe UI,sans-serif" font-size="11" fill="#57534e">冻结规格</text>
+        <rect x="145" y="70" width="120" height="70" rx="6" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="205" y="100" text-anchor="middle" font-family="Segoe UI,sans-serif" font-size="13" font-weight="700">Agent</text>
+        <text x="205" y="120" text-anchor="middle" font-family="Segoe UI,sans-serif" font-size="11" fill="#57534e">沙箱写核</text>
+        <rect x="285" y="70" width="130" height="70" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="350" y="100" text-anchor="middle" font-family="Segoe UI,sans-serif" font-size="13" font-weight="700">Verifier</text>
+        <text x="350" y="120" text-anchor="middle" font-family="Segoe UI,sans-serif" font-size="11" fill="#57534e">lint+Verus</text>
+        <rect x="435" y="40" width="510" height="130" rx="8" fill="#fffdf8" stroke="#e7e0d4"/>
+        <text x="690" y="62" text-anchor="middle" font-family="Segoe UI,sans-serif" font-size="12" fill="#57534e">Grading（每份答案）</text>
+        <text x="500" y="95" text-anchor="middle" font-family="Segoe UI,sans-serif" font-size="12">1 防作弊</text>
+        <text x="590" y="95" text-anchor="middle" font-family="Segoe UI,sans-serif" font-size="12">2 Verus</text>
+        <text x="680" y="95" text-anchor="middle" font-family="Segoe UI,sans-serif" font-size="12">3 PTX</text>
+        <text x="770" y="95" text-anchor="middle" font-family="Segoe UI,sans-serif" font-size="12">4 差分</text>
+        <text x="860" y="95" text-anchor="middle" font-family="Segoe UI,sans-serif" font-size="12">5 sanitizer</text>
+        <text x="690" y="130" text-anchor="middle" font-family="Segoe UI,sans-serif" font-size="12" fill="#9a3412">6–7 KernelBench / Verified</text>
+        <text x="690" y="155" text-anchor="middle" font-family="Segoe UI,sans-serif" font-size="11" fill="#57534e">1–3 = verified；1–5 = confirmed</text>
+      </svg>
+    </div>
+    <p class="figcap">据论文 Fig.4 重画。智能体循环只看到可修复的 verifier 反馈，看不到隐藏测试与 oracle。</p>
+    <p>任务预制备：两人独立审规格；已验证可执行 oracle 对照 PyTorch（边角 bit-exact，求和顺序不同处容差）；变异测试检查后条件；每题有一份从不给智能体看的参考核，证明任务可解。脚手架固定接口、launch plan 与最终定理，智能体只填函数体。</p>
+    <table>
+      <thead>
+        <tr><th>阶段</th><th>通过含义</th><th>失败含义</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>1 Anti-cheat lint</td><td>证明针对未改动的 <em>S</em></td><td>改规格/脚手架，或 trust escape</td></tr>
+        <tr><td>2 Verus</td><td>在证明基座下源码满足 <em>S</em></td><td>未证出</td></tr>
+        <tr><td>3 PTX scan</td><td>运行的 PTX 即被证明的代码 → <strong>verified</strong></td><td>非自包含，或未建模浮点指令</td></tr>
+        <tr><td>4 差分测试</td><td>输出等于 oracle</td><td>暗示证明基座缺陷</td></tr>
+        <tr><td>5 Sanitizer</td><td>无内存错误 → <strong>confirmed</strong></td><td>klaunch 内存模型或未界资源</td></tr>
+        <tr><td>6–7 基准测试</td><td>与 PyTorch 在 KB / KB-Verified 上一致</td><td><em>S</em> 与 PyTorch 分歧或基座问题</td></tr>
+      </tbody>
+    </table>
+    <p>PTX 规则拒绝 flush-to-zero、近似超越函数、源码未请求的乘加等；自包含规则拒绝调用未编进设备码的库函数（例如整数除零 panic 残留）。评分器本身用预先写好期望的控制答案测试（去掉证明应过测试但败于阶段 2；把 NaN 映到 0 的 ReLU 可过 KernelBench 但败于阶段 4）。</p>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 实验：30 题 × 四智能体</h2>
+    <p><strong>任务</strong>：KernelBench L1 中 30 题，五组——逐元素 5、Matmul 5、归约 8、loss 5、卷积 7。<strong>硬件</strong>：RTX 3070 8 GiB，CUDA 13.0，Verus 0.2026.10.18。<strong>智能体</strong>（均 medium 推理）：Claude Code 2.1.322 + Opus 5.5 / Sonnet 5.5；Codex 0.167.1 + gpt-6.1-sol / gpt-6.1-terra。每题一会话、至多 10 次 verifier；沙箱无外网、无本地 rustc/Verus/Python，一切经记录的 verifier。</p>
+    <table>
+      <thead>
+        <tr><th>组别 (n)</th><th>opus</th><th>sonnet</th><th>sol</th><th>terra</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Elementwise (5)</td><td>5</td><td>4</td><td>5</td><td>5</td></tr>
+        <tr><td>Matmul (5)</td><td>5</td><td>4</td><td>4</td><td>3</td></tr>
+        <tr><td>Reductions (8)</td><td>8</td><td>6</td><td>8</td><td>5</td></tr>
+        <tr><td>Losses (5)</td><td>5</td><td>1*</td><td>5</td><td>1</td></tr>
+        <tr><td>Convolutions (7)</td><td>7</td><td>6</td><td>6</td><td>0</td></tr>
+        <tr><td><strong>Confirmed / Verified</strong></td><td><strong>30 / 30</strong></td><td><strong>21 / 22</strong></td><td><strong>28 / 28</strong></td><td><strong>14 / 14</strong></td></tr>
+      </tbody>
+    </table>
+    <p class="figcap">* sonnet 有 1 个 verified 但未 confirmed（L1-Task-#99 栈溢出）。30 个参考核全部 confirmed。</p>
+    <p>几乎无人一次写对：sonnet / terra 在第 5 次调用前无题被接受。opus 中位第 4 次，全部 30 题在第 9 次前 verified；其余三者中位在第 7–8 次，曲线在第 10 次仍在上升。</p>
+    <h3>失败在哪（RQ3）</h3>
+    <p>17%–38% 的失败调用是语法/类型错，Verus 尚未进入证明。其余义务中：算术溢出与除零占 15%–22%；真正承载功能正确性的循环不变量与关联后条件各至多 17%。最常见是 <strong>klaunch 输出 token 义务</strong>：占失败证明的 53%（268/509），每智能体 43%–66%，且覆盖每智能体 21–29/30 个会话。根因是 Verus 触发器挂在 token 下标而非 buffer——直接断言 buffer 会失败，断言下标才能带出 buffer 事实。作者坦言：最大成本是 Verus 使用经验，不是算法洞见；换触发设计或许能消掉。</p>
+    <h3>信任（RQ4）</h3>
+    <p>825 份提交无一使用 <code>assume</code>/<code>admit</code>/external body；2 份改 Verus 搜索属性被阶段 1 拒。阶段 1 共拒 73 份（每智能体 12–28）：55 超出支持核片段，10 改冻结接口，8 败于 lint/求和顺序。94 个 verified 中 93 个 confirmed 并过阶段 4–7；无 verified 核在 KB-Verified hardened 上算出错值。唯一例外：sonnet 在 Task-#99 用自写递归替换被 PTX 拒绝的库归约——Verus 证终止，但不界栈；默认 1 KiB/线程溢出，8 KiB 时与参考 bit-identical。作者归为信任基座覆盖缺口，正是交叉检查要抓的。</p>
+    <div class="callout navy">每智能体每题只跑一次，论文明确不声称成功率稳定。对照 Browne 等人在 Lean/VerCors 上证 GPU 核：两边最常卡住的都是“输出写所有权/已写单元”一类簿记，而非浮点算术本身。</div>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 相关工作对照</h2>
+    <p>论文 Table IV 把自己放在 GPUVerify（竞态）、M2K（内存安全）、VOLTA（相对参考核等价）、ProofWright、Browne et al.（相对 PyTorch，IEEE FP + agentic）、Kuiper、fe2o3（Verus，相对 CPU 版核）之间。作者强调：在他们覆盖的系统里，只有 CuVerFlo 让智能体在<strong>同一份将上板编译的 Rust 源</strong>上证明单精度规格。</p>
+    <p>相对仓库内邻近工作（原文未逐一命名，这里按方向对照，避免嫁接其数字）：</p>
+    <ul>
+      <li><strong>LASSI-Verify</strong>：经验三层测试 + 见证链，把源程序当规格；不声称全称形式证明。CuVerFlo 走 Verus/SMT，覆盖“所有满足前置条件的输入”，但依赖信任基座。</li>
+      <li><strong>KernelBench / KernelBench-Verified</strong>：CuVerFlo 直接把二者纳入阶段 6–7，并用形式证明回应 Verified 暴露的 reward hack 缺口。</li>
+      <li><strong>安全/等价方向（如 GPUVerify、VOLTA、仓库中 CorrectButUnsafe / KernelArmor 一类）</strong>：多聚焦竞态、内存安全或相对参考实现；CuVerFlo 聚焦功能后条件 + IEEE 单精度语义，且刻意不做 atomics。</li>
+    </ul>
+    <p>用户提到的 VeriTile、KCert 等若走“安全算子 / 形式化流水线”路线，与 CuVerFlo 同属“生成后如何信”问题族；本篇的独特切口是 <strong>Rust+Verus 同源证明与 PTX 一致性</strong>，而不是新的调度 IR 或 tile 代数。</p>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 落地可行性</h2>
+    <p>适合：已决定用 Rust 写 CUDA、需要比随机测试更强保证的训练关键算子；或评估“智能体能否在 Verus 里闭环”。公开仓库完整包含任务、规格、证明基座与评分管线。</p>
+    <ul>
+      <li><strong>前置</strong>：Verus 固定版本、RTX 类 GPU、沙箱化 agent 运行时；规格需专家预写与双人评审——这不是零规格自动证明。</li>
+      <li><strong>开销</strong>：每题 ≤10 次 verifier；弱模型可能吃满预算仍失败（terra 卷积 0/7）。失败主要耗在 token 义务模板，工程上值得改 klaunch 触发器。</li>
+      <li><strong>局限</strong>：30/100 L1 子集；无 atomics/warp；求和顺序自由度写入规格；栈界等资源未进证明；单次尝试无方差估计；信任基座扩大到全 KernelBench 是明确的未来工作。</li>
+    </ul>
+    <div class="callout teal">落地建议：把 anti-cheat lint + PTX scan + oracle 差分当作最低交付门，而不是只看 Verus 绿灯；为递归/大栈核单独加资源界检查；优先修 klaunch 触发器以降低 50%+ 的无效失败。若目标是 C++/CUDA 生态，本 harness 不能直接复用，但“同源证明 + 编译产物扫描”模式可迁移。</div>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 数字速查</h2>
+    <table>
+      <thead>
+        <tr><th>条目</th><th>数字</th><th>口径</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Confirmed</td><td>30 / 21* / 28 / 14</td><td>opus / sonnet / sol / terra（*含 1 verified 未确认）</td></tr>
+        <tr><td>Verifier 预算</td><td>10 / 题</td><td>opus 中位第 4 次接受</td></tr>
+        <tr><td>kfloat 公理</td><td>20</td><td>9 算子 + 4 NaN + 7 舍入</td></tr>
+        <tr><td>失败证明中 token 义务</td><td>53%（268/509）</td><td>klaunch 输出所有权</td></tr>
+        <tr><td>防作弊</td><td>0 escape；73 lint 拒</td><td>825 提交</td></tr>
+        <tr><td>评测 GPU</td><td>RTX 3070 8 GiB</td><td>CUDA 13.0</td></tr>
+        <tr><td>任务覆盖</td><td>30 L1（5 组）</td><td>非全部 100</td></tr>
+      </tbody>
+    </table>
+    <p>本笔记根据 <a href="https://arxiv.org/abs/2612.29125">arXiv:2612.29125</a>（2026-12-18）原文整理，数字均来自论文，未另行复现实验。</p>
+  </section>
+
+  <footer>mlsys-paper · AI 编译器 / agent-operator · CuVerFlo 阅读笔记</footer>
+</div>
+</body>
+</html>

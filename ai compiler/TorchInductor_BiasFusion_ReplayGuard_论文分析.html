@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TorchInductor Bias Fusion Replay Guard 论文分析</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    .eq {
+      background: #f8fafc; border: 1px dashed #cbd5e1; padding: 12px 16px; margin: 12px 0 16px;
+      overflow-x: auto; font-family: "Cambria Math", "Times New Roman", serif; text-align: center;
+    }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv · 2026-12-18</span>
+      <span class="badge">arXiv:2612.27706</span>
+      <span class="badge">编译器测试 · TorchInductor</span>
+      <span class="badge ok">浙江大学</span>
+      <span class="badge warn">Guard 主验证在单卡 RTX 5070 Ti</span>
+    </div>
+    <h1>两边回放护栏：决定 Bias 该进厂商 GEMM，还是留在 Inductor 生成码</h1>
+    <p class="subtitle">Testing Compiler–Library Hand-offs: Bias Fusion in TorchInductor with a Two-Sided Replay Guard</p>
+    <p class="meta">
+      <strong>作者：</strong>Hanyu Liao、Ziquan Guo、Hua Zhou（通讯）<br />
+      <strong>单位：</strong>浙江大学<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2612.27706" target="_blank" rel="noopener">arXiv:2612.27706</a>
+      · <a href="https://arxiv.org/pdf/2612.27706" target="_blank" rel="noopener">PDF</a>
+      · <a href="https://arxiv.org/html/2612.27706" target="_blank" rel="noopener">HTML</a><br />
+      关键词：compiler testing, performance regression, TorchInductor, vendor GEMM, operator fusion。<br />
+      本文是阅读笔记，不是译文。图是根据论文结构重画的示意，不是原文插图。按仓库惯例，本稿不附论文 PDF。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：少 launch 不等于更快</a></li>
+      <li><a href="#s3">干预：D2 融合与 native 拆回</a></li>
+      <li><a href="#s4">两侧回放护栏</a></li>
+      <li><a href="#s5">RQ1–RQ3 主结果</a></li>
+      <li><a href="#s6">Hygon 与相关工作</a></li>
+      <li><a href="#s7">落地可行性</a></li>
+      <li><a href="#s8">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">TorchInductor 可以把线性层的 bias 折进厂商 <code>addmm</code>，也可以留在生成的 Triton 里。作者为研究写的 D2 重写在 34 款租用 NVIDIA GPU 上每步少发 37 个生成 kernel，但有 28 款整步反而更慢。提出的<strong>两侧回放护栏</strong>只计时两程序之间不对齐的库调用与 Triton launch，并相对同程序 A/A 对照做方向判定；在一块 RTX 5070 Ti 的 86 次前瞻比较中，整步计时裁定了 36 个赢家，含回退后护栏选中 35 个（库侧-only 仅 20 个），resolved regret 8.9 µs 对 472.4 µs。</p>
+    <div class="kpi">
+      <div><div class="n">28 / 34</div><div class="k">ALBERT 去 37 launches 后整步变慢的租用 GPU 数</div></div>
+      <div><div class="n">1.7% → 4.0%</div><div class="k">同卡换 cuBLAS wheel，融合惩罚变宽（路径归一 wrapper 匹配）</div></div>
+      <div><div class="n">17 / 0</div><div class="k">batch-1 强制拆 bias：cuBLAS 24 格赢 17；cuBLASLt 24 格赢 0</div></div>
+      <div><div class="n">35 / 36</div><div class="k">前瞻：两侧回放选中赢家数（库侧-only 20/36）</div></div>
+    </div>
+    <div class="callout warn">34 卡面板证明的是“改写代价随硬件变化”，不是护栏跨卡准确率。护栏主评测与 native-pass 调查在单卡 WSL2 上；约一半前瞻格整步无法决议，护栏对未决议格的方向不能当 ground truth 打分。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：少 launch 不等于更快</h2>
+    <p>对 <code>Y = XW + b</code>，Inductor 可以发 <code>mm</code> 再在 Triton 里加 bias，或把 bias 交给厂商 <code>addmm</code>。后者常被称作 fused，尽管库内部可能再拆成多个设备核；拆开后 bias 反而可能融进下游 pointwise。</p>
+    <p>作者观察到：减少生成 launch 的改写，在多数租用板上拖慢 ALBERT 训练步；同一改写在不同模型上符号相反（VGG11-BN 34/34 加速，MNASNet 34/34 变慢）。进一步，仅换 cuBLAS 发行版就会改写库侧路径并改变惩罚幅度——编译器 wrapper 路径归一后仍匹配，说明问题出在<strong>编译器—库交界</strong>，不是简单“融合更好/更差”。</p>
+    <p>三个研究问题：</p>
+    <ul>
+      <li><strong>RQ1</strong>：wrapper 匹配时，换矩阵库能否改变同一改写的代价？</li>
+      <li><strong>RQ2</strong>：何时把 bias 从库里拆回，能打赢 Inductor 的原生决策？</li>
+      <li><strong>RQ3</strong>：两侧回放是否比只回放变化的库调用更常选中更快的完整程序？</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 干预：D2 融合与 native 拆回</h2>
+    <p>默认程序记为 <em>A</em>，候选记为 <em>B</em>。D2 作为 <code>post_grad_custom_pre_pass</code> 安装，不改 PyTorch 源码：匹配 <code>mm →</code> 纯形状 view/reshape 链 <code>→</code> 行或标量 bias 的 <code>add</code>（稠密 FP32，至多普通 2-D transpose），重写为 <code>addmm</code> 再跟原 reshape。pre-pass 早于 Inductor 的 post-grad pattern，故仍受 <code>should_prefer_unfused_addmm</code> 约束——仅当全部用户为 pointwise 才拆。ALBERT 的 <em>B</em> 上 37 处全部保持融合。</p>
+    <p>Native-pass 研究则放宽 pointwise-user 条件，把 Inductor 已融合的位点<strong>整批拆回</strong>，比较两个完整程序。数值门：输出与参数梯度相对 eager 与彼此，<code>rtol=1e-4</code>、<code>atol=1e-5</code>；dropout 关、BN eval；合成输入 + 状态 digest 对齐。</p>
+    <p><strong>本地栈（RTX 5070 Ti，cc 12.0，WSL2）</strong>：PyTorch 2.14.1+cu130、Triton 3.8.0、CUDA 13.0 / cuDNN 9.24.0；cuBLAS wheels 13.1.1.3 / 13.4.3.11 / 13.8.2.12；<code>torch.compile(backend=inductor, dynamic=False, fullgraph=True)</code>；关 TF32、确定性 cuDNN、关 cudagraphs。</p>
+    <p>整步参考用八块 ABBA/BAAB 交替，每槽 20 次 graph replay；块中位比 <em>r<sub>i</sub>=t<sub>B</sub>/t<sub>A</sub></em>，对照 <em>c<sub>i</sub></em> 为 A/A。方向规则 <em>D</em>：若观测比全部落在对照范围一侧则决议，否则未决——不构造置信区间。34 卡面板另用冻结的 A/A 门 + 块 bootstrap 区间。</p>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 两侧回放护栏</h2>
+    <div class="fig">
+      <svg viewBox="0 0 900 200" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="两侧回放护栏">
+        <rect x="20" y="30" width="200" height="140" rx="6" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="120" y="60" text-anchor="middle" font-family="Segoe UI,sans-serif" font-size="14" font-weight="700">1. 减去公共工作</text>
+        <text x="120" y="90" text-anchor="middle" font-family="Segoe UI,sans-serif" font-size="12" fill="#57534e">按 shape/stride 匹配 GEMM</text>
+        <text x="120" y="110" text-anchor="middle" font-family="Segoe UI,sans-serif" font-size="12" fill="#57534e">按描述符匹配 Triton</text>
+        <text x="120" y="140" text-anchor="middle" font-family="Segoe UI,sans-serif" font-size="12" fill="#57534e">保留超额计数 mₓ,ₖ(s)</text>
+        <rect x="250" y="30" width="220" height="140" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="360" y="60" text-anchor="middle" font-family="Segoe UI,sans-serif" font-size="14" font-weight="700">2. CUDA Graph 回放</text>
+        <text x="360" y="95" text-anchor="middle" font-family="Segoe UI,sans-serif" font-size="12" fill="#57534e">先未匹配库调用</text>
+        <text x="360" y="115" text-anchor="middle" font-family="Segoe UI,sans-serif" font-size="12" fill="#57534e">再未匹配 Triton</text>
+        <text x="360" y="145" text-anchor="middle" font-family="Segoe UI,sans-serif" font-size="12" fill="#57534e">ABBA/BAAB × 8 块</text>
+        <rect x="500" y="30" width="180" height="140" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="590" y="60" text-anchor="middle" font-family="Segoe UI,sans-serif" font-size="14" font-weight="700">3. 推荐程序</text>
+        <text x="590" y="100" text-anchor="middle" font-family="Segoe UI,sans-serif" font-size="12" fill="#57534e">D(d,n) 给方向</text>
+        <text x="590" y="130" text-anchor="middle" font-family="Segoe UI,sans-serif" font-size="12" fill="#57534e">弃权则默认留 A</text>
+        <rect x="710" y="30" width="170" height="140" rx="6" fill="#ffedd5" stroke="#9a3412"/>
+        <text x="795" y="70" text-anchor="middle" font-family="Segoe UI,sans-serif" font-size="14" font-weight="700">整步独立检验</text>
+        <text x="795" y="110" text-anchor="middle" font-family="Segoe UI,sans-serif" font-size="12" fill="#57534e">可决议 / 冲突 / 未决</text>
+        <text x="795" y="140" text-anchor="middle" font-family="Segoe UI,sans-serif" font-size="12" fill="#57534e">覆盖 replay 建议</text>
+      </svg>
+    </div>
+    <p class="figcap">据论文 Fig.5：下轨回放做推荐，上轨整步计时做裁定。库侧-only 省略 Triton 回放。</p>
+    <div class="eq">
+      m<sub>X,k</sub>(s) = [n<sub>X,k</sub>(s) − n<sub>X̄,k</sub>(s)]₊ ； π(d,n) = B 当 max d<sub>i</sub> &lt; min n<sub>i</sub>，否则 A
+    </div>
+    <p>回放不保留原始交织与缓存状态。数值检查失败的配对直接排除。前瞻协议在计时前书面冻结（SHA-256 在补充材料）；若 joint 与 library-only 在全部新决议格上选择相同，则协议规定只把 joint 当作诊断——实际它们在 15 格上分歧。</p>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. RQ1–RQ3 主结果</h2>
+    <h3>RQ1：交界代价随库调度变</h3>
+    <p>D2 下 ALBERT 生成 Triton launches 182→145。34 租用变体：28 变慢、5 变快、1 未决。最大变慢常伴随库侧净增 36–37 次非 Triton launch（含 Hopper 上的 split-K / large-K）；这类板中位惩罚 9.7%。同面板上 ViT-Tiny 推理多数加速（31/33，中位 B/A=0.964），说明不是“融合必慢”。</p>
+    <p>RTX 5070 Ti 上仅换 cuBLAS wheel：主导的 36 个 128×768×768 调用在 13.1/13.4 走 64×64 CUTLASS SGEMM + split-K，到 13.8 切到 large-K SGEMM + scaling + cuBLASLt epilogue（贴近 H200 路径）；惩罚从约 1.7% 扩到 4.0%。图回放里 13.8 的 Δspan +243.9 µs，相对 13.1 多出的部分大量落在“span − kernel sum”残差（作者视为与 launch 开销相容，但未直接测量）。后端偏好切换：24 个 cuBLAS 块中 23 偏爱 <em>A</em>；cuBLASLt 捕获无一决议。</p>
+    <p><strong>答 RQ1：是。</strong>少 37 launches 可在多数板上变慢；同卡换库即可在 wrapper 匹配下改变惩罚。</p>
+    <h3>RQ2：拆赢依赖 BLAS 后端</h3>
+    <p>batch-1、12 模型 × 2 releases × 2 backends = 48 格：强制拆在 cuBLAS 赢 <strong>17/24</strong>，在 cuBLASLt 赢 <strong>0/24</strong>（3 格偏爱保持 addmm，21 未决）。两轮新进程对无一反向；10/20 赢家在两对新进程都复现。batch-8：16 格全未决；batch-32：4 个 ALBERT 格偏爱保持 addmm（均值 B/A 约 1.0067–1.0094），翻转两个 batch-1 拆赢——但 batch-32 时 Inductor 原生已拆掉更多位点，干预集合也变了，不能单归因于库算法。</p>
+    <p><strong>答 RQ2：</strong>小 batch、cuBLAS 路径上拆常赢；cuBLASLt 与更大 batch 上故事相反或消失。</p>
+    <h3>RQ3：两侧回放 vs 库侧-only</h3>
+    <table>
+      <thead>
+        <tr><th>前瞻集合（格, 决议）</th><th>Default</th><th>Always split</th><th>Library-only</th><th>Joint</th><th>两探针分歧</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>cuBLAS 13.4 (28, 9)</td><td>2 / 1104.2</td><td>6 / 119.6</td><td>7 / 59.4</td><td>9 / 0.0</td><td>2</td></tr>
+        <tr><td>Native 推理 (18, 11)</td><td>9 / 78.6</td><td>2 / 283.7</td><td>6 / 147.8</td><td>11 / 0.0</td><td>5</td></tr>
+        <tr><td>D2 新负载 (24, 15)</td><td>7 / 256.3</td><td>7 / 256.3</td><td>7 / 256.3</td><td>15 / 0.0</td><td>8</td></tr>
+        <tr><td>Native BF16 (16, 1)</td><td>0 / 8.9</td><td>1 / 0.0</td><td>0 / 8.9</td><td>0 / 8.9</td><td>0</td></tr>
+        <tr><td><strong>合计 (86, 36)</strong></td><td><strong>18 / 1447.9</strong></td><td><strong>16 / 659.6</strong></td><td><strong>20 / 472.4</strong></td><td><strong>35 / 8.9</strong></td><td><strong>15</strong></td></tr>
+      </tbody>
+    </table>
+    <p class="figcap">单元格格式：选中赢家数 / resolved regret（µs）。Joint 的 8.9 µs 全部来自一格 BF16 ViT-Base 弃权回退。</p>
+    <p>15 个两探针分歧的决议格上，库侧差小或反号，Triton-only 差与整步同号；joint（含回退）全对。分开回放库与 Triton 再相加，与联合回放在全部 36 个决议格上程序选择一致。排除 10 个曾被早期运行触及的 N1 格后：joint 32/33，library-only 19/33。</p>
+    <p>代价：整步重测中位 83.6 s/模型-发行；记录调用一次中位 29.7 s；joint 回放中位 1.48 s。按决议格平均节省 40.0 µs/步粗算，仅计时回放约 3.7 万步打平，加上记录约 78 万步——量级估计，未计入 regret 削减与整步确认。</p>
+    <p><strong>答 RQ3：</strong>前瞻 35/36 vs 20/36；回顾 held-out 14 个决议格上两探针打平。</p>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. Hygon 与相关工作</h2>
+    <p>在 Hygon K100_AI 上，固定编译对、切换 hipBLAS / hipBLASLt 可翻转 ALBERT 的拆/融赢家；batch-1 与 batch-32 均出现“一后端拆赢、另一后端融赢”。Joint 回放与全部 11 个测量赢家一致。MetaX / 天数 / 摩尔线程 / 昇腾等栈到达不同阶段：有的无路径差、有的事件 API 不可用、有的过不了数值门或编译——附录记录停止点，<strong>不</strong>据此声称 AMD GPU 上的一般结论。</p>
+    <p>相关工作把本研究放在融合决策（TVM、TASO、DNNFusion、Bolt、ComFuse、Korch）、GEMM 选型（cuBLASLt、CUTLASS、Stream-K）、以及“核变快≠步变快”（KernelBench、KernelOPT）之后：起点是两个已数值正确的 lowering，问 bias 该留在哪一侧。GPUDiff 比编译器版本；本文固定编译器、变库发行或后端。</p>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 落地可行性</h2>
+    <p>对编译器维护者：库升级后应在目标栈上重编译两程序、过数值门、双捕获顺序整步计时；剖面再定位 dispatch 变化。无法全量重测时，用两侧回放做<strong>临时</strong>建议，再用整步确认——论文 Table 9 把“整步已决议 / 冲突 / 未决 / 仅 replay”拆成允许动作。</p>
+    <ul>
+      <li><strong>适用</strong>：Inductor 与 cuBLAS/cuBLASLt（及类似 hipBLAS）交界上的 bias / epilogue 放置回归；CI 里对关键模型做廉价探针。</li>
+      <li><strong>前置</strong>：能录外部 GEMM 与 Triton 描述符、CUDA Graph 回放、稳定的 A/A 对照；WSL2 下 <code>nvidia-smi</code> 进程检查不可靠，作者后来加了利用率门。</li>
+      <li><strong>开销</strong>：相对整步约一个数量级更快的探针，但记录调用是一次性成本；BF16 下常录不到残差 launch，探针退化。</li>
+      <li><strong>局限</strong>：合成输入与单步 MSE，不是训到收敛；多数本地计时为关 TF32 的 FP32；面板与护栏验证硬件范围不同；未测 CI 编排；occupancy 与库内部选择规则未测。</li>
+    </ul>
+    <div class="callout teal">落地建议：不要把“少了 N 个 Triton launch”当发布标准；对 ALBERT 类 workload 在 cuBLAS 小 batch 上优先验证拆 bias；护栏弃权时保守留默认，并排队整步重测。预印本附属文件含 86 格结果与可离线复算选择的脚本，完整 GPU harness 未随预印本分发。</div>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 数字速查</h2>
+    <table>
+      <thead>
+        <tr><th>条目</th><th>数字</th><th>口径</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>ALBERT 34 卡</td><td>28 慢 / 5 快 / 1 未决</td><td>182→145 Triton launches</td></tr>
+        <tr><td>cuBLAS 惩罚</td><td>1.7% → 4.0%</td><td>RTX 5070 Ti，13.1→13.8</td></tr>
+        <tr><td>Native 拆（batch-1）</td><td>17/24 cuBLAS；0/24 cuBLASLt</td><td>12 模型 × 2 releases</td></tr>
+        <tr><td>前瞻护栏</td><td>35/36 vs 20/36</td><td>joint vs library-only；regret 8.9 vs 472.4 µs</td></tr>
+        <tr><td>排除触及格</td><td>32/33 vs 19/33</td><td>去掉 10 个 N1 预触格</td></tr>
+        <tr><td>探针成本</td><td>1.48 s vs 83.6 s</td><td>joint 回放中位 vs 整步重测中位</td></tr>
+        <tr><td>Hygon</td><td>后端翻转拆/融赢家</td><td>hipBLAS vs hipBLASLt</td></tr>
+      </tbody>
+    </table>
+    <p>本笔记根据 <a href="https://arxiv.org/abs/2612.27706">arXiv:2612.27706</a>（2026-12-18）原文整理，数字均来自论文，未另行复现实验。</p>
+  </section>
+
+  <footer>mlsys-paper · AI 编译器 · TorchInductor Bias Fusion Replay Guard 阅读笔记</footer>
+</div>
+</body>
+</html>
