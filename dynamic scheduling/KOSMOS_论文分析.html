@@ -1,0 +1,529 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>KOSMOS 论文分析 | 队列按消费者需求排序，就绪后自行切换角色</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.DC · 2026-11-05</span>
+      <span class="badge">arXiv:2611.07477v1</span>
+      <span class="badge">训练算通重叠 · 设备端自调度</span>
+      <span class="badge ok">AMD</span>
+      <span class="badge warn">单机 8 卡 · 预印本 · 端到端是代理模型</span>
+    </div>
+    <h1>KOSMOS：队列按消费者需求排序，数据就绪后 workgroup 自己换角色</h1>
+    <p class="subtitle">KOSMOS: Self-scheduling Persistent Kernels for Communication-Compute Overlap</p>
+    <p class="meta">
+      <strong>作者：</strong>Alexander Magro、Aristotle Martin、Ye Wang、Wen Chen。均署 Advanced Micro Devices, Inc.（Austin）。通讯 Alexander Magro。首页没有共同一作标记。<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2611.07477" target="_blank" rel="noopener">arXiv:2611.07477</a>
+      · <a href="https://arxiv.org/pdf/2611.07477" target="_blank" rel="noopener">PDF</a>（笔记依据 v1，2026-11-05，cs.DC，39 页，PDF 标注 Preprint）<br />
+      本文是阅读笔记，不是译文。图是根据论文结构重画的示意，不是原文插图。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：切分比例跟不上数据何时就绪</a></li>
+      <li><a href="#s3">背景：关键路径上的集合通信，以及功耗余量</a></li>
+      <li><a href="#s4">现有方案的缺口</a></li>
+      <li><a href="#s5">机制：队列、就绪、角色切换</a></li>
+      <li><a href="#s6">实验怎么做的</a></li>
+      <li><a href="#s7">结果怎么读</a></li>
+      <li><a href="#s8">开销与局限</a></li>
+      <li><a href="#s9">落地可行性</a></li>
+      <li><a href="#s10">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">KOSMOS 把集合通信和 GEMM 放进同一颗常驻 kernel。workgroup 从一条按消费者需求排好的队列里原子领取任务；数据传完，或计算队列空了，就换成另一个角色。没有调度器 workgroup，没有每次调用的代价模型，也没有事先调好的切分比例。需求单调时单向切换，需求和计算交错时双向切换。</p>
+    <div class="kpi">
+      <div><div class="n">1.10–1.28×</div><div class="k">TP+SP 端到端，BF16，相对 ROCm TE，同一 microbatch（摘要、表 3）</div></div>
+      <div><div class="n">1.29–1.83×</div><div class="k">MoE 代理训练，相对 DeepEP，含 BF16 与 MXFP8（摘要、表 4）</div></div>
+      <div><div class="n">1.41–1.45×</div><div class="k">RS 改成行主序后更慢。分母是 band 主序的 KOSMOS（表 1、表 A.3）</div></div>
+      <div><div class="n">1.017–1.033×</div><div class="k">TP+SP 单向切换相对 56 WG 固定划分的几何平均（表 2）。个别形状最高到 1.15×</div></div>
+    </div>
+    <div class="callout warn">端到端的 1.10–1.28× 和 1.29–1.83× 是整颗融合核相对串行基线。表 2 换的是角色策略：TP+SP 单向切换的几何平均只有 1.017–1.033×，MoE 双向是 1.027–1.093×。队列排错时，RS 慢 1.41–1.45×，A2A 慢到 2.03×（表 1）。读摘要时把「核比串行快」和「切换比固定 crew 快多少」分成两本账。表 2 的人数不一定和固定 crew 相同，见第 7.2 节。</div>
+    <div class="callout navy">全称是 Kernel-Overlapped Self-scheduling Megakernels On Symmetric-memory（§1）。名字里的 megakernel 是实现形态。本笔记只写调度：任务队列、角色切换、就绪驱动。kernel 怎么融、指令和 tile 微架构一笔带过。仓库里 megakernel 方向的笔记另记融合。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：切分比例跟不上数据何时就绪</h2>
+    <p>张量并行加序列并行（TP+SP），以及 MoE 的专家并行（EP），把集合通信放进 transformer 层的关键路径。要让矩阵单元和链路同时吃饱，通信得和 GEMM 重叠（§1）。</p>
+    <p>已有融合核用两种办法分 GPU。一种把固定数量的计算单元留给通信。一种用调度器给每个 workgroup（WG，AMD 上常驻的执行单位，这里一颗 CU 一个）派任务。通信需求并不固定：稠密集合通信随 kernel 推进而变，MoE 还随每个 batch 的路由变。在调用前用代价模型预测一个通信/计算切分，消不掉空窗，因为预定比例跟不上数据什么时候就绪（§1）。</p>
+    <p>论文自己的测量里，按次预测的切分慢于固定切分（表 2，见第 7 节）。他们还引用 mKernel：核内控制器在运行时改切分，那颗 kernel 仍比最好的固定切分慢 1.18×（§1，引 Mao et al., 2026）。这是引用，不是 KOSMOS 在 MI350 上重跑 mKernel。</p>
+    <p>空窗的形状按集合通信不同（§2，图 4 是固定切分的 ATT 时间线，只有颜色，没有印出空闲百分比）：</p>
+    <ul>
+      <li>All-gather（AG）：搬运先结束，计算还没完，搬运 WG 闲着。</li>
+      <li>Reduce-scatter（RS）有两段：搬运等第一批可发送的数据；计算 tile 已经做完，归约还在进行。</li>
+      <li>MoE 的 dispatch 像 AG，通信堆在前面。combine 和每一批 GEMM 交错，空窗散在 kernel 中段。</li>
+    </ul>
+    <p>重调一次切分能缩小空窗，消不掉。需求在 kernel 内部还在变。这是 R3：在干活的搬运者数量要跟着当前有的工作走（§2）。</p>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 背景：关键路径上的集合通信，以及功耗余量</h2>
+    <h3>3.1 TP+SP 和 EP 各在等什么</h3>
+    <p>TP+SP 下，列并行 GEMM 之前要 AG 把序列拼起来，行并行 GEMM 之后要 RS 把序列分片归约回去。反向在 BF16 再加三次集合通信：输出梯度和保存输入的 AG，输入梯度的 RS。MXFP8 把输出梯度按两个方向量化后再 gather 一次。每个 GEMM 对在一个训练步上因此有五次或六次集合通信，不重叠就都在关键路径上（§2.1.1，图 5）。</p>
+    <p>EP 的一层是：路由、all-to-all dispatch、专家 GEMM、all-to-all combine。每个专家分到的 token 数每步都变，层开始之前不知道（§3.3）。拆成多个 kernel 时，每步都有主机开销，路由得离开设备，步与步也不能重叠。</p>
+    <p>节点内八卡、MI350 系列：每卡双向峰值 1008 GB/s，七条 144 GB/s 的 XGMI。单个对端只有聚合带宽的 1/7。把带宽用满要同时对所有对端收发。主机发起的 DMA 在小传输上启动和同步太贵，也做不了 TP+SP 和 EP 要的归约。所以 tile 粒度的重叠得在 kernel 里面通信。这是 R1：通信和计算共享一颗 kernel、一条流（§2）。</p>
+    <h3>3.2 把 CU 让给通信，GEMM 掉得比 CU 比例少</h3>
+    <p>MI350X 和 MI355X 在 256 颗 CU 全开时分别顶在 1000 W 和 1400 W。GEMM 少用一些 CU，剩下的 CU 时钟会升高（图 3）。两张卡都维持功耗帽，直到降到 128 CU；着色器时钟在大约 96 CU 附近到峰。图 3 的压力测试是 Llama 3 70B-FC1-MBS8，大约 1.1–1.3 秒，通信关掉。</p>
+    <p>在 MI350X 上，KOSMOS 自己的 GEMM（通信关，图 2）在 224 CU（GPU 的 87.5%）上平均保住全卡吞吐的 93%，在 192 CU（75%）上保住 88%（§2）。给通信留 CU 的算力代价，小于 CU 计数本身。这是 R2：集合通信耗电少，搬运 CU 加到链路饱和为止。</p>
+    <div class="callout teal">R2 解释的是「分一些 CU 给通信不心疼」。它不解释空窗。空窗来自这份配额在 kernel 中途不再对。后面的切换是在改「何时算搬运者」，不是在改峰值功耗模型。</div>
+    <h3>3.3 常驻，以及不能有调度器 WG</h3>
+    <p>WG 的启动顺序不按 ID。调度器倾向按 XCD 填，也不保证；超额订阅时顺序更跟每个 WG 的工作量走（附录 A.1，图 A.1）。有跨 WG 依赖时，若常驻的消费者占满每一颗 CU，去等一个还没启动的生产者，kernel 会死锁。所以网格必须全体常驻。要给第二条流（例如节点间 FSDP）让 CU 时，只能缩小这张网格，不能靠超额订阅。这是 R4（§2、§3.1.2）。</p>
+    <p>由此得到 R5：每个 WG 只根据自己看见的状态选工作。不能靠主机往返（破坏常驻），不能靠第二颗调度 kernel（破坏 R1），也不能留一个调度器 WG（那颗 CU 既不通信也不计算，违反 R2）。</p>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 现有方案的缺口</h2>
+    <p>相关工作把重叠分成几档（§5，表 B.1 是论文自己的分类）。和调度有关的差别是：通信单元的数量谁定、角色会不会变、变的触发是什么。</p>
+    <div class="grid-3">
+      <div class="tile"><h4>固定人数</h4><p>FLUX、TileLink、ParallelKittens、Iris、COMET、Primus MegaMoE、DeepSeek MegaMoE、Mixture-of-Kittens：通信资源在编译期、启动配置或按形状离线定死，角色不变。COMET 在表 B.1 里是按形状离线定 crew、固定角色、切换次数 0。</p></div>
+      <div class="tile"><h4>调度器或代价模型</h4><p>FlashMoE、MPK 用调度器 warp / SM。UniEP 用性能模型调一个切分，通信任务耗尽后单向交接。Weave 用代价模型预先算好「偷」多少 GEMM tile，通信 SM 做完再回去。mKernel 用核内控制器改切分。</p></div>
+      <div class="tile"><h4>KOSMOS 要的触发</h4><p>初始人数仍由形状规则给出（表 B.1 写 shape model）。之后每个领取点看数据是否就绪，单向或双向换角色。论文写切换次数对 combine 不设上限。不留调度器，也不在每次调用时重算偷取预算。</p></div>
+    </div>
+    <p>FLUX、ParallelKittens、COMET、Mixture-of-Kittens 是 NVIDIA 实现，第 4.2 节没有重跑这些二进制。UniEP 式「dispatch 单向 + combine 专用 crew」和 Weave 式「按次计划的偷取」，是在 KOSMOS kernel 内部重新实现的策略（§4.2.2、§5）。表 2 比的是这些策略，不是那些论文里的端到端数字。</p>
+    <p>表 B.1 还标了一件覆盖范围的事：KOSMOS 每个方向一次启动，前向和反向都在核内，路由和权重梯度也在核内，并且覆盖 TP+SP。不少 MoE megakernel 只做前向推理，路由在核外汇总。这是覆盖，不是本笔记要展开的融合设计。调度上有用的一点是：路由不出设备，队列才能在核内排，而不把计划打回主机（R5）。</p>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 机制：队列、就绪、角色切换</h2>
+    <p>每颗融合操作是一颗 persistent kernel，一颗 CU 一个 WG，活到 kernel 结束（§3.1）。WG 先担任两个角色之一。搬运（mover）在对端之间传数据。计算（builder）做 GEMM tile。两种角色谁生产、谁消费，随集合通信反过来。协调只用核内队列和就绪标志。</p>
+    <p>网格大小固定。工作变了就改角色，不追加 WG。单向：自己的活干完，后半段改做另一个角色。双向：当前角色没活，就临时去做另一个，自己的活出现再回来。</p>
+
+    <h3>5.1 策略按需求的形状选，不按性能模型选</h3>
+    <div class="fig">
+      <svg viewBox="0 0 760 250" role="img" aria-label="三种角色切换的时间线示意">
+        <text x="16" y="22" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">AG / dispatch · 单向</text>
+        <rect x="150" y="8" width="120" height="22" fill="#ffedd5" stroke="#c2410c"/>
+        <text x="210" y="23" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11">搬运</text>
+        <rect x="270" y="8" width="200" height="22" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="370" y="23" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11">传完后改做计算</text>
+        <rect x="150" y="36" width="320" height="22" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="310" y="51" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11">计算 WG：先本地，再按 gather 顺序领</text>
+        <text x="16" y="96" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">RS · 单向</text>
+        <rect x="150" y="80" width="250" height="22" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="275" y="95" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11">计算，按 band 产出</text>
+        <rect x="400" y="80" width="140" height="22" fill="#ffedd5" stroke="#c2410c"/>
+        <text x="470" y="95" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11">队列空了去归约</text>
+        <rect x="150" y="108" width="70" height="22" fill="#faf7f2" stroke="#e7e0d4"/>
+        <text x="185" y="123" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11" fill="#57534e">等第一 band</text>
+        <rect x="220" y="108" width="320" height="22" fill="#ffedd5" stroke="#c2410c"/>
+        <text x="380" y="123" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11">搬运：一步之后每个 rank 都能开始拉</text>
+        <text x="16" y="168" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">combine · 双向</text>
+        <rect x="150" y="152" width="70" height="22" fill="#f0fdfa" stroke="#0f766e"/>
+        <rect x="220" y="152" width="54" height="22" fill="#ffedd5" stroke="#c2410c"/>
+        <rect x="274" y="152" width="70" height="22" fill="#f0fdfa" stroke="#0f766e"/>
+        <rect x="344" y="152" width="54" height="22" fill="#ffedd5" stroke="#c2410c"/>
+        <rect x="398" y="152" width="90" height="22" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="490" y="190" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">有就绪的 combine 单位就推，否则领 GEMM tile</text>
+        <text x="16" y="230" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">时间从左到右。颜色只区分角色，不表示原文图 1 的比例。</text>
+      </svg>
+      <p class="figcap">图 1 的调度读法：AG 和 MoE dispatch 是搬运做完再变成计算；RS 是计算队列耗尽后，先发现没 tile 的计算 WG 去帮忙归约；combine 在每个 tile 领取前看有没有可推的单位。双向用在需求交错的 combine；论文认为双向对需求单调的 TP+SP 和 dispatch 更慢（§1、§3.1）。</p>
+    </div>
+    <p>具体交接（§3.1、图 1）：</p>
+    <ul>
+      <li>AG 和 MoE dispatch：搬运把自己那一片传完，单向变成计算。</li>
+      <li>GEMM+RS：计算队列空了，先发现的计算 WG（到饱和为止）单向变成搬运，参加归约。</li>
+      <li>MoE combine：一批 WG 双向。有就绪的 combine 单位就推，否则做 GEMM tile。前向和反向都这样（表 B.1 脚注 e）。</li>
+    </ul>
+    <p>规则可以收成一句：需求单调用单向，需求交错用双向。单向留给 combine 的空档比需要的大；双向对单调需求更慢。第 7 节的表 2 是这条规则的测量，不是另一套搜索。</p>
+
+    <h3>5.2 没有调度器时，顺序就是调度</h3>
+    <p>WG 用原子操作从共享队列领取下一项，然后做那个 tile（§3.1.1）。没有调度器时，两件事决定它找到什么活：数据按什么粒度宣布就绪，以及队列的顺序。</p>
+    <p>粒度就用 GEMM 允许的最细档。Gather 类集合通信的单位是 256 行的 tile row。归约类是按输出定大小的一个 band。每个输出 tile 只有一个完成点，做完就可以入队给消费者。论文因此排除 stream-K 这类「一个输出 tile 由多个 WG 合写」的算法（§6）。</p>
+    <p>名词：tile row 是跨 256 行的一组 tile。一个 rank 的 chunk 是 RS 之后它拥有的输出行，宽度为 tokens/TP。band 是 chunk 里的一组 tile row。一步产出每个 chunk 的下一个 band。</p>
+    <p>两条顺序规则：</p>
+    <ul>
+      <li><strong>先上游、后下游。</strong>更早一步的 tile 全部被领走之后，才领下一步。等待只发生在队列里更早被领走的 tile 上。MoE 前向里，GEMM2 要等 GEMM1 的 tile 都被领走，不要求都做完。等的人依赖的是已经落在某个常驻 WG 身上的工作。双向 WG 不会堵在一次 push 上，没得推就去做计算，所以等待总能被满足。</li>
+      <li><strong>按消费者要的顺序生产。</strong>消费者空等就是重叠没做成。</li>
+    </ul>
+    <div class="fig">
+      <svg viewBox="0 0 760 210" role="img" aria-label="三种队列顺序示意">
+        <rect x="16" y="16" width="230" height="150" rx="6" fill="#fffdf8" stroke="#e7e0d4"/>
+        <text x="131" y="38" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">AG 队列</text>
+        <rect x="36" y="52" width="190" height="28" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="131" y="70" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12">本地 shard</text>
+        <rect x="36" y="86" width="190" height="28" fill="#ffedd5" stroke="#c2410c"/>
+        <text x="131" y="104" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12">对端 tile，按行交错</text>
+        <text x="131" y="140" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11" fill="#57534e">计算先做本地，搬运去 gather</text>
+        <rect x="264" y="16" width="230" height="150" rx="6" fill="#fffdf8" stroke="#e7e0d4"/>
+        <text x="379" y="38" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">RS 队列 · band 主序</text>
+        <rect x="284" y="52" width="190" height="28" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="379" y="70" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12">每个 rank 的 band 0</text>
+        <rect x="284" y="86" width="190" height="28" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="379" y="104" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12">然后才是 band 1</text>
+        <text x="379" y="140" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11" fill="#57534e">一步之后各 rank 的归约都能开始</text>
+        <rect x="512" y="16" width="230" height="150" rx="6" fill="#fffdf8" stroke="#e7e0d4"/>
+        <text x="627" y="38" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">A2A · 目的地次序</text>
+        <rect x="532" y="52" width="190" height="28" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="627" y="70" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12">WG0→GPU1，WG1→GPU2</text>
+        <rect x="532" y="86" width="190" height="28" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="627" y="104" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12">相邻 WG 不打同一条链路</text>
+        <text x="627" y="140" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11" fill="#57534e">专家按 GEMM1 的消费顺序推</text>
+      </svg>
+      <p class="figcap">三条队列都按消费者领取的顺序排，不按 rank 号排。AG 先放本地；RS 先完成每个 chunk 的同一个 band；dispatch 的 push 列表让连续 WG 打不同 GPU。示意，不是图 1 的重绘。</p>
+    </div>
+    <p>落到每条集合通信上（§3.1.1、§3.2）：</p>
+    <ul>
+      <li><strong>AG。</strong>搬运按 WG 号钉在某一个源 GPU 的一片上，一次拷 256 行，然后对本地到达计数做 release-add。计算先做本地 shard，再按 gather 顺序领对端 tile，在计数齐了之后做一次 acquire。搬运传完自己的片，单向变成计算。MXFP8 的行并行反向还要把按列量化的 dY 再 gather 一份，和数据梯度、权重梯度放进同一颗 kernel。这是为了少留空窗，融合细节到此为止。</li>
+      <li><strong>RS。</strong>一次拉取：计算把部分和按 band 主序写入本地暂存；搬运拥有输出的一个 band，从每个 rank 拉来，在 FP32 里按固定顺序累加，只舍入一次再写成 BF16。每个部分和只过一次链路。到达信号做在数据里：暂存预填 NaN，数据落地本身就是信号。用的是 BF16 信号 NaN，避开矩阵乘产生的算术 NaN 把 kernel 挂死。行主序会把一个 chunk 做完再做下一个，各 rank 的归约起步被拉晚。</li>
+      <li><strong>A2A dispatch。</strong>push 列表是目的地次序，连续搬运打不同 GPU，让七条链路一起忙。目的地用 (source, expert) 标志看就绪。EP 8 上 push 进对方接收区，比 pull 略快（附录表 A.7；更大的 EP 可能因为内存改回 pull，正文没有给那种规模的数）。</li>
+      <li><strong>MoE 前向队列</strong>按专家排，GEMM1 在 GEMM2 之前。dispatch 按 GEMM1 的消费顺序推专家。GEMM2 按行块做，行块一完 combine 就能推。反向队列先 GEMM2 再 GEMM1 的梯度 tile，并交错 dG 和 dW（图 1(B)）。</li>
+    </ul>
+    <div class="callout teal">论文自己的判断写在 §4.2.1：就绪驱动的切换，只有在「WG 下一步去看的地方，数据刚好就绪」时才赚得到。生产顺序和它所启用的动态换角色一样重要。表 1 里最大的几行都是顺序，不是切换。</div>
+
+    <h3>5.3 初始人数仍是形状规则，只是不做每次调用</h3>
+    <p>搬运 crew 大小、传输参数、GEMM 参数在第一次训练迭代用闭式规则定死（§3.4，表 B.3）。规则在 TP 8、EP 8 上拟合；别的 TP 把搬运人数按比例缩放。人数再收进 CU 上限，保证每个搬运旁边至少还有一个计算。论文把这件事和「每次调用的代价模型」分开：摘要说的是没有 per-call cost model，表 B.1 仍把 crew 的来源写成 shape model。</p>
+    <p>表 B.3 里能看清这条边界的几条：</p>
+    <ul>
+      <li>列并行前向的 AG，每个对端的搬运数：BF16 在 gathered 宽度 N ≥ 3584 时为 6，否则 8；MXFP8 恒为 8。</li>
+      <li>MoE 前向 dispatch：BF16 在专家宽度 I &lt; 1024、&lt; 3072、再更大时，分别为 32、24、16 个 WG。正文另写前向 dispatch crew 的范围是 16–96（§3.3.1，含 MXFP8 加倍那一支）。</li>
+      <li>前向 combine：128 和 CU 上限里较小的那个，向下取 8 的倍数。正文写双向搬运最多 128（§3.3.1）。</li>
+      <li>反向 dispatch：256 × push 时间 /（push 时间 + GEMM 时间），向上取 8 的倍数，夹在 32 和 64 之间。反向 combine 用 256 × push 时间 / GEMM 时间，BF16 夹在 24 和 128。这里用了时间比，但是每个形状在主机上算一次，不在每个 tile 上重算。</li>
+    </ul>
+    <p>反向里还有两段没有数据依赖的「bulk」融合：AG(X) 可以挨着数据梯度 GEMM 跑，RS(dX) 可以挨着权重梯度跑（§3.2.3）。初始配平用的是 GB/s/CU 和 TFLOPS/CU 曲线，然后再做单向切换。这是全文最接近「用曲线定比例」的一处，触发仍是形状一次，切换仍看就绪。</p>
+    <p>和另一条流共存时（节点间 FSDP），AG+GEMM 和 MoE 减少计算 WG，RS 按比例同时缩两种角色。缩小后的网格仍然全体常驻（§3.1.2）。</p>
+
+    <h3>5.4 MoE 一层里，屏障只有计划阶段那一次</h3>
+    <p>前向五步都在一次启动里（§3.3.1，图 6）。调度上要记住的是依赖，不是每一道 epilogue：</p>
+    <ol>
+      <li>路由。全部 WG 算路由器。某个 token 行块的最后一块 tile 负责给这个行块打分、做 top-k。路由不离开设备，也没有单独的阶段。</li>
+      <li>计划。计算 WG 把路由排成按专家的发送列表。跨 rank 只交换每个专家的计数。等齐所有对端的计数之后，在设备上排布局和 tile 队列。这是前向唯一的跨 rank 屏障。</li>
+      <li>Dispatch 与 GEMM1 重叠。搬运推完，单向去算。每个 GEMM1 tile 只等它要读的那个源。</li>
+      <li>GEMM2 与 combine 重叠。GEMM1 的行块一完就可以开始对应的 GEMM2。combine 用双向切换。</li>
+      <li>Fold。本 rank 该收的行都到了，再按路由器权重在 FP32 里加权求和。</li>
+    </ol>
+    <p>反向同样一次启动：先推 dY，一条队列把后一个专家的 dgrad2/wgrad2 交错起来，路由器梯度排在后面用来藏尾部；combine 与 wgrad1 重叠；最后 fold（§3.3.2）。MXFP8 的若干量化拷贝放在链路已经空出来的时间里传。窄专家、反向被通信卡住时，列方向的 X 改在前向 dispatch 里送（表 B.3）。这些是传输时刻，服从同一条「有空档再传」的规则。</p>
+    <p>实现载体一句话：C++20 与 HIP，每 WG 8 个 wave、512 线程，单驻留；GEMM 用 HipKittens，专家和 TP+SP 的输出 tile 是 256×256，路由器只有专家那么多列，用 64×128（§3.4）。8 wave 的搬运用更少 CU 把链路喂饱，所以初始 crew 可以小，剩下的 CU 留给计算。表 A.4 在 7–56 个 WG 上，4 wave 比 8 wave 慢 1.23–1.96×；112 个 WG 时 4 wave 的表内数字更小（AG：2.230 对 2.278），优势消失。表 A.4 没有印单位。这是「少用 CU 喂饱链路」的实现条件，不是队列策略本身。</p>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 实验怎么做的</h2>
+    <p>两台单机，各 8 张 MI350X 或 MI355X，XGMI 全连接。每台两颗 AMD Zen 5，各 64 核。MI350X 峰值时钟 2.2 GHz、最高 1000 W，稠密 BF16 矩阵乘峰值 2.31 PFLOPS，MXFP8 为 4.62 PFLOPS。MI355X 为 2.4 GHz、1400 W、2.52 与 5.03 PFLOPS（§4.1.1）。MoE 的 TFLOPS 按实际路由到的 FLOP 计。</p>
+    <p>软件：ROCm 7.14，RCCL 2.30.4，PyTorch 2.12，ROCm Transformer Engine 2.18，ROCm Megatron-LM 提交 <code>b0695a0</code>。论文没有给出 KOSMOS 自己的公开仓库。</p>
+    <p>TP+SP 微基准：24 个 Llama 3 形状（8B、70B、405B，microbatch 1–8，序列 8192）。基线是同一条流上串行的 RCCL 集合通信加 GEMM。BF16 的 GEMM 是 hipBLASLt，MXFP8 是一颗不通信的 HipKittens GEMM。另有一档对照是把 KOSMOS 自己的通信 WG 和 GEMM WG 拆开串行。MoE 微基准：九个模型各一层，前向加反向，序列 4096，microbatch 2，均衡路由和偏斜路由都测。基线是 RCCL all-to-all 加 TE 的 grouped GEMM。</p>
+    <p>端到端在 ROCm Megatron-LM 里做。TP+SP：KOSMOS 替换 TE 里的集合通信和 GEMM，TP 8，序列 8192，global batch 64。405B 只跑 126 层里的 24 层才能放进单机。70B 在 microbatch 4 和 8 上两边都开全量重计算。MoE：适配器换掉 Megatron 的路由器、token dispatcher、grouped MLP，有共享专家也换掉。资源限制下用两个代理：Qwen3-235B 的 24 层，以及去掉稠密层、只留 9 层 MoE 的 DeepSeek-V3。EP 8，global batch 16。均衡是均匀随机路由；偏斜是模型自己的 top-k。DeepSeek-V3 在 Megatron 造的数据上，最大对端最多到均衡的 1.3 倍；Qwen 有的迭代到 4.2 倍。缓冲区按 Megatron 的 capacity factor 开。更斜就退回默认的 Megatron MoE 层。论文没有写退回发生了多少次。</p>
+    <p>计时：微基准丢掉 10 次热身，计 25 次，三种变体顺序打乱后跑三遍，报最慢 rank 的中位数。运行间差距的中位数 0.4%，最大 2.0%（§4.1.3）。端到端报 Megatron 打印的迭代时间和吞吐，每个配置三遍、每遍 20 个迭代，取中位数。表 C.1 的说明更细：打印值是第 3 到第 19 个迭代的平均。</p>
+    <p>数值：领取只改变哪个 WG 算这个 tile，不改变归约或 fold 的顺序，所以运行之间按位确定。输出按 ROCm TE 的容差对 RCCL+hipBLASLt，每迭代重新下毒，查两遍，用来抓竞争。RS 相对 ring 的误差见第 8 节，那是一次舍入的副产品，不是调度目标。</p>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 结果怎么读</h2>
+    <h3>7.1 队列顺序是大头</h3>
+    <p>表 1 每次只换一个机制，其余保持 KOSMOS。替代方案相对 KOSMOS 的变慢：</p>
+    <table>
+      <thead><tr><th>机制</th><th>替代</th><th>相对 KOSMOS</th><th>格子在哪</th></tr></thead>
+      <tbody>
+        <tr><td>AG 队列</td><td>不先本地、按 chunk 的 rank 序</td><td>慢 1.17–1.40×</td><td>表 A.2 的 naive 列，四个形状 +17.1% 到 +39.7%</td></tr>
+        <tr><td>RS 生产顺序</td><td>行主序</td><td>慢 1.41–1.45×</td><td>表 A.3，两个形状</td></tr>
+        <tr><td>A2A push 顺序</td><td>目的地主序</td><td>慢 1.12–2.03×</td><td>表 A.5，dsv3，EP 8，不含路由和共享专家</td></tr>
+        <tr><td>8 wave 搬运</td><td>每 WG 4 wave，7–56 个 WG</td><td>慢 1.23–1.96×</td><td>表 A.4。112 WG 时优势消失，见第 5.4 节</td></tr>
+        <tr><td>路由融进同一次启动</td><td>单独的路由 kernel</td><td>慢 1.01–1.02×</td><td>表 A.1，dsv3 与 qwen235</td></tr>
+        <tr><td>共享专家融进同一次启动</td><td>单独 kernel</td><td>慢 1.02–1.04×</td><td>表 A.1，只有 dsv3</td></tr>
+      </tbody>
+    </table>
+    <p>AG 还有一档「先本地，但对端按 chunk 而不是按 gather 顺序」。它比 naive 轻，仍慢：四个形状分别 +6.1%、+31.7%、+19.4%、+35.5%（表 A.2）。最大的一格是 405B-OProj-MBS8 的 NN：KOSMOS 5.184 ms，chunk 主序 7.022 ms，naive 7.240 ms。</p>
+    <p>RS 的两格是毫秒级的：8B-OProj-MBS8，band 主序 1.366 ms，行主序 1.930 ms（1.41×）；70B-Down-MBS8，4.156 ms 对 6.038 ms（1.45×）。都是 TP 8（表 A.3）。</p>
+    <p>A2A 四格（表 A.5，目的地次序是 KOSMOS）：</p>
+    <table>
+      <thead><tr><th>路由</th><th>阶段</th><th>目的地次序</th><th>目的地主序</th><th>变慢</th></tr></thead>
+      <tbody>
+        <tr><td>均衡</td><td>前向</td><td>8.148 ms</td><td>16.532 ms</td><td>2.03×</td></tr>
+        <tr><td>均衡</td><td>反向</td><td>13.789 ms</td><td>20.567 ms</td><td>1.49×</td></tr>
+        <tr><td>偏斜</td><td>前向</td><td>18.686 ms</td><td>24.841 ms</td><td>1.33×</td></tr>
+        <tr><td>偏斜</td><td>反向</td><td>30.077 ms</td><td>33.653 ms</td><td>1.12×</td></tr>
+      </tbody>
+    </table>
+    <p>这四格只是 dsv3、只含路由后的专家。不能把 2.03× 读成九个模型的端到端。方向是清楚的：相邻 WG 打同一条链路，均衡前向几乎把时间翻倍。偏斜反向只慢 1.12×，因为负载已经不均，顺序的好处变小。</p>
+    <p>路由和共享专家融进同一次启动，只快 1%–4%（表 1）。调度上值得留的是路由不出设备，而不是这几个百分点。</p>
+
+    <h3>7.2 角色策略是修正，而且双向不是处处更好</h3>
+    <p>表 2 是各策略相对固定通信 crew 的几何平均加速。大于 1 表示比固定 crew 快。星号是论文采用的策略。TP+SP 每个 kernel 24 个形状，固定 crew 是 56 个 WG。MoE 是九个模型；固定 crew 是每个形状测到的峰值，专用 combine crew 也用这个人数。计划切分按 Weave 的做法，在 KOSMOS 里实现。全部策略都实现在 KOSMOS 内（表 2 说明）。</p>
+    <table>
+      <thead>
+        <tr><th>策略</th><th colspan="4">MI350X</th><th colspan="4">MI355X</th></tr>
+        <tr><th></th><th>单向</th><th>双向</th><th>专用 combine</th><th>计划切分</th><th>单向</th><th>双向</th><th>专用 combine</th><th>计划切分</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>TP+SP AG+TN</td><td>1.032*</td><td>0.965</td><td>—</td><td>—</td><td>1.033*</td><td>0.932</td><td>—</td><td>—</td></tr>
+        <tr><td>TP+SP TN+RS</td><td>1.031*</td><td>1.024</td><td>—</td><td>—</td><td>1.018*</td><td>1.012</td><td>—</td><td>—</td></tr>
+        <tr><td>TP+SP AG+NN</td><td>1.018*</td><td>0.951</td><td>—</td><td>—</td><td>1.017*</td><td>0.918</td><td>—</td><td>—</td></tr>
+        <tr><td>MoE 前向，均衡</td><td>—</td><td>1.029*</td><td>1.018</td><td>0.985</td><td>—</td><td>1.027*</td><td>1.008</td><td>0.982</td></tr>
+        <tr><td>MoE 前向，偏斜</td><td>—</td><td>1.047*</td><td>1.029</td><td>0.989</td><td>—</td><td>1.051*</td><td>1.019</td><td>0.914</td></tr>
+        <tr><td>MoE 反向，均衡</td><td>—</td><td>1.052*</td><td>1.012</td><td>0.973</td><td>—</td><td>1.067*</td><td>1.009</td><td>0.836</td></tr>
+        <tr><td>MoE 反向，偏斜</td><td>—</td><td>1.064*</td><td>1.021</td><td>0.963</td><td>—</td><td>1.093*</td><td>1.009</td><td>0.752</td></tr>
+      </tbody>
+    </table>
+    <p>正文的读法（§4.2.2）：单向相对最好的单一固定切分，最差不超过慢 1%，最快到 1.15×。AG 上通信已经占满全程的形状几乎不赚切换：MLP 层几何平均 1.05×，attention 层平均 1.00×。搬运要一直干到最后一步，没有角色可换。逐形状在图 A.2、A.3，附录 A.2 把上限写成 15%，和 1.15× 是同一句话。正文没有把那个最快形状印成表。</p>
+    <p>MoE：双向在两张卡的全部 36 格上都超过固定切分（附录合计 72 格）。相对专用 combine，72 格里 63 格更快，其余在 2% 以内（附录 A.2）。前向几何平均 1.04×/1.04×，反向 1.06×/1.08×（MI350X/MI355X），最高 1.14×/1.16×。1.04 和 1.06 是把表 2 里均衡、偏斜两行再汇总；逐行仍以表 2 为准。最高的 1.14×/1.16× 在图 A.4、A.5 上，没有印出对应的模型名。</p>
+    <p>计划切分八个 MoE 格子全部小于 1，最差是 MI355X、反向、偏斜的 0.752。也就是比该形状的固定峰值 crew 慢。附录的解释是：crew 大小在数据到达前定死，步内路由一偏就亏。这支持 §1 那句「按次预测的切分慢于固定切分」。它不支持「KOSMOS 比 Weave 论文的系统快」，因为策略是在 KOSMOS 里重写的。</p>
+    <div class="callout warn">表 2 不是「人数锁死、只改切换」的单因素实验。图 A.2 写明：TP+SP 的切换臂用表 B.3 的启发式 crew，分母才是 56 WG 的最好固定切分。所以 1.017–1.033× 是「形状启发式 + 单向切换」对「56 人固定」，两件事叠在一起。同一启发式下，单向对双向仍然可比：AG 的双向掉到 0.918–0.965，双向本身在单调需求上有害。MoE 的非 KOSMOS 策略，图 A.4 把人数收成达到峰值带宽 98% 的最小 crew（MI350X 为 24、32 或 48；MI355X 为 16、24、32 或 48）。正文没有写双向臂是否用同一人数。表 1 才是锁住其余、改一项。</div>
+    <p>运行间最大波动 2.0%（§4.1.3）。表 2 的 TP+SP 几何平均只高出 2%–3%，但是三行单向都 ≥ 1.017，方向一致。单个形状上 1% 以内的差别落在最大波动里，笔记不把那些格子当成分界。MoE 偏斜反向的 1.064× 和 1.093×，以及计划切分的 0.752×，离开这档噪声。</p>
+
+    <h3>7.3 相对不重叠基线：整颗核更快，而且 480 格、144 格全胜</h3>
+    <p>TP+SP 微基准相对串行的 RCCL + hipBLASLt/HipKittens，480 种形状、kernel、精度、GPU 的组合全部更快（§4.3.1，图 7）。480 = 24 形状 × 5 颗 kernel × 2 种精度 × 2 张卡。几何平均：BF16 为 MI350X 1.38×、MI355X 1.41×；MXFP8 为 1.36×、1.39×。相对拆开的 KOSMOS 通信核和 GEMM 核，BF16 为 1.39×/1.42×，MXFP8 为 1.37×/1.40×。两套分母接近，论文据此说相对基线的收益主要来自重叠，不是来自零件本身更快。</p>
+    <p>MXFP8 的 GEMM 峰值是 BF16 的两倍，AG 只搬 BF16 字节数的 33/64，RS 两种精度都搬 BF16。能用来遮通信的计算变少，所以 MXFP8 的重叠倍数略低。这是算术强度，不是调度策略换了。</p>
+    <p>举一格中间大小的数，避免只记几何平均。MI350X、BF16、AG+列并行、70B-FC1-MBS8（M=65536，N=7168，K=8192）：串行基线 10.035 ms，KOSMOS 7.678 ms，1.307×；相对拆开的 KOSMOS 为 1.257×（表 C.3）。</p>
+    <p>端到端 Llama 3，TP 8，相对 ROCm TE。加速区间是 microbatch 1–8、两边同一个 microbatch。TFLOPS 是各臂自己最好的那个 microbatch，不是加速区间的端点（表 3）。带 r 的格子两边都做了全量重计算。</p>
+    <table>
+      <thead>
+        <tr><th>模型</th><th>精度</th><th>MI350X 加速</th><th>MI350X TFLOPS</th><th>MI355X 加速</th><th>MI355X TFLOPS</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>8B</td><td>BF16</td><td>1.20–1.27×</td><td>474→596</td><td>1.24–1.28×</td><td>478→612</td></tr>
+        <tr><td>8B</td><td>MXFP8</td><td>1.21–1.25×</td><td>580→718</td><td>1.22–1.24×</td><td>597→730</td></tr>
+        <tr><td>70B</td><td>BF16</td><td>1.15–1.21×</td><td>664→769</td><td>1.22–1.28×</td><td>654→834</td></tr>
+        <tr><td>70B</td><td>MXFP8</td><td>1.19–1.22×</td><td>893→1067</td><td>1.21–1.23×</td><td>907→1119</td></tr>
+        <tr><td>405B</td><td>BF16</td><td>1.10–1.16×</td><td>570<sup>r</sup>→645<sup>r</sup></td><td>1.17–1.22×</td><td>624<sup>r</sup>→757<sup>r</sup></td></tr>
+        <tr><td>405B</td><td>MXFP8</td><td>1.10–1.14×</td><td>862<sup>r</sup>→985<sup>r</sup></td><td>1.16–1.18×</td><td>947<sup>r</sup>→1101<sup>r</sup></td></tr>
+      </tbody>
+    </table>
+    <p>摘要的 1.10–1.28×（BF16）和 1.10–1.25×（MXFP8）就是这张表的最小到最大。逐点在表 C.1。BF16 最快的一格是 MI355X、8B、microbatch 8：TE 7059.0 ms，KOSMOS 5515.6 ms，1.280×，KOSMOS 611.8 TFLOPS/GPU。BF16 最慢的一格是 MI350X、405B、microbatch 1：56475.7 ms 到 51236.1 ms，1.102×，全量重计算，24/126 层。MXFP8 最慢是同一配置的 37706.9 ms 到 34361.3 ms，1.097×，表 3 把区间下端写成 1.10×。MI350X、405B、MXFP8、microbatch 8 在 KOSMOS 一侧 OOM，这一格没有加速。</p>
+    <p>表 3 的 TFLOPS 箭头多数能在表 C.1 里对到同一个 microbatch。例外是 MI350X、405B、BF16：TE 的 570 对得上 microbatch 1（KOSMOS 628.1 TFLOPS、51236.1 ms，按同一工作量的时间反比约 570），KOSMOS 的 645 对得上 microbatch 4 的 644.9。加速区间 1.10–1.16× 仍是同一 microbatch 的比，不受这个箭头影响。</p>
+    <p>MoE 单层相对 RCCL A2A + TE grouped GEMM，144 格全部更快，范围 1.28–3.39×（§4.4.1，图 8，表 C.13–C.16）。144 = 9 模型 × 前向/反向 × 均衡/偏斜 × 2 精度 × 2 张卡。收益随 GEMM 变大、top-k 变小而缩小。上限是窄专家、top-8 的 Qwen3-30B：MI350X、BF16、反向、均衡，基线 6.068 ms，KOSMOS 1.793 ms，3.385×，正文写成 3.39×（表 C.14）。Llama 4 是宽专家、top-1，落在 1.28–1.92×。前向加均衡赚得最多，反向加偏斜最少。</p>
+    <p>把同一套 KOSMOS kernel 拆成多次启动，几何平均比融合层慢 1.25–1.51×，论文把这一截归因于融合（§4.4.1）。表 C.14 到 C.16 的几何平均落在 1.248–1.510。上面那格 Qwen3-30B，相对拆开的 KOSMOS 启动是 1.703×，相对 TE 基线是 3.385×。两套分母不同。融合解释不了整个 3.39×，论文也没有把剩下的部分再拆成队列和切换。切换的单独账仍是表 2 的几个百分点到十几个百分点。</p>
+    <p>MoE 代理训练相对 Megatron + ROCm DeepEP，每种配置都更快，跨两张卡 1.29–1.83×（表 4）。结论把上限按精度拆开：BF16 最高 1.74×，MXFP8 最高 1.83×（§6）。</p>
+    <table>
+      <thead>
+        <tr><th>代理</th><th>路由</th><th>精度</th><th>MI350X</th><th>MI350X TFLOPS</th><th>MI355X</th><th>MI355X TFLOPS</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Qwen3-235B</td><td>均衡</td><td>BF16</td><td>1.70×</td><td>359→610</td><td>1.74×</td><td>387→673</td></tr>
+        <tr><td>Qwen3-235B</td><td>均衡</td><td>MXFP8</td><td>1.82×</td><td>372→677</td><td>1.83×</td><td>400→731</td></tr>
+        <tr><td>Qwen3-235B</td><td>偏斜</td><td>BF16</td><td>1.31×</td><td>249→327</td><td>1.29×</td><td>275→355</td></tr>
+        <tr><td>Qwen3-235B</td><td>偏斜</td><td>MXFP8</td><td>1.57×</td><td>245→384</td><td>1.54×</td><td>268→411</td></tr>
+        <tr><td>DeepSeek-V3</td><td>均衡</td><td>BF16</td><td>1.31×</td><td>423→556</td><td>1.33×</td><td>480→637</td></tr>
+        <tr><td>DeepSeek-V3</td><td>均衡</td><td>MXFP8</td><td>1.39×</td><td>446→619</td><td>1.39×</td><td>500→696</td></tr>
+        <tr><td>DeepSeek-V3</td><td>偏斜</td><td>BF16</td><td>1.33×</td><td>414→551</td><td>1.36×</td><td>465→631</td></tr>
+        <tr><td>DeepSeek-V3</td><td>偏斜</td><td>MXFP8</td><td>1.40×</td><td>437→613</td><td>1.41×</td><td>488→689</td></tr>
+      </tbody>
+    </table>
+    <p>毫秒在表 C.2。最快一格：MI355X、Qwen 均衡、MXFP8，DeepEP 831.1 ms / 400 TFLOPS，KOSMOS 454.9 ms / 731 TFLOPS，1.827×，表 4 写成 1.83×。最慢一格：MI355X、Qwen 偏斜、BF16，1211.8 ms / 275 TFLOPS 到 941.6 ms / 355 TFLOPS，1.287×，表 4 写成 1.29×。Qwen 偏斜的 token 不均到 4.2 倍，DeepSeek-V3 只有 1.3 倍，所以 Qwen 一偏斜，倍数掉得更厉害。两个模型都是单机代理，不是完整层数。</p>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 开销与局限</h2>
+    <p>论文没有单列「调度器开销」，因为设计上没有调度器。能看到的成本是另一类。</p>
+    <ul>
+      <li><strong>切换的收益有上界，也有负例。</strong>通信已经和 GEMM 一样长时，AG 的 attention 层几何平均是 1.00×（§4.2.2）。双向用在 AG 上，表 2 掉到 0.918–0.965。策略配错比不切换更差。</li>
+      <li><strong>形状规则不是免费的。</strong>它在主机上、每个形状一次，第一次迭代定死（§3.4）。反向 MoE 的人数含 push 时间与 GEMM 时间之比（表 B.3）。规则只在 TP 8、EP 8 上拟合。端到端也只有这一个并行度。换规模要重拟合，论文没有给那组消融。</li>
+      <li><strong>计划阶段有一次跨 rank 屏障。</strong>前向要等齐所有对端的专家计数（§3.3.1）。这是自调度没有拿掉的全局等待。论文没有单独量这道屏障的微秒数。</li>
+      <li><strong>常驻网格占满 CU。</strong>和别的 kernel 共存靠缩小网格（§3.1.2）。结论说做过 quasi-FSDP 和流水并行的压力测试，完整的多机验证是以后的工作（§6）。正文没有给出这些压力测试的加速或开销。</li>
+      <li><strong>只覆盖节点内。</strong>持久 kernel 目前要求 XGMI 和 hipIPC。论文写 RDMA 加上分层的搬运者才能到多机。端到端因此限于单机代理（§6）。</li>
+      <li><strong>一个输出 tile 一个完成点。</strong>stream-K 被排除（§6）。软件栈里若 GEMM 算法靠多 WG 合写一个 tile，这条队列接不上。</li>
+      <li><strong>push 比 pull 省下来的很少，而且更吃内存。</strong>表 A.7 列出的前向三行里，pull 时间是 push 的 1.005–1.020 倍（EP 8）。更大 EP 可能必须改 pull。没有那组规模的数据。</li>
+      <li><strong>代理模型。</strong>405B 是 24/126 层。Qwen 端到端是 24 层。DeepSeek-V3 端到端没有稠密层、只有 9 层 MoE。单层微基准的 3.39× 不能当成完整训练的加速。</li>
+    </ul>
+    <p>RS 的一次舍入是传输方式的副产品，值得和调度分开记。八份部分和在 FP32 里累加，只舍入一次；ring 常常每跳都在 BF16 里舍入。相对同一批 BF16 部分和的 FP64 和，KOSMOS 的归约误差是 RCCL 的 1/2.21（两格都是 1.67×10<sup>−3</sup> 对 3.68×10<sup>−3</sup>）。相对 FP64 GEMM 的端到端误差低 1.71–1.73×（表 A.6，样本 32768 个元素）。运行之间按位确定。这不是表 2 的加速来源。</p>
+  </section>
+
+  <section class="card" id="s9">
+    <h2>9. 落地可行性：GPU / AI 芯片软件栈能借什么</h2>
+    <h3>可以写成合同的三件事</h3>
+    <p>值得带走的不是表 B.3 的常数，是三条和指令集无关的调度合同。</p>
+    <ol>
+      <li>生产顺序按消费者领取的顺序，不按 rank 号。AG 先本地，RS 先把每个 chunk 的同一个 band 做出来，all-to-all 让相邻 WG 打不同链路。表 1 里这三行是 1.12–2.03× 量级。</li>
+      <li>需求单调就单向交接，需求交错就双向。双向不是更高级的默认值。把它用在 AG 上，表 2 慢于 56 WG 的固定划分。</li>
+      <li>全体 WG 常驻，只等待队列里更早领走的 tile。启动顺序不确定时（图 A.1），这是不死锁的条件，也是不能留一个「还没启动的生产者」的原因。</li>
+    </ol>
+    <p>初始人数仍然要一次形状规则。反向 MoE 的规则里有时间比。规则在八卡上拟合。换互联、换 TP/EP，重拟合；不要把「6 还是 8 个搬运」抄到另一张卡上。MI350X 上 224 CU 仍有 93% GEMM 吞吐（§2，图 2），是「可以留少量 CU 给链路」的理由，不是所有功耗封顶 GPU 的通用系数。</p>
+    <h3>软件栈要提供的接口</h3>
+    <ul>
+      <li>一次启动里，一颗 CU 一个常驻 WG，并且能把网格收到一个 CU 上限里，缩完之后仍然全体常驻。给 FSDP 留第二条流靠的是这个上限，不是第二颗调度 kernel。</li>
+      <li>设备上的原子领取。队列在核内，主机不参与每次 tile。</li>
+      <li>对端内存（论文用 hipIPC 的对称内存）和核内细粒度远程读写。完成信号要么是计数器上的 release/acquire，要么是数据落地本身（RS 的 NaN 哨兵）。主机回调接不上这个粒度。</li>
+      <li>不要为了调度单独留一颗 CU。R5 把调度器 WG 算成浪费。</li>
+    </ul>
+    <p>GEMM 库要接受「一个输出 tile 一个完成点」。做不到的算法进不了这条队列。集合通信库若只提供一次大的 all-gather，也用不上 tile 行的就绪；KOSMOS 的重叠发生在 256 行这一档。</p>
+    <h3>代码与集成</h3>
+    <p>论文写实现是 C++20 和 HIP，嵌进 ROCm TE 与 Megatron。TP+SP 核替换 TE 的集合通信和 GEMM。MoE 适配器替换路由器、dispatcher、grouped MLP 和共享专家。没有行数，没有公开仓库，笔记无法对照表 B.3 是否和代码一致。复现实验还要 ROCm 7.14、RCCL 2.30.4、PyTorch 2.12、TE 2.18，以及 Megatron 提交 <code>b0695a0</code>。平台是 MI350X/MI355X 的单机八卡。</p>
+    <h3>和仓库里已有笔记怎么叠</h3>
+    <p>层级不同。下面只对调度决定落在哪，不把各篇的加速乘在一起。那些倍数的基线、模型和硬件都不同。</p>
+    <table>
+      <thead><tr><th>笔记</th><th>谁决定重叠</th><th>和 KOSMOS 的关系</th></tr></thead>
+      <tbody>
+        <tr><td><a href="DynaFlow_论文分析.html">DynaFlow</a></td><td>主机 Python，按迭代决定子图拆不拆批、重叠不重叠、要不要换成融合核</td><td>可以放在外面：决定这一轮调用哪颗核。KOSMOS 决定核内 tile 谁先做、WG 何时换角色。DynaFlow 没有设备端队列</td></tr>
+        <tr><td><a href="OverlapAdvisor_论文分析.html">OverlapAdvisor</a></td><td>服务进程启动时，用性能模型在已有 MoE 重叠策略里选一个</td><td>选的是「装哪一套策略」。KOSMOS 的表 2 说明：选定就绪切换之后，不要再在每次调用里用代价模型改切分。两边一个在启动时，一个在 tile 领取时。OverlapAdvisor 的实验是推理服务，这篇是训练</td></tr>
+        <tr><td><a href="Comet_论文分析.html">Comet</a></td><td>通信和计算分成两批不换角色的 thread block，人数按输入长度查预先 profile 的表。本地 tile 先算</td><td>「先做本地」和 KOSMOS 的 AG 先本地是同一类顺序。Comet 的 block 角色固定；KOSMOS 允许传完再改做计算。表 B.1 把 COMET 标成固定角色。论文没有在 MI350 上重跑 Comet</td></tr>
+        <tr><td><a href="../ai%20compiler/megakernel/Weave_论文分析.html">Weave</a></td><td>设备上的代价模型按本步路由定通信/计算比例，并按预计算的 tile 数切换</td><td>只取调度策略。KOSMOS 在自己的核里重写了 planned steal，表 2 里慢于固定 crew（0.752–0.989）。这不是 Weave 原文的加速。融合与 warp 比例见那篇笔记</td></tr>
+        <tr><td><a href="../llm%20inference/TokenWeave_论文分析.html">TokenWeave</a></td><td>推理里的张量并行 AllReduce，融合核占固定的少量 SM，再按 wave 把 token 切成两路</td><td>同是核内重叠，集合通信和决策不同。TokenWeave 防的是小 AllReduce 把 wave 切碎。KOSMOS 占满常驻网格，对象是训练的 AG/RS 和 EP，角色随就绪移动</td></tr>
+        <tr><td><a href="NanoFlow_论文分析.html">NanoFlow</a></td><td>离线搜索 nano-batch 的数量、顺序和资源份额，运行时由 CPU 调度</td><td>搜索一个比例，再按这个比例跑。KOSMOS 用交接回避「搜一个切分」。NanoFlow 的实验是推理服务栈</td></tr>
+        <tr><td><a href="TISA_论文分析.html">TISA</a>、<a href="VDCores_论文分析.html">VDCores</a></td><td>核内调度器：依赖就绪且单元有空，就发射下一条 tile 或 μop</td><td>「就绪」这个词一样。TISA / VDCores 保留调度器。KOSMOS 把这一层收成队列顺序，并明确不留调度器 WG（R5）</td></tr>
+        <tr><td><a href="Bullet_论文分析.html">Bullet</a></td><td>主机按 SLO 在 prefill 和 decode 之间重切 SM</td><td>KOSMOS 的 CU 上限是把常驻网格缩小，给另一条流留 CU。没有按层组、按 SLO 重切的实验数字。两篇都碰 CU 配额，决策频率和对象不同</td></tr>
+      </tbody>
+    </table>
+    <div class="callout navy">比较可行的用法是两层：外层（DynaFlow 或启动时的策略选择）决定要不要进入这颗核；核内只保留消费者顺序和就绪交接，不在每次调用再跑一遍切分模型。表 2 里 MoE 的计划切分八格都小于 1（最差 0.752），是这条用法的直接证据。TP+SP 没有测计划切分。多机、stream-K、以及把表 B.3 的常数挪到别的互联上，都不在这篇的实测里。</div>
+  </section>
+
+  <section class="card" id="s10">
+    <h2>10. 数字速查</h2>
+    <table>
+      <thead><tr><th>项目</th><th>数字</th><th>对照与出处</th></tr></thead>
+      <tbody>
+        <tr><td>TP+SP 端到端</td><td>BF16 1.10–1.28×；MXFP8 1.10–1.25×</td><td>相对 ROCm TE，同一 microbatch。摘要、表 3。逐点表 C.1</td></tr>
+        <tr><td>BF16 端到端两端</td><td>1.280×（7059.0→5515.6 ms）；1.102×（56475.7→51236.1 ms）</td><td>表 C.1。MI355X 8B MBS 8；MI350X 405B MBS 1，24/126 层，全量重计算</td></tr>
+        <tr><td>MXFP8 端到端下端</td><td>1.097×（37706.9→34361.3 ms）</td><td>表 C.1，MI350X 405B MBS 1。表 3 区间写成 1.10×。MBS 8 在 KOSMOS 一侧 OOM</td></tr>
+        <tr><td>表 3 的 TFLOPS 箭头</td><td>例如 8B BF16 MI355X 为 478→612</td><td>各臂自己最好的 microbatch。MI350X 405B BF16 的 570 与 645 不在同一个 microbatch，见第 7.3 节</td></tr>
+        <tr><td>TP+SP 微基准</td><td>480 格全胜。BF16 几何平均 1.38× / 1.41×；MXFP8 1.36× / 1.39×</td><td>相对串行 RCCL+GEMM，MI350X / MI355X。§4.3.1，图 7</td></tr>
+        <tr><td>相对拆开的 KOSMOS</td><td>BF16 1.39× / 1.42×；MXFP8 1.37× / 1.40×</td><td>同一节。分母是不重叠的 KOSMOS 通信核与 GEMM 核</td></tr>
+        <tr><td>一格 AG 微基准</td><td>10.035→7.678 ms，1.307×；相对拆开 1.257×</td><td>表 C.3，MI350X，BF16，70B-FC1-MBS8</td></tr>
+        <tr><td>MoE 单层</td><td>144 格全胜，1.28–3.39×</td><td>相对 RCCL A2A + TE grouped GEMM。§4.4.1。上限表 C.14：6.068→1.793 ms，3.385×</td></tr>
+        <tr><td>拆开 MoE 启动</td><td>几何平均慢 1.25–1.51×</td><td>同一套 KOSMOS kernel。§4.4.1。表 C.14–C.16 的几何平均为 1.248–1.510</td></tr>
+        <tr><td>MoE 代理端到端</td><td>1.29–1.83×；BF16 最高 1.74×，MXFP8 最高 1.83×</td><td>相对 DeepEP。摘要、表 4、§6。最快/最慢的毫秒在表 C.2，见第 7.3 节</td></tr>
+        <tr><td>AG 队列</td><td>naive 慢 1.17–1.40×；先本地但 chunk 序另慢 6.1%–35.5%</td><td>表 1、表 A.2，四个形状，TP 8</td></tr>
+        <tr><td>RS 顺序</td><td>行主序慢 1.41×、1.45×</td><td>表 A.3。1.366→1.930 ms；4.156→6.038 ms</td></tr>
+        <tr><td>A2A 顺序</td><td>目的地主序慢 1.12–2.03×</td><td>表 A.5，dsv3，EP 8，不含路由与共享专家。均衡前向 8.148→16.532 ms</td></tr>
+        <tr><td>角色切换，TP+SP</td><td>单向 1.017–1.033×；AG 上双向 0.918–0.965</td><td>表 2，相对 56 WG 固定 crew。切换臂用启发式人数（图 A.2）。最高约 1.15× / 15%（§4.2.2、附录 A.2）</td></tr>
+        <tr><td>AG 上谁赚到切换</td><td>MLP 几何平均 1.05×；attention 1.00×</td><td>§4.2.2。通信占满全程时几乎不赚</td></tr>
+        <tr><td>角色切换，MoE</td><td>双向 1.027–1.093×；计划切分 0.752–0.989</td><td>表 2，相对每个形状的峰值固定 crew。前向再汇总 1.04×，反向 1.06×/1.08×，最高 1.14×/1.16×（§4.2.2）</td></tr>
+        <tr><td>专用 combine</td><td>72 格里 63 格慢于双向，其余在 2% 内</td><td>附录 A.2。UniEP 式策略，实现在 KOSMOS 内</td></tr>
+        <tr><td>mKernel</td><td>比最好固定切分慢 1.18×</td><td>§1 引用 Mao et al. 2026。不是本文测量</td></tr>
+        <tr><td>CU 让给通信</td><td>224 CU 保住 93%；192 CU 保住 88%</td><td>MI350X，KOSMOS GEMM，通信关。§2，图 2。224/256=87.5%，192/256=75%</td></tr>
+        <tr><td>功耗与时钟</td><td>1000 W / 1400 W 维持到 128 CU；时钟约在 96 CU 到峰</td><td>图 3。峰值时钟 2.2 / 2.4 GHz（§4.1.1）</td></tr>
+        <tr><td>链路</td><td>双向 1008 GB/s，七条 144 GB/s</td><td>§2。单对端为聚合的 1/7</td></tr>
+        <tr><td>峰值算力</td><td>BF16 2.31 / 2.52 PFLOPS；MXFP8 4.62 / 5.03</td><td>§4.1.1，MI350X / MI355X</td></tr>
+        <tr><td>路由 / 共享专家融合</td><td>1.01–1.02×；1.02–1.04×</td><td>表 1、表 A.1。分母是单独 kernel</td></tr>
+        <tr><td>RS 误差</td><td>归约误差低 2.21×；对 FP64 GEMM 低 1.71–1.73×</td><td>表 A.6，相对 RCCL ring。样本 32768。副产品，不是加速来源</td></tr>
+        <tr><td>push 相对 pull</td><td>前向三行 pull 为 push 的 1.005–1.020 倍</td><td>表 A.7，EP 8</td></tr>
+        <tr><td>计时噪声</td><td>运行间中位 0.4%，最大 2.0%</td><td>§4.1.3。10 次热身 + 25 次计时，三遍，最慢 rank 的中位数</td></tr>
+        <tr><td>固定 crew 与启发式</td><td>TP+SP 分母 56 WG（每对端 8）；MoE 非 KOSMOS 人数为峰值带宽 98% 的最小 crew</td><td>表 2，图 A.2、图 A.4</td></tr>
+        <tr><td>代理与偏斜</td><td>405B 为 24/126 层；Qwen 端到端 24 层；V3 为 9 层 MoE。偏斜最高 1.3× 与 4.2×</td><td>§4.1.2。1.3× 是 V3 最大对端相对均衡的数据量，不是加速</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>
+    阅读笔记依据 arXiv:2611.07477v1（2026-11-05，cs.DC，PDF 39 页，标注 Preprint）。数字来自摘要、§1–§6、表 1–表 4、表 A.1–A.7、表 B.1–B.3、表 C.1–C.3 与 C.13–C.16。图 2–图 8 与图 A.2–A.5 上没有印进正文的柱高没有补数。mKernel 的 1.18× 是引用。未见会议版本，论文未给出 KOSMOS 公开仓库。同目录：
+    <a href="DynaFlow_论文分析.html">DynaFlow</a> ·
+    <a href="Comet_论文分析.html">Comet</a> ·
+    <a href="OverlapAdvisor_论文分析.html">OverlapAdvisor</a> ·
+    <a href="NanoFlow_论文分析.html">NanoFlow</a> ·
+    <a href="TISA_论文分析.html">TISA</a> ·
+    <a href="VDCores_论文分析.html">VDCores</a> ·
+    <a href="Bullet_论文分析.html">Bullet</a> ·
+    <a href="../llm%20inference/TokenWeave_论文分析.html">TokenWeave</a> ·
+    <a href="../ai%20compiler/megakernel/Weave_论文分析.html">Weave</a>（只作调度策略对照）
+  </footer>
+</div>
+</body>
+</html>
