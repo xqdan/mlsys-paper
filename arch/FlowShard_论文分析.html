@@ -1,0 +1,545 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FlowShard 论文分析 | 用流控前置与 Warp 分片打破 GPU 图检索的串行化瓶颈（HPCA 2027）</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="hero">
+      <div class="badge-row">
+        <span class="badge hot">HPCA 2027（官方录用列表已确认）</span>
+        <span class="badge">GPU 架构 · SIMT 执行 · 图检索 ANNS · 软硬件协同</span>
+        <span class="badge ok">RTX PRO 6000 (Blackwell) &amp; A100 真机实测</span>
+        <span class="badge ok">代码已开源（KejingLu-810/flowshard）</span>
+        <span class="badge warn">边元数据显存开销显著（大库低维场景受限）</span>
+      </div>
+      <h1>FlowShard：用「流控前置 + Warp 分片」打破 GPU 图检索的串行化瓶颈</h1>
+      <p class="subtitle">GPU 近似最近邻图检索（ANNS）在距离计算上并行度极高，但单查询搜索循环被两道「有状态候选管理」串行墙卡死：一是全局 Visited 表原子抢占（放大 L2 原子争用与长计分板停顿），二是集中式有序 Frontier 维护（吞噬 SM 活跃 Warp）。FlowShard 在单个查询 CTA 内提出 Warp-Sharded Candidate-Flow 架构：在 Visited 抢占前用 Warp 并行轻量投影测试做流控，经 CTA 压缩后按序号条带路由做负载均衡精确距离计算，再用「Warp 分片 + 双窗微前沿（Active/Deferred）」将集中式优先队列拆成 16 条独立 lane 独占插入路径。在 RTX PRO 6000（Blackwell）0.98 召回率下较 CAGRA/Jasper 最优基线提速最高 6.6×（几何平均 2.7×），A100 上 k=100 几何平均 2.5×。</p>
+      <p class="meta">
+        <strong>论文：</strong>FlowShard: Breaking Serialization Bottlenecks in GPU Graph-Based Search（arXiv:2612.28755v1，2026-12-17）<br />
+        <strong>作者：</strong>Kejing Lu（山梨大学）, Yusuke Matsui（东京大学）, Yoshiharu Ishikawa（名古屋大学）, Chuan Xiao（大阪大学）, Jianbin Qin（深圳大学，通讯作者）<br />
+        <strong>会议确认：</strong>arXiv 标注 <code>Accepted by HPCA 2027</code>，已于 HPCA 2027 主会官方录用名单（<code>conf.researchr.org/track/hpca-2027/hpca-2027-main-conference</code>）核实。<br />
+        <strong>开源代码：</strong><code>https://github.com/KejingLu-810/flowshard</code> &nbsp;|&nbsp; <strong>分析日期：</strong>2026-12-18
+      </p>
+    </header>
+
+    <nav class="toc">
+      <h2>目录</h2>
+      <ol>
+        <li><a href="#s1">一句话结论</a></li>
+        <li><a href="#s2">问题：距离算得再快，也被两道有状态串行墙卡死</a></li>
+        <li><a href="#s3">核心做法：CTA 级 Warp-Sharded Candidate-Flow 架构</a></li>
+        <li><a href="#s4">微架构映射、存储布局与并发解析模型</a></li>
+        <li><a href="#s5">评测设置与真机结果（Blackwell &amp; A100）</a></li>
+        <li><a href="#s6">微架构剖析、消融实验与小批量扩展性</a></li>
+        <li><a href="#s7">落地可行性与对国产 GPU / AI 芯片的启示</a></li>
+        <li><a href="#s8">局限与需要核实的地方</a></li>
+        <li><a href="#s9">与相关工作及仓库已有笔记的关系</a></li>
+        <li><a href="#s10">数字速查</a></li>
+      </ol>
+    </nav>
+
+    <section class="card" id="s1">
+      <h2>1. 一句话结论</h2>
+      <p class="lead">GPU 图检索（RAG、向量数据库与多模态检索的核心原语）的真正瓶颈已经不是浮点距离计算，而是<strong>每轮扩展跨过的两道可变状态边界</strong>——全局 <code>Visited</code> 原子去重与 CTA 级集中式有序 <code>Frontier</code> 维护。FlowShard 通过<strong>「Visited 前置流控」+「两级 Warp 分片与双窗微前沿」</strong>，在不改硬件的前提下将 SM 可调度 Warp 数提升 2.3×–3.2×，在高召回区（0.95–0.99）全面领先 NVIDIA cuVS CAGRA 与 Jasper，但代价是每条边需额外存储紧凑投影码，在大规模低维库（如 1 亿条 96 维 DEEP100M）上显存压力明显。</p>
+      <div class="kpi">
+        <div>
+          <div class="n">2.7× / 6.6×</div>
+          <div class="k">Blackwell 0.98 召回率相对 CAGRA/Jasper 最优基线的几何平均 / 最高 QPS 加速（k=10 &amp; k=100）</div>
+        </div>
+        <div>
+          <div class="n">2.5×</div>
+          <div class="k">A100 SXM4 80GB 上 k=100、0.98 召回率的几何平均加速（7 个可比数据集）</div>
+        </div>
+        <div>
+          <div class="n">1.3× – 5.2×</div>
+          <div class="k">Blackwell k=100、约 0.98 召回率配对点上的 QPS/Watt 能效提升（相对 CAGRA）</div>
+        </div>
+        <div>
+          <div class="n">1.03× – 1.18×</div>
+          <div class="k">7 个中小数据集上 low-memory 配置相对 CAGRA 的常驻显存比（仍保持 1.0×–5.5× QPS）</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="card" id="s2">
+      <h2>2. 问题：距离算得再快，也被两道有状态串行墙卡死</h2>
+      <p>GPU 上的图索引 ANNS（如 CAGRA、Jasper）通常以批量内核运行：每个查询由一个 CTA（或少量 CTA）负责，循环执行「选前沿顶点 → 读邻接表 → Visited 去重 → 精确距离计算 → 插入有序前沿」的扩展 epoch。为了喂饱 CTA，一个 epoch 会同时扩展多个前沿顶点，把邻居汇成候选流做并行距离计算。算术本身天然契合 SIMT，但前后两道<strong>可变状态边界</strong>制造了严重串行化：</p>
+      <div class="grid-2">
+        <div class="tile">
+          <h4>串行墙 ①：Visited 表全局原子抢占</h4>
+          <p>每个查询的 Visited 表需跨 CTA 内所有 Warp 可见且随搜索预算增长，装不下 Shared Memory 只能放全局显存。传统做法让所有原始邻居直接发起全局原子操作去重，导致 L2 原子争用与长计分板（long-scoreboard）停顿暴增。</p>
+        </div>
+        <div class="tile">
+          <h4>串行墙 ②：集中式有序 Frontier 维护</h4>
+          <p>通过距离筛选的候选必须插回查询级有序前沿以决定后续扩展顺序。即使距离计算完全并行，所有结果仍被迫汇入单一 CTA 级排序/归并路径，造成严重同步停顿，SM 活跃可发射 Warp（eligible warps）跌至极低水平。</p>
+        </div>
+      </div>
+
+      <h3>2.1 受控微架构表征（Table I）</h3>
+      <p>作者在 RTX PRO 6000 上用 GIST（<code>k=100, ef=384, 128 queries</code>）做 2×2 受控实验，集中式基线采用优化过的 CTA 级批量归并，所有比值相对 FlowShard 归一化：</p>
+      <table>
+        <thead>
+          <tr>
+            <th>设计变体</th>
+            <th>前置流控</th>
+            <th>Warp 分片</th>
+            <th>相对慢放（Slowdown）</th>
+            <th>L2 原子放大</th>
+            <th>Long-Scoreboard 放大</th>
+            <th>Eligible Warps（绝对值）</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>FlowShard</strong></td>
+            <td>✓</td>
+            <td>✓</td>
+            <td><strong>1.00×</strong></td>
+            <td>1.00×</td>
+            <td>1.00×</td>
+            <td><strong>0.160</strong></td>
+          </tr>
+          <tr>
+            <td>w/o flow control</td>
+            <td>–</td>
+            <td>✓</td>
+            <td>3.25×</td>
+            <td>5.79×</td>
+            <td>1.95×</td>
+            <td>0.120</td>
+          </tr>
+          <tr>
+            <td>w/o warp sharding</td>
+            <td>✓</td>
+            <td>–</td>
+            <td>5.72×</td>
+            <td>0.92×</td>
+            <td>0.44×</td>
+            <td>0.070</td>
+          </tr>
+          <tr>
+            <td>w/o both</td>
+            <td>–</td>
+            <td>–</td>
+            <td>13.17×</td>
+            <td>5.75×</td>
+            <td>2.95×</td>
+            <td>0.060</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <div class="callout">
+        <strong>为什么两者必须共存？</strong> 设每轮需插入前沿的候选均值为 <code>A</code>，CTA 内独立 Warp 分片插入路径数为 <code>s</code>。即便负载均衡，单分片插入负载下界也是 <code>A/s</code>。没有上游流控，<code>A</code> 居高不下而 <code>s</code> 受限于 CTA 线程数和片上资源；没有下游分片，即便流控把 <code>A</code> 压小且 L2 原子几乎没放大（0.92×），集中式前沿仍让速度慢 5.72×、eligible warps 从 0.160 掉到 0.070。流控压 <code>A</code>、分片扩 <code>s</code>，缺一不可。
+      </div>
+    </section>
+
+    <section class="card" id="s3">
+      <h2>3. 核心做法：CTA 级 Warp-Sharded Candidate-Flow 架构</h2>
+      <p>默认配置下，每个查询由 <strong>1 个 256 线程 CTA</strong> 处理，划分为 <code>s = 8</code> 个 32-lane <strong>Warp Shard</strong>（<code>W_1 … W_8</code>）；每个 Warp Shard 内部再划分 <code>τ = 2</code> 个由独立 <strong>owner lane</strong> 维护的<strong>微前沿（micro-frontier）</strong><code>F_{i,1}, F_{i,2}</code>，每个微前沿含 <code>m = 16</code> 个活跃窗（active window）与 <code>m = 16</code> 个延迟窗（deferred window）槽位（单查询共 16 条独立前沿路径、256 活跃 + 256 延迟槽位）。</p>
+
+      <h3>3.1 单 Epoch 流水调度（Algorithm 1）</h3>
+      <ol>
+        <li><strong>前沿选点（Shard 局部）：</strong>每个活跃 Warp Shard 各自从其 <code>τ</code> 个微前沿的活跃窗头部挑出距离最小的未扩展顶点，无需重建 CTA 级全局优先队列。</li>
+        <li><strong>流控前置（Source Warp 并行）：</strong>32 个 lane 按边并行扫描邻居块并执行轻量投影准入测试，在访问任何 Visited 状态之前就过滤掉大部分无望邻居。</li>
+        <li><strong>Visited 抢占与压缩路由（CTA 级轻量协调）：</strong>仅通过流控的幸存者发起全局原子 Visited 抢占；成功抢占者经 CTA 内原子追加获得紧凑序号 <code>h</code>，并按条带路由分发到目标 Warp Shard。</li>
+        <li><strong>负载均衡精确距离计算（Destination Warp 并行）：</strong>各目标 Warp Shard 计算分配到的候选精确距离，过滤后送入本地前沿维护。</li>
+        <li><strong>两级分片前沿维护（Owner-Lane 独占）：</strong>通过保留测试的候选确定性条带分派到 <code>F_{i,j}</code>，由对应 owner lane 插入其 active / deferred 双窗，并暴露下一轮头部。</li>
+        <li><strong>Refill 与终局归并（低频 CTA 协调）：</strong>仅当全 CTA 所有活跃窗都无可扩展条目时，才触发一次 epoch 边界 refill（归档旧活跃窗到本地结果表，将延迟窗提升为新活跃窗）；若延迟窗也空则终止并做一次 CTA 级最终 top-<code>k</code> 归并。</li>
+      </ol>
+
+      <h3>3.2 Visited 之前的 Warp 并行流控</h3>
+      <ul>
+        <li><strong>机制：</strong>改编自概率核函数（PKF）投影测试（也支持替换为 RaBitQ 符号码，文中记为 <code>FlowShard (RaBitQ)</code>）。查询侧投影仅在查询开始时做一次；图构建阶段按邻接边顺序紧邻存储 4-bit 打包投影码和 BF16 修正项，源 lane 用同一边偏移同时寻址邻居 ID 与流控元数据。</li>
+        <li><strong>准入阈值：</strong>若估计距离 <code>Δ̂_q^{(u)}(v) ≤ T_i</code> 则放行，其中 <code>T_i</code> 取源分片 <code>i</code> 非空微前沿活跃窗中的<strong>最大尾距</strong>（若源分片无有效活跃条目则 <code>T_i = +∞</code>，避免单个未满微前沿破坏过滤）。被拒候选<strong>不修改 Visited 表</strong>，后续若从更优路径再次遇到仍可被重新考虑。</li>
+        <li><strong>元数据开销：</strong>投影宽度为 <code>L</code>（远小于原向量维度）时，每条边占用 <code>(L/2) + 4</code> 字节（Cosine，2 个 BF16 修正项）或 <code>(L/2) + 6</code> 字节（Euclidean，3 个 BF16 修正项）。对常见固定度 <code>D ∈ {32, 64, 128}</code>，32-lane warp 恰好用整数轮满载扫描完整个邻居块。</li>
+      </ul>
+
+      <h3>3.3 负载均衡的条带路由（Rank-Striped Routing）</h3>
+      <p>不同源分片经流控和 Visited 去重后产生的精确距离请求数量高度不均。若绑定在源分片计算会产生严重尾延迟。FlowShard 在收集成功抢占候选时顺带用一次 CTA 内原子追加赋予压缩排名 <code>h</code>，随即以 <code>dst(h) = 1 + ((h - 1) mod s)</code> 静态条带路由到目标分片——<strong>不增加额外原子计数器或轮询状态</strong>，却保证所有目标分片的精确距离计算量相差至多 1 个候选。</p>
+
+      <h3>3.4 两级 Warp 分片与 Active / Deferred 双窗微前沿</h3>
+      <p>到达目标分片 <code>i</code> 的保留候选按确定性条带分给其 <code>τ</code> 个微前沿 <code>F_{i,j}</code>，每个 <code>F_{i,j}</code> 独占一小段 Shared Memory 且只由唯一 owner lane 写入，消除写冲突：</p>
+      <ul>
+        <li><strong>Active Window（m=16）：</strong>短有序表，直接服务于下一轮选点。活跃窗未满直接插入；已满且新候选优于当前活跃尾距则插入，并将被挤出的尾部条目转交 Deferred Window。</li>
+        <li><strong>Deferred Window（m=16）：</strong>有序缓冲表，收容未进活跃窗但仍有潜力的候选（因流控阈值是分片级最大尾距，部分幸存者可能暂时打不过目标微前沿的活跃尾，但在当前活跃点展开后仍有用）。仅在全 CTA 活跃窗耗尽 refill 时整体提升，从而把低频候选移出高频排序关键路径。</li>
+      </ul>
+    </section>
+
+    <section class="card" id="s4">
+      <h2>4. 微架构映射、存储布局与并发解析模型</h2>
+      <h3>4.1 存储层次与访问作用域（Table II）</h3>
+      <table>
+        <thead>
+          <tr>
+            <th>数据结构</th>
+            <th>存储位置与布局</th>
+            <th>访问作用域</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Neighbor IDs</td>
+            <td>Global Memory，按源顶点连续存储</td>
+            <td>Source warp shard 只读</td>
+          </tr>
+          <tr>
+            <td>Flow-control metadata</td>
+            <td>Global Memory，与邻接边对齐</td>
+            <td>Source warp shard 只读</td>
+          </tr>
+          <tr>
+            <td>Full vectors</td>
+            <td>Global Memory，按节点索引</td>
+            <td>Destination warp shard 只读（仅精确距离阶段）</td>
+          </tr>
+          <tr>
+            <td><strong>Visited table</strong></td>
+            <td><strong>Global Memory，查询私有</strong></td>
+            <td><strong>全 CTA 所有 Warp Shard 原子抢占（唯一全局可变状态）</strong></td>
+          </tr>
+          <tr>
+            <td>Routing slots</td>
+            <td>Shared Memory，epoch 局部</td>
+            <td>CTA 级压缩追加与跨 shard 交接</td>
+          </tr>
+          <tr>
+            <td>Active / Deferred windows</td>
+            <td>Shared Memory，按微前沿互不重叠</td>
+            <td>单 owner lane 独占更新</td>
+          </tr>
+          <tr>
+            <td>Head / status metadata</td>
+            <td>Shared Memory，每微前沿一份</td>
+            <td>owner lane 更新，shard 内只读选头</td>
+          </tr>
+          <tr>
+            <td>Activity flags</td>
+            <td>Shared Memory，CTA 局部</td>
+            <td>Epoch 边界集体检测</td>
+          </tr>
+          <tr>
+            <td>Local result lists</td>
+            <td>Shared Memory，按微前沿互不重叠</td>
+            <td>owner lane 归档，终局 CTA 归并</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h3>4.2 并行度参数解析模型（s 与 τ 的选择）</h3>
+      <p>为避免盲目网格搜索，作者基于单次校准测得的每轮参考精确距离数 <code>X_α(D)</code> 与前沿插入数 <code>Y_α(D)</code>（实测 8 个数据集上 <code>X ≈ 35–60</code>、<code>Y ≈ 11.5–15.8</code>，平均 72.3–78.2 个参考 epoch/query）建立两阶段解析模型：</p>
+      <ul>
+        <li><strong>第一阶段选分片数 s：</strong>用可交换占有率模型估计非空源队列期望 <code>Ū(s, X) = s(1 - (1 - 1/s)^X)</code> 与泊松化最大队列长度 <code>Ī(s, X)</code>，乘以受 Shared Memory / 寄存器 / 线程数共同约束的 SM 驻留 CTA 数 <code>N_res(s, τ_0, m_0)</code>，最大化吞吐评分 <code>Φ(s, D) = N_res · (Ū / Ī)</code>。分片太少源队列长，分片太多则寄存器/SMEM 膨胀压低 <code>N_res</code>（如 <code>s=16</code> 时 <code>N_res</code> 从 3 掉到 1）。</li>
+        <li><strong>第二阶段选微前沿数 τ：</strong>考察每条路径平均插入深度 <code>Q_ins(s, τ, D) = ⌈Y_α(D) / (sτ)⌉</code>，在维持最大 <code>N_res</code> 的前提下选满足 <code>Q_ins = 1</code> 的最小 <code>τ</code>。当 <code>s=8, τ=2</code> 时 16 条路径面对 11.5–15.8 次插入，平均每条路径不足 1 次。</li>
+        <li><strong>模型精度：</strong>在 7 个数据集上推荐 <code>(8, 2)</code>，仅在 <code>X=60</code> 最高的 Tiny5M 上以不足 1% 优势偏向 <code>(16, 1)</code>；在所有可达 <code>≥0.95</code> 召回率点上，模型推荐配置距实测最优 QPS 在 <strong>12% 以内</strong>（GIST、GloVe、DEEP100M 几何平均差距 <code>&lt;4%</code>）。</li>
+      </ul>
+
+      <h3>4.3 进度保持与质量分析</h3>
+      <p>独立分片选头必然保证全局最优暴露候选被其所属 shard 选中，但其余 <code>s-1</code> 个选点未必严格等于集中式 top-<code>s</code>。在均匀划分近似下，分片头在集中式排名中的期望为 <code>E[ρ_i] = s - 1</code>，落入 top-<code>s</code> 的概率约 <code>1 - e^{-1} ≈ 63.2%</code>。Table XI 与 XII 实测（<code>k=100, ef=512</code>）：8 个数据集平均归一化排名 <code>Avg. rank/s = 1.15–1.29</code>，top-<code>s</code> 命中率 <strong>54.6%–59.5%</strong>，活跃 shard 利用率 <strong>88.9%–93.3%</strong>（7.11–7.47 / 8），源分片抢占负载最大/均值比仅 <strong>1.12×–1.21×</strong>（P95 1.21×–1.40×）。</p>
+    </section>
+
+    <section class="card" id="s5">
+      <h2>5. 评测设置与真机结果（Blackwell &amp; A100）</h2>
+      <h3>5.1 硬件平台、基线与数据集</h3>
+      <ul>
+        <li><strong>硬件：</strong>NVIDIA RTX PRO 6000 Blackwell Workstation Edition（96 GB GDDR7，CUDA 13.0，驱动 580.178.04，寄存器上限 72）；NVIDIA A100 SXM4（80 GB HBM2e，CUDA 13.2，驱动 595.71.05，寄存器上限 48）。</li>
+        <li><strong>基线：</strong>NVIDIA cuVS 26.6 <code>CAGRA</code>（扫 single-CTA / multi-CTA / auto 三模式取最优包络，官方默认度 64）；<code>Jasper</code>（公开 GitHub 实现，度 64 Vamana + 4-bit RaBitQ / GloVe 用 8-bit，合并 RaBitQ 与 exact 两条路径最优包络）。三者均保留 FP32 原始向量并按同一精确真值算召回率；FlowShard 用 NVRTC 编译，计时包含查询投影与搜索核函数。</li>
+        <li><strong>8 个数据集（Table III）：</strong>DBpedia-1536（1M×1536, Cos）、DBpedia-3072（1M×3072, Cos）、GIST（1M×960, L2）、GloVe（1.18M×200, Cos）、Tiny5M（5M×384, L2）、MSMARCO（10M×1024, Cos）、AmazonBooks（15.9M×384, Cos）、DEEP100M（100M×96, Cos）。注意 AmazonBooks 上三者最高召回均低于 0.95（FlowShard/CAGRA 92.3%–94.7%，Jasper 84%–85%），因此在 ≥0.95 召回几何平均中被排除。</li>
+      </ul>
+
+      <h3>5.2 端到端 QPS 与能效</h3>
+      <ul>
+        <li><strong>Blackwell（RTX PRO 6000）：</strong>FlowShard (PKF) 在 0.95 召回率下相对 CAGRA/Jasper 最优基线的几何平均加速为 <strong>1.9×（k=10）</strong> 和 <strong>2.8×（k=100）</strong>；在 0.98 召回率下两者均达 <strong>2.7×</strong>（最高 <strong>6.6×</strong>）；在 0.99 召回率下两者均达 <strong>2.9×</strong>（7 个可比数据集）。替换为 RaBitQ 流控的 <code>FlowShard (RaBitQ)</code> 同样显著优于原生 Jasper，说明架构本身与具体投影测试解耦。</li>
+        <li><strong>Ampere（A100 SXM4）：</strong><code>k=100</code> 下 0.90 / 0.95 / 0.98 召回率的几何平均加速分别为 <strong>2.2× / 2.3× / 2.5×</strong>（8 / 7 / 7 个可比数据集）。</li>
+        <li><strong>能效（QPS/Watt）：</strong>每 100 ms 采样板卡功耗，在 7 个达到 ~0.98 召回率的数据集配对点上（<code>k=100</code>），FlowShard 相对 CAGRA 实现 <strong>1.3×–5.2×</strong> 的 QPS/W 提升。</li>
+        <li><strong>小预算交叉点：</strong>在 Blackwell <code>k=10</code> 的低召回区，流控+路由+微前沿开销可能高于收益，导致 GIST（0.66–0.72 及 0.87–0.89 召回）和 DEEP100M（0.81–0.85 召回）上 Jasper 更快；其余 6 个数据集及 <code>k=100</code> 全区间 FlowShard 均占优。</li>
+      </ul>
+
+      <h3>5.3 建图时间与常驻显存开销（Table V / VI / VII）</h3>
+      <p>FlowShard 复用 CAGRA 图结构并在 GPU 上并行生成投影元数据，建图总时间几何平均仅为 CAGRA 的 <strong>1.1×</strong>（如 DBpedia-3072 为 15.1s vs 13.8s，DEEP100M 为 458.1s vs 454.5s）。真正的硬代价在于<strong>边级流控元数据显存</strong>：</p>
+      <table>
+        <thead>
+          <tr>
+            <th>数据集（规模 × 维度）</th>
+            <th>CAGRA (D=64)</th>
+            <th>Jasper</th>
+            <th>FlowShard 默认</th>
+            <th>FlowShard Low-Memory</th>
+            <th>备注</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>DBpedia-1536 (1M×1536)</td>
+            <td>6.5 GiB</td>
+            <td>9.4 GiB</td>
+            <td>9.7 GiB (L=96)</td>
+            <td>7.0 GiB (D=32, L=32)</td>
+            <td>高维向量占主导，增幅温和</td>
+          </tr>
+          <tr>
+            <td>DBpedia-3072 (1M×3072)</td>
+            <td>12.4 GiB</td>
+            <td>17.9 GiB</td>
+            <td>15.3 GiB (L=96)</td>
+            <td>12.7 GiB (D=32, L=32)</td>
+            <td>low-mem 仅 1.02× CAGRA</td>
+          </tr>
+          <tr>
+            <td>GIST (1M×960)</td>
+            <td>4.4 GiB</td>
+            <td>6.2 GiB</td>
+            <td>7.6 GiB (L=96)</td>
+            <td>4.7 GiB (D=32, L=16)</td>
+            <td>默认 L=96 元数据 3.2 GiB</td>
+          </tr>
+          <tr>
+            <td>GloVe (1.18M×200)</td>
+            <td>1.7 GiB</td>
+            <td>2.3 GiB</td>
+            <td>3.2 GiB (L=32)</td>
+            <td>1.9 GiB (D=32, L=8)</td>
+            <td>低维图元数据占比高</td>
+          </tr>
+          <tr>
+            <td>Tiny5M (5M×384)</td>
+            <td>8.9 GiB</td>
+            <td>10.5 GiB</td>
+            <td>15.6 GiB (L=32)</td>
+            <td>10.5 GiB (D=32, L=16)</td>
+            <td>—</td>
+          </tr>
+          <tr>
+            <td>MSMARCO (10M×1024)</td>
+            <td>41.2 GiB</td>
+            <td>47.6 GiB</td>
+            <td>62.7 GiB (L=64)</td>
+            <td>43.6 GiB (D=32, L=16)</td>
+            <td>—</td>
+          </tr>
+          <tr>
+            <td>AmazonBooks (15.9M×384)</td>
+            <td>27.1 GiB</td>
+            <td>31.0 GiB</td>
+            <td>46.4 GiB (L=32)</td>
+            <td>29.3 GiB (D=32, L=8)</td>
+            <td>—</td>
+          </tr>
+          <tr>
+            <td><strong>DEEP100M (100M×96)</strong></td>
+            <td><strong>60.3 GiB</strong></td>
+            <td>68.1 GiB</td>
+            <td><strong>85.7 GiB</strong> (D=32, L=16)</td>
+            <td><strong>73.8 GiB</strong> (D=32, L=8)</td>
+            <td>Blackwell 0.98 召回 1.5×–1.6×；80GB A100 上降 L=8 仅 <strong>0.8×</strong></td>
+          </tr>
+        </tbody>
+      </table>
+      <div class="callout warn">
+        <strong>显存-吞吐硬权衡：</strong>在 7 个中小数据集上，把图度降到 32 并缩小 <code>L</code> 后的 low-memory 配置仅需 CAGRA <code>1.03×–1.18×</code> 显存，仍保留 <code>1.0×–5.5×</code> 的 QPS 优势（k=100）。但在 1 亿条 96 维的 DEEP100M 上，原始向量仅占约 36 GiB，边元数据在 <code>D=32, L=16</code> 时高达 <strong>35.8 GiB</strong>（总占 85.7 GiB）；为了塞进 80 GB A100 被迫缩到 <code>D=32, L=8</code>（73.6 GiB），结果在 0.98 召回率下 QPS 反而掉到 CAGRA 的 <strong>0.8×</strong>（0.90 召回为 1.1×）。这是每边存储投影码在「大点数 × 低维度」场景下的结构性短板。
+      </div>
+    </section>
+
+    <section class="card" id="s6">
+      <h2>6. 微架构剖析、消融实验与小批量扩展性</h2>
+      <h3>6.1 隔离验证：Visited 成本与「纯减量」反例（Table VIII &amp; IX）</h3>
+      <ul>
+        <li><strong>额外 Visited 抢占实验：</strong>保持 FlowShard 的准入与搜索决策完全不变，仅给每个原始邻居额外插一次不影响前沿的 inline Visited 抢占，结果相同召回下仍慢 <strong>1.1×–2.3×</strong>（GloVe 2.3×，DEEP100M 1.4×–2.2×），证明即便千查询并发也无法掩盖全局 Visited 原子延迟。</li>
+        <li><strong>哈希减量对照：</strong>用确定性哈希替换投影流控，只按固定比例（1/4.5）或精确匹配精确距离次数随机放行，相同召回下速度暴跌 <strong>6.8×–27.0×</strong>（多处甚至达不到目标召回），证明收益来自<strong>高选择性流控</strong>而非单纯减少计算量。</li>
+        <li><strong>周期分解（Table IX）：</strong>统一阈值规则下，将前沿从分片退化为集中式，前沿协调周期暴涨约 <strong>8×–14.7×</strong>（如 GloVe 从 5.36M 涨到 59.77M cycles/query，DEEP100M 从 1.97M 涨到 28.90M），eligible warps 从 0.12–0.18 跌到 0.05–0.07；分片使无插桩 QPS 提升 <strong>2.0×–8.4×</strong>。</li>
+      </ul>
+
+      <h3>6.2 完整 8 数据集 2×2 消融（Table X，0.98 召回，AmazonBooks 为 0.90）</h3>
+      <table>
+        <thead>
+          <tr>
+            <th>数据集</th>
+            <th>k=10 w/o 流控</th>
+            <th>k=10 w/o 分片</th>
+            <th>k=10 w/o 两者</th>
+            <th>k=100 w/o 流控</th>
+            <th>k=100 w/o 分片</th>
+            <th>k=100 w/o 两者</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td>DBpedia-1536</td><td>4.6×</td><td>2.1×</td><td>5.6×</td><td>4.3×</td><td>3.7×</td><td>6.9×</td></tr>
+          <tr><td>DBpedia-3072</td><td>5.0×</td><td>2.0×</td><td>6.4×</td><td>4.4×</td><td>2.7×</td><td>7.8×</td></tr>
+          <tr><td>GIST</td><td>5.5×</td><td>1.8×</td><td>6.9×</td><td>5.4×</td><td>2.5×</td><td>7.2×</td></tr>
+          <tr><td>GloVe</td><td>3.6×</td><td>4.1×</td><td>5.8×</td><td>3.6×</td><td>5.7×</td><td>6.5×</td></tr>
+          <tr><td>Tiny5M</td><td>3.5×</td><td>2.3×</td><td>5.7×</td><td>3.6×</td><td>3.6×</td><td>4.6×</td></tr>
+          <tr><td>MSMARCO</td><td>4.2×</td><td>1.5×</td><td>4.1×</td><td>5.2×</td><td>2.6×</td><td>5.4×</td></tr>
+          <tr><td>AmazonBooks</td><td>3.3×</td><td>4.4×</td><td>9.2×</td><td>3.0×</td><td>4.4×</td><td>5.5×</td></tr>
+          <tr><td>DEEP100M</td><td>2.3×</td><td>6.4×</td><td>6.9×</td><td>2.5×</td><td><strong>11.8×</strong></td><td>9.8×</td></tr>
+        </tbody>
+      </table>
+      <p>规律非常清晰：高维向量（DBpedia、GIST、MSMARCO）上精确距离与访存重，<strong>去流控</strong>惩罚最大（4.2×–5.5×）；低维大库或高候选密度（DEEP100M、GloVe、AmazonBooks）上前沿插入极密集，<strong>去分片</strong>惩罚最大（DEEP100M k=100 高达 11.8×）。另测在 Shared Memory 中加 2,048-slot Visited 缓存（未计入主曲线）可在 7 个中小数据集上再提速 1%–8%。</p>
+
+      <h3>6.3 小批量 Multi-CTA 扩展性（Table XIII）</h3>
+      <p>当在线服务 batch size 很小（<code>B = 1, 2, 4, 8</code>）时，单查询 1 CTA 会让大量 SM 空转。FlowShard 沿用 CAGRA 的 multi-CTA 思路（每查询 8–96 CTA 共享 Visited 表、CTA 内保留 warp-sharded 微前沿、结束归并），在 Blackwell <code>k=100</code>、召回 ≥0.90 区间内对所有 8 个数据集均领先 CAGRA（三模式最优包络）：<code>B=1</code> 加速 <strong>1.04×–2.85×</strong>，<code>B=8</code> 加速 <strong>1.14×–5.69×</strong>，说明 CTA 内的 Warp 状态拆解与跨 CTA 并行正交互补。</p>
+    </section>
+
+    <section class="card" id="s7">
+      <h2>7. 落地可行性与对国产 GPU / AI 芯片的启示</h2>
+      <h3>7.1 工程落地可行性：高（纯软件即插即用，但需挑场景）</h3>
+      <ul>
+        <li><strong>零硬件改动，立即可集成：</strong>完全基于标准 CUDA / NVRTC 实现，复用 CAGRA 建图流水线（建图仅多 10% 时间），且已在 Blackwell 与 Ampere 两代真机验证并开源代码。对 RAG 向量检索引擎（Milvus/cuVS/自研 GPU 向量检索服务）有直接集成价值。</li>
+        <li><strong>最适合落地的场景：</strong>中高维度嵌入向量（<code>d ≥ 384</code>，如主流 LLM/多模态 embedding 的 768–3072 维）、高召回要求（<code>≥0.95</code>）、需要大 <code>k</code>（如 RAG 粗排取 top-100 进 reranker）的 GPU 驻留检索——此时原始向量本身占显存大头，边元数据占比低，收益最稳（2×–6×）。</li>
+        <li><strong>不适合直接硬套的场景：</strong>超大规模低维库（如亿级 64–128 维）且显存吃紧时，边元数据会挤占图度与投影宽度 <code>L</code>，收益被反噬；此外当前仅面向静态只读图索引，不支持高频实时增删改（streaming updates）。</li>
+      </ul>
+
+      <h3>7.2 对国产 GPU / AI 芯片架构的启示</h3>
+      <div class="callout teal">
+        <strong>① 别只盯着 GEMM FLOPS，RAG / 图检索正在成为 AI 推理链路的常规算子：</strong>在 SIMT GPU 上，这类「不规则图遍历 + 有状态去重 + 小规模有序队列」负载的瓶颈不在算力，而在 <strong>L2 原子吞吐、长计分板停顿和 Shared Memory / 寄存器容量对 CTA 驻留度（N_res）的制约</strong>。设计国产通用 GPU（GPGPU）时，L2 原子单元带宽与低延迟、以及每个 SM 充足的寄存器/SMEM 配额（FlowShard 在 Ampere 上受限于 48 reg/thread，Blackwell 放宽到 72 reg/thread）直接决定非 GEMM AI 基础设施算子的上限。<br /><br />
+        <strong>② 架构设计范式可迁移：</strong>「前置低比特近似过滤（减少进入全局一致性域的请求数）+ 压缩序号条带路由（零额外锁负载均衡）+ 分片双窗局部状态（把高频排序与低频缓冲解耦）」是一套通用的 GPU 有状态搜索/调度设计模式，可迁移到 GPU 稀疏注意力 Top-k 筛选、Beam Search 候选管理及图神经网络采样等同样受限于全局原子与排序串行的 AI 系统内核中。
+      </div>
+    </section>
+
+    <section class="card" id="s8">
+      <h2>8. 局限与需要核实的地方</h2>
+      <ul>
+        <li><strong>显存随 <code>D × L</code> 线性膨胀：</strong>边级投影码在低维大库（DEEP100M）上占到 35.8 GiB，直接导致 A100 80GB 上被迫降配并在 0.98 召回输给 CAGRA（0.8×）。能否改为<strong>按节点存储压缩码</strong>（而非按边重复存）以消除度 <code>D</code> 因子，是后续值得探索的方向。</li>
+        <li><strong>轻度非确定性：</strong>CTA 内原子追加的完成顺序随并发调度波动，导致压缩序号 <code>h</code> 与分片分配存在微小漂移（实测 5 次重复召回最大极差 0.0054，top-<code>s</code> 命中率波动 ≤0.34 个百分点）。对要求严格确定性复现的线上系统需注意。</li>
+        <li><strong>流控误拒与偏斜图风险：</strong>诊断显示 2.3%–6.9% 的流控测试会错误拒绝精确距离本应通过的候选（尽管受影响的真实近邻中 ≥87% 仍经其他路径找回）；若图结构高度偏斜、优质候选集中在少数微前沿，独立分片选头也会引入额外扩展轮次。</li>
+        <li><strong>覆盖范围边界：</strong>未评测混合精度/量化原始向量（FP16/INT8/PQ）端到端检索、未评测动态图更新、未评测多 GPU 或 Host-GPU 异构超大库（超出单卡显存）；开源代码仓库 <code>KejingLu-810/flowshard</code> 在本轮受限环境下未直接拉取核验，落地前需实测编译与复现。</li>
+      </ul>
+    </section>
+
+    <section class="card" id="s9">
+      <h2>9. 与相关工作及仓库已有笔记的关系</h2>
+      <p>与仓库 <code>arch/</code> 现有笔记（如聚焦脉动阵列非线性的 <code>SCOPE</code>、聚焦 GPU 微架构/Tensor Core/近存的系列笔记）相比，FlowShard 填补了<strong>「GPU SIMT 有状态非规则检索内核（Graph ANNS）微架构协同设计」</strong>这一空白。在 GPU 图检索脉络中：<code>SONG / GGNN / GANNS</code> 开启了 GPU 图遍历与构图；<code>CAGRA</code>（cuVS）以固定度图与 single/multi-CTA 成为工业标杆；<code>Jasper</code> 引入 RaBitQ 与 Vamana 做批更新但仍采用集中式 CTA 排序前沿。FlowShard 则直接复用了 CAGRA 的图与 PKF/RaBitQ 的近似距离测试，将创新聚焦在<strong>数据流编排与片上状态分片</strong>，给出了极具说服力的硬件计数器归因与解析模型。</p>
+    </section>
+
+    <section class="card" id="s10">
+      <h2>10. 数字速查</h2>
+      <table>
+        <thead>
+          <tr><th>指标</th><th>数值</th><th>口径 / 条件</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>默认 CTA 形态</td><td>256 线程（s=8, τ=2, m=16）</td><td>16 条微前沿，256 active + 256 deferred 槽位/query</td></tr>
+          <tr><td>每边流控元数据</td><td>(L/2)+4 B（Cos）/ (L/2)+6 B（L2）</td><td>4-bit 打包投影码 + 2/3 个 BF16 修正项</td></tr>
+          <tr><td>Blackwell 0.95 / 0.98 / 0.99 加速</td><td>1.9×(k10) &amp; 2.8×(k100) / 2.7×(最高6.6×) / 2.9×</td><td>RTX PRO 6000，相对 CAGRA/Jasper 最优基线，7 数据集几何平均</td></tr>
+          <tr><td>A100 k=100 加速</td><td>2.2× (@0.90) / 2.3× (@0.95) / 2.5× (@0.98)</td><td>A100 SXM4 80GB，8 / 7 / 7 个可比数据集几何平均</td></tr>
+          <tr><td>能效提升（QPS/W）</td><td>1.3× – 5.2×</td><td>Blackwell k=100，约 0.98 召回配对点，相对 CAGRA</td></tr>
+          <tr><td>建图总时间</td><td>1.1× CAGRA（几何平均）</td><td>含数据传输、构图与 GPU 并行元数据生成</td></tr>
+          <tr><td>GIST 受控表征慢放</td><td>去流控 3.25× / 去分片 5.72× / 去两者 13.17×</td><td>RTX PRO 6000, k=100, ef=384, 128 queries</td></tr>
+          <tr><td>L2 原子放大（去流控）</td><td>5.79×（Long-scoreboard 1.95×）</td><td>同上受控表征</td></tr>
+          <tr><td>Eligible Warps</td><td>0.12–0.18（分片）vs 0.05–0.07（集中）</td><td>8 数据集 Blackwell 128-query profile</td></tr>
+          <tr><td>每轮工作流规模</td><td>72.3–78.2 epochs/query；X=35–60，Y=11.5–15.8</td><td>k=100, ef=512，1000 queries</td></tr>
+          <tr><td>小批量 multi-CTA 加速</td><td>1.04×–2.85× (B=1)；1.14×–5.69× (B=8)</td><td>Blackwell k=100，召回 ≥0.90，相对 CAGRA 全模式最优</td></tr>
+          <tr><td>DEEP100M 显存与 A100 表现</td><td>85.7 GiB (L=16) / 73.8 GiB (L=8)；A100 @0.98 仅 0.8×</td><td>D=32；CAGRA D=64 占 60.3 GiB（Blackwell）/ 60.1 GiB（A100）</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <footer>
+      整理自 arXiv:2612.28755v1（HPCA 2027 录用）· 仅上传中文分析文档，不含原文 PDF · 2026-12-18
+    </footer>
+  </div>
+</body>
+</html>
