@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tailor 论文分析 | 为可配置开源 GPU 编译未修改的 Triton 与 PyTorch</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.DC · 2026-12-15</span>
+      <span class="badge">arXiv:2612.25381v1</span>
+      <span class="badge">AI 编译器 · 开源 GPU / Triton / PyTorch</span>
+      <span class="badge ok">Georgia Tech</span>
+      <span class="badge warn">主结果在 SimX 周期级模拟器；训练与 KernelBench L3–4 未覆盖</span>
+    </div>
+    <h1>Tailor：不 fork Triton/PyTorch，也能在可配置 Vortex 上跑通图级 ML</h1>
+    <p class="subtitle">扩展 VOLT + CuPBoP：在四个抽象层选择性改写既有 lowering，并按配置决定何时启用优化。KernelBench 与五个 LLM 无 CPU fallback；18 个 Triton 核相对仅 legalization 几何平均 3.7×；LLM decode 1.19–1.34×。</p>
+    <p class="meta">
+      <strong>论文</strong>：Chihyo Ahn、Shinnung Jeong、Hyesoon Kim.
+      <em>Tailor: Compiling Triton and PyTorch for a Configurable Open GPU</em>.
+      <a href="https://arxiv.org/abs/2612.25381">arXiv:2612.25381</a>
+      · <a href="https://arxiv.org/html/2612.25381">HTML</a>
+      · <a href="https://arxiv.org/pdf/2612.25381">PDF</a>。<br />
+      <strong>单位</strong>：Georgia Institute of Technology（三人同署）。v1 标注 2026-12-15。本文是阅读笔记，不是译文；数字均取自原文，未另行复现。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#takeaway">一句话结论</a></li>
+      <li><a href="#problem">问题：可配置开源 GPU 的 lowering 决策堆在多层</a></li>
+      <li><a href="#approach">四层改写与配置相关优化</a></li>
+      <li><a href="#results">KernelBench、18 核与五个 LLM</a></li>
+      <li><a href="#related">与仓库相关工作</a></li>
+      <li><a href="#deploy">落地可行性</a></li>
+      <li><a href="#numbers">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="takeaway">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">Tailor 要回答的不是“再写一个 Triton 后端”，而是：在 <strong>Vortex</strong> 这种可配 core/warp/lane、cache、TCU/TFU/DXA 的开源 GPU 上，怎样<strong>复用</strong>面向商用 GPU 的 Triton / PyTorch lowering，只在必要处改写，从而控制开源栈的维护成本。作者把 VOLT 的 CUDA 前端 CuPBoP 接到未修改的 Triton 与 PyTorch：KernelBench levels 1–2（200 题）与五个 135M–0.8B 的开源 LLM 都无 CPU fallback；在 SimX 周期级模拟器上，18 个 Triton 核相对“仅 legalization”的 Baseline 几何平均 <strong>3.7×</strong>（表内 3.67），LLM decode 相对 Baseline 快 <strong>1.19–1.34×</strong>；凡由配置<strong>计算</strong>是否启用某优化时，选择落在实测最优的 <strong>4.2%</strong> 内。</p>
+    <div class="kpi">
+      <div><div class="n">3.7×</div><div class="k">18 Triton 核 vs legalization alone（geomean）</div></div>
+      <div><div class="n">1.19–1.34×</div><div class="k">五个 LLM decode vs Baseline</div></div>
+      <div><div class="n">≤4.2%</div><div class="k">计算型配置选择相对最优的差距</div></div>
+      <div><div class="n">0</div><div class="k">KernelBench / 五 LLM 的 CPU fallback</div></div>
+    </div>
+  </section>
+
+  <section class="card" id="problem">
+    <h2>2. 问题：可配置开源 GPU 的 lowering 决策堆在多层</h2>
+    <p>ML 编译器按图 → tile → thread → 虚拟 ISA 做 progressive lowering，每层都会按目标 GPU 定下 tiling、线程映射、intrinsic 等。商用 GPU 上这些决策大多已经写死；换到 <strong>Vortex</strong>（RISC-V 开源 GPU，可配并行度、存储与 TCU 等专用单元）时，原决策可能非法或很慢。VOLT 刻意复用现成编译器、把 thread-level 程序编成 Vortex 汇编，但图级 ML 模型仍缺完整管线——近期 Vortex 上的 ML 工作往往要手工 port kernel，难跨模型与配置扩展。</p>
+    <p>中心问题拆成三块：❶ 把目标跑不了的代码 legalize；❷ 优化能跑但慢的代码；❸ 在给定配置上判断某优化是否划算。作者的洞察是：许多硬件相关决策可以<strong>改写已生成代码</strong>完成，而不必重做上层 lowering 及其优化（例如仍保留 tensor 操作与流水线 tile copy）。</p>
+  </section>
+
+  <section class="card" id="approach">
+    <h2>3. 四层改写与配置相关优化</h2>
+    <p>Tailor 三条设计原则：复用 Triton 已有 lowering（含 compute capability 选择）；优先改 conversion 之后的代码，仅必要时回上层；能从 target description 算出的配置决策就计算，否则暴露 compiler flag。</p>
+    <div class="grid-2">
+      <div class="tile"><h4>L1 图级分发</h4><p>PyTorch <code>PrivateUse1</code> 插件；单行/列 fp16/bf16 积走 <code>libvxblas</code> 的 TCU tile（O1），而不是慢的 SIMT GEMV。</p></div>
+      <div class="tile"><h4>L2 Triton GPU IR</h4><p>按 lane 数选 compute capability（32 lanes → 80/90；更少 → 70），并处理数据 layout（O3-D，默认开 scalar layout）。</p></div>
+      <div class="tile"><h4>L3 CuPBoP / LLVM</h4><p>多数 legalization 与优化：合并 mma.sync（O4）、DXA 路径（O7）、lo-fdiv（O8-D）等。</p></div>
+      <div class="tile"><h4>L4 Launch</h4><p>按 L2 容量与 operand 算 grid order 参数 \(R\)（O15-D）；CTA loop（O16-D）默认关。</p></div>
+    </div>
+    <p>四个配置相关优化：<strong>O8-D / O15-D</strong> 由描述计算；<strong>O3-D / O16-D</strong> 为 flag。O8-D：当 <code>FPU queue ≤ 2</code> 或 <code>lanesPerDivider ≥ 16</code> 时用 reciprocal 乘法替代 fdiv。O15-D：无 L2 / 最大操作数装进 L2 / stages&gt;2 则 \(R=0\)；否则按 <code>8p ≤ L2/2</code> 取 \(R=8\) 或 \(4\)。代码规模：CuPBoP passes 4,274 LOC；Triton backend 2,154；PyTorch plugin 1,735；BLAS 1,234——不 fork Triton / PyTorch。</p>
+    <div class="callout navy"><strong>Baseline 定义</strong>：作者对照是“既有 lowering + Tailor 的 capability selection + legalization”，不含 Table 1 优化。VOLT 本身尚不接受 Triton/PyTorch，故 Baseline 为自建对照，用来隔离优化收益。</div>
+  </section>
+
+  <section class="card" id="results">
+    <h2>4. KernelBench、18 核与五个 LLM</h2>
+    <h3>4.1 平台</h3>
+    <p>主配置：2 cores、16 warps/core、<strong>32</strong> lanes、L2 1 MB；软件栈 Triton 3.9.0、PyTorch 2.15.0、Vortex commit <code>01d0ac7</code>、LLVM 20.1.8。周期级模拟器为 <strong>SimX</strong>（同配置亦可出 RTL / FPGA bitstream）。Board 配置为 1 core、16 lanes，FPGA 为 AMD Alveo U50。</p>
+    <h3>4.2 KernelBench</h3>
+    <p>levels 1–2、200 题，张量最多 32,768 元素（减规模以控模拟时间）。三种模式（max-autotune / default / eager）均 200 题正确、<strong>0</strong> CPU fallback。容差 \(10^{-2}\)。max-autotune 下 Baseline 周期为 Tailor 的 <strong>1.19×</strong>（187/200 更慢）；无 O2 时 eager 有 186/200 回退 CPU。</p>
+    <h3>4.3 18 个 Triton 核</h3>
+    <p>相对 Baseline 几何平均 <strong>3.67×</strong>（摘要写 3.7×）：含 <code>tl.dot</code> 的 10 个为 <strong>6.7×</strong>，其余 8 个 <strong>1.7×</strong>。消融里关 O4（lo-mma）后 geomean 掉到约 <strong>1.36×</strong>；关 O9–O14 剩 <strong>2.15×</strong>。fp16 matmul 相对 Vortex 手写 TCU 核快 <strong>1.14–1.37×</strong>（Tailor 周期为手写的 0.73–0.87×）。</p>
+    <h3>4.4 五个 LLM</h3>
+    <p>SmolLM2-135M、MNN-Pocket-0.3B、LFM2.5-350M、Qwen3-0.6B、Qwen3.5-0.8B；默认 <code>torch.compile</code>；模拟 16-token prefill + 首批 decode。Decode 上 Baseline 周期为 Tailor 的 <strong>1.19–1.34×</strong>（SmolLM2 达 1.34）；prefill 为 <strong>1.03–1.10×</strong>。Board 上 decode 为 <strong>1.18–1.25×</strong>；logits 相对 CPU ≤ \(2.0\times10^{-3}\)（board ≤ \(2.9\times10^{-3}\)），top-1 全匹配，无 CPU fallback。</p>
+    <div class="callout warn">SimX 上同一核因 I-cache/bank 对齐，8 个 code placement 的周期中位变动 2.2%、最高可达 30%；差异 &lt;0.5% 或落在 95% CI 内视为噪声。这是周期级模拟器上的测量噪声，不是“绝对周期精确到个位数”的硬件计时。</div>
+  </section>
+
+  <section class="card" id="related">
+    <h2>5. 与仓库相关工作</h2>
+    <p>仓库里同目录的 <a href="./Arknife_论文分析.html">Arknife</a>、<a href="./Teal_论文分析.html">Teal</a>、<a href="./TensorLean_论文分析.html">TensorLean</a> 等偏布局代数 / 可重定向编译；Tailor 是另一条线——面向<strong>可配置开源 GPU 软件栈维护</strong>，核心是“复用商用 GPU lowering + 分层改写”，不是再发明布局代数，也不是 agent 写核。</p>
+    <ul>
+      <li>与 <strong>tt-vortex</strong>（同期 out-of-tree Triton→Vortex）比：作者检查的 2026-12-02 commit 无 TCU/DXA/PyTorch；同配置 SimX 上 vecadd / ReLU 分别为 Tailor 的 1.75× / 1.50× 周期。</li>
+      <li>与 Ventus 等“fork PyTorch”路径比：Tailor 坚持未修改上游框架。</li>
+      <li>与 agent-operator 目录下的核生成基准无关：这里评的是编译管线正确性与配置相关优化，不是 LLM 写 AscendC/CUDA。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="deploy">
+    <h2>6. 落地可行性</h2>
+    <p><strong>收益</strong>：对开源 GPU 团队，最大价值是把“从 PyTorch/Triton 到 Vortex 二进制”做成可维护管线，而不是每换配置就手写核。KernelBench 与五个小 LLM 无 fallback，说明至少在推理子集上能端到端跑通；配置可算的优化（O8-D/O15-D）贴近最优，说明“按描述决策”比盲开 flag 更稳。</p>
+    <ul>
+      <li><strong>前提</strong>：目标是 Vortex + VOLT/CuPBoP 生态；需要能读 target description 的编译 pass，以及 <code>libvxblas</code> 这类库补丁。FPGA board 与主模拟配置（core/lane）不一致时，数字不可直接外推。</li>
+      <li><strong>局限（作者写明）</strong>：只测 inference（KernelBench L1–2、LLM prefill/decode），无 training、无 L3–4；DXA 与需 32 lanes 的 lo-mma 主要在模拟器上验证；多数 pass 满足条件即开、大多不查 register pressure（例：<code>lo-fpext</code> 曾使某 Inductor depthwise-conv template 慢 3.3×）。</li>
+      <li><strong>风险</strong>：Baseline 已含 legalization——headline 的 3.7× 是“优化相对仅合法化”，不是“相对裸 VOLT”。若 Inductor 改走 Triton matmul templates，作者报告 SmolLM2/MNN/LFM2.5 上 Baseline 相对 Tailor 的 prefill/decode 周期比为 6.0–6.7× / 7.5–8.3×，说明库路径与模板路径差很大，部署时要固定 lowering 策略。</li>
+      <li><strong>适用边界</strong>：适合开源 GPU / 学术可配置微架构的软件栈维护；不直接解决商用 NVIDIA/AMD 上的核性能问题。作者称将开源组件与 artifact。</li>
+    </ul>
+    <div class="callout">对仓库读者：优先看“四层里哪些决策改写、哪些保留”以及 O8-D/O15-D 的按配置计算逻辑；数字上先记住 3.7×（18 核）与 decode 1.19–1.34×，并注明主结果在 SimX。</div>
+  </section>
+
+  <section class="card" id="numbers">
+    <h2>7. 数字速查</h2>
+    <table>
+      <thead>
+        <tr><th>条目</th><th>数字</th><th>口径</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>18 Triton 核 vs Baseline</td><td>geomean 3.67×（摘要 3.7×）；dot 子集 6.7×，非 dot 1.7×</td><td>SimX 主配置；Baseline = legalization alone</td></tr>
+        <tr><td>LLM decode / prefill</td><td>Baseline 周期为 Tailor 的 1.19–1.34× / 1.03–1.10×</td><td>五模型；board decode 1.18–1.25×</td></tr>
+        <tr><td>配置选择质量</td><td>计算选项 ≤4.2% of best；固定选项最差可慢 41.1%（fdiv）或 89.9%（grid order）</td><td>O8-D / O15-D</td></tr>
+        <tr><td>KernelBench</td><td>200/200 正确，0 fallback；max-autotune Baseline 1.19× Tailor 周期</td><td>levels 1–2；减张量</td></tr>
+        <tr><td>fp16 matmul vs 手写 TCU</td><td>Tailor 快 1.14–1.37×</td><td>相对 Vortex 手写核</td></tr>
+        <tr><td>关 O4 消融</td><td>18 核 geomean 剩约 1.36×</td><td>lo-mma 是主贡献之一</td></tr>
+        <tr><td>编译 / 二进制</td><td>Triton→binary geomean 10.1 s vs Baseline 9.4 s；二进制小 2.7%</td><td>lo-* 约占总编译 0.5%</td></tr>
+        <tr><td>FPGA vs SimX</td><td>三 bitstream 周期中位差 0.5% / 0.5% / 0.2%</td><td>优化收益差多数 ≤2.2 pp</td></tr>
+      </tbody>
+    </table>
+    <p>本笔记根据 <a href="https://arxiv.org/abs/2612.25381">arXiv:2612.25381v1</a> 原文整理，数字均来自论文，未另行复现实验。</p>
+  </section>
+
+  <footer>AI 编译器跟踪笔记 · Tailor · 2026-12-18 · 原文：arXiv:2612.25381v1</footer>
+</div>
+</body>
+</html>

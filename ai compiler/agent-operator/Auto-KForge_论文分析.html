@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Auto-KForge 论文分析 | 异构加速器上的生产级 Agent 写核</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.DC · 2026-10-23 · OASIS-AI @ MICRO-59</span>
+      <span class="badge">arXiv:2612.25255v1</span>
+      <span class="badge">算子生成 · 异构加速器 · Agent</span>
+      <span class="badge ok">Gimlet Labs</span>
+      <span class="badge warn">正文未给公开仓库；无独立 Limitations 节</span>
+    </div>
+    <h1>Auto-KForge：过测不够，要把 SOL、数值合同与 shape 覆盖写进生成目标</h1>
+    <p class="subtitle">远端真机 verification worker + 从硬件文档蒸馏的 skill-synthesis。Blackwell 上 fused attention 约达调优 Triton 的 3×；MI350X 上 HIP PagedAttention 把 GPT-OSS-120B prefill 从 20k 提到 27k tokens/s（+35%）。</p>
+    <p class="meta">
+      <strong>论文</strong>：Ankita Nayak、Burak Bartan、Taras Sereda、Natalie Serrino.
+      <em>Auto-KForge: Agentic Kernel Generation for Heterogeneous AI Accelerators</em>.
+      <a href="https://arxiv.org/abs/2612.25255">arXiv:2612.25255</a>
+      · <a href="https://arxiv.org/html/2612.25255">HTML</a>
+      · <a href="https://arxiv.org/pdf/2612.25255">PDF</a>。<br />
+      <strong>单位</strong>：Gimlet Labs, San Francisco, USA。投稿 OASIS-AI 2026（与 MICRO-59 合办，Athens）。本文是阅读笔记；数字均取自原文，未另行复现。正文未给出 Auto-KForge 项目主页或代码仓。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#takeaway">一句话结论</a></li>
+      <li><a href="#problem">问题：加速比好看，不等于可部署</a></li>
+      <li><a href="#system">系统：真机 worker 与 skill-synthesis</a></li>
+      <li><a href="#goals">三大生产目标</a></li>
+      <li><a href="#results">Blackwell、MI350X 与 KernelBench</a></li>
+      <li><a href="#related">与仓库相关工作</a></li>
+      <li><a href="#deploy">落地可行性</a></li>
+      <li><a href="#numbers">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="takeaway">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">Auto-KForge 把 agent 写核从“编译过、容差过”推进到<strong>生产可部署</strong>：候选核经 MCP 交给远端 GPU verification worker 做编译、逐 case 正确性与计时；后端知识来自硬件文档蒸馏的 wiki → skill bundle，而不是指望模型权重里自带新架构 idiom。部署侧两例：NVIDIA Blackwell 上 fused GPT-OSS attention 在已约 2.4× 调优 Triton 的起点上，注入 Blackwell skills 后再砍 <strong>22%</strong> 时延，总约 <strong>3×</strong> Triton；AMD MI350X 上 HIP PagedAttention 相对已优化 vLLM，把 GPT-OSS-120B prefill 从 <strong>20,000 → 27,000</strong> tokens/s（端到端 <strong>+35%</strong>；4k prefill、60k cache、batch 4）。</p>
+    <div class="kpi">
+      <div><div class="n">~3×</div><div class="k">Blackwell fused attention vs 调优 Triton</div></div>
+      <div><div class="n">+35%</div><div class="k">MI350X PagedAttention prefill e2e</div></div>
+      <div><div class="n">4%–70%</div><div class="k">KernelBench L2 六题 SOL attainment</div></div>
+      <div><div class="n">10.3× → 2.24×</div><div class="k">同核：fp32 旧基线 vs 匹配 bf16 基线</div></div>
+    </div>
+  </section>
+
+  <section class="card" id="problem">
+    <h2>2. 问题：加速比好看，不等于可部署</h2>
+    <p>异构推理要求每个后端都有高性能核；新架构（Blackwell、CDNA）上手调库常滞后数月，而硬件特定 idiom 稀疏于模型权重、散落在文档与代码里。已有 agent 工作常报大幅加速，但作者指出三类脆弱性：基线强弱不一；数值合同可被宽松容差掩盖；可过拟合单一 shape。反例：KernelBench L1 HardTanh 上恒等核可报 71,000×（因为 <code>torch.rand</code>∈[0,1) 上 HardTanh 本就是恒等）；Softmax 跳过 running-max 仍可能落在容差内。</p>
+  </section>
+
+  <section class="card" id="system">
+    <h2>3. 系统：真机 worker 与 skill-synthesis</h2>
+    <div class="grid-3">
+      <div class="tile"><h4>问题包</h4><p>reference 实现 + benchmark cases + 建模 SOL 下界 + 后端 skill bundle。</p></div>
+      <div class="tile"><h4>Verification worker</h4><p>远端真机：编译 → 逐 case 跑 → 数值合同 → 按 case 计时/profile → <code>KernelExecResult</code>。</p></div>
+      <div class="tile"><h4>Skill-synthesis</h4><p>文档/论文/代码 manifest → 交叉链接 wiki → 投影为紧凑 skill bundle（指南、strategy menu、规则、exemplars）。</p></div>
+    </div>
+    <p>Agent 经 <strong>kforge MCP server</strong> 提交候选；attempt store 记录 lineage 与 best；遥测走 OpenTelemetry / ClickHouse / Grafana。系统自称 agent/模型无关（文中引用 OpenCode、Claude Code、Codex CLI）。加新后端：指向新文档源 + 在目标设备挂 verification worker。权限模型限制广泛 host 访问。</p>
+  </section>
+
+  <section class="card" id="goals">
+    <h2>4. 三大生产目标</h2>
+    <table>
+      <thead><tr><th>目标</th><th>定义</th><th>机制要点</th></tr></thead>
+      <tbody>
+        <tr><td><strong>Capability</strong></td><td>相对建模 SOL 的达成率，而非对未知强弱基线的加速比</td><td>\(T_{SOL}=\max(F/P_{peak},\,B/BW_{peak})\)；引导 agent 报告 attainment</td></tr>
+        <tr><td><strong>Correctness</strong></td><td>生产数值合同（精度 / dtype / 累加），非宽松容差</td><td>skills 编码合同并拒绝降精度；agent 额外生成探测用例</td></tr>
+        <tr><td><strong>Coverage</strong></td><td>部署 shape 分布上的表现，非单配置调优</td><td>一次编译、全 case 正确；排序用 per-case device time 几何平均；可从 instrumented vLLM 抓真实输入</td></tr>
+      </tbody>
+    </table>
+    <div class="callout teal">SOL 示例（KernelBench L2 Problem 28，\(m=1024,\,k=n=8192\)）：\(F\approx137.54\) GFLOP，融合 bf16 下 \(B\approx184.57\) MB；单卡 NVIDIA B200 SXM 上 \(P_{peak}=2.25\) PFLOP/s、\(BW=7.7\) TB/s → 计算界 61.1 µs、带宽界 24.0 µs → <strong>SOL=61.1 µs</strong>（计算受限）。</div>
+  </section>
+
+  <section class="card" id="results">
+    <h2>5. Blackwell、MI350X 与 KernelBench</h2>
+    <h3>5.1 NVIDIA Blackwell — fused GPT-OSS attention</h3>
+    <p>起点已约 <strong>2.4×</strong> 优于调优 Triton reference，但仍短于 SOL。注入从 Blackwell 文档衍生的 skills 后，再降 <strong>22%</strong> kernel time，合计约 <strong>3×</strong> Triton。文中举例：更小 KV tile（受 exponential unit 约束而非 tensor cores）。</p>
+    <h3>5.2 AMD MI350X — HIP PagedAttention（端到端）</h3>
+    <p>模型 GPT-OSS-120B；基线为已优化 vLLM。Prefill 吞吐 <strong>20,000 → 27,000</strong> tokens/s（+35%）。测量：4,000 prefill tokens、已有 cache 60,000 tokens、batch size 4。</p>
+    <h3>5.3 KernelBench L2 六题（相对 <code>torch.compile</code> bf16）</h3>
+    <p>SOL attainment 落在 <strong>4%–70%</strong>。文中归纳：Conv2D 与 GEMMs 加速同在 1.8–1.9×，但 GEMMs 可达约 70% SOL，Conv2D 约 42%；Conv3D 加速约 4.6× 却仅约 4% SOL——说明“加速比大”与“贴近硬件上限”可以脱钩。</p>
+    <h3>5.4 基线口径与 coverage cliff</h3>
+    <p>同一组 bf16-compliant 核：对 KernelBench 原 fp32 基线几何平均 <strong>10.3×</strong>；对匹配 bf16 基线仅 <strong>2.24×</strong>（掉 4.6×）。AMD HIP PagedAttention decode 上，仅按 prefill 或仅 2 个 decode 配置训练会出现高延迟或 ragged 无结果；五 case 全训才能在各 shape 保持低延迟——这是 coverage 目标的实证。</p>
+    <div class="callout warn">端到端合成告诫：算子变 2× 且仅占 runtime 5% → 模型级大约 +2.5%，再被 launch / 边界 / 融合侵蚀。局部核加速不等于上线收益。</div>
+  </section>
+
+  <section class="card" id="related">
+    <h2>6. 与仓库相关工作</h2>
+    <ul>
+      <li>相对同目录 <a href="./CorrectButUnsafe_论文分析.html">CorrectButUnsafe</a>、<a href="./KernelOPT_论文分析.html">KernelOPT</a>、<a href="./CompoundingKernel_论文分析.html">CompoundingKernel</a>：Auto-KForge 更强调<strong>生成期</strong>嵌入 SOL / 合同 / shape 覆盖，以及异构后端的文档→skill 适配，而不是单一 CUDA 榜或安全 oracle。</li>
+      <li>相对 <a href="./uCUTLASS-SOL_论文分析.html">uCUTLASS-SOL</a> / SOL 类工作：这里把 SOL 当 agent 优化目标与报告口径，而不是只做事后对照。</li>
+      <li>正文<strong>未提及</strong> CudaForge；定位是长程 coding agent + 专用 skills + 真机 profile，相对单次 LLM / 固定搜索生成器。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="deploy">
+    <h2>7. 落地可行性</h2>
+    <p><strong>收益</strong>：对要在多后端上追新硬件的推理团队，最有价值的是“真机闭环 + skill 可换后端 + 三目标内建”，以及把报告口径规范成：基线出处、SOL 方法、attainment 分布、精度合同、shape 覆盖、设备与 generation budget。</p>
+    <ul>
+      <li><strong>前提</strong>：稳定的远端 GPU worker 队列；可维护的文档→wiki→skill 流水线；生产级数值合同（不能只靠榜上容差）。</li>
+      <li><strong>局限</strong>：正文无公开仓库链接、无独立 Limitations；部署量化结果主要落在 Blackwell 与 MI350X 两族；高 SOL 仍依赖 agent 硬件推理与长程搜索预算；形式化验证仅作长期路径提及。</li>
+      <li><strong>风险</strong>：skill 质量决定天花板——文档过时或冲突消解错误会误导搜索；coverage 不足会产出“测点很快、部署 shape 崩”的核；匹配精度后加速比会大幅缩水（10.3×→2.24×）。</li>
+      <li><strong>适用边界</strong>：适合有真机池、要追异构后端库的团队；不替代厂商手调库的全面覆盖，也不保证单核加速合成到服务级 SLA。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="numbers">
+    <h2>8. 数字速查</h2>
+    <table>
+      <thead>
+        <tr><th>条目</th><th>数字</th><th>口径</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Blackwell fused attention</td><td>起点约 2.4× Triton；+skills 再 −22% 时延；合计约 3×</td><td>相对调优 Triton reference</td></tr>
+        <tr><td>MI350X PagedAttention</td><td>20k → 27k tokens/s（+35% prefill e2e）</td><td>GPT-OSS-120B；已优化 vLLM；4k prefill / 60k cache / bs=4</td></tr>
+        <tr><td>KernelBench L2 六题</td><td>SOL attainment 4%–70%；加速约 1.8–4.6×</td><td>相对 torch.compile bf16</td></tr>
+        <tr><td>基线口径差</td><td>10.3×（fp32 旧基线）vs 2.24×（匹配 bf16）</td><td>同组 bf16-compliant 核；差 4.6×</td></tr>
+        <tr><td>SOL 示例（L2 P28）</td><td>61.1 µs（计算界）；带宽界 24.0 µs</td><td>B200 SXM；2.25 PFLOP/s，7.7 TB/s</td></tr>
+        <tr><td>失败模式示例</td><td>HardTanh 恒等核可报 71,000×</td><td>输入分布使算子退化为恒等</td></tr>
+      </tbody>
+    </table>
+    <p>本笔记根据 <a href="https://arxiv.org/abs/2612.25255">arXiv:2612.25255v1</a> 原文整理，数字均来自论文，未另行复现实验。</p>
+  </section>
+
+  <footer>AI 编译器跟踪笔记 · Auto-KForge · 2026-12-18 · 原文：arXiv:2612.25255v1</footer>
+</div>
+</body>
+</html>

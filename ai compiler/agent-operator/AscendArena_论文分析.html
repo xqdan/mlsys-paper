@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AscendArena 论文分析 | Coding Agent 能否优化生产级昇腾算子</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.DC · 2026-10-15</span>
+      <span class="badge">arXiv:2612.25206v1</span>
+      <span class="badge">算子优化基准 · AscendC · Coding Agent</span>
+      <span class="badge ok">华东师大 / 环区所 / 深大数据院 / Autokernel / 港中深</span>
+      <span class="badge warn">每算子–配置仅 1 外层 episode；无统一 token/时长预算</span>
+    </div>
+    <h1>AscendArena：仓库级改官方 CANN 算子，聚合加速与逐用例防回退一起卡</h1>
+    <p class="subtitle">101 个厂商维护 AscendC 算子、8 大类，在 Ascend 910B 上评 coding agent。Robust success：\(W_o&gt;1.05\) 且每个 profile case ≥0.95。六组配置 robust 12–50，并集 59；191 个聚合增益里 16 个撞上 case 地板。</p>
+    <p class="meta">
+      <strong>论文</strong>：Zixiao Huang、Jiehao Wu、Chuyun Shen、Wenhao Li、Huiting Shen、Junjie Sheng、Congliang Chen、Tian Ding、Ruoyu Sun†、Xiangfeng Wang†.
+      <em>AscendArena: Can Coding Agents Optimize Production-Grade NPU Kernels?</em>
+      <a href="https://arxiv.org/abs/2612.25206">arXiv:2612.25206</a>
+      · <a href="https://arxiv.org/html/2612.25206">HTML</a>
+      · <a href="https://arxiv.org/pdf/2612.25206">PDF</a>
+      · 网站 <a href="https://ascend-arena.kernelhive.ai/">ascend-arena.kernelhive.ai</a>。<br />
+      <strong>单位</strong>：华东师范大学；深圳环区研究院；深圳大数据研究院；Autokernel (Shenzhen)；香港中文大学（深圳）。通讯作者 Ruoyu Sun、Xiangfeng Wang。本文是阅读笔记；数字均取自原文。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#takeaway">一句话结论</a></li>
+      <li><a href="#problem">问题：生产优化要防回退，不只看平均加速</a></li>
+      <li><a href="#bench">101 算子、可改边界与分阶段正确性</a></li>
+      <li><a href="#metric">Robust success 合同</a></li>
+      <li><a href="#results">六组 model–harness 主结果</a></li>
+      <li><a href="#related">与 AscendGYM / AscendInfraBench / CANNBench2</a></li>
+      <li><a href="#deploy">落地可行性</a></li>
+      <li><a href="#numbers">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="takeaway">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">AscendArena 评的不是“从零写 AscendC”，而是<strong>在官方 CANN 已维护实现上再优化</strong>：agent 只能改实现与必要构建文件，冻结 reference / binding / cases，在 Ascend 910B 上走 build → smoke → complete → profile。录取规则 <strong>robust success</strong> 要求聚合加速 \(W_o&gt;1.05\)，且每个 profile case 加速 ≥0.95。六组 model–harness 的 robust 数从 <strong>12</strong>（Codex–GPT-5.5）到 <strong>50</strong>（Codex–DeepSeek）；并集覆盖 <strong>59</strong> / 101，仅 <strong>5</strong> 个算子在全部六组都成功；191 个 overall-gain 结果里 <strong>16</strong> 个因单 case 回退被挡在 robust 门外。</p>
+    <div class="kpi">
+      <div><div class="n">101</div><div class="k">官方 CANN AscendC 算子 · 8 类</div></div>
+      <div><div class="n">12–50</div><div class="k">六组配置的 robust successes</div></div>
+      <div><div class="n">59</div><div class="k">并集覆盖；42 从未 robust</div></div>
+      <div><div class="n">16/191</div><div class="k">有聚合增益却撞 case 地板</div></div>
+    </div>
+  </section>
+
+  <section class="card" id="problem">
+    <h2>2. 问题：生产优化要防回退，不只看平均加速</h2>
+    <p>生产核优化的目标是：在保持接口与已测行为的前提下变快，并控制跨 workload 的性能回退。只报几何平均或“某个 case 很快”，会放过“多数变快、个别崩盘”的补丁。作者要求共享起点实现 + case 感知接受规则：每轮从维护源码出发，经真实设备反馈，同时看聚合加速与单 case 地板。</p>
+  </section>
+
+  <section class="card" id="bench">
+    <h2>3. 101 算子、可改边界与分阶段正确性</h2>
+    <p>任务来自官方 CANN 三仓（<code>ops-nn</code>、<code>ops-math</code>、<code>ops-transformer</code>）的 <strong>101</strong> 个厂商维护 AscendC 算子，分 8 类（每类 10–16）：逐元素、归一化/归约、索引与布局、量化、稠密矩阵/空间、序列注意力与位置、MoE 路由、训练损失与状态更新。</p>
+    <div class="grid-3">
+      <div class="tile"><h4>可改</h4><p>Host tiling、device AscendC kernel，以及必要 <code>CMakeLists.txt</code> 等构建文件。</p></div>
+      <div class="tile"><h4>冻结</h4><p>CPU reference、binding（接口）、smoke / complete / profile cases；只读挂载。</p></div>
+      <div class="tile"><h4>环境</h4><p>Ascend 910B（实验用 8 卡）；CANN 9.0.0-beta.2；torch_npu / PyTorch 2.8.0；每 episode 干净 Docker。</p></div>
+    </div>
+    <p>验证流水线：Build → Smoke Check → Complete Check → Profile Check → Profile Latency。须过全部正确性套件后，才进入增益判定。计时：5 warmup + 20 timed repeats；同 episode 内 baseline 与 patch 钉在同一设备。</p>
+  </section>
+
+  <section class="card" id="metric">
+    <h2>4. Robust success 合同</h2>
+    <p>\(W_o\) 是 profile 套件上、按 baseline 时长加权的 case 加速比<strong>调和平均</strong>（等价于总 baseline 时长 / 总优化后时长）。\(\epsilon=0.05\)。</p>
+    <ul>
+      <li><strong>Local gain</strong>：\(\max_i r_{o,i} &gt; 1.05\)</li>
+      <li><strong>Overall gain</strong>：\(W_o &gt; 1.05\)</li>
+      <li><strong>Robust success</strong>：overall 且 \(\min_i r_{o,i} \ge 0.95\)</li>
+    </ul>
+    <p>嵌套关系：robust ⊆ overall ⊆ local。换算：\(W_o&gt;1.05\) 约等于套件总时长降幅 &gt;≈4.76%；\(r\ge0.95\) 允许单 case 最多慢约 5.26%。增益还须正时长、同 case 集、有源码改动（source-change filter）。</p>
+    <div class="callout warn">指令里写的“至少降 5% 总时长”与最终打分（\(W_o&gt;1.05\) + case floor 0.95）是<strong>不同规则</strong>——读榜时不要混用。</div>
+  </section>
+
+  <section class="card" id="results">
+    <h2>5. 六组 model–harness 主结果</h2>
+    <table>
+      <thead>
+        <tr><th>Harness</th><th>Model</th><th>Robust</th><th>Overall</th><th>Local</th><th>Macro %</th><th>\(\bar W\)</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Codex</td><td>DeepSeek (deepseek-flash)</td><td><strong>50</strong></td><td>56</td><td>79</td><td>49.87</td><td><strong>1.52</strong></td></tr>
+        <tr><td>Claude Code</td><td>DeepSeek</td><td>38</td><td>44</td><td>73</td><td>38.12</td><td>1.44</td></tr>
+        <tr><td>Claude Code</td><td>Sonnet-5</td><td>27</td><td>27</td><td>51</td><td>26.40</td><td>1.29</td></tr>
+        <tr><td>Claude Code</td><td>GLM-5.2</td><td>27</td><td>29</td><td>51</td><td>27.10</td><td>1.19</td></tr>
+        <tr><td>Codex</td><td>GLM-5.2</td><td>21</td><td>23</td><td>51</td><td>21.28</td><td>1.13</td></tr>
+        <tr><td>Codex</td><td>GPT-5.5</td><td>12</td><td>12</td><td>23</td><td>12.37</td><td>1.29</td></tr>
+      </tbody>
+    </table>
+    <p>共享模型上排序会反转：DeepSeek 上 Codex 比 Claude Code 多 <strong>12</strong> 题；GLM-5.2 上 Claude Code 比 Codex 多 <strong>6</strong>——说明 model–harness 身份本身是结果的一部分。并集比最强单配置（50）多 <strong>9</strong> 题；16 个算子仅在恰好 1 个配置成功。类别上收益集中在 indexing / quantization / reduction / training；attention 最高仅 2/13；任一配置下仅 1 个 MoE 成功。</p>
+    <p>条件于 robust 的中位消耗：Codex–DeepSeek 约 21.72M token、中位 attempts 9；Claude–DeepSeek 约 23.29M、8.5。两 GLM-5.2 中位 attempts 均为 3，但 token 差很大（Codex 0.265M vs Claude 4.09M）。</p>
+  </section>
+
+  <section class="card" id="related">
+    <h2>6. 与 AscendGYM / AscendInfraBench / CANNBench2</h2>
+    <p>正文点名 CANN Bench、AscendKernelGen / NPUKernelBench（生成向）、AscendOptimizer（已有核优化）等；<strong>未点名</strong>仓库里的 AscendGYM / AscendInfraBench。按设定对照如下：</p>
+    <table>
+      <thead><tr><th>基准</th><th>评什么</th><th>与 Arena 的差别</th></tr></thead>
+      <tbody>
+        <tr><td><a href="./AscendGYM_论文分析.html">AscendGYM</a></td><td>已有昇腾实现再优化；真实负载形状；STS 成本感知</td><td>初始套件 48 核，系统评测只报 Batch 1 的 17 题；无 Arena 这种 per-case ≥0.95 的 robust 合同</td></tr>
+        <tr><td><a href="./AscendInfraBench_论文分析.html">AscendInfraBench</a></td><td>预训练 / RL / Serving 的<strong>系统级</strong>基础设施工程</td><td>粒度远高于单算子；24 个系统任务，不是 CANN 算子仓库编辑</td></tr>
+        <tr><td><a href="./CANNBench2_论文分析.html">CANNBench2</a></td><td>AI <strong>生成</strong> AscendC 算子的赛季基准（硬件锚点、隐藏用例）</td><td>冷启动生成 vs Arena 的 maintained-source 优化；Arena 不按解析极限计分，而卡聚合+防回退</td></tr>
+      </tbody>
+    </table>
+    <div class="callout navy">一句话分工：CANNBench2 问“会不会从合约生成核”；AscendGYM 问“给定可用实现还能不能更快（成本感知）”；AscendInfraBench 问“整套训练/推理系统能不能交付”；AscendArena 问“改官方仓库算子时，聚合变快且不砸单个用例”。</div>
+  </section>
+
+  <section class="card" id="deploy">
+    <h2>7. 落地可行性</h2>
+    <p><strong>收益</strong>：对昇腾上部署 coding agent 的团队，Arena 提供了可复用的评测合同——尤其是“聚合 &gt;1.05× 且每 case ≥0.95×”，直接对准生产里最怕的局部回退。官方 CANN 起点也比合成玩具核更接近真实维护工作量。</p>
+    <ul>
+      <li><strong>前提</strong>：Ascend 910B + 对应 CANN/torch_npu；干净 Docker 与只读冻结资产；允许改构建文件的仓库级 harness。</li>
+      <li><strong>局限</strong>：无统一 token / wall-clock / 最大 validation 预算；每算子–配置仅 1 外层 episode（内部可多次 edit–validate），稳定性未用重复 episode 估计；指令目标与最终打分不完全一致。</li>
+      <li><strong>风险</strong>：高分配置成本高（DeepSeek 中位千万级 token）；attention / MoE 成功极少，不能外推到“生产最难核也能自动榨”；harness 换模型排序会翻——选型不能只看模型榜。</li>
+      <li><strong>适用边界</strong>：适合评估“优化已有 AscendC 实现”的 agent；不替代生成榜（CANNBench）或系统工程榜（AscendInfraBench）。作者建议后续：统一资源预算、重复 episode、更多 shape/属性、应用级计时。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="numbers">
+    <h2>8. 数字速查</h2>
+    <table>
+      <thead>
+        <tr><th>条目</th><th>数字</th><th>口径</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>任务规模</td><td>101 算子 · 8 类 · Ascend 910B</td><td>官方 CANN ops-nn / math / transformer</td></tr>
+        <tr><td>Robust 合同</td><td>\(W_o&gt;1.05\) 且 \(\forall i,\, r_{o,i}\ge0.95\)</td><td>\(\epsilon=0.05\)；须先过全部正确性</td></tr>
+        <tr><td>六组 robust</td><td>50 / 38 / 27 / 27 / 21 / 12</td><td>Codex-DS、Claude-DS、Claude-Sonnet、Claude-GLM、Codex-GLM、Codex-GPT</td></tr>
+        <tr><td>覆盖</td><td>并集 59；从未 42；全六组成功 5</td><td>并集比最强单配置多 9</td></tr>
+        <tr><td>Case 地板作用</td><td>16 / 191 overall-gain 未达 robust</td><td>两 DeepSeek 各 6；两 GLM 各 2</td></tr>
+        <tr><td>条件 \(\bar W\)</td><td>1.13–1.52</td><td>各配置 robust 集上 \(W_o\) 几何平均</td></tr>
+        <tr><td>类别难点</td><td>Attention ≤2/13；MoE 全配置仅 1</td><td>Indexing 上 Codex-DS 达 12/16</td></tr>
+      </tbody>
+    </table>
+    <p>本笔记根据 <a href="https://arxiv.org/abs/2612.25206">arXiv:2612.25206v1</a> 原文整理，数字均来自论文，未另行复现实验。</p>
+  </section>
+
+  <footer>AI 编译器跟踪笔记 · AscendArena · 2026-12-18 · 原文：arXiv:2612.25206v1</footer>
+</div>
+</body>
+</html>
