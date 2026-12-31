@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MacroFit 论文分析 | 为 MXFP4 选择按行宏缩放，GEMM 收尾只重缩放一次</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.LG · 2026-12-24</span>
+      <span class="badge">arXiv:2612.40738v1</span>
+      <span class="badge">LLM 推理 · W4A4 MXFP4 · 宏缩放</span>
+      <span class="badge ok">AMD</span>
+      <span class="badge ok">vLLM ROCm Triton · MI355X 实测</span>
+      <span class="badge warn">论文未给出 MacroFit 独立开源仓库</span>
+    </div>
+    <h1>MacroFit：按行选一个宏缩放，让 MXFP4 GEMM 只在收尾重缩放一次</h1>
+    <p class="subtitle">MacroFit: Hardware-Efficient Macro Scaling for MXFP4 Quantization</p>
+    <p class="meta">
+      <strong>作者：</strong>Lin Zhao、Haoyang Li、Hang Yang、Wei Luo、Xinjun Niu、Ke Wang、Spandan Tiwari、Ashish Sirasao。论文单位署名为 Advanced Micro Devices；Hang Yang 的联系邮箱为 <code>hangyang_pku@163.com</code>。<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2612.40738" target="_blank" rel="noopener">arXiv:2612.40738</a>
+      · <a href="https://arxiv.org/pdf/2612.40738" target="_blank" rel="noopener">PDF</a>
+      · <a href="https://arxiv.org/html/2612.40738v1" target="_blank" rel="noopener">HTML</a><br />
+      本文是阅读笔记，不是译文。图是根据论文结构重画的示意，不是原文插图。论文引用了 AMD Quark 与 vLLM 的 MXFP4 工具代码，没有给出 MacroFit 自己的仓库。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：E8M0 只能取 2 的幂</a></li>
+      <li><a href="#s3">粒度怎么选：按行才能只缩放一次</a></li>
+      <li><a href="#s4">MacroFit：用稠密 Hessian 给 16 个候选打分</a></li>
+      <li><a href="#s5">实验怎么做的</a></li>
+      <li><a href="#s6">结果怎么读</a></li>
+      <li><a href="#s7">跨组误差、校准与目标函数</a></li>
+      <li><a href="#s8">工程落地可行性</a></li>
+      <li><a href="#s9">局限</a></li>
+      <li><a href="#s10">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">MXFP4 能做 W4A4，但每个 32 元组的 E8M0 块缩放只能取 2 的幂，量化格子的位置被卡住。Macro Block Scaling（MBS）再乘一个更高精度的宏因子，并按权重重建误差来选。宏因子若沿输入维变化，GEMM 必须对每一段部分和单独重缩放。MacroFit 让每个输出行只共享一个宏因子，kernel 在收尾对完整点积乘一次倒数；同一约束把一行的联合搜索收成 16 个候选。离线时用量化校准激活的稠密经验 Hessian，按“权重量化引起的输出误差”给这 16 个候选打分，从而看见不同 MXFP4 组的误差在点积里是加强还是抵消。推理仍用标准 MXFP4 权重块，每行只多存一个因子。三个模型上，按行 MacroFit 的 WikiText-2 困惑度低于按行 MBS，六任务均分更高。Qwen3-8B 在 AMD Instinct MI355X 上用 vLLM 服务时，按行缩放相对 MXFP4 RTN 的输出吞吐只降 0.44%。</p>
+    <div class="kpi">
+      <div><div class="n">16</div><div class="k">每行候选数，与行宽、组数无关；候选集为 {1 + j/16}，j=0…15</div></div>
+      <div><div class="n">−0.44%</div><div class="k">MI355X + vLLM、128 路并发、8K 入 1K 出：按行缩放相对 MXFP4 RTN 的输出吞吐</div></div>
+      <div><div class="n">13.31 / 67.61%</div><div class="k">Qwen3-8B 按行 MacroFit 的 WikiText-2 PPL 与六任务均分（MBS 为 13.82 / 67.12%）</div></div>
+      <div><div class="n">1.03×</div><div class="k">MI355X 上 Qwen3-8B 融合 MLP 投影 kernel 相对 MXFP4 基线的延迟（128 列宏缩放为 1.45×）</div></div>
+    </div>
+    <div class="callout warn">质量数字来自模拟 MXFP4 量化，服务数字来自 MI355X 上的真实 kernel。按行共享在 Qwen3-8B 上的六任务增益，配对 bootstrap 区间跨过 0（+0.48 点，[−0.47, +1.42]）；Gemma-4-12B 同样跨过 0。PPL 在三个模型上都下降。128 列共享的 PPL 可以更好（MacroFit 13.19），但端到端吞吐掉 6.03%。MacroFit 优化的是固定量化激活下的权重引起误差，完整 W4A4 误差在两个稠密模型上都是 Full 目标更低。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：E8M0 只能取 2 的幂</h2>
+    <p>OCP MXFP4 把 32 个 E2M1 值绑在一个共享的 E8M0 缩放上。E8M0 只有指数、没有尾数，块缩放只能是 2 的幂。硬件实现因此简单，E2M1 格子能落的位置也更少。带尾数缩放的 NVFP4 被论文当作精度参照：Qwen3-8B 上 WikiText-2 词困惑度，BF16 为 12.22，NVFP4 RTN 为 12.59，group-32 MXFP4 RTN 为 13.86。</p>
+    <p>MBS 在多个 MXFP4 块之上再共享一个更高精度的宏因子，按权重重建的平方误差来选（Chhugani et al., 2026）。AMD Instinct MI355X 上，MXFP4 的 MFMA 指令支持 E8M0 的 2 的幂缩放；非 2 的幂的宏因子要额外做向量运算。宏因子若沿输入维分段变化，GEMM 必须在把各段部分点积累加之前，先对每一段重缩放。一行只共享一个因子时，倒数可以在完整点积算完后于 epilogue 乘一次。</p>
+    <p>按行共享也把误差绑在一起：同一个因子会让某一组的舍入变小、另一组变大。若每组都能从 16 个因子里独立挑选，一行有 <code>16<sup>g</sup></code> 种组合；按行共享之后只剩 16 种，穷举打分变得可行。论文接着问：权重误差最小的那个因子，是否也最能保住这一行的输出。</p>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 粒度怎么选：按行才能只缩放一次</h2>
+    <p>表 1 在 Qwen3-8B 上固定“每个 token 一个激活因子”，比较五种权重因子共享宽度。更细的共享通常更灵活，质量变化并不严格单调。MacroFit 在 128 列共享时 PPL 13.19、六任务均分 67.97%，按行共享为 13.31 与 67.61%。更细的布局要在归约内部重缩放部分和。MI355X 上，128 列 kernel 延迟是 MXFP4 基线的 1.45 倍，按行是 1.03 倍。</p>
+    <table>
+      <thead><tr><th>权重因子共享</th><th>MBS PPL</th><th>MacroFit PPL</th><th>MBS 六任务均分</th><th>MacroFit 六任务均分</th></tr></thead>
+      <tbody>
+        <tr><td>按行</td><td>13.82</td><td>13.31</td><td>67.12</td><td>67.61</td></tr>
+        <tr><td>256 列</td><td>13.67</td><td>13.36</td><td>65.45</td><td>67.14</td></tr>
+        <tr><td>128 列</td><td>13.60</td><td>13.19</td><td>66.46</td><td>67.97</td></tr>
+        <tr><td>64 列</td><td>13.24</td><td>13.20</td><td>68.05</td><td>67.90</td></tr>
+        <tr><td>32 列</td><td>13.22</td><td>13.11</td><td>66.67</td><td>68.18</td></tr>
+      </tbody>
+    </table>
+    <p>端到端服务用同一套调度：128 路并发，每路 8K 输入、1K 输出。按行相对 MXFP4 RTN：输出吞吐 −0.44%，平均 / P99 TTFT +0.57% / +0.58%，平均 TPOT +0.41%。128 列缩放：吞吐 −6.03%，平均 / P99 TTFT +11.45% / +11.00%，平均 TPOT +5.04%。论文因此把按行共享定为默认部署布局，剩下的问题是：在不增加推理期缩放粒度的前提下，换一个离线选因子的目标，能否把精度做上去。</p>
+    <table>
+      <thead><tr><th>缩放方法</th><th>平均 TTFT (ms)</th><th>P99 TTFT (ms)</th><th>平均 TPOT (ms/token)</th><th>输出吞吐 (tok/s)</th></tr></thead>
+      <tbody>
+        <tr><td>MXFP4 RTN 基线</td><td>15432</td><td>31427</td><td>53.54</td><td>1853.2</td></tr>
+        <tr><td>按行</td><td>15520（+0.57%）</td><td>31610（+0.58%）</td><td>53.76（+0.41%）</td><td>1845.0（−0.44%）</td></tr>
+        <tr><td>128 列宏缩放</td><td>17199（+11.45%）</td><td>34884（+11.00%）</td><td>56.24（+5.04%）</td><td>1741.4（−6.03%）</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. MacroFit：用稠密 Hessian 给 16 个候选打分</h2>
+    <p>线性层写成 <code>Y = X W<sup>⊤</sup></code>。<code>Q<sub>w</sub></code>、<code>Q<sub>a</sub></code> 分别是权重和激活的 MXFP4 量化器，输出按反量化后的值来写。候选 <code>c</code> 下，重建行与权重误差为 <code>ŵ<sub>r</sub>(c) = Q<sub>w</sub>(c w<sub>r</sub>) / c</code>，<code>Δw<sub>r</sub>(c) = ŵ<sub>r</sub>(c) − w<sub>r</sub></code>。远离指数边界时，输入加倍会让块缩放加倍，因此 <code>ŵ<sub>r</sub>(2c) = ŵ<sub>r</sub>(c)</code>。16 点网格 <code>{1+j/16}</code> 正好采样一个这样的区间 <code>[1, 2)</code>。</p>
+    <p>MBS 最小化权重重建误差 <code>E<sub>W</sub></code>。MacroFit 盯住的是固定量化激活下、由权重量化引入的输出扰动：</p>
+    <p><code>‖Δw<sub>r</sub>(c) X̂<sup>⊤</sup>‖<sub>2</sub><sup>2</sup> = Δw<sub>r</sub>(c) H Δw<sub>r</sub>(c)<sup>⊤</sup></code>，其中 <code>H = X̂<sup>⊤</sup> X̂</code>。</p>
+    <p><code>H</code> 是量化校准输入的未归一化 Gram 矩阵，也是半平方输出误差对权重误差的 Hessian。对角元是各通道能量；按 MXFP4 组切开后，非对角块描述不同组的误差在输出端是加强还是抵消。只看对角或只看组内，会丢掉这些跨组项。<code>H = I</code> 时，目标退回 MBS 的权重重建误差。</p>
+    <div class="fig">
+      <svg viewBox="0 0 760 156" role="img" aria-label="MacroFit 离线选因子与在线 GEMM">
+        <rect x="16" y="24" width="200" height="108" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="116" y="52" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">离线校准</text>
+        <text x="116" y="74" text-anchor="middle" font-size="12">128 条 Pile，≤512 token</text>
+        <text x="116" y="94" text-anchor="middle" font-size="12">H = X̂ᵀ X̂</text>
+        <text x="116" y="114" text-anchor="middle" font-size="12" fill="#57534e">每行穷举 16 个 c</text>
+        <rect x="280" y="24" width="200" height="108" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="380" y="52" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">选出 c_r</text>
+        <text x="380" y="74" text-anchor="middle" font-size="12">最小化 Δw H Δwᵀ</text>
+        <text x="380" y="94" text-anchor="middle" font-size="12">存 MXFP4 权重</text>
+        <text x="380" y="114" text-anchor="middle" font-size="12" fill="#57534e">外加每行一个因子</text>
+        <rect x="544" y="24" width="200" height="108" rx="6" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="644" y="52" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">在线 GEMM</text>
+        <text x="644" y="74" text-anchor="middle" font-size="12">标准 MXFP4 乘加</text>
+        <text x="644" y="94" text-anchor="middle" font-size="12">点积完成后再缩放</text>
+        <text x="644" y="114" text-anchor="middle" font-size="12" fill="#57534e">除以 c_t^a · c_r^w</text>
+        <path d="M216 78 H280" stroke="#1c1917" stroke-width="1.6"/>
+        <path d="M480 78 H544" stroke="#1c1917" stroke-width="1.6"/>
+      </svg>
+      <p class="figcap">默认激活路径是 MBS-static：每个 token 一个宏因子。权重因子按行。Hessian 在离线选完因子后丢弃，推理 kernel 只读 MXFP4 权重和行因子。</p>
+    </div>
+    <p>把一行的通道切成宽为 <code>B</code> 的块后，稠密分数拆成组内项加跨组项。Block-32 只留组内项；对角打分只留通道能量；<code>B=d</code> 回到稠密目标。所有规则都从同一套 16 个候选里选一个行因子。默认校准用 128 条 Pile 文本、每条最多 512 token。每个投影的输入 <code>X</code> 来自按行 MBS 的 W4A4 参考前向，因此已经含有上游量化的影响；同一投影上所有权重候选共用同一个 <code>X̂</code>。</p>
+    <p>打分不必对 <code>H</code> 求逆，<code>H</code> 奇异时二次型仍然有定义。MoE 的每个专家用分到它的校准 token 建统计量。Qwen3.5-35B-A3B 在校准期重放 BF16 路由；10,240 个路由专家的校准 token 中位数是 1,242，低于 gate/up 的输入宽度 2,048，因此至少一半 Gram 矩阵在精确算术下奇异。某个专家若一个校准 token 都没分到，就退回 MBS 选因子；正文主实验里这次回退没有触发。</p>
+    <p>推理时，token <code>t</code>、行 <code>r</code> 的量化点积为 <code>⟨Q(c<sub>t</sub><sup>a</sup> x<sub>t</sub>), Q(c<sub>r</sub><sup>w</sup> w<sub>r</sub>)⟩ / (c<sub>t</sub><sup>a</sup> c<sub>r</sub><sup>w</sup>)</code>。两个因子沿输入通道都是常数，kernel 保持标准 MXFP4 乘加，只在 epilogue 乘一次倒数之积。</p>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 实验怎么做的</h2>
+    <p>主实验把文本解码器的线性层量化成 group-32 MXFP4，embedding 与 LM head 保持 BF16。默认每个输出行一个权重宏因子、每个 token 一个激活宏因子。质量用模拟 MXFP4 评估。指标是 WikiText-2 词困惑度，以及六项任务：MMLU-Pro 与 GSM8K 用抽出答案的精确匹配，HellaSwag、ARC-Challenge、ARC-Easy 用长度归一化准确率，WinoGrande 用准确率；Average 是六项百分数的算术平均。</p>
+    <p>三个模型：Qwen3-8B、Gemma-4-12B、Qwen3.5-35B-A3B。MMLU-Pro 在前两个模型上取 14 类各 50 题共 700 题，MoE 模型取 14 类各 10 题共 140 题。GSM8K 用 lm-eval 的 flexible-extract；Gemma-4-12B 用预训练权重、无 chat template，因此走 5-shot 纯补全；Qwen3.5 走 no-thinking 的 chat template。内部块缩放默认用 Quark 的偶数舍入 E8M0，与 vLLM/Quark 的 MXFP4 实现一致。</p>
+    <p>服务实验在 AMD Instinct MI355X 上，走 vLLM 的 ROCm Triton 后端。kernel 延迟测的是 Qwen3-8B 融合 MLP 投影（gate_up），形状 <code>N×K = 24576×4096</code>，prefill token 数 <code>M=8192</code>。</p>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 结果怎么读</h2>
+    <p>表 3 里 MBS 与 MacroFit 面对同一套 16 个行因子，分别按权重 SSE 和权重引起的输出 SSE 排序。RTN 不加宏因子。三个模型上，MacroFit 的 PPL 都低于 MBS，六任务均分都更高。PPL 降幅最大的是 Gemma-4-12B（12.39 到 10.93）；六任务升幅最大的是 Qwen3.5-35B-A3B（74.67% 到 75.51%），其中 MMLU-Pro 贡献 0.71 点（140 题里多对 6 题）。Qwen3-8B 上 PPL 从 13.82 降到 13.31，均分从 67.12% 升到 67.61%。</p>
+    <table>
+      <thead><tr><th>模型</th><th>方法</th><th>PPL</th><th>六任务均分</th></tr></thead>
+      <tbody>
+        <tr><td>Qwen3-8B</td><td>BF16 / RTN / MBS / MacroFit</td><td>12.22 / 13.86 / 13.82 / 13.31</td><td>71.48 / 66.41 / 67.12 / 67.61</td></tr>
+        <tr><td>Gemma-4-12B</td><td>BF16 / RTN / MBS / MacroFit</td><td>8.58 / 13.18 / 12.39 / 10.93</td><td>69.60 / 60.12 / 61.20 / 61.79</td></tr>
+        <tr><td>Qwen3.5-35B-A3B</td><td>BF16 / RTN / MBS / MacroFit</td><td>7.46 / 8.60 / 8.46 / 8.36</td><td>77.52 / 74.54 / 74.67 / 75.51</td></tr>
+      </tbody>
+    </table>
+    <p>同一按行粒度下，用 Block-128 打分的 MacroFit 相对 MBS，平均权重 QSNR 下降，平均留出 W4A4 输出 QSNR 上升。Qwen3-8B 的 252 层里，权重 QSNR 全部下降，完整 W4A4 输出 QSNR 在 247 层上升。权重空间更“不像”，层输出可以更接近参考。</p>
+    <p>kernel 侧，MXFP4 基线 798.5 μs，按行 820.1 μs（1.03×），256 列 967.7 μs（1.21×），128 列 1157.1 μs（1.45×）。离线校准在 Qwen3-8B、128 条 Pile 文本上：稠密 Hessian 的累加加搜索共 284.9 秒，对角为 261.6 秒，相差 23.3 秒。252 个稠密 FP32 Hessian 合计 33.8 GiB，最大一块 0.562 GiB；收集器在推理前释放全部 Hessian。</p>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 跨组误差、校准与目标函数</h2>
+    <p>16 个候选重建固定之后，更宽的 Hessian 块只在“会改选因子”的行上起作用。相对对角打分，Block-32 与 Block-128 把汇总的留出权重引起 SSE 分别降低 0.32% 与 0.82%；Block-256 降低 1.48%；稠密打分把跨这些块的相互作用也加进去，降低 17.79%。相对 Block-256，稠密在全部 252 个投影上降低留出权重引起 SSE，每投影中位数 9.45%。</p>
+    <p>把跨组项的权重 <code>λ</code> 从 0（Block-32）加到 1（稠密）：默认校准集上，<code>λ=0.25</code> 时 39.51% 的行已有竞争者严格优于 Block-32 赢家，<code>λ=0.50</code> 时超过一半（56.76%），<code>λ=1</code> 时 75.43% 的行改选因子。这些改选里，跨组项的下降是组内损失上升的 3.02 倍（行间比值的中位数）。稠密与对角在 75.62% 的行上选出不同因子。</p>
+    <p>目标函数对照（表 9）里，MBS 的权重 SSE 最低，对角打分相对 MBS 降低两种留出输出误差，稠密 MacroFit 的权重引起输出误差最低，Full 的完整 W4A4 输出误差最低。Full 会接受更大的权重扰动，只要它能抵消一部分激活残差。端到端 PPL 在 Qwen3-8B 上偏向稠密 MacroFit（13.31 对 Full 的 13.44），在 Gemma-4-12B 上偏向 Full（10.88 对 10.93）。六任务均分上，稠密减 Full 为 +0.26 与 +0.36 点，区间都跨过 0。</p>
+    <p>Qwen3-8B 的四个互不相交校准切片上，稠密相对对角在每一层都提高留出完整 W4A4 输出 QSNR（+0.206 到 +0.208 dB）。六任务均分差在 −0.12 到 +1.02 点之间，PPL 在四个切片里的两个上更好。局部 QSNR 稳定变好，下游指标并不跟着稳定变好。相对固定的按行 MBS，MacroFit 在四个切片上都降低 PPL，在其中两个上提高六任务均分。</p>
+    <p>激活量化器消融：全程改用普通 group-32 MXFP4 RTN 激活时，MacroFit 的 PPL 为 13.73、六任务均分 67.44%；默认 MBS 激活为 13.31 与 67.61%。这一对照同时改了部署激活路径和给权重打分用的激活流。group-16 的 MXFP4 上，MacroFit 六任务均分 69.20%，比 MBS 高 1.51 点，比 NVFP4 RTN 低 0.44 点。与 GPTQ、SoScale 风格恢复叠加时，PPL 都低于单独使用后者；论文同时改了激活路径，因此只说明兼容，没有把增益单独归因给 MacroFit。</p>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 工程落地可行性</h2>
+    <ul>
+      <li><strong>vLLM。</strong>服务数字来自 MI355X 上 vLLM 的 ROCm Triton 后端，调度、并发和请求长度固定。按行缩放已经在这条路径上跑通，吞吐接近 MXFP4 RTN。</li>
+      <li><strong>Quark / 现有 MXFP4 工具。</strong>内部 E8M0 偶数舍入跟 Quark release 0.13 与 vLLM v0.9.1 的 MXFP4 工具一致。MacroFit 在这套内层量化之外，只增加每行一个外层因子。</li>
+      <li><strong>SGLang 与 NVIDIA。</strong>正文的真实 kernel 与服务测量都在 AMD MI355X。NVFP4 只作为精度参照出现。论文没有报告 SGLang 或 CUDA 路径上的延迟。</li>
+      <li><strong>硬件约束。</strong>MI355X 的 MXFP4 MFMA 吃 E8M0 缩放；非 2 的幂宏因子要额外向量运算。按行布局把这笔账收到 epilogue 的一次乘法。更细的列共享会把重缩放推进归约内部，kernel 延迟和服务尾延迟都会上去。</li>
+      <li><strong>离线成本。</strong>Qwen3-8B 稠密校准不到 5 分钟，峰值要放下约 33.8 GiB 的 Hessian，最大单层 0.562 GiB。推理期不再保留 Hessian。</li>
+      <li><strong>开源。</strong>论文没有给出 MacroFit 校准器或 serving patch 的独立仓库。可核对的公开代码是 Quark 的 E8M0 舍入与 vLLM 的 MXFP4 工具。</li>
+      <li><strong>MoE。</strong>路由权重保持 BF16。校准重放 BF16 路由；端到端评测时，量化模型用自己的隐状态重新路由。专家校准 token 往往少于输入宽度，稠密 Gram 经常奇异，但二次型打分仍然可算。</li>
+    </ul>
+    <div class="callout teal">落地时真正要进推理引擎的，是“标准 MXFP4 权重 + 每行一个宏因子 + 每 token 一个激活因子 + epilogue 一次重缩放”。选因子的 Hessian 搜索留在离线。质量表是 fake quant，和 MI355X 上的吞吐表不是同一套执行路径，部署前需要在目标引擎里把两者对齐再测一遍。</div>
+  </section>
+
+  <section class="card" id="s9">
+    <h2>9. 局限</h2>
+    <ul>
+      <li><strong>优化目标窄于完整 W4A4。</strong>MacroFit 最小化的是固定量化激活下的权重引起误差。Full 目标在两个稠密模型上的留出完整误差更低；PPL 在 Qwen3-8B 上偏向 MacroFit，在 Gemma-4-12B 上偏向 Full。</li>
+      <li><strong>六任务增益的统计强度有限。</strong>Qwen3-8B 与 Gemma-4-12B 上 MacroFit 相对 MBS 的六任务均分区间跨过 0。PPL 的下降更整齐。</li>
+      <li><strong>校准切片只在 Qwen3-8B 上扫过。</strong>四个 Pile 切片的层输出 QSNR 都升，下游均分有升有降。Gemma-4-12B 只有默认一切片。</li>
+      <li><strong>质量与速度的执行路径不同。</strong>PPL 与任务分来自模拟量化；0.44% 吞吐来自 MI355X + vLLM。模拟路径上的精度，要在真实 GEMM 上再核对。</li>
+      <li><strong>更细粒度可以换精度，但要付延迟。</strong>默认按行是为硬件收尾一次缩放服务的。若服务目标允许 6% 量级的吞吐损失，128 列 MacroFit 的 PPL 可以更低。</li>
+      <li><strong>偶数舍入与 OAS 只在 Qwen3-8B RTN 上对比过。</strong>论文明确说这些结果描述的是该设置，并不给出舍入规则的普遍排序。</li>
+      <li><strong>未给出独立开源。</strong>复现要自己实现 16 候选搜索、稠密 Hessian 收集，以及 epilogue 缩放。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s10">
+    <h2>10. 数字速查</h2>
+    <table>
+      <thead><tr><th>项目</th><th>数字</th><th>对照</th></tr></thead>
+      <tbody>
+        <tr><td>Qwen3-8B PPL</td><td>BF16 12.22；MXFP4 RTN 13.86；NVFP4 RTN 12.59；按行 MBS 13.82；按行 MacroFit 13.31</td><td>WikiText-2 词困惑度</td></tr>
+        <tr><td>三模型按行对照</td><td>MacroFit PPL 13.31 / 10.93 / 8.36</td><td>MBS 13.82 / 12.39 / 8.46；模型顺序为 Qwen3-8B、Gemma-4-12B、Qwen3.5-35B-A3B</td></tr>
+        <tr><td>六任务均分</td><td>67.61% / 61.79% / 75.51%</td><td>MBS 67.12% / 61.20% / 74.67%</td></tr>
+        <tr><td>服务（MI355X，vLLM）</td><td>按行：吞吐 −0.44%，平均 TTFT +0.57%，平均 TPOT +0.41%</td><td>128 列：吞吐 −6.03%，平均 TTFT +11.45%，平均 TPOT +5.04%</td></tr>
+        <tr><td>kernel 延迟</td><td>按行 1.03×；128 列 1.45×</td><td>MXFP4 基线 798.5 μs，gate_up，M=8192</td></tr>
+        <tr><td>跨组打分</td><td>稠密相对对角：留出权重引起误差 −17.79%</td><td>Block-256 仅 −1.48%；75.43% 的行相对 Block-32 改选因子</td></tr>
+        <tr><td>校准成本（Qwen3-8B）</td><td>稠密 284.9 s；Hessian 合计 33.8 GiB</td><td>对角 261.6 s；推理前释放 Hessian</td></tr>
+        <tr><td>候选集</td><td>16 个，{1+j/16}</td><td>与行宽无关；按行共享使联合搜索可穷举</td></tr>
+        <tr><td>开源</td><td>论文未给出 MacroFit 独立仓库</td><td>引用 Quark 0.13 与 vLLM 0.9.1 的 MXFP4 工具</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>
+    阅读笔记依据 arXiv:2612.40738v1（2026-12-24）。质量数字来自模拟 MXFP4 的第 4 节与附录；服务与 kernel 数字来自表 2、表 17。六任务区间来自附录 G。
+  </footer>
+</div>
+</body>
+</html>

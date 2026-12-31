@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Keys Before Queries 论文分析 | 用上一层注意力分数提前预取下一层的 key</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.LG · 2026-12-23</span>
+      <span class="badge">arXiv:2612.40067v1</span>
+      <span class="badge">LLM 推理 · 稀疏注意力 · KV 预取</span>
+      <span class="badge ok">Carnegie Mellon University</span>
+      <span class="badge warn">论文未给出开源链接</span>
+      <span class="badge warn">任务精度与速度只在 Gemma 4 上测</span>
+    </div>
+    <h1>Keys Before Queries：在 query 出现之前预测该取哪些 key</h1>
+    <p class="subtitle">Keys Before Queries: Predicting Key Importance for Long-Context LLM Inference（PSA: Predictive Sparse Attention）</p>
+    <p class="meta">
+      <strong>作者：</strong>Mitchell Fream、Sun A Cho、Nathan Beckmann、Brandon Lucia。单位均为 Carnegie Mellon University。<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2612.40067" target="_blank" rel="noopener">arXiv:2612.40067</a>
+      · <a href="https://arxiv.org/pdf/2612.40067" target="_blank" rel="noopener">PDF</a>
+      · <a href="https://arxiv.org/html/2612.40067v1" target="_blank" rel="noopener">HTML</a><br />
+      本文是阅读笔记，不是译文。图是根据论文结构重画的示意，不是原文插图。论文未给出 PSA 自己的代码仓库。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：选 key 卡在关键路径上</a></li>
+      <li><a href="#s3">现有选择器为何来不及预取</a></li>
+      <li><a href="#s4">PSA：预测、结转、精确复核</a></li>
+      <li><a href="#s5">实验怎么做的</a></li>
+      <li><a href="#s6">结果怎么读</a></li>
+      <li><a href="#s7">消融与更长上下文</a></li>
+      <li><a href="#s8">工程落地可行性</a></li>
+      <li><a href="#s9">局限</a></li>
+      <li><a href="#s10">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">长上下文解码时，KV cache 的带宽和容量同时紧。多数稀疏注意力要等当前层的 query 出来才能决定取哪些 key，选择落在注意力的关键路径上；cache 若放在 Host DRAM，这段等待会挤掉预取时间。PSA 用上一层已经算好的 pre-softmax 注意力分数，预测下一层每个 query–key 对的分数，在当前层 query 出现之前选出并预取 key。语言模型权重不动，只训练很小的 MLP。预测器在 16K 窗口上训练，可直接用到 128K。Gemma 4 31B、32K、单卡 H100 上，cache 放在主机内存时，PSA 的解码吞吐是“稠密注意力且 cache 在 GPU 内存”最佳值的 1.6 倍，RULER 与 HELMET 均分与稠密相差不超过 1.2 分。</p>
+    <div class="kpi">
+      <div><div class="n">1.6×</div><div class="k">Gemma 4 31B、32K、H100：PSA + Host cache 376 tok/s，对 GPU 稠密 235 tok/s</div></div>
+      <div><div class="n">12.5%</div><div class="k">默认每个被稀疏化的层读取的上下文比例；此时选出的 KV 覆盖 74.5% 注意力质量</div></div>
+      <div><div class="n">+0.19%</div><div class="k">Gemma 4、32K、12.5% 预算下相对稠密的损失上升（Quest 为 +1.60%）</div></div>
+      <div><div class="n">−0.5 / −1.2</div><div class="k">RULER / HELMET 均分相对稠密的点数差（全注意力层上启用 PSA）</div></div>
+    </div>
+    <div class="callout warn">1.6× 的对照是“稠密注意力、cache 全在 GPU、batch=9、235 tok/s”。同一张卡上 PSA 把 cache 放到主机内存后能开到 batch=16。cache 仍留在 GPU 时，PSA 只到 267 tok/s（1.1×）。Quest 在 Host cache 上吞吐略高（389 tok/s，1.7×），但同预算下损失和 RULER 更差。任务精度和速度目前只在 Gemma 4 上报告。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：选 key 卡在关键路径上</h2>
+    <p>每生成一个 token，每一层注意力都要读此前全部 token 的 key 和 value。KV cache 既占 GPU 显存，又和权重抢带宽。许多被读进来的 key 得到的注意力接近零，对输出几乎没有贡献。MQA / GQA / MLA 减少的是每个 token 的字节数，每个新 token 仍要读全部历史。滑动窗口和线性注意力把每步读取变成常数，但丢掉远距离依赖。因此新模型往往仍保留一部分全注意力层：Gemma 4 31B 在 32K 时局部层只占 cache 读取的 38%，到 128K 只占 14%，其余来自全注意力层。</p>
+    <p>稀疏注意力保留完整 cache，每步只读子集。若先读完所有 key 再取真实 top-k，value 可以少读，key 仍要全读。实用方法改用更便宜的选择器。Quest 用当前 query 和每页上下界给 16-token 页打分；DeepSeek Sparse Attention 用学到的 indexer 给每个缓存 token 打分。两者都依赖当前层信息，选择必须等 query 就绪。cache 若在主机内存，这段等待会缩短可用于搬运的时间。</p>
+    <p>论文的观察是：一层算完的 pre-softmax 分数，已经包含下一层会用到哪些 key 的信息。残差连接让相邻层隐状态相关，语言里显著的 token（例如刚出现的专名）也会在若干头和层里持续有用。PSA 把“选 key”提前到 query 出现之前，让 GPU 在上一层还在计算时，从主机内存预取选中的条目。</p>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 现有选择器为何来不及预取</h2>
+    <div class="grid-3">
+      <div class="tile"><h4>跟 query 走的选择</h4><p>Quest 与 DSA indexer 要等本层 query。选择和搬运串在关键路径上。DSA 还要维护随上下文增长的逐 token 索引。</p></div>
+      <div class="tile"><h4>用隐状态提前选</h4><p>InfiniGen、SparDA 用上一层隐状态选下一层的 key。论文认为，一层里第一次真正算出“当前 token 和每个缓存 token 的关系”的位置是注意力分数，分数比隐状态更直接。</p></div>
+      <div class="tile"><h4>驱逐或跨层复用</h4><p>H2O、StreamingLLM 永久删 token。TidalDecode、DELTA 把一层选出的 token 拿到后面层复用。PSA 保留全部 cache 条目，只跳过本步的大部分读取，并在同一层的相邻 decode 步之间结转重要 key。</p></div>
+    </div>
+    <p>精确 top-k 给出选择质量的上界：Gemma 4、32K、12.5% 预算下，完美选择几乎不增加损失（表 8 为 +0.02%，区间跨过 0）。PSA 的损失主要来自预测误差，预算本身在完美选择下几乎够用。</p>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. PSA：预测、结转、精确复核</h2>
+    <p>一个 cell 是 query 位置 <code>i</code> 与它能看到的 key 位置 <code>j≤i</code>。稠密注意力里，每个 query 头对每个 cell 算一个分数。PSA 对每个要稀疏化的层训练一个预测器。全注意力与滑动窗口交错的模型里，预测器看同类型的上一层；每种类型的第一层没有前驱，仍走原来的注意力。</p>
+
+    <h3>4.1 预测器</h3>
+    <p>对每个 cell，预测器吃进第 <code>L−1</code> 层该 cell 上全部 <code>H</code> 个 query 头的 pre-softmax 分数，输出第 <code>L</code> 层同一 cell 的 <code>H</code> 个分数。网络是一层隐层、宽度 <code>3H</code>、ReLU 的 MLP。每个输出可以依赖全部输入，因此不必在层间对齐 query 头。GQA 下，同一 KV 头的多个 query 头仍各算各的分数；PSA 把这些预测分数按 KV 组求和，用和来给 key 排序。真正做注意力时，每个 query 头仍用保留下来的 key 的真实分数算权重。</p>
+    <p>同一层所有 cell 共用一个 MLP，可以按缓存 token 批量算。没有其他层类型、共 <code>N</code> 个全注意力层时，每步 decode 对每个缓存 token 评估 <code>N−1</code> 个预测器。Qwen3-8B、32K 时，一层预测器的 FP32 输入输出约 8.4 MB，该层 BF16 的 K/V 约 134 MB。</p>
+
+    <h3>4.2 候选集、结转与精确复核</h3>
+    <div class="fig">
+      <svg viewBox="0 0 760 150" role="img" aria-label="PSA 选择与预取流水">
+        <rect x="16" y="28" width="170" height="96" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="101" y="58" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">层 L−1 分数</text>
+        <text x="101" y="80" text-anchor="middle" font-size="12">真实分或上游预测</text>
+        <text x="101" y="98" text-anchor="middle" font-size="12" fill="#57534e">MLP 预测层 L</text>
+        <rect x="214" y="28" width="170" height="96" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="299" y="58" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">选出 m 个候选</text>
+        <text x="299" y="80" text-anchor="middle" font-size="12">预测排序 + 上步结转</text>
+        <text x="299" y="98" text-anchor="middle" font-size="12" fill="#57534e">此时预取 K</text>
+        <rect x="412" y="28" width="160" height="96" rx="6" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="492" y="58" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">query 就绪</text>
+        <text x="492" y="80" text-anchor="middle" font-size="12">对 m 个 key 算真分</text>
+        <text x="492" y="98" text-anchor="middle" font-size="12" fill="#57534e">留下最好的 k 个</text>
+        <rect x="600" y="28" width="144" height="96" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="672" y="58" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">只取这 k 个 V</text>
+        <text x="672" y="80" text-anchor="middle" font-size="12">各头用真分 softmax</text>
+        <text x="672" y="98" text-anchor="middle" font-size="12" fill="#57534e">K/V 绑在一起则 k=m</text>
+        <path d="M186 76 H214" stroke="#1c1917" stroke-width="1.6"/>
+        <path d="M384 76 H412" stroke="#1c1917" stroke-width="1.6"/>
+        <path d="M572 76 H600" stroke="#1c1917" stroke-width="1.6"/>
+      </svg>
+      <p class="figcap">选择发生在本层 query 之前，预取可以和上一层剩余计算重叠。精确复核用真实分数纠正预测排序：预测最高的候选仍可能被丢掉，只读它的 K、不读它的 V。Gemma 4 把 key 和 value 存成一个向量，取 key 就会带上 value，此时 k=m，精确复核用不上。</p>
+    </div>
+    <ul>
+      <li><strong>结转。</strong>同层上一步得到高注意力的 key，下一步往往仍重要。结转数量：<code>k ≥ 2,048</code> 时固定 1,024 个，更小的 <code>k</code> 取 <code>k/4</code>。结转占用 <code>m</code> 的名额，并且可能已经在 GPU cache 里。</li>
+      <li><strong>按组分配预算。</strong>先在少量训练窗口上统计每个 KV 组覆盖 95% 注意力需要多少 key，再按这个比例切开该层的读取预算。层与层之间预算相同。</li>
+      <li><strong>短上下文。</strong>BFCL 与 AIME 上，短于 4,096 token 走稠密注意力，4,096 到 16,000 用 20% 预算，更长用 12.5%。</li>
+      <li><strong>链式预测。</strong>层 L 实际读过的 key，把真实 pre-softmax 分数交给下一预测器；没读的 key 把预测分数交下去。某层漏掉的 key 仍可能在更后面的层被选中，预测误差也会沿链传递。</li>
+    </ul>
+
+    <h3>4.3 训练</h3>
+    <p>推理时预测器会吃到更早预测器的输出，因此按层顺序训练。每个 16K 窗口先跑一遍未改动的模型，取真实 pre-softmax 分数作目标。16K 窗口约有 1.34 亿个因果对，存不下；从窗口四分之三处起取 1,024 行 query，均匀采样一百万个因果对。多数对被采样到的注意力很低，于是按目标分数的 z-score 再筛：<code>p = min(1, exp(1.5(z − 2.5)))</code>，任一头选中即保留。损失是 Smooth L1，外加一项 KL，把预测的均值和方差拉回筛选前记录的统计量；训完再按头做一次缩放和平移。优化器 Adam，batch 8,192，15 个 epoch。训练文本来自 LongBench-Pro 的 433 篇英文文档，另外 76 篇（15%）留作评测。</p>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 实验怎么做的</h2>
+    <p>五个模型、权重全部保持原样：</p>
+    <table>
+      <thead><tr><th>模型</th><th>参数</th><th>层 / 头（Q/KV）</th><th>注意力构成</th><th>预测器数</th></tr></thead>
+      <tbody>
+        <tr><td>Gemma 4 31B</td><td>30.7B</td><td>60 层，32 / 4</td><td>10 全注意力 + 50 滑动窗口（1,024）</td><td>9</td></tr>
+        <tr><td>Muse Glimmer 30B</td><td>27.9B</td><td>52 层，32 / 2</td><td>13 全 + 39 滑动（2,048）</td><td>12</td></tr>
+        <tr><td>Kimi Linear 48B</td><td>48B（激活 3B）</td><td>27 层，32 / 1</td><td>7 全 + 20 线性</td><td>6</td></tr>
+        <tr><td>Qwen4-35B-A3B</td><td>35B（激活 3B）</td><td>40 层，16 / 2</td><td>10 索引稀疏 + 30 线性</td><td>9</td></tr>
+        <tr><td>Qwen3-8B</td><td>8.2B</td><td>36 层，32 / 8</td><td>36 层全注意力</td><td>35</td></tr>
+      </tbody>
+    </table>
+    <p>默认每个被稀疏化的层读上下文的 12.5%，另报 20% 作为保守设置。有精确复核时，候选集是最终集合的 2.75 倍，大小按“key 加 value 的总字节等于声明的读取份额”来定。预算一律按读取字节计，所有方法在同一预算下比较。</p>
+    <p>基线只替换“选哪些 key”：稠密；精确 top-k（必须读完全部 key，只作选择质量参照）；Quest；H2O；SparDA；以及作者在各模型上训练的 DSA indexer（正文写明目前用于 Gemma 4）。系统级质量看留出窗口上的下一词交叉熵相对升幅。任务基准目前跑在 Gemma 4 上：RULER、HELMET、LongBench v2，以及指令模型上的 BFCL 多轮与 AIME 2024–2026。</p>
+    <p>速度只测 Gemma 4 31B、32K、单卡 H100 80 GB。cache 可在 GPU 或主机内存；在主机时，GPU 为每个被稀疏化的层保留最近用过的条目，上限是该层预算的两倍。主机到 GPU 的拷贝走 pinned memory，约 52–56 GB/s。prefill 不计时；每次测量 8 步热身、16 步计时，取 3 次中位数。报告的是能放下的 batch 里总解码吞吐最高的那一档。</p>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 结果怎么读</h2>
+    <h3>同预算损失</h3>
+    <p>Gemma 4 31B、32K、每个被稀疏化的层读同样多的 key 时（表 8）：12.5% 预算下 PSA 损失上升 0.19%，SparDA 0.88%，Quest 1.60%，H2O 1.78%，DSA indexer 0.12%，精确 top-k 0.02%。预算收到 3.1% 时，PSA 上升 2.30%，Quest 8.02%。损失实验里结转 key 用全部 key 的真实分数排序；改成只在已读 key 上排序（计时系统的做法）后，12.5% 下损失上升 0.21%，相差 +0.02 点。</p>
+    <p>若只稀疏全注意力层、滑动窗口仍全读，12.5% 时全模型读取份额是 55.0%，损失 +0.19%。把 PSA 也用到滑动窗口、每窗留一半，总读取降到 34.9%，损失 +0.28%。</p>
+
+    <h3>更长上下文</h3>
+    <p>预测器只在 16K 窗口上训练，然后原样用到 32K、64K、128K。每个被稀疏化的层读 12.5% 时，三个模型在三种长度上损失上升都不超过 0.75%（Muse Glimmer 带精确复核）。Gemma 4 上 PSA 为 0.50%（32K）到 0.75%（128K）；DSA indexer 在 32K 窗口上训练，损失从 0.29% 升到 3.80%。32K 时 indexer 比 PSA 低 0.21±0.08 点；64K 时 PSA 好 1.13±0.84 点，128K 时好 3.04±0.60 点。论文写明：这说明 indexer 没有像 PSA 那样延伸到训练长度之外，并不能推出 DSA 在 128K 上本身失效。精确 top-k 最多只升 0.13%，PSA 多出来的损失主要来自预测。</p>
+    <p>Qwen4 本身已经稀疏。PSA 在它控制的九个索引层上少读 75% 的 KV，损失低于该模型自己的 indexer；全模型节省 15% 到 22%，因为 indexer 和线性层的固定状态仍要读。</p>
+
+    <h3>解码吞吐</h3>
+    <p>对照是稠密注意力、cache 全在 GPU：batch=9，235 tok/s。PSA 把 cache 放到主机内存后服务 16 路，376 tok/s，1.6×。增益主要来自更大的 batch：cache 留在 GPU 时 PSA 仍是 9 路、267 tok/s，1.1×。只把稠密 cache 卸到主机、不做稀疏，吞吐掉到 45 tok/s（0.2×）。两边都卸载时，PSA 比 DSA indexer 快 14%（376 对 329）；PSA 每步拷贝更多（0.42 GB 对 0.27 GB），但拷贝在更早的层计算期间完成，DSA 必须等 query。Quest 为 389 tok/s、1.7×，同预算损失和 RULER 更差。</p>
+    <table>
+      <thead><tr><th>设置</th><th>cache 位置</th><th>batch</th><th>tok/s</th><th>相对 GPU 稠密</th></tr></thead>
+      <tbody>
+        <tr><td>稠密（基线）</td><td>GPU</td><td>9</td><td>235</td><td>1.0×</td></tr>
+        <tr><td>PSA</td><td>GPU</td><td>9</td><td>267</td><td>1.1×</td></tr>
+        <tr><td>DSA</td><td>GPU</td><td>9</td><td>267</td><td>1.1×</td></tr>
+        <tr><td>稠密</td><td>主机</td><td>18</td><td>45</td><td>0.2×</td></tr>
+        <tr><td>DSA</td><td>主机</td><td>15</td><td>329</td><td>1.4×</td></tr>
+        <tr><td>PSA</td><td>主机</td><td>16</td><td>376</td><td>1.6×</td></tr>
+        <tr><td>Quest</td><td>主机</td><td>15</td><td>389</td><td>1.7×</td></tr>
+      </tbody>
+    </table>
+
+    <h3>长上下文任务</h3>
+    <p>Gemma 4 31B 基座、32K。表 4 只在全注意力层上启用 PSA、读取 12.5%：RULER 87.2 对 87.7（−0.5，区间 [−1.7, +0.7]），HELMET 75.2 对 76.4（−1.2，[−3.6, +1.1]），LongBench v2 49.5 对 48.6（+0.9，区间跨过 0）。指令模型上，BFCL 多轮 57.8 对 59.5，AIME 91.9 对 89.7；论文写明不把 AIME 升高读成改进，两项区间都碰到或跨过 0。</p>
+    <p>表 7 把 PSA 扩到两类层之后，HELMET 仍为 75.2，RULER 为 87.4 对 87.7；总读取从约 54–56% 降到 35–36%，均分变化测不出来。RULER 均分含变量追踪，基座模型常去复制 prompt；去掉该项后，两类层都启用的 PSA 为 89.1 对 91.0。若干单项掉得更多：HELMET 上下文学习 −3.1 点，RULER 最难的干扰针任务 niah_multikey_3 −8.0 点，高频词抽取 −3.3 点。同表里 Quest 的 RULER 均分 80.8，PSA（两类层）高 6.6 点，且读得更少（34.8% 对 58.7%）。niah_multikey_3 上 Quest 答对 30%，PSA 答对 92%。</p>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 消融与更长上下文</h2>
+    <p>在读取字节相同的前提下，每次只改 PSA 的一块：</p>
+    <ul>
+      <li><strong>精确复核。</strong>Muse Glimmer 上，复核使损失在 32K / 64K / 128K 分别下降 0.39±0.14、0.49±0.11、0.47±0.15 点。多看一些候选 key，比给每个入选 token 都读 value 更划算。Gemma 4 与 Kimi Linear 把 K/V 存成一个向量，精确复核不适用。</li>
+      <li><strong>结转。</strong>Gemma 4、32K 上，结转 1,024 个 key 相对只结转 32 个，损失下降 0.15 点 [0.08, 0.23]，即便这些名额挤掉了一部分新预测的 key。</li>
+      <li><strong>按组预算。</strong>Gemma 4、32K 上改成组间均分，损失几乎不动（+0.03 点）。Qwen3-8B、16K 上均分会让损失上升 0.43 点（有复核）或 0.57 点（无复核）。因此所有模型仍用按组预算。</li>
+    </ul>
+    <p>最短可用上下文在 Qwen3-8B 与 Llama-3.1-8B 上测定：损失升幅的 95% 区间上沿不超过 0.5%，且更长的长度也都满足。论文把每个预算下更苛刻的那个值套到所有模型：20% 预算从 4K 起，12.5% 从 16K 起。其他模型上的这一下限没有实测。</p>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 工程落地可行性</h2>
+    <ul>
+      <li><strong>开源。</strong>论文与 HTML 正文没有给出 PSA 的代码或权重链接。Quest 对照用了原作者代码，并改成共享同一 KV 组的 query 头选同一套页。</li>
+      <li><strong>框架。</strong>正文描述的是研究实现：16K 以上用分块 kernel，层间分数放在主机内存；速度实验在单卡 H100 上自己做 Host–GPU 拷贝与 GPU 侧最近条目缓存。没有报告接入 vLLM 或 SGLang。</li>
+      <li><strong>硬件依赖。</strong>预取收益建立在 Host DRAM 带宽（实验中 52–56 GB/s）以及“上一层计算时间够把选中条目搬完”之上。PCIe 更慢或层计算更短时，重叠窗口会变窄。论文没有给出 PCIe 代际或 NVLink-C2C 以外的数字。</li>
+      <li><strong>模型结构。</strong>需要能拿到上一层 pre-softmax 分数。混合滑动窗口 / 线性注意力的模型，只在全注意力或索引层上稀疏，收益受这些层占比限制。K/V 打包存储的模型无法做“多取 K、少取 V”的精确复核。</li>
+      <li><strong>预测器成本。</strong>每层一个小 MLP，16K 窗口训练。Qwen3-8B 上 35 个预测器。推理时要把层间分数留下来，长上下文下这份分数张量本身就放不进 GPU，实现上要分块并把分数放到主机。</li>
+      <li><strong>与现有稀疏模型叠加。</strong>Qwen4 上 PSA 在已有 indexer 选出的 2,048 个 token 里再往下选，说明它可以接到已经稀疏的层上，但全模型节省会被 indexer 和线性状态摊薄。</li>
+    </ul>
+    <div class="callout teal">PSA 改的是“何时决定取哪些 KV、从哪一级存储搬”。要进生产栈，需要把预测器、结转表、Host 侧完整 cache、GPU 侧两倍预算的最近条目缓存，以及和连续 batch 的交互一起做进调度器。论文的 1.6× 来自单卡、单模型、固定 32K 的微基准，还没有服务框架里的 P99 或混合长度负载。</div>
+  </section>
+
+  <section class="card" id="s9">
+    <h2>9. 局限</h2>
+    <ul>
+      <li><strong>仍差于精确 top-k。</strong>更好的预测器有机会在不增加读取的前提下降低损失。</li>
+      <li><strong>最短上下文是外推的。</strong>下限只在两个 8B 模型上测定，再套到 Gemma 4 等更大模型。</li>
+      <li><strong>任务与速度覆盖窄。</strong>RULER、HELMET、LongBench v2、BFCL、AIME 以及全部吞吐数字都来自 Gemma 4。其他四个模型主要报告损失。</li>
+      <li><strong>部分任务掉点明显。</strong>干扰针、上下文学习、高频词抽取的降幅大于均分。均分接近稠密，盖不住这些单项。</li>
+      <li><strong>DSA 对照的训练长度不同。</strong>indexer 在 32K 窗口上训练，PSA 在 16K 上训练。128K 上的反超说明的是外推能力差异。</li>
+      <li><strong>H2O 基线偏有利。</strong>附录写明 H2O 用稠密模型的注意力来算，这对 H2O 有利；即便如此，同预算损失仍高于 PSA。</li>
+      <li><strong>链式预测会传误差。</strong>未读取的 key 把预测分数交给下一层，漏检和误检都可以沿深度累积。</li>
+      <li><strong>预算按层均分。</strong>PyramidKV 一类工作给低层更多预算。论文把“全模型分配一份总预算”留作未来工作。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s10">
+    <h2>10. 数字速查</h2>
+    <table>
+      <thead><tr><th>项目</th><th>数字</th><th>对照</th></tr></thead>
+      <tbody>
+        <tr><td>默认读取</td><td>每个被稀疏化的层 12.5% 上下文</td><td>选出的 KV 在 Gemma 4、32K 上覆盖 74.5% 注意力质量</td></tr>
+        <tr><td>损失（Gemma 4，32K，12.5%）</td><td>PSA +0.19%</td><td>DSA +0.12%，SparDA +0.88%，Quest +1.60%，H2O +1.78%，精确 top-k +0.02%</td></tr>
+        <tr><td>损失（128K，12.5%）</td><td>Gemma 4 PSA +0.75%</td><td>DSA indexer +3.80%；精确 top-k +0.07%</td></tr>
+        <tr><td>吞吐（H100，32K）</td><td>Host cache + PSA：376 tok/s，batch 16，1.6×</td><td>GPU 稠密 235 tok/s；GPU 上的 PSA 为 1.1×；Host 稠密 45 tok/s</td></tr>
+        <tr><td>RULER / HELMET</td><td>87.2 / 75.2（仅全注意力层）</td><td>稠密 87.7 / 76.4；摘要写均分相差不超过 1.2 分</td></tr>
+        <tr><td>Quest 对照</td><td>Host 吞吐 389 tok/s，RULER 80.8</td><td>PSA 更慢一点，但同预算损失和 RULER 更好</td></tr>
+        <tr><td>预测器训练</td><td>16K 窗口，300 个窗口，15 epoch</td><td>推理用到 128K，权重不改</td></tr>
+        <tr><td>最短上下文（外推）</td><td>20% 从 4K 起；12.5% 从 16K 起</td><td>只在 Qwen3-8B 与 Llama-3.1-8B 上测定</td></tr>
+        <tr><td>开源</td><td>论文未给出代码链接</td><td>—</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>
+    阅读笔记依据 arXiv:2612.40067v1（2026-12-23）。损失、任务与吞吐数字来自正文第 5 节与附录表 8、表 9；表 4 与表 7 的 HELMET 区间写法略有差别，笔记按各表原文列出。
+  </footer>
+</div>
+</body>
+</html>
