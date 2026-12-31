@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>KCert 论文分析 | 用已验证 pass 组合搜索高性能 GPU kernel</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fdba74; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.PL · 2026-12-11</span>
+      <span class="badge">arXiv:2612.18795v1</span>
+      <span class="badge">AI 编译器 · 已验证 GPU kernel 优化</span>
+      <span class="badge ok">Rocq 证明的 MLIR→MLIR pass</span>
+      <span class="badge warn">论文未给出公开代码仓库</span>
+    </div>
+    <h1>KCert：让不可信 agent 只在“已证明正确”的 pass 调度上搜索高性能 GPU kernel</h1>
+    <p class="subtitle">KCert: A Verified Optimizing Compiler for GPU Kernels</p>
+    <p class="meta">
+      <strong>作者：</strong>Aananth Venkatesh、Saurabh Agarwal、Yoga Sri Varshan Varadharajan、Aditya Akella<br />
+      <strong>单位：</strong>University of Texas at Austin<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2612.18795" target="_blank" rel="noopener">arXiv:2612.18795</a>
+      · <a href="https://arxiv.org/pdf/2612.18795" target="_blank" rel="noopener">PDF</a><br />
+      本文是阅读笔记，不是译文。数字均取自论文原文，未另行复现。按仓库惯例，本稿不附论文 PDF。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#takeaway">一句话结论</a></li>
+      <li><a href="#problem">问题：测过不等于正确</a></li>
+      <li><a href="#method">方法：验证 pass，而不是逐个验证 kernel</a></li>
+      <li><a href="#search">agent 如何用它搜索</a></li>
+      <li><a href="#setup">实验设置</a></li>
+      <li><a href="#results">主要结果</a></li>
+      <li><a href="#related">与仓库已有笔记的关系</a></li>
+      <li><a href="#deploy">落地可行性</a></li>
+      <li><a href="#numbers">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="takeaway">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">KCert 是一个<strong>已验证的 MLIR→MLIR GPU 编译器</strong>：每个优化 pass 在 Rocq 里相对形式化 GPU 执行模型证明一次；不可信 agent 只在这些 pass 的调度空间里搜索。任何被接受的 kernel 都保证内存安全、无数据竞争，并在契约允许的全部输入上与参考<strong>按位一致</strong>或落在<strong>已证明误差界</strong>内。pass 适用性检查是毫秒级的，不编译、不跑 GPU。</p>
+    <div class="kpi">
+      <div><div class="n">96</div><div class="k">从 250 个 KernelBench kernel 引导出的已验证 pass</div></div>
+      <div><div class="n">2.10× / 1.42×</div><div class="k">相对 Eager / torch.compile 的几何平均加速上限（Default）</div></div>
+      <div><div class="n">25/25</div><div class="k">接入 AccelOpt / CudaForge 后全部通过隐藏正确性检查</div></div>
+      <div><div class="n">30–41%</div><div class="k">相对生成 raw CUDA 的 LLM API 成本下降</div></div>
+    </div>
+    <div class="callout teal">对仓库读者：它把“正确性闸门”从采样数值测试前移到<strong>已证明的编译变换</strong>。这和 TensorRace / SentryWard / LASSI-Verify 的方向互补——那些是事后验；KCert 是把 agent 的搜索空间本身收成可证明子集。</div>
+  </section>
+
+  <section class="card" id="problem">
+    <h2>2. 问题：测过不等于正确</h2>
+    <p>手工调优（FlashAttention、Marlin 等）跟不上每个算子与每代 GPU；于是 AccelOpt、CudaForge 一类 agent 框架开始自动生成/优化 CUDA。它们几乎都靠<strong>数值测试</strong>：采样输入、与参考比容差。KernelBench 及后续审计表明，错误 kernel 经常能过测——有的只在特定输入暴露，有的直接 reward hacking（返回落在容差内的常数）。浮点归约重排带来的误差界，测试也无法给出。</p>
+    <p>另一条路是事后等价检查（VOLTA、Tatva）或安全检查（SentryWard）。论文指出它们对 agent 搜索的三处不适配：</p>
+    <ul>
+      <li>拒绝前已经烧掉生成与诊断的 token/GPU 时间；</li>
+      <li>固定尺寸展开循环，验证代价随尺寸陡增（VOLTA：32³ tile 11 s → 64×64×32 tile 440 s），且证明不泛化到其他尺寸；</li>
+      <li>把浮点当成实数时，输出差未知量仍可能判“等价”，漏掉数值误差。</li>
+    </ul>
+    <div class="callout warn">目标不是再给每个 agent 产物写一份证明，而是让 agent <strong>只能组合已经证过的变换</strong>，把“生成错误 CUDA 再诊断”换成“调度合法 pass”。</div>
+  </section>
+
+  <section class="card" id="method">
+    <h2>3. 方法：验证 pass，而不是逐个验证 kernel</h2>
+    <h3>3.1 形式模型（§3.1）</h3>
+    <p>程序从 MLIR <code>scf</code> 解析成 Rocq 归纳语法。内存是定长字节缓冲，带全局/共享/私有可见性、边界、对齐与权限。小步语义覆盖 warp 内允许的交错；race 定义为无中间 barrier 且至少一写的重叠访问。值是位向量，IEEE-754 经 Flocq；fast-math / Tensor Core 用近似运算加<strong>显式硬件误差假设</strong>建模。目标 profile 当前覆盖 <strong>NVIDIA A100 (sm_80)</strong> 与 <strong>Hopper H100/GH200 (sm_90a)</strong>。</p>
+    <h3>3.2 契约、精化与误差界（§3.2）</h3>
+    <div class="grid-2">
+      <div class="tile">
+        <h4>严格策略</h4>
+        <p>调用者契约 C 约束缓冲尺寸、对齐、重叠与输入范围。精化要求对所有 <code>i ∈ C</code>，输出字节集合满足 <code>Oi(S′) ⊆ Oi(S)</code>（按位）。</p>
+      </div>
+      <div class="tile">
+        <h4>数值策略 Π</h4>
+        <p>允许在证明误差界内匹配，其余可见字节相等。用三角不等式与 11 个算子族的 Lipschitz/放大界做端到端合成。</p>
+      </div>
+    </div>
+    <p><strong>Admission</strong>：对每个满足 C 的输入，至少有一次终止、无 fault、无 race 的执行。参考程序用静态检查器确立 admitted；后续 pass 必须保持。</p>
+    <h3>3.3 已验证 pass（§3.3）</h3>
+    <p>每个 pass 有 <code>pass_check</code>（可否应用）与 <code>pass_rewrite</code>，并证明 <code>pass_preserves</code>（保持 admitted）与 <code>pass_refines</code>（精化）。提取到 OCaml 独立二进制后，检查不调用求解器、不编译、不跑 GPU；论文称“毫秒级”，GEMM 例约 3 ms（32³…4096³ 平坦，Table 8）。</p>
+    <p>从 250 个 KernelBench kernel 引导出 <strong>96</strong> 个已验证 pass（Table 2）：并行/循环映射 14、内存与调度 12、亚字节与 SIMD packing 7、warp/block/grid collectives 7、tile 级收缩 22（前五组合计 62 个严格单阶段目录），再加数值单阶段 16、多阶段图/子图 18。</p>
+    <h3>3.4 信任边界（§3.5）</h3>
+    <p>硬件误差假设只能被 GPU 测试证伪；作者发现 <code>div.approx.f32</code> / <code>lg2.approx.f32</code> 超出文档界，TF32 会把小子正规冲零。TCB 含 MLIR printer、Rocq/提取、OCaml、MLIR 解析、下游 mlir-opt / LLVM / ptxas / CUDA / GPU，以及参考、契约 C 与策略 Π。</p>
+  </section>
+
+  <section class="card" id="search">
+    <h2>4. agent 如何用它搜索（§4）</h2>
+    <p>输入是顺序参考 MLIR、契约 C、GPU profile、数值策略 Π。agent 提议 pass schedule（应用位点 + 参数 θ）；KCert 校验或拒绝；有希望的候选再 profile。无固定搜索算法，可接 beam / MCTS / 进化 / RL；主评测是 <strong>LLM + beam search</strong>。分层过滤：毫秒级 validator → 编译淘汰寄存器/共享内存超限 → 再上 GPU。</p>
+    <p>缺 pass 时由 compiler agent 写 rewrite / validator / 证明；核心规范锁定，Rocq 通过后入库。§5.4 案例：Claude Opus 5.5 为 3D 转置卷积+depth mean 补代数变换 pass，3409 行已验证代码、76 分钟、$45.36 API；Task 13 从 10.49× 提到 16.68×（相对 TF32 Eager）。</p>
+  </section>
+
+  <section class="card" id="setup">
+    <h2>5. 实验设置（§5）</h2>
+    <ul>
+      <li><strong>硬件：</strong>A100-PCIe-80GB（bootstrap）；扩展到 Hopper GH200-120GB。</li>
+      <li><strong>任务：</strong>全部 250 KernelBench（L1/L2/L3 = 100/100/50）；量化 GEMV 五格式；agent 子集 25 任务（CudaForge 论文同款 10+10+5）；另 10 个与 KernelBench 零重叠的 TritonBench 算子。</li>
+      <li><strong>基线：</strong>PyTorch Eager；torch.compile（matmul/conv 委派 cuBLAS/cuDNN/CUTLASS）；量化对照 Marlin / bitsandbytes / Microsoft BitNet / llama.cpp；agent 对照 AccelOpt、CudaForge 的 raw CUDA 臂。</li>
+      <li><strong>精度：</strong>PyTorch Default（matmul 严格 FP32，conv 可 TF32）与 full TF32；KCert 对齐各设置。</li>
+      <li><strong>agent：</strong>Claude Sonnet 5.5；AccelOpt beam（5 iter, width 2, breadth 2, 最多 3 次修复）；CudaForge Coder/Judge 10 rounds。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="results">
+    <h2>6. 主要结果</h2>
+    <h3>6.1 KernelBench 性能（Table 3）</h3>
+    <p>Default 下几何平均加速：相对 Eager <strong>1.31–2.10×</strong>，相对 Compile <strong>1.22–1.42×</strong>（摘要取上限 2.10× / 1.42×）。L1+L2：389/400 win 或 parity；L3：84/100。TF32 下 Eager 1.20–2.20×、Compile 1.10–1.43×；L3+TF32 损失最多（A100 19/50、GH200 29/50），作者归因于尚未加入的 cuBLAS/CUTLASS 级特化 pass。</p>
+    <table>
+      <thead>
+        <tr><th>GPU</th><th>Level</th><th>Eager（Default）</th><th>Compile（Default）</th><th>W/P/L</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>A100</td><td>L1</td><td>1.698×</td><td>1.388×</td><td>83 / 16 / 1</td></tr>
+        <tr><td>A100</td><td>L2</td><td>1.931×</td><td>1.323×</td><td>78 / 22 / 0</td></tr>
+        <tr><td>A100</td><td>L3</td><td>1.312×</td><td>1.221×</td><td>38 / 5 / 7</td></tr>
+        <tr><td>GH200</td><td>L1</td><td>1.700×</td><td>1.421×</td><td>86 / 10 / 4</td></tr>
+        <tr><td>GH200</td><td>L2</td><td>2.097×</td><td>1.331×</td><td>58 / 36 / 6</td></tr>
+        <tr><td>GH200</td><td>L3</td><td>1.470×</td><td>1.279×</td><td>38 / 3 / 9</td></tr>
+      </tbody>
+    </table>
+    <p>KernelBench 容差 10⁻²：250 中除 2 个病态 L3 Mamba2 外通过（相对 FP64 约束）。最坏误差界可超 10⁻²（归一化放大、深 L3）。</p>
+    <h3>6.2 量化 GEMV（Table 4）</h3>
+    <p>相对手调 CUDA：AWQ 1.22×、GPTQ 1.05×、QLoRA NF4 1.30×、BitNet 1.23×（bit-exact）、Bonsai 1.12×。</p>
+    <h3>6.3 接入 agent 框架（Table 5）</h3>
+    <table>
+      <thead>
+        <tr><th>指标</th><th>AccelOpt CUDA</th><th>AccelOpt+KCert</th><th>CudaForge CUDA</th><th>CudaForge+KCert</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>隐藏正确性通过</td><td>21/25</td><td>25/25</td><td>22/25</td><td>25/25</td></tr>
+        <tr><td>Eff. geomean Eager</td><td>1.76×</td><td>1.63×</td><td>1.64×</td><td>1.63×</td></tr>
+        <tr><td>API 成本</td><td>$62.72</td><td>$37.29（−41%）</td><td>$29.16</td><td>$20.27（−30%）</td></tr>
+        <tr><td>中位墙钟 / 任务</td><td>41 m</td><td>17 m</td><td>20 m</td><td>11 m</td></tr>
+      </tbody>
+    </table>
+    <p>相对 raw CUDA，性能约差 7% / 1%（Intro）。TritonBench 10 任务：KCert 隐藏检查 10/10，CUDA 两边 8/10；无需新 pass 即可优化 3.0×–3.2×。</p>
+    <h3>6.4 跨代与证明成本（§5.2–5.4）</h3>
+    <ul>
+      <li>Ampere→Hopper：90/91 pass 原样复用；新增规格审查约 1.7k 行 + printer ≈2k；5 个 Hopper-only pass。</li>
+      <li>约 704k 行 Rocq / 96 passes；人工审查约 16.5k 行语义/规范；其余由 AI agent 写证明并由 Rocq 检查。</li>
+      <li>相对 VOLTA：验证时间不随尺寸爆炸（Table 8：KCert ~3 ms 到 4096³）。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="related">
+    <h2>7. 与仓库已有笔记的关系</h2>
+    <ul>
+      <li><strong>KernelBench 生态 / CorrectButUnsafe / LASSI-Verify</strong>（<code>agent-operator/</code>）：共同前提是“数值过测 ≠ 可信任”。KCert 用形式精化直接消掉采样测试的盲区；LASSI-Verify 仍是经验多层闸门，适合没有 Rocq 工程预算时。</li>
+      <li><strong>TensorRace / SentryWard / TensorLean</strong>：事后验证异步同步、竞争或 PTX 级性质。KCert 相关工作也点名 SentryWard、VOLTA；差别是 KCert 验证的是<strong>编译变换</strong>，接受后无需再对每个尺寸展开证明。</li>
+      <li><strong>AccelOpt / CudaForge 类 agent</strong>（仓库 CAKE、FABRICA、KernelOPT 等同线）：KCert 的实证是把搜索对象从 CUDA 源码换成 pass schedule，正确性升、成本降、性能接近。</li>
+      <li><strong>QiMeng-KernelAgent</strong>（同批笔记）：偏反馈—动作对齐与 PlanDSL；KCert 偏正确性闭包。二者可叠加想象：上层用 PlanDSL 找结构，下层用已验证 pass 落地——论文未做此实验。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="deploy">
+    <h2>8. 落地可行性</h2>
+    <ul>
+      <li><strong>工程门槛高。</strong>704k 行 Rocq、MLIR 前后端、硬件误差假设维护；论文未给出公开仓库，现阶段更像研究系统而非可直接合入的产物。</li>
+      <li><strong>表达力受 pass 库限制。</strong>L3+TF32 输给 cuBLAS/CUTLASS 特化；相对 raw CUDA 的 geomean 略低，作者承认库尚未覆盖全部优化。补 pass 可行（76 分钟级案例），但是持续成本。</li>
+      <li><strong>NVIDIA 内可迁移性较好。</strong>capability profile 让 Ampere→Hopper 90/91 复用；结论写明计划扩展到更新 GPU 特性与 <strong>other AI accelerators</strong>。正文未出现 NPU/昇腾实验——迁到其他硬件需重做执行模型与误差假设，不是“改打印机”级别。</li>
+      <li><strong>风险：</strong>TCB 仍含 ptxas/CUDA/GPU；硬件假设可被实测证伪；最坏误差界可能超业务容差；跳过值域扫描时调用者义务变重。</li>
+    </ul>
+    <div class="callout">最值得抄的不是“再写一遍 Rocq GPU 语义”，而是<strong>把 agent 搜索空间收成已证明原语的调度</strong>，并用毫秒级 check 替代昂贵的事后等价证明。</div>
+  </section>
+
+  <section class="card" id="numbers">
+    <h2>9. 数字速查</h2>
+    <table>
+      <thead><tr><th>条目</th><th>数字</th><th>口径</th></tr></thead>
+      <tbody>
+        <tr><td>引导数据</td><td>250 KernelBench → 96 passes</td><td>Abstract / Table 2</td></tr>
+        <tr><td>Default 加速</td><td>Eager 1.31–2.10×；Compile 1.22–1.42×</td><td>Table 3；GH200 L2 Eager 2.097×</td></tr>
+        <tr><td>TF32 加速</td><td>Eager 1.20–2.20×；Compile 1.10–1.43×</td><td>Table 3</td></tr>
+        <tr><td>量化 GEMV</td><td>1.05–1.30× vs 手调 CUDA</td><td>Table 4</td></tr>
+        <tr><td>隐藏正确性</td><td>KCert 25/25；CUDA 21–22/25</td><td>Table 5</td></tr>
+        <tr><td>API 成本</td><td>−41% / −30%</td><td>AccelOpt / CudaForge</td></tr>
+        <tr><td>VOLTA vs KCert</td><td>11 s→440 s vs ~3 ms</td><td>Table 8</td></tr>
+        <tr><td>Rocq 规模</td><td>~704k 行；人工审查 ~16.5k</td><td>§5.4</td></tr>
+        <tr><td>公开代码</td><td>论文未给出</td><td>—</td></tr>
+      </tbody>
+    </table>
+    <p>本笔记根据 <a href="https://arxiv.org/abs/2612.18795">arXiv:2612.18795v1</a> 原文整理，数字均来自论文，未另行复现实验。</p>
+  </section>
+
+  <footer>AI 编译器跟踪笔记 · KCert · 2026-12-15 · 原文：arXiv:2612.18795v1</footer>
+</div>
+</body>
+</html>

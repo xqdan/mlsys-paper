@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>QiMeng-KernelAgent 论文分析 | 用 PlanDSL 闭合反馈—动作环</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv · 公告 2026-12-14（文内 2026-12-11）</span>
+      <span class="badge">arXiv:2612.18369v1</span>
+      <span class="badge">AI 编译器 · Agent 生成高性能 kernel</span>
+      <span class="badge ok">PlanDSL + FPA 双层闭环</span>
+      <span class="badge warn">论文未给出本文代码链接；昇腾实验未给出</span>
+    </div>
+    <h1>QiMeng-KernelAgent：先在 PlanDSL 里修结构，再冻结计划落地 CUDA</h1>
+    <p class="subtitle">QiMeng-KernelAgent: Closing the Feedback–Action Loop for High-Performance Kernel Generation</p>
+    <p class="meta">
+      <strong>作者：</strong>Wenyi Li、Shaohui Peng*、Jiangwei Liu、Rulan Ai、Yuanbo Wen、Pucheng Dang、Qi Guo、Yunji Chen、Ling Li*<br />
+      <strong>单位：</strong>中科院软件所；中国科学院大学；中科院计算所<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2612.18369" target="_blank" rel="noopener">arXiv:2612.18369</a>
+      · <a href="https://arxiv.org/pdf/2612.18369" target="_blank" rel="noopener">PDF</a><br />
+      本文是阅读笔记，不是译文。数字均取自论文原文。按仓库惯例，本稿不附论文 PDF。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#takeaway">一句话结论</a></li>
+      <li><a href="#problem">问题：反馈对不上动作</a></li>
+      <li><a href="#method">双层闭环：PlanDSL / FPA / Tri-Gate</a></li>
+      <li><a href="#setup">实验设置</a></li>
+      <li><a href="#results">主要结果与消融</a></li>
+      <li><a href="#related">与仓库笔记的关系</a></li>
+      <li><a href="#deploy">落地可行性</a></li>
+      <li><a href="#numbers">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="takeaway">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">现有 LLM kernel agent 能跑、能 profile，但硬件反馈往往只暴露症状，缺少到瓶颈与可执行修改的可靠因果映射，于是在巨大 CUDA 搜索空间里黑盒试错、烧 token。QiMeng-KernelAgent 用<strong>上层 PlanDSL + Formal Performance Analyzer（FPA）</strong>在统一硬件执行空间里改并行分解 / 数据流 / 流水线，再用<strong>下层 Tri-Gate</strong>（Alignment / Correctness / NCU）把冻结的计划落地为 CUDA。</p>
+    <div class="kpi">
+      <div><div class="n">5.24× / 4.40×</div><div class="k">A800 / H100 上相对 FlashInfer 的几何平均加速（FB-10）</div></div>
+      <div><div class="n">1.77× / 1.53×</div><div class="k">相对 torch.compile（KB-10，A800 / H100）</div></div>
+      <div><div class="n">≤2.64×</div><div class="k">相对最强 kernel agent 的加速（摘要）</div></div>
+      <div><div class="n">−87.9%</div><div class="k">DSA 任务相对 AKO 的 token；加速 1.62×（75.6× vs 46.8×）</div></div>
+    </div>
+  </section>
+
+  <section class="card" id="problem">
+    <h2>2. 问题：反馈对不上动作</h2>
+    <p>以 DeepSeek Sparse Attention（DSA）为例：约 300 行代码，优化可烧掉 <strong>41.57M tokens（约 $45）</strong>，且文中称 <strong>44.1%</strong> 的 token 对最终加速无贡献。作者对比直接采样、仅 LLM 反馈、LLM+硬件反馈等策略后认为：NCU 一类 profile 给出的是执行症状，并不自动给出该改并行切分、复用层级还是流水线重叠。</p>
+    <div class="callout warn">核心诊断不是“缺更多采样”，而是 <strong>feedback–action loop 断裂</strong>：症状 ≠ 因果归因 ≠ 可执行的程序修订。</div>
+  </section>
+
+  <section class="card" id="method">
+    <h2>3. 双层闭环：PlanDSL / FPA / Tri-Gate（§3）</h2>
+    <h3>3.1 PlanDSL</h3>
+    <p>面向算法—硬件执行流的 DSL，暴露空间并行、数据复用与时间流水线；线程、warp、布局、指令与物理同步留给下层。目标是加速器无关的层次抽象（文中 Cluster / Core / CoreMem / MatrixUnit 等）。Table 1 给出紧凑原语集合，只表达 plan 级语义。</p>
+    <h3>3.2 Formal Performance Analyzer（FPA）</h3>
+    <p>输入算子定义 O、PlanDSL 程序 Pi、形状 x、硬件 profile H。先做 fail-closed 校验（未定义对象、非法 ownership、硬件约束等），再把操作展开成事件图 E，构造资源感知流水线调度 S，估计</p>
+    <p><code>ˆTk = max{Lk, Ck, Sk}</code>，程序总时间对 kernel 调用求和。除标量估计外，输出与源位置挂钩的结构事实：并行度、wave、访存流量、中间物化、资源利用率、pipeline bubble，并把瓶颈归因到<strong>并行不足 / 复用无效 / 流水低效</strong>三维之一。</p>
+    <h3>3.3 上层优化环</h3>
+    <p>Plan Agent + Perf Agent + FPA：<code>Pi → FPA → 归因 rPi → Plan Agent → Pi+1</code>。预算耗尽后选模型时间最低的合法 PlanDSL，交给下层。</p>
+    <h3>3.4 下层 Tri-Gate（计划冻结）</h3>
+    <div class="grid-3">
+      <div class="tile"><h4>Stage 1 Alignment</h4><p>Code Agent 生成 CUDA；Reviewer 检查是否保持计划中的并行分解、数据流、放置、同步与流水线。</p></div>
+      <div class="tile"><h4>Stage 2 Correctness</h4><p>编译并与参考算子在目标负载上比对；错误回修。</p></div>
+      <div class="tile"><h4>Stage 3 Performance</h4><p>NCU profile；Optimizer 只改线程映射、访存、向量化、指令与资源，不改 PlanDSL。</p></div>
+    </div>
+    <div class="callout teal">冻结计划是刻意设计：避免上下层搜索空间来回漂移，让预算内收敛可控。</div>
+  </section>
+
+  <section class="card" id="setup">
+    <h2>4. 实验设置（§4.1）</h2>
+    <ul>
+      <li><strong>基准子集：</strong>FlashInferBench-10（FB-10：10 个定义、附带全部 426 条 workload，一源服务定义内所有形状）；KernelBench-10（KB-10：L1/L2/L3 = 5/3/2，官方 float32 配置）。</li>
+      <li><strong>GPU：</strong>NVIDIA A800、H100。</li>
+      <li><strong>基线五类：</strong>专家库 FlashInfer / torch.compile；直接生成 GPT-5.5、Claude Opus 4.8、GLM-5.2；harness Codex / OpenCode / Claude Code；kernel agent KDA、AKO、CUDA-LLM、CUDAForge、AKG；进化搜索 KSearch。</li>
+      <li><strong>公平性：</strong>同任务同输入同 GPU；agent 侧以 GPT-5.5 为基座模型；各自停止准则跑到收敛。</li>
+      <li><strong>跨架构：</strong>Cambricon MLU-590，降低到 BANG C（Table 6）。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="results">
+    <h2>5. 主要结果与消融</h2>
+    <h3>5.1 相对专家库与 agent（Table 2）</h3>
+    <table>
+      <thead>
+        <tr><th>方法</th><th>A800 FB</th><th>A800 KB</th><th>H100 FB</th><th>H100 KB</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>最强对照之一 AKO</td><td>3.83×</td><td>1.15×</td><td>1.09×</td><td>0.95×</td></tr>
+        <tr><td>KDA</td><td>3.14×</td><td>1.16×</td><td>1.67×</td><td>0.89×</td></tr>
+        <tr><td>KSearch</td><td>1.51×</td><td>1.34×</td><td>0.49×</td><td>0.64×</td></tr>
+        <tr><td><strong>QiMeng-KernelAgent</strong></td><td><strong>5.24×</strong></td><td><strong>1.77×</strong></td><td><strong>4.40×</strong></td><td><strong>1.53×</strong></td></tr>
+      </tbody>
+    </table>
+    <p>FB 列相对 FlashInfer；KB 列相对 torch.compile（无专家时用 Eager）。摘要“相对最强 agent 最高 2.64×”与 H100 FB 上 4.40 / 1.67（KDA）≈2.63 一致。</p>
+    <h3>5.2 KernelBench 分层（Table 3，相对 Eager）</h3>
+    <p>QiMeng：A800 L1/L2/L3 = <strong>1.91× / 2.53× / 3.80×</strong>；H100 = <strong>1.77× / 2.46× / 4.74×</strong>。多数对照在某一层会塌（如 CUDAForge、部分 harness）。</p>
+    <h3>5.3 消融（Table 4，A800 FlashInferBench，相对 FlashInfer）</h3>
+    <table>
+      <thead><tr><th>#</th><th>配置要点</th><th>Correct %</th><th>GM</th></tr></thead>
+      <tbody>
+        <tr><td>1</td><td>PlanDSL + FPA + 本系统 Harness</td><td>100%</td><td>5.24×</td></tr>
+        <tr><td>2</td><td>PlanDSL，反馈换 LLM Reviewer</td><td>90%</td><td>2.92×</td></tr>
+        <tr><td>3</td><td>自然语言计划 + LLM Reviewer</td><td>90%</td><td>2.60×</td></tr>
+        <tr><td>4</td><td>直接 LLM 落地（无 Harness）</td><td>0%</td><td>N/A</td></tr>
+        <tr><td>5</td><td>换 Codex 作 Lower</td><td>70%</td><td>0.47×</td></tr>
+      </tbody>
+    </table>
+    <p>FPA 与实测排序一致性：39 个保语义 plan 变体上 Spearman ρ=0.9978、pairwise 99.31%；72 个家族归一化案例 ρ=0.9739。</p>
+    <h3>5.4 DSA 案例与 token（Fig.5 / Table 5）</h3>
+    <ul>
+      <li>Ours：<strong>75.6×</strong>，完整 run <strong>2.522M</strong> tokens（文中亦写约 2.4M）。</li>
+      <li>AKO：46.8× / 20.84M → token 降 <strong>87.9%</strong>，加速比 75.6/46.8≈<strong>1.62×</strong>。</li>
+      <li>Token 结构：Implementation 68.43%（其中 Stage 3 NCU 52.35%）；Plan+Perf 约三成。</li>
+      <li>规划阶段对齐后的首个实现即可约 <strong>64×</strong>，再经实现层打到 75.6×。</li>
+    </ul>
+    <h3>5.5 跨架构（Table 6，MLU-590，相对 MLU PyTorch）</h3>
+    <p>Ours 几何平均 <strong>23.77×</strong>（GPT-5.5 直接生成 5.74×）。分族：GQA 13.98×、MLA 33.01×、DSA 12.25×、GDN 102.47×、GEMM 0.67×、RMSNorm 3.41×。GEMM 仍弱于库，作者未粉饰。</p>
+  </section>
+
+  <section class="card" id="related">
+    <h2>6. 与仓库笔记的关系</h2>
+    <ul>
+      <li><strong>KernelBench / CorrectButUnsafe / LASSI-Verify：</strong>本文下层仍依赖编译+数值正确性闸门；没有形式化证明。若与 KCert 对照：QiMeng 强在结构搜索与 token 效率，KCert 强在证明闭包。</li>
+      <li><strong>CAKE / FABRICA / KernelOPT / CUDAForge 线：</strong>同属 agent 写 kernel；本文显式拆“计划空间 vs 实现空间”，并用 FPA 做确定性结构反馈，而不只把 NCU 日志塞回 prompt。</li>
+      <li><strong>AscendGYM / AscendInfraBench：</strong>同目录关注昇腾落地；本文只实证 Cambricon MLU-590，<strong>Ascend/NPU 实验论文未给出</strong>，Future Work 写 AMD GPU 与 TPU。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="deploy">
+    <h2>7. 落地可行性</h2>
+    <ul>
+      <li><strong>工程门槛：</strong>需维护 PlanDSL、FPA 成本模型、多 agent harness、每硬件一份 profile 与 lowering 后端。论文未给开源链接，复现成本不透明。</li>
+      <li><strong>可迁移性：</strong>抽象层已在 MLU-590 验证（BANG C）；迁 NPU 理论上走“换 profile + 换 lowering”，但矩阵单元/同步语义要对齐，GEMM 族上 MLU 结果已显示库差距难消。昇腾路径需自建，不可从本文直接拿。</li>
+      <li><strong>风险：</strong>评测是 FB-10/KB-10 子集而非全量；下层仍可能 reward-hack（作者用 alignment+correctness 约束，但非形式证明）；NCU 阶段仍占一半以上 token；计划冻结后实现层改不动算法结构，错计划会锁死上界。</li>
+      <li><strong>与 KCert 叠用想象：</strong>上层 QiMeng 出 PlanDSL，下层用已验证 pass 或形式闸门——论文未做。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="numbers">
+    <h2>8. 数字速查</h2>
+    <table>
+      <thead><tr><th>条目</th><th>数字</th><th>口径</th></tr></thead>
+      <tbody>
+        <tr><td>FB vs FlashInfer</td><td>5.24× / 4.40×</td><td>A800 / H100，Table 2</td></tr>
+        <tr><td>KB vs torch.compile</td><td>1.77× / 1.53×</td><td>A800 / H100，Table 2</td></tr>
+        <tr><td>KB vs Eager（分层）</td><td>最高 H100 L3 4.74×</td><td>Table 3</td></tr>
+        <tr><td>相对最强 agent</td><td>最高约 2.64×</td><td>Abstract</td></tr>
+        <tr><td>DSA token / 加速</td><td>2.52M→75.6×；AKO 20.84M→46.8×</td><td>−87.9% token，1.62× 加速</td></tr>
+        <tr><td>无效探索（DSA 动机例）</td><td>41.57M tokens；44.1% 无效</td><td>§1 / Fig.1</td></tr>
+        <tr><td>消融全系统</td><td>100% correct，5.24×</td><td>Table 4 #1</td></tr>
+        <tr><td>MLU-590</td><td>23.77× vs MLU PyTorch</td><td>Table 6</td></tr>
+        <tr><td>公开代码</td><td>论文未给出</td><td>—</td></tr>
+      </tbody>
+    </table>
+    <p>本笔记根据 <a href="https://arxiv.org/abs/2612.18369">arXiv:2612.18369v1</a> 原文整理，数字均来自论文，未另行复现实验。</p>
+  </section>
+
+  <footer>AI 编译器跟踪笔记 · QiMeng-KernelAgent · 2026-12-15 · 原文：arXiv:2612.18369v1</footer>
+</div>
+</body>
+</html>

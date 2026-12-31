@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OpenAssembler 论文分析 | 开源 SM80 SASS 后端与整模执行</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv · December 2026 / 公告 2026-12-14</span>
+      <span class="badge">arXiv:2612.18701</span>
+      <span class="badge">AI 编译器 · 开源 SM80 SASS</span>
+      <span class="badge ok">零 ptxas / Triton / Inductor / cuBLAS 执行回退</span>
+      <span class="badge warn">仅 SM80（A100）；完整 GitHub URL 论文未给出</span>
+    </div>
+    <h1>OpenAssembler：自己编码 128-bit SM80 SASS，端到端跑自定义 ML 仓库</h1>
+    <p class="subtitle">OpenAssembler: Customized Machine Learning Compilation and Whole-Model Execution</p>
+    <p class="meta">
+      <strong>作者：</strong>Qingyang Lucas Fang<br />
+      <strong>单位：</strong>University of California, Santa Cruz<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2612.18701" target="_blank" rel="noopener">arXiv:2612.18701</a>
+      · <a href="https://arxiv.org/pdf/2612.18701" target="_blank" rel="noopener">PDF</a><br />
+      题头写 “/github OpenAssembler”，但正文<strong>未给出完整仓库 URL / 许可证</strong>。本文是阅读笔记，不是译文。按仓库惯例，本稿不附论文 PDF。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#takeaway">一句话结论</a></li>
+      <li><a href="#problem">问题：闭源 ptxas 挡在最后一公里</a></li>
+      <li><a href="#isa">黑盒恢复 SM80 微架构</a></li>
+      <li><a href="#system">系统：双前端到 SASS 容器</a></li>
+      <li><a href="#opt">编译器优化要点</a></li>
+      <li><a href="#results">实验结果</a></li>
+      <li><a href="#related">相关工作与仓库笔记</a></li>
+      <li><a href="#deploy">落地可行性</a></li>
+      <li><a href="#numbers">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="takeaway">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">TorchInductor / Triton 最终仍把寄存器分配与指令调度交给闭源 <code>ptxas</code>。OpenAssembler 是面向 <strong>SM80（A100）</strong> 的开源原生编译器与 runtime：GPU 上执行的每条指令都由它生成、调度并编码为 <strong>128-bit SM80 SASS</strong>，拼进 donor ELF cubin，再经 ownership audit 校验；宣称执行路径上消除 ptxas / Triton / Inductor / cuBLAS 回退。</p>
+    <div class="kpi">
+      <div><div class="n">1.32–4.99×</div><div class="k">整模训练相对 Inductor/Triton（19/20 通过配置）</div></div>
+      <div><div class="n">2.14–4.52×</div><div class="k">整模推理加速区间；causal_decoder-std 推理 0.95×</div></div>
+      <div><div class="n">627</div><div class="k">从 13,800 条指令记录恢复的模板</div></div>
+      <div><div class="n">1.148× / 1.299×</div><div class="k">同源 ptxas 仍更快的 fwd/bwd GEMM geomean</div></div>
+    </div>
+    <div class="callout warn">摘要写“至少 20% 快于 Triton/Inductor”是设计目标口径；Table 2 实测整模多数远超 1.2×，但单 kernel 同源对比上 OpenAssembler 仍系统性落后于原生 ptxas。</div>
+  </section>
+
+  <section class="card" id="problem">
+    <h2>2. 问题：闭源 ptxas 挡在最后一公里</h2>
+    <p>高层张量编译器做图优化与 tiling 后，发出 PTX，把最终机器码交给 NVIDIA 闭源汇编器。结果是：无法隔离“图层决策”与“隐藏代码生成”的贡献；功能仿真看不到真实时序危害；自定义 ML 仓库想要端到端可控的 SASS 级优化时缺少开放后端。</p>
+    <p>OpenAssembler 的立场是：在 SM80 上自建 ISA/微架构模型 + 编译器 + CUDA driver runtime，让执行栈从 PTX / 静态 Python <code>@kernel</code> / CUDA C++ / <code>torch.fx</code> 模型一路落到自己编码的 SASS。</p>
+  </section>
+
+  <section class="card" id="isa">
+    <h2>3. 黑盒恢复 SM80 微架构（§3）</h2>
+    <ul>
+      <li><strong>ISA 语料：</strong>13,800 条观测指令记录 → <strong>627</strong> 模板；136 个 bit-flip 种子 ×128 = <strong>17,408</strong> 二进制突变，用于字段发现。</li>
+      <li><strong>标量固定流水线延迟：</strong>42 对指令，呈现 4 / 5 / 13 周期等分层（完整表见附录 Table 10）。</li>
+      <li><strong>HMMA：</strong>clocked 探针；文中给出累加器 RAW 约 <strong>24</strong> 周期量级，以及持续发射吞吐等（附录 Table 11 共 28 行）。</li>
+      <li><strong>六类仅硬件可见危害（Table 1）：</strong>BAR 前 split-warp 发散、shared 访问到 BAR 的 issue gap、13 周期 guard predicate 读延迟、异步 F2I 源收集 WAR、Tensor LDSM/LDGSTS WAR 与 HMMA drain、FCHK &lt; 2⁻¹⁰² 下溢与字面量舍入。功能 SASS 仿真器会漏掉它们；编译器侧有对应缓解（BSSY/BSYNC 收敛、≥6 cycle gap、S13 Y、MEM_ASYNC WAR、HMMA8+NOP drain15、慢路径除法等）。</li>
+      <li><strong>Tensor Core 数值模型：</strong>名义指数累加模型在 1,024/1,024 lane 上 bit-exact 匹配（Table 13）。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="system">
+    <h2>4. 系统：双前端到 SASS 容器（§2）</h2>
+    <div class="grid-2">
+      <div class="tile">
+        <h4>Kernel 前端</h4>
+        <p>PTX；带静态 AST / SourceGraph / barrier 检查的 typed Python；经 <code>nvcc -ptx</code> 的 CUDA C/C++。</p>
+      </div>
+      <div class="tile">
+        <h4>Model 前端</h4>
+        <p>捕获模型图；autodiff 与 planner；按形状生成 kernel，进入 admitted SM80 PTX。</p>
+      </div>
+    </div>
+    <p>后端分 Scalar 与 Tensor：后者经 TensorSelector（LDGSTS.128、LDSM、HMMA.16816 等）、SB0 async group、HMMA8+drain15、TensorEncoder。机器码写入 <strong>donor ELF cubin</strong>，并用 ownership / SHA-256 审计证明“执行的指令归 OpenAssembler 所有”。构建/探测阶段仍可能用到 ptxas/nvcc 作语料与对照，但宣称<strong>运行时执行</strong>零回退。</p>
+  </section>
+
+  <section class="card" id="opt">
+    <h2>5. 编译器优化要点（§4）</h2>
+    <ul>
+      <li>Z3 证明的 32-bit 常数整数除法/取余（66 例穷尽证明表）。</li>
+      <li>压力感知对齐寄存器分配、有界 spilling 与调度。</li>
+      <li>形状通用 FP32 模型 kernel 与确定性归约。</li>
+      <li>Stage-pair FP16/BF16 tensor GEMM：42 个审计过的精确形状策略（34 nonbaseline + 8 retained），相对自有参考 1.033–2.460×。</li>
+      <li>存储复用、按 phase / 整步 CUDA Graph；causal decoder small forward 的 host enqueue 从 <strong>429 µs → 52 µs</strong>。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="results">
+    <h2>6. 实验结果（§5）</h2>
+    <h3>6.1 整模 vs Inductor/Triton（Table 2，A100-40GB，2026-12-02）</h3>
+    <p>五个仓库、small/standard 两档；同步 wall time，Ind/OA &gt; 1 表示 OA 更快。ragged_recommender 在该次 run <strong>unsupported</strong>。其余 19/20 通过测量中 OA 胜出：训练 <strong>1.32–4.99×</strong>，推理 <strong>2.14–4.52×</strong>；唯一落后是 <strong>causal_decoder standard 推理 0.95×</strong>。</p>
+    <table>
+      <thead><tr><th>仓库</th><th>训练 Ind/OA（small / standard）</th><th>推理 Ind/OA（small / standard）</th></tr></thead>
+      <tbody>
+        <tr><td>residual_regression</td><td>4.99× / 3.48×</td><td>3.57× / 2.14×</td></tr>
+        <tr><td>cnn_energy</td><td>4.10× / 2.44×</td><td>4.52× / 3.22×</td></tr>
+        <tr><td>gated_forecaster</td><td>4.55× / 4.33×</td><td>3.13× / 2.84×</td></tr>
+        <tr><td>causal_decoder</td><td>2.76× / 1.32×</td><td>3.10× / <strong>0.95×</strong></td></tr>
+        <tr><td>geometric_attention</td><td>3.79× / 2.81×</td><td>3.40× / 2.21×</td></tr>
+      </tbody>
+    </table>
+    <p>基线优化前（无 shape-general kernels、per-phase graphs 等）OA 曾落后到 0.07–0.86×，说明整模优势主要来自栈级工程，而非单点指令魔法。</p>
+    <h3>6.2 同源 ptxas 对照（§5.2）</h3>
+    <p>同一份 OpenAssembler 发出的 PTX，分别经 OA 与 NVIDIA ptxas：ptxas 在全部 42 个 forward（1.040–1.288×，geomean <strong>1.148×</strong>）与 34 个 backward（1.009–1.539×，geomean <strong>1.299×</strong>）tensor GEMM 上更快；归因非 Tensor 地址/控制开销 1.83–2.06×。</p>
+    <h3>6.3 诊断审计与缺口（§5.3–5.4）</h3>
+    <p>对固定 tile Triton 的三任务严格审计、Nsight 计数器等见附录。Whole-stack <strong>51 项 gap register（G01–G51）</strong> 明示未完成与部分完成项；另有明确不支持的算子/运行时选项清单（Table 30）。</p>
+  </section>
+
+  <section class="card" id="related">
+    <h2>7. 相关工作与仓库笔记</h2>
+    <ul>
+      <li>文中相关工作涵盖 CuAssembler、NAK、NVBit、Triton、TorchInductor、CUTLASS、FlashAttention-2、Mirage、SubCuber 等。</li>
+      <li>与仓库 <strong>TensorLean / SentryWard / TensorRace</strong>：那些验证并发或等价；OpenAssembler 做的是<strong>开放代码生成后端</strong>，正确性靠契约审计、Z3 除法证明与实测，不是 Rocq 全栈证明。</li>
+      <li>与 <strong>MLIR-NanoKernel / Arknife / Teal</strong>：同属“把最后一公里从黑盒里夺回来”，但 OpenAssembler 钉死在 NVIDIA SM80 SASS 字编码。</li>
+      <li>与同批 <strong>KCert</strong>：KCert 在 MLIR 层用已验证 pass；OpenAssembler 在 SASS 层开放调度。二者层次不同，论文未对接。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="deploy">
+    <h2>8. 落地可行性</h2>
+    <ul>
+      <li><strong>工程门槛极高。</strong>黑盒 ISA 恢复、六类危害建模、donor cubin、双前端、整模 runtime；维护面接近自研 GPU 后端。题头 GitHub 名有，完整 URL/许可证论文未给出，合入前需自行定位与审计。</li>
+      <li><strong>硬件可迁移性弱。</strong>当前仅 SM80；Future Work 规划 SM89 / SM90 / SM100 的黑盒恢复。AMD / 昇腾 / 其他 NPU：论文未给出路径——SASS 字布局不可复用，只能借鉴“探测+契约+ownership audit”方法论。</li>
+      <li><strong>风险：</strong>构建链仍依赖 vendor 工具作 donor/语料；单 kernel 仍输 ptxas；ragged 等路径 unsupported；51 项 gap 说明生产完备性不足；ISA 逆向存在合规与稳定性风险（驱动/固件变更可打破假设）。</li>
+      <li><strong>何时值得跟：</strong>需要在 A100 上解剖或定制最后一公里代码生成、且能接受自研后端成本时。若目标是 NPU 通解，优先级应低于 MLIR/PlanDSL 一类可移植 IR。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="numbers">
+    <h2>9. 数字速查</h2>
+    <table>
+      <thead><tr><th>条目</th><th>数字</th><th>口径</th></tr></thead>
+      <tbody>
+        <tr><td>ISA 恢复</td><td>13,800 记录 → 627 模板；17,408 突变</td><td>Abstract / §3</td></tr>
+        <tr><td>延迟探针</td><td>42 对；4/5/13 周期层</td><td>§3.2 / Table 10</td></tr>
+        <tr><td>硬件危害</td><td>6 类</td><td>Table 1</td></tr>
+        <tr><td>MMA 模型</td><td>1024/1024 lane bit-exact</td><td>Table 13</td></tr>
+        <tr><td>整模训练</td><td>1.32–4.99× vs Inductor</td><td>Table 2</td></tr>
+        <tr><td>整模推理</td><td>2.14–4.52×；一处 0.95×</td><td>Table 2</td></tr>
+        <tr><td>CUDA Graph</td><td>429 µs → 52 µs</td><td>causal decoder small fwd enqueue</td></tr>
+        <tr><td>同源 ptxas</td><td>fwd geomean 1.148×；bwd 1.299×</td><td>ptxas 更快</td></tr>
+        <tr><td>Gap register</td><td>51 项</td><td>Table 29</td></tr>
+        <tr><td>完整 GitHub URL</td><td>论文未给出</td><td>仅题头 “/github OpenAssembler”</td></tr>
+      </tbody>
+    </table>
+    <p>本笔记根据 <a href="https://arxiv.org/abs/2612.18701">arXiv:2612.18701</a> 原文整理，数字均来自论文，未另行复现实验。</p>
+  </section>
+
+  <footer>AI 编译器跟踪笔记 · OpenAssembler · 2026-12-15 · 原文：arXiv:2612.18701</footer>
+</div>
+</body>
+</html>
