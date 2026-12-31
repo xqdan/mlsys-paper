@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Panel-Scale AI 论文分析 | 把多机架 Scale-Out 折叠进面板级 Scale-Up</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="hero">
+      <div class="badge-row">
+        <span class="badge hot">arXiv cs.AR · 2026-12-30</span>
+        <span class="badge">面板级封装 · Scale-Up · 光互连</span>
+        <span class="badge warn">解析建模，非硅片实测</span>
+        <span class="badge">牛津 · ARIA GLASS</span>
+      </div>
+      <h1>Toward Panel-Scale AI Systems：把「向外扩机架」收成「向内铺面板」</h1>
+      <p class="subtitle">用面板级异构封装折叠多机架集群，用光层 + 池化 HBM + 浸没液冷重写基础设施税</p>
+      <p class="meta">
+        <strong>论文：</strong>Toward Panel-Scale AI Systems<br />
+        <strong>作者：</strong>Jason Miller、Haoxiang Huang、Alex Lozano、Boan Fang 等，Amro Awad、Noa Zilberman（牛津大学 University of Oxford；受英国 ARIA GLASS 项目资助）<br />
+        <strong>来源：</strong><a href="https://arxiv.org/abs/2612.48458">arXiv:2612.48458</a>（2026-12-30）<br />
+        <strong>开源：</strong>未开源（架构范式与解析建模研究）<br />
+        <strong>笔记：</strong>2026-12-31 读，Asia/Shanghai。只分析文档，不上传 PDF。
+      </p>
+    </header>
+
+    <nav class="toc">
+      <h2>目录</h2>
+      <ol>
+        <li><a href="#s1">一句话结论</a></li>
+        <li><a href="#s2">问题：Scale-Out 的基础设施税</a></li>
+        <li><a href="#s3">面板级计算范式</a></li>
+        <li><a href="#s4">异构分层基板与内存池</a></li>
+        <li><a href="#s5">256 加速器面板建模</a></li>
+        <li><a href="#s6">与 Pod / DGX / WSE-3 对比</a></li>
+        <li><a href="#s7">落地挑战与批判</a></li>
+        <li><a href="#s8">数字速查</a></li>
+      </ol>
+    </nav>
+
+    <section class="card" id="s1">
+      <h2>1. 一句话结论</h2>
+      <p class="lead">大模型参数十年涨了两万五千倍以上，集群冲向十万卡时，真正贵的往往不是加速器本身，而是 Scale-Out 网络交换机、带宽失配与能耗「基础设施税」。这篇牛津工作提出 Panel-Scale Computing：用面板级封装把数百到数千颗异构芯粒铺进服务器尺寸的大基板，把多机架折叠成单台 Scale-Up。基于公开规格的 256 加速器解析建模显示：BF16 峰值 50.4 PFLOP/s、功耗 24.54 kW、能效 2.05 TFLOP/s/W、单向对分带宽 25.6 TB/s，并能以共享内存池容纳约 3.2 万亿参数（BF16）。</p>
+      <div class="kpi">
+        <div>
+          <div class="n">50.4 PFLOP/s</div>
+          <div class="k">256 颗 TPU v5e 级加速器 BF16 峰值（与 256-chip Pod 持平）</div>
+        </div>
+        <div>
+          <div class="n">24.54 kW</div>
+          <div class="k">建模总功耗；较 TPU v5e Pod 降 44.2%</div>
+        </div>
+        <div>
+          <div class="n">2.05 TFLOP/s/W</div>
+          <div class="k">能效 ≈ Pod 的 1.8×、DGX 机架的 2.6×</div>
+        </div>
+        <div>
+          <div class="n">25.6 TB/s</div>
+          <div class="k">单向对分带宽；Pod 的 16.0×、WSE-3 的 6.24×</div>
+        </div>
+      </div>
+      <div class="callout warn">全文是基于公开规格的解析建模，不是流片、也不是机架实测。对照明确排除约 120 kW 的 GB200 NVL72。引用任何加速比 / 能效时，都应标注「建模假设下的面板配置」。</div>
+    </section>
+
+    <section class="card" id="s2">
+      <h2>2. 问题：Scale-Out 的基础设施税</h2>
+      <p>模型参数十年增长超过 <strong>25,000×</strong>，已突破 3 万亿参数量级；部署侧则走向 10 万卡以上集群。传统向外扩展（Scale-Out）靠多机架 + 网络交换机堆叠：加速器之间的有效带宽被交换层级层层打折，MoE 专家并行的 all-to-all 尤其痛。网络硬件、光模块、冷却与空闲功耗构成「基础设施税」——钱和瓦特没有花在矩阵乘上。</p>
+      <p>另一极是单片晶圆级集成（如 Cerebras WSE-3）：互连极近、延迟低，但同构单片良率与片上 SRAM 容量成为硬天花板——大模型参数根本塞不进片上 SRAM。Panel-Scale 想走第三条路：芯粒仍然独立制造（保良率与异构），但互连与内存池收到面板尺度，把「集群」折叠成「一台大计算机」。</p>
+    </section>
+
+    <section class="card" id="s3">
+      <h2>3. 面板级计算范式</h2>
+      <p>Panel-Level Packaging 把加速器、CPU、HBM 内存池、光 I/O 芯粒集成在单一服务器尺寸的大面积异构基板上。作者称之为 <strong>Scaling Inward</strong>：不是再加机架，而是把机架里的东西铺进一块面板。</p>
+      <div class="grid-3">
+        <div class="tile">
+          <h4>vs Scale-Out</h4>
+          <p>砍掉多层交换机与机柜间光缆税；对分带宽留在面板内。</p>
+        </div>
+        <div class="tile">
+          <h4>vs 晶圆级单片</h4>
+          <p>芯粒可异构、可独立筛选；内存用 HBM 池而不是只靠片上 SRAM。</p>
+        </div>
+        <div class="tile">
+          <h4>形态目标</h4>
+          <p>多机架集群 → 单台 Scale-Up 计算机；冷却走浸没式液冷。</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="card" id="s4">
+      <h2>4. 异构分层基板与内存池</h2>
+      <div class="fig">
+        <svg viewBox="0 0 780 260" role="img" aria-label="面板级异构基板分层">
+          <rect x="40" y="20" width="700" height="50" rx="4" fill="#f0f4f8" stroke="#1e3a5f"/>
+          <text x="390" y="50" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">光互连层 · 硅光开关 / 光电路交换 · TeraPHY 类电光 I/O</text>
+          <rect x="40" y="85" width="700" height="70" rx="4" fill="#f0fdfa" stroke="#0f766e"/>
+          <text x="160" y="115" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">加速器芯粒</text>
+          <text x="320" y="115" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">CPU</text>
+          <text x="460" y="115" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">HBM 内存池</text>
+          <text x="620" y="115" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">光 I/O 芯粒</text>
+          <text x="390" y="140" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">独立制造、面板级组装的异构芯粒阵列</text>
+          <rect x="40" y="170" width="700" height="55" rx="4" fill="#ffedd5" stroke="#c2410c"/>
+          <text x="390" y="202" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">电 RDL + TSV · 供电与独立管理网络</text>
+          <text x="390" y="245" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">浸没式液冷覆盖非均匀多芯粒热图</text>
+        </svg>
+      </div>
+      <p class="figcap">图示：光层管跨面板通信，电层管供电与管理；HBM 池解决参数容量，浸没液冷解决异构散热。</p>
+      <ul>
+        <li><strong>光互连层：</strong>加速器经电接口接本地内存，经电—光 I/O 芯粒（如 TeraPHY）进光网；远期可直接集成硅光接口。面板上放硅光开关 / 光电路交换。</li>
+        <li><strong>电再分布层（RDL）与 TSV：</strong>供电 + 独立管理网络，与数据面光网解耦。</li>
+        <li><strong>池化共享内存：</strong>内存控制器 + HBM 堆叠组成共享池，对准大模型参数容量。</li>
+        <li><strong>浸没式液冷：</strong>应对非均匀多芯粒热点，也划定了建模功耗边界。</li>
+      </ul>
+    </section>
+
+    <section class="card" id="s5">
+      <h2>5. 256 加速器面板建模</h2>
+      <p>作者用公开规格构建 <strong>256 加速器</strong>面板的解析模型，对照对象是：</p>
+      <ul>
+        <li>256 芯 Google TPU v5e Pod</li>
+        <li>NVIDIA DGX H100 机架（以 4 台机架为主要功耗 / 算力对照；匹配算力需 7 台）</li>
+        <li>Cerebras CS-3 / WSE-3</li>
+      </ul>
+      <div class="callout teal">明确排除约 120 kW 的 GB200 NVL72，避免把尚未在同一「浸没液冷可承受功耗墙」上的系统硬拉进对比。</div>
+    </section>
+
+    <section class="card" id="s6">
+      <h2>6. 与 Pod / DGX / WSE-3 对比</h2>
+      <table>
+        <thead>
+          <tr><th>指标</th><th>Panel（建模）</th><th>怎么读</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>峰值 BF16</td>
+            <td>50.4 PFLOP/s</td>
+            <td>与 256-chip TPU v5e Pod 持平；比 4 台 DGX H100 机架高 59%；需 7 台 DGX H100 才能匹配算力</td>
+          </tr>
+          <tr>
+            <td>总功耗</td>
+            <td>24.54 kW</td>
+            <td>与 Cerebras CS-3 的 27 kW 相当；较 TPU v5e Pod 降 44.2%；较 4-DGX H100 机架降 39.9%</td>
+          </tr>
+          <tr>
+            <td>能效</td>
+            <td>2.05 TFLOP/s/W</td>
+            <td>约 TPU v5e Pod 的 1.8×、DGX 机架的 2.6×</td>
+          </tr>
+          <tr>
+            <td>内存</td>
+            <td>共享池额外 +2.3 TB</td>
+            <td>总容量达 TPU v5e Pod 的 1.56×、WSE-3 片上 SRAM 的 145.5×；BF16（2B/参数）可容纳 3.2 万亿参数</td>
+          </tr>
+          <tr>
+            <td>单向对分带宽</td>
+            <td>25.6 TB/s</td>
+            <td>不含池化内存互连；为 TPU v5e Pod 的 16.0×、WSE-3 的 6.24×；需 128 台配 400 GB/s 非阻塞接口的 DGX H100 才能匹配</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section class="card" id="s7">
+      <h2>7. 落地挑战与批判</h2>
+      <p>论文自己也把难点摊开，这恰恰是这篇「范式文」最有价值的部分之一：</p>
+      <ul>
+        <li><strong>组装与测试：</strong>数千颗异构芯粒的良率、翘曲、面板级测试。</li>
+        <li><strong>硅光：</strong>面板内耦合损耗、可靠性与可维护性。</li>
+        <li><strong>生态锁定：</strong>UCIe / OCA 等互联标准的去锁定，否则面板会变成单一供应商封闭体。</li>
+        <li><strong>编程模型：</strong>大尺度池化内存带来 NUMA；软件栈不能假装统一共享内存延迟。</li>
+        <li><strong>安全：</strong>异构共享资源扩大攻击面。</li>
+      </ul>
+      <p>批判性读法：数字全部来自公开规格外推，对分带宽与能效优势对「光层真能铺到建模假设」极度敏感。它更像一份给封装、光互连与系统架构社区的路线图，而不是一颗可采购的产品规格书。对 AI 芯片与 GPU Scale-Up 的启示很直接：下一阶段竞争可能从「单卡算力」转向「面板内有效对分带宽 + 可寻址参数容量」，NVL72 / 晶圆级 / 面板级会在同一设计空间里互相挤压。</p>
+    </section>
+
+    <section class="card" id="s8">
+      <h2>8. 数字速查</h2>
+      <table>
+        <thead>
+          <tr><th>数字</th><th>含义</th><th>不要读成</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>&gt;25,000×</td><td>大模型参数十年增长倍数</td><td>集群规模同步增长了同样倍数</td></tr>
+          <tr><td>50.4 PFLOP/s</td><td>256 加速器面板 BF16 峰值建模</td><td>应用级可持续吞吐</td></tr>
+          <tr><td>24.54 kW</td><td>建模总功耗</td><td>含机房基础设施的全栈功耗；也不是 GB200 NVL72</td></tr>
+          <tr><td>−44.2% / −39.9%</td><td>相对 TPU v5e Pod / 4-DGX H100 机架的功耗下降</td><td>相对单卡或相对 NVL72</td></tr>
+          <tr><td>2.05 TFLOP/s/W</td><td>峰值算力 / 建模功耗</td><td>真实训练/推理能效墙钟</td></tr>
+          <tr><td>+2.3 TB，3.2T 参数</td><td>共享池增量与 BF16 可容纳参数量</td><td>已实现的可运行模型大小（无软件栈验证）</td></tr>
+          <tr><td>25.6 TB/s</td><td>单向对分带宽（不含池化内存互连）</td><td>每个加速器的本地 HBM 带宽之和</td></tr>
+          <tr><td>16.0× / 6.24×</td><td>对分带宽相对 Pod / WSE-3</td><td>端到端训练加速比</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <footer>
+      笔记对应 arXiv:2612.48458。分析仓库路径：<code>arch/PanelScale_论文分析.html</code>。只上传分析文档，不上传论文 PDF。
+    </footer>
+  </div>
+</body>
+</html>

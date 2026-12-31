@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SPINE 论文分析 | 机器人多速率 VLA 的私有 3D 堆叠近存架构</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="hero">
+      <div class="badge-row">
+        <span class="badge hot">arXiv cs.AR · 2026-12-30</span>
+        <span class="badge">具身 VLA · 3D 近存 · 多速率推理</span>
+        <span class="badge ok">Thor 真机校准 + 系统仿真 + ASAP7 后端</span>
+        <span class="badge warn">未开源</span>
+      </div>
+      <h1>SPINE：给机器人的「脊髓反射弧」——把高频 S1 动作头私有到 3D 堆叠近存</h1>
+      <p class="subtitle">A 3D-Stacked, Private Near-Memory Architecture for On-Robot Multi-Rate VLA Inference</p>
+      <p class="meta">
+        <strong>论文：</strong>SPINE: A 3D-Stacked, Private Near-Memory Architecture for On-Robot Multi-Rate VLA Inference<br />
+        <strong>作者：</strong>Weikai Xu、Bohan Li、Yuan Xie（香港科技大学 HKUST 谢源团队）<br />
+        <strong>来源：</strong><a href="https://arxiv.org/abs/2612.48608">arXiv:2612.48608</a>（2026-12-30）<br />
+        <strong>开源：</strong>未开源<br />
+        <strong>笔记：</strong>2026-12-31 读，Asia/Shanghai。只分析文档，不上传 PDF。
+      </p>
+    </header>
+
+    <nav class="toc">
+      <h2>目录</h2>
+      <ol>
+        <li><a href="#s1">一句话结论</a></li>
+        <li><a href="#s2">问题：共享 DRAM 上的双系统争用</a></li>
+        <li><a href="#s3">按速率分层的私有 3D 近存</a></li>
+        <li><a href="#s4">逻辑裸片数据流引擎</a></li>
+        <li><a href="#s5">EDF 调度与低秩视觉刷新</a></li>
+        <li><a href="#s6">评测口径</a></li>
+        <li><a href="#s7">成功率、延迟与能效</a></li>
+        <li><a href="#s8">落地可行性与批判</a></li>
+        <li><a href="#s9">数字速查</a></li>
+      </ol>
+    </nav>
+
+    <section class="card" id="s1">
+      <h2>1. 一句话结论</h2>
+      <p class="lead">具身双系统 VLA 把慢速 VLM（S2）和高频扩散 / DiT 动作头（S1）塞进同一颗边缘 GPU 时，真正打穿实时性的是共享 DRAM 带宽争用，而不是单纯算力不够。SPINE 把 S1 的权重、KV 交接与视觉刷新隔离到私有混合键合 3D DRAM（1 TB/s），在底部逻辑裸片上闭环完成整次去噪，并用低秩视觉刷新把「S2 两次更新之间上下文陈旧」压到可接受范围。任务成功率最高抬 <strong>+21.4%</strong>；4 步 S1 延迟从 Thor 的 15.3 ms 收到 2.7 ms。</p>
+      <div class="kpi">
+        <div>
+          <div class="n">+21.4%</div>
+          <div class="k">低秩视觉刷新相对无刷新的最高成功率提升（与全刷新差距 ≤3.4%）</div>
+        </div>
+        <div>
+          <div class="n">3.8–8.2×</div>
+          <div class="k">S1 调用频率相对 Thor 实测；含刷新仍 3.8–7.0×</div>
+        </div>
+        <div>
+          <div class="n">15.3→2.7 ms</div>
+          <div class="k">4 步 S1 延迟：Thor → fused+4×vector+prefetch</div>
+        </div>
+        <div>
+          <div class="n">23.2 / 19.2 mm²</div>
+          <div class="k">ASAP7 逻辑裸片面积（NVFP4+FP8 / 仅 NVFP4）</div>
+        </div>
+      </div>
+      <div class="callout warn">口径分层：任务成功率与 Thor 基线延迟来自 Jetson AGX Thor 真机测量校准；端到端加速与能耗对比走系统级仿真器；面积/功耗来自 ASAP7 7nm PDK RTL 综合 + OpenROAD P&amp;R + OpenRCX + HotSpot。不要把仿真加速比读成已流片墙钟。</div>
+    </section>
+
+    <section class="card" id="s2">
+      <h2>2. 问题：共享 DRAM 上的双系统争用</h2>
+      <p>Helix、GR00T N1.7 这类具身策略把慢速视觉—语言大模型当作 System 2（S2，如 2B / 7B，1.25–10 Hz），把快速动作生成扩散 / DiT 策略当作 System 1（S1，20–200 Hz）。在单颗边缘 GPU（如 Jetson AGX Thor）上并行跑两者，即便做 SM 计算分区（例如 Green 12/8），共享 DRAM 带宽仍被两边反复抢：</p>
+      <ul>
+        <li>S1 每次调用都要流式读完全部动作头权重，带宽与算力双受限，截止期容易违约。</li>
+        <li>争用反向拖慢 S2：7B S2 延迟从独占时的 <strong>118 ms</strong> 升到 <strong>198 ms</strong>。</li>
+        <li>只加速 S1 不够：S2 两次更新之间，视觉上下文会陈旧；若每次 S1 都重跑 VLM 视觉编码，代价过高。</li>
+      </ul>
+      <div class="callout navy">痛点不是「再分一点 SM」，而是 <strong>共享内存子系统上的多速率干扰</strong>。SPINE 用「私有近存」做物理隔离，而不是继续在同一 DRAM 控制器上做更细的 QoS。</div>
+    </section>
+
+    <section class="card" id="s3">
+      <h2>3. 按速率分层的私有 3D 近存</h2>
+      <p>架构类比「脊髓反射弧」：皮层式的慢思考留在 Host，反射式的快动作沉到近存。</p>
+      <div class="grid-2">
+        <div class="tile">
+          <h4>Host 侧（S2）</h4>
+          <p>Host GPU + 主机 DRAM 专心跑慢速 VLM；不与 S1 抢同一条 DRAM 通道。</p>
+        </div>
+        <div class="tile">
+          <h4>私有 3D 堆叠（S1）</h4>
+          <p>动作头全部权重、双缓冲 KV 交接区、视觉刷新权重 / 基底，隔离在混合键合 3D DRAM（1 TB/s），经 UCIe 级互连与 Host 通信。</p>
+        </div>
+      </div>
+      <div class="fig">
+        <svg viewBox="0 0 780 250" role="img" aria-label="SPINE 分层近存架构">
+          <rect x="30" y="20" width="220" height="100" rx="6" fill="#ffedd5" stroke="#c2410c"/>
+          <text x="140" y="55" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="15" font-weight="700">Host GPU</text>
+          <text x="140" y="78" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">System 2 VLM</text>
+          <text x="140" y="98" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">1.25–10 Hz</text>
+          <rect x="30" y="140" width="220" height="70" rx="6" fill="#faf7f2" stroke="#a8a29e"/>
+          <text x="140" y="170" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">主机 DRAM</text>
+          <text x="140" y="192" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">S2 权重 / KV</text>
+          <path d="M250 70 H310" stroke="#1e3a5f" stroke-width="2"/>
+          <text x="280" y="58" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11" fill="#1e3a5f">UCIe</text>
+          <rect x="310" y="20" width="430" height="200" rx="8" fill="#f0fdfa" stroke="#0f766e"/>
+          <text x="525" y="48" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="15" font-weight="700">SPINE 私有 3D 堆叠（脊髓反射）</text>
+          <rect x="340" y="65" width="370" height="55" rx="4" fill="#ccfbf1" stroke="#0f766e"/>
+          <text x="525" y="88" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">3D DRAM 1 TB/s</text>
+          <text x="525" y="108" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">S1 权重 · 双缓冲 KV · 视觉刷新基底</text>
+          <rect x="340" y="135" width="370" height="65" rx="4" fill="#fff7ed" stroke="#c2410c"/>
+          <text x="525" y="160" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">Logic Die 数据流引擎</text>
+          <text x="525" y="182" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">矩阵 tile · 向量 · 预取 · EDF · 低秩刷新</text>
+        </svg>
+      </div>
+      <p class="figcap">图示：S2 留在 Host；S1 整次调用在私有 3D 堆叠逻辑裸片本地闭环，带宽与 Host DRAM 物理隔离。</p>
+    </section>
+
+    <section class="card" id="s4">
+      <h2>4. 逻辑裸片数据流引擎</h2>
+      <p>底部逻辑裸片不是「再挂一个小 GPU」，而是为整次 S1 去噪调用定制的数据流引擎：</p>
+      <ul>
+        <li><strong>权重流式矩阵 tile：</strong>6 个 8 行矩阵 tile，覆盖 pad 到 48 行的 41 个 token（1 个状态 token + 40 个动作 token），实现跨全 token 行的权重复用。</li>
+        <li><strong>向量单元 + 激活 SRAM + 权重预取缓冲：</strong>整次去噪在本地闭环，避免频繁跨 UCIe 打回 Host。</li>
+        <li><strong>DiT 块融合：</strong>消掉 per-kernel 固定开销；再叠加 <strong>4× 向量吞吐</strong> 与权重预取重叠。</li>
+      </ul>
+      <p>延迟消解链条（4 步 S1）把每一步增量写得很清楚：Thor 15.3 ms → B2 11.5 ms → Stack-only 9.6 ms → SPINE unfused 7.1 ms → SPINE fused 4.6 ms → fused + 4× vector + prefetch <strong>2.7 ms</strong>。</p>
+    </section>
+
+    <section class="card" id="s5">
+      <h2>5. EDF 调度与低秩视觉刷新</h2>
+      <h3>多动作头截止期驱动调度</h3>
+      <p>真实机器人不是单一执行器频率：双臂、灵巧手、移动底盘往往各跑各的 Hz。SPINE 在 DiT 块边界支持多动作头的 EDF 实时调度与准入控制，让高频头不被低频头拖死。</p>
+      <h3>Low-Rank Visual Refresh</h3>
+      <p>S2 把 KV 上下文交到近存后，新相机帧到来时不必重跑整个 VLM：在同一近存引擎上对交接 KV 做低秩更新，写入第三个工作 KV 缓冲。单次刷新计算量从全刷新 <strong>134 GFLOP</strong> 降到 <strong>39 GFLOP</strong>。这是软硬件协同点：刷新算子专门适配近存引擎的矩阵 / 向量配比，而不是把「再跑一遍视觉塔」塞回 Host。</p>
+    </section>
+
+    <section class="card" id="s6">
+      <h2>6. 评测口径</h2>
+      <table>
+        <thead>
+          <tr><th>层次</th><th>方法</th><th>用途</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Jetson AGX Thor</td><td>真机测量校准</td><td>S2/S1 争用基线、延迟分解起点</td></tr>
+          <tr><td>系统级仿真器</td><td>以 Thor 校准</td><td>加速比、含刷新吞吐、能耗对比</td></tr>
+          <tr><td>ASAP7 7nm</td><td>RTL 综合 + OpenROAD P&amp;R + OpenRCX + HotSpot</td><td>逻辑裸片面积、活跃功耗、热</td></tr>
+          <tr><td>任务评测</td><td>GR00T N1.7 on LIBERO-Dynamic</td><td>成功率（含 time alignment）</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section class="card" id="s7">
+      <h2>7. 成功率、延迟与能效</h2>
+      <h3>任务成功率</h3>
+      <p>20 Hz S1 配合 time alignment：S2=1.25 Hz（无延迟）与 S2=2.5 Hz（400 ms 延迟）时，无刷新仅 <strong>20.2% / 6.1%</strong>；加入 SPINE 低秩视觉刷新后升至 <strong>31.2% / 27.6%</strong>（最高提升 <strong>+21.4%</strong>，与全刷新差距在 3.4% 内）。S2=5 Hz 时达 <strong>31.7%</strong>，比 GPU SM 分区高 <strong>10.4%</strong>。</p>
+      <h3>吞吐</h3>
+      <p>1/2/4 步去噪：无刷新时 S1 调用频率相对 Thor 实测提速 <strong>3.8–6.9×</strong>（配 2B S2）与 <strong>4.3–8.2×</strong>（配 7B FP8/NVFP4 S2）；含视觉刷新仍达 <strong>3.8–7.0×</strong>。</p>
+      <h3>能效与面积</h3>
+      <ul>
+        <li>含刷新单次调用动态能耗较 Thor 降 <strong>3.0–6.9×</strong>（无刷新 3.3–8.9×）；4 步 S1 能耗 <strong>0.10–0.21 J</strong>，对照 1 TB/s 大 GPU B4 的 <strong>0.56–0.63 J</strong>。</li>
+        <li>逻辑裸片：NVFP4+FP8 总面积 <strong>23.2 mm²</strong>（矩阵 9.0 + SRAM 1.5 + 向量 0.7 + 存储控制/NoC 12.0）；仅 NVFP4 为 <strong>19.2 mm²</strong>。活跃功耗 <strong>28.2 W / 22.6 W</strong>，单次 S1 调用能耗 <strong>78 mJ / 62 mJ</strong>（ASAP7，1 TB/s，1 GHz）。</li>
+      </ul>
+    </section>
+
+    <section class="card" id="s8">
+      <h2>8. 落地可行性与批判</h2>
+      <p>SPINE 把具身双系统的「速率不匹配」翻译成了清晰的封装与互连提案：慢路径用通用 GPU，快路径用私有近存闭环。对机器人边缘盒来说，这比再堆一颗同构 GPU 更对症——争用的是带宽与上下文新鲜度，不是峰值 TFLOPS。</p>
+      <p>批判侧同样明确。第一，加速与面积数字来自仿真 + ASAP7，不是混合键合量产硅；UCIe、热与良率会改写可实现频率与功耗墙。第二，低秩刷新与全刷新仍有最多 3.4% 成功率差距，极端动态场景是否可接受取决于任务。第三，矩阵 tile 与 41 token 布局贴合当前 DiT 动作头形状，换一类策略头可能要重做数据流。第四，未开源限制了独立复现。</p>
+      <p>对 AI 芯片演进的启示：边缘多速率智能体更需要「按控制回路分层的私有内存域」，而不是把所有模型都扔进同一块共享 HBM 再靠调度器灭火。GPU 侧若继续服务具身双系统，至少要把 S1 权重通路从 S2 的带宽干扰里物理切开。</p>
+    </section>
+
+    <section class="card" id="s9">
+      <h2>9. 数字速查</h2>
+      <table>
+        <thead>
+          <tr><th>数字</th><th>含义</th><th>不要读成</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>118→198 ms</td><td>7B S2 在 Thor 上独占 vs 与 S1 争用后的延迟</td><td>SPINE 自己的 S2 延迟</td></tr>
+          <tr><td>20.2% / 6.1% → 31.2% / 27.6%</td><td>低秩刷新前后成功率（S2=1.25/2.5 Hz）</td><td>所有 Hz 配置的统一成功率</td></tr>
+          <tr><td>+21.4%，差距 ≤3.4%</td><td>相对无刷新最大提升；相对全刷新差距</td><td>已经打平全刷新</td></tr>
+          <tr><td>31.7%，+10.4%</td><td>S2=5 Hz 成功率及相对 GPU SM 分区</td><td>相对无刷新的 +21.4%</td></tr>
+          <tr><td>3.8–8.2× / 含刷新 3.8–7.0×</td><td>S1 调用频率相对 Thor</td><td>任务成功率倍数</td></tr>
+          <tr><td>15.3→2.7 ms</td><td>4 步 S1 延迟分解终点</td><td>1 步或 2 步去噪延迟</td></tr>
+          <tr><td>134→39 GFLOP</td><td>全刷新 vs 低秩刷新计算量</td><td>Host 侧 VLM 全量重算代价</td></tr>
+          <tr><td>23.2 / 19.2 mm²，28.2 / 22.6 W</td><td>ASAP7 逻辑裸片面积与活跃功耗</td><td>含 DRAM 堆叠的整封装面积/功耗</td></tr>
+          <tr><td>78 / 62 mJ</td><td>单次 S1 调用能耗（两精度配置）</td><td>4 步调用的 0.10–0.21 J 系统级账</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <footer>
+      笔记对应 arXiv:2612.48608。分析仓库路径：<code>arch/SPINE_论文分析.html</code>。只上传分析文档，不上传论文 PDF。
+    </footer>
+  </div>
+</body>
+</html>

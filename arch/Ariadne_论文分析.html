@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ariadne 论文分析 | 可证明无死锁的时分复用 RDA：局部 Tag 与交错指令切换</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="hero">
+      <div class="badge-row">
+        <span class="badge hot">MICRO 2026 录用</span>
+        <span class="badge">Temporal RDA / CGRA · 无死锁运行时</span>
+        <span class="badge ok">制品已开源</span>
+        <span class="badge">TSMC 28nm P&amp;R + VCU128 FPGA + Scala 周期仿真</span>
+      </div>
+      <h1>Ariadne：把 Temporal RDA 的死锁从「编译器静态保证」改成「硬件可证明运行时协议」</h1>
+      <p class="subtitle">An Efficient Deadlock-Free Temporal RDA with Local Tags and Interleaved Switching —— 局部 Tag 命名空间 + 背压优先级降级 + 交错指令切换</p>
+      <p class="meta">
+        <strong>论文：</strong>Ariadne: An Efficient Deadlock-Free Temporal RDA with Local Tags and Interleaved Switching<br />
+        <strong>作者：</strong>Xiangyu Kong、Yi Huang、Jianfeng Zhu、Liangwei Li、Jinyi Chen、Xiao Li、Mingyu Gao、Guiqiang Peng、Shaojun Wei、Aoyang Zhang、Leibo Liu（清华大学集成电路学院 / 刘雷波、高鸣宇、朱建峰、魏少军团队 + EcoSDA）<br />
+        <strong>来源：</strong><a href="https://arxiv.org/abs/2612.48541">arXiv:2612.48541</a>（2026-12-30）；已录用 MICRO 2026<br />
+        <strong>开源：</strong><a href="https://github.com/SoftwareDefinedChipTHU/Ariadne-artifact">github.com/SoftwareDefinedChipTHU/Ariadne-artifact</a><br />
+        <strong>笔记：</strong>2026-12-31 读，Asia/Shanghai。只分析文档，不上传 PDF。
+      </p>
+    </header>
+
+    <nav class="toc">
+      <h2>目录</h2>
+      <ol>
+        <li><a href="#s1">一句话结论</a></li>
+        <li><a href="#s2">问题：Temporal RDA 的运行时死锁</a></li>
+        <li><a href="#s3">ISA 与控制流原语</a></li>
+        <li><a href="#s4">无死锁运行时协议</a></li>
+        <li><a href="#s5">局部 Tag 与交错指令切换</a></li>
+        <li><a href="#s6">编译工具链</a></li>
+        <li><a href="#s7">评测口径与芯片实现</a></li>
+        <li><a href="#s8">性能、能效与局限</a></li>
+        <li><a href="#s9">落地可行性与批判</a></li>
+        <li><a href="#s10">数字速查</a></li>
+      </ol>
+    </nav>
+
+    <section class="card" id="s1">
+      <h2>1. 一句话结论</h2>
+      <p class="lead">Ariadne 针对时分复用可重构数据流架构（Temporal RDA）在有限 FIFO 与共享输入通道上的两类运行时死锁，给出可证明的硬件协议：背压时做优先级降级，并在入口做 tag 感知准入；同时把 tag 命名空间收到接收端本地，并用非阻塞交错切换隐藏多周期访存。结果是编译器不必再把同一基本块强绑到同一 PE，分布式并行度被释放；同工艺对照下端到端性能领先 Nexus 约 1.76×、领先 CDSDC 1.90×，全程零死锁。</p>
+      <div class="kpi">
+        <div>
+          <div class="n">1.90× / 1.76×</div>
+          <div class="k">计入主频后相对 CDSDC / Nexus 的端到端性能（同工艺重实现）</div>
+        </div>
+        <div>
+          <div class="n">1.33× / 1.23×</div>
+          <div class="k">周期数几何平均领先 CDSDC / Nexus</div>
+        </div>
+        <div>
+          <div class="n">400 MHz · 1.62 mm²</div>
+          <div class="k">TSMC 28nm P&amp;R：6×6 PE + 128 KB SRAM，总功耗 191.50 mW</div>
+        </div>
+        <div>
+          <div class="n">≤1.62×</div>
+          <div class="k">能效（perf/W）提升上限；全程零死锁</div>
+        </div>
+      </div>
+      <div class="callout warn">评估边界要分开读：面积/功耗/主频来自 TSMC 28nm RTL 综合 + ICC/ICC2 布局布线；功能与死锁行为有 Xilinx VCU128 FPGA 原型与 Scala 周期级仿真器；与 CDSDC / Nexus 的性能对比是同工艺重实现 + EDWAC 编译器，不是对方原论文的硅片数字。</div>
+    </section>
+
+    <section class="card" id="s2">
+      <h2>2. 问题：Temporal RDA 的运行时死锁</h2>
+      <p>可重构数据流架构（RDA / CGRA）把计算与通信紧耦合，指令按数据就绪触发执行。空间 RDA 把不同算子铺在不同 PE 上，吞吐高，但缺少资源共享：面对超过阵列规模的大程序，只能频繁切换配置，利用率暴跌。Temporal RDA 允许同一 PE 时分复用多条指令，缓解布局压力，却把死锁问题从「布线冲突」推到了「运行时资源竞争」。</p>
+      <p>现有 Temporal 路线（如 CDSDC、Nexus，以及更广的 TIA 体系）主要依赖编译器静态防死锁（例如 EDWAC）：把同一基本块内的指令尽量绑到同一 PE，用静态分析保证不会出现循环等待。硬件在运行时仍暴露两类威胁：</p>
+      <div class="grid-2">
+        <div class="tile">
+          <h4>死锁 A：有限 FIFO 饥饿</h4>
+          <p>下游背压时，高优先级指令占住有限深度 FIFO；低优先级指令饿死，反过来卡住高优先级的输入依赖，形成循环等待。</p>
+        </div>
+        <div class="tile">
+          <h4>死锁 B：半匹配 token 堆积</h4>
+          <p>共享输入通道上，只匹配到一部分操作数的 partial / half-match token 占满入口缓冲，阻塞后续本可完整匹配的指令。</p>
+        </div>
+      </div>
+      <p>此外还有两个结构性负担：全局 tag 空间随程序规模膨胀，位宽与匹配逻辑都跟着长；多周期指令（长延迟访存、复杂算术）占住发射槽，细粒度并发被压死。Ariadne 的判断是：死锁必须在硬件运行时协议里可证明消除，而不是继续靠编译器收紧布局自由度。</p>
+    </section>
+
+    <section class="card" id="s3">
+      <h2>3. ISA 与控制流原语</h2>
+      <p>Ariadne 给 Temporal RDA 配了一套偏通用的控制流与显式访存序 ISA，而不是只覆盖规整循环内核：</p>
+      <ul>
+        <li><strong>算术与数据流：</strong>常规算术 / 逻辑算子，按 token 就绪触发。</li>
+        <li><strong>显式 memory-order chain：</strong><code>ld</code> / <code>st</code> 通过访存序谓词串起来，保证同一链上的访存顺序，而不是依赖隐式全局内存序或编译器把相关访存捆死在同一 PE。</li>
+        <li><strong>控制流算子：</strong><code>phi</code> 合并前驱；<code>steer</code> / <code>steerrev</code> 按谓词分流；<code>philoop</code> 是两状态 FSM，表达循环回边与退出。</li>
+      </ul>
+      <div class="callout teal">显式访存序链是后续对比里的关键取舍：它换来通用无死锁语义，也解释了为什么 SpMV 这类不可预测随机访存上 Ariadne 会输给做了专门优化的 Nexus。</div>
+    </section>
+
+    <section class="card" id="s4">
+      <h2>4. 无死锁运行时协议</h2>
+      <p>协议的核心不是「更大的 FIFO」，而是两道互相配合的运行时机制：</p>
+      <ol>
+        <li><strong>背压时优先级降级（priority demotion on backpressure）：</strong>当下游 FIFO 背压时，当前高优先级指令被主动降级，让原本饿死的低优先级指令推进，打破「高优先级占缓冲 → 低优先级饿死 → 高优先级输入也不到」的循环。</li>
+        <li><strong>Tag 感知入口准入（tag-aware ingress admission）：</strong>共享输入通道只允许不会制造半匹配堆积的 token 进入；已经半匹配卡住的 tag 被准入逻辑挡住，避免入口被 partial match 占满。</li>
+      </ol>
+      <p>论文给出形式化状态定义、流方程与无死锁证明。工程后果直接：编译器不必再把同一基本块强制绑定到同一 PE，布局可以把指令散到更多 PE 上，释放 Temporal RDA 本来就该有的分布式并行度。</p>
+      <div class="fig">
+        <svg viewBox="0 0 780 220" role="img" aria-label="Ariadne 无死锁运行时协议示意">
+          <rect x="20" y="30" width="160" height="70" rx="6" fill="#ffedd5" stroke="#c2410c"/>
+          <text x="100" y="58" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">指令发射槽</text>
+          <text x="100" y="78" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">可交错 yield</text>
+          <path d="M190 65 H230" stroke="#57534e" stroke-width="2" marker-end="url(#a)"/>
+          <rect x="230" y="20" width="200" height="90" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+          <text x="330" y="48" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">入口准入控制</text>
+          <text x="330" y="70" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">tag-aware admission</text>
+          <text x="330" y="90" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">挡半匹配堆积</text>
+          <path d="M440 65 H480" stroke="#57534e" stroke-width="2"/>
+          <rect x="480" y="20" width="130" height="90" rx="6" fill="#faf7f2" stroke="#a8a29e"/>
+          <text x="545" y="55" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">有限 FIFO</text>
+          <text x="545" y="78" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">背压反馈</text>
+          <path d="M545 110 V145 H330 V110" stroke="#c2410c" stroke-width="2" fill="none" stroke-dasharray="4 3"/>
+          <text x="420" y="162" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#9a3412">背压 → 优先级降级</text>
+          <rect x="630" y="30" width="130" height="70" rx="6" fill="#f0f4f8" stroke="#1e3a5f"/>
+          <text x="695" y="58" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">下游 PE</text>
+          <text x="695" y="78" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">局部 tag 匹配</text>
+          <path d="M610 65 H630" stroke="#57534e" stroke-width="2"/>
+          <text x="390" y="200" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" fill="#57534e">运行时协议消除循环等待与半匹配卡死，无需同 BB 绑同 PE</text>
+          <defs>
+            <marker id="a" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+              <path d="M0,0 L6,3 L0,6 Z" fill="#57534e"/>
+            </marker>
+          </defs>
+        </svg>
+      </div>
+      <p class="figcap">图示：背压触发优先级降级，入口准入挡住半匹配 token；接收端用局部 tag 做精确匹配。</p>
+    </section>
+
+    <section class="card" id="s5">
+      <h2>5. 局部 Tag 与交错指令切换</h2>
+      <h3>Receiver-Local Tag Namespace</h3>
+      <p>传统全局 tag 把「谁匹配谁」编码在全程序共享的命名空间里，程序越大 tag 越宽。Ariadne 把 tag 绑定到接收端本地：发送端只需要知道接收端本地可见的 tag，位宽与程序总规模解耦，复杂度是常数级。本地命名空间仍支持精确匹配、组播（multicast），以及跨 tile 的可组合扩展——扩展时拼的是各接收端的本地空间，而不是再开一个全局递增计数器。</p>
+      <h3>Non-Blocking Interleaved Instruction Switching</h3>
+      <p>面对长延迟访存等一类多周期操作，Ariadne 允许正在等待完成的指令 <em>yield</em> 出发射槽，完成后恢复。发射槽不再被单条长延迟指令钉死，细粒度并发被暴露出来，用来隐藏访存延迟。这和「无死锁协议放开布局」是配套的：布局更散、并发更多，如果发射槽还被多周期指令堵死，收益就兑现不了。</p>
+    </section>
+
+    <section class="card" id="s6">
+      <h2>6. 编译工具链</h2>
+      <p>软件栈是完整的 C 到阵列映射链：</p>
+      <p><code>C → Clang/LLVM IR → Ariadne IR → CGRA DFG (DOT) → MCTS 统一布局布线引擎</code></p>
+      <p>与依赖 EDWAC 把同基本块捆到同 PE 的路线不同，Ariadne 的布局引擎可以在无死锁硬件假设下做更激进的分布式映射。制品仓库随论文开源，便于复现编译与仿真路径。</p>
+    </section>
+
+    <section class="card" id="s7">
+      <h2>7. 评测口径与芯片实现</h2>
+      <p>硬件实现是 6×6 PE 阵列：12 个 APU + 24 个 PU，配 128 KB SRAM，经 AXI-4 接收器接到 RISC-V SoC。评估栈分层清楚：</p>
+      <table>
+        <thead>
+          <tr><th>层次</th><th>方法</th><th>用来回答什么</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>TSMC 28nm RTL 综合 + ICC/ICC2 P&amp;R</td><td>后端实现</td><td>主频、面积、功耗</td></tr>
+          <tr><td>Xilinx VCU128 FPGA 原型</td><td>真机原型</td><td>功能与系统联调</td></tr>
+          <tr><td>Scala 周期级仿真器</td><td>周期精确仿真</td><td>周期数、死锁行为、对比实验</td></tr>
+          <tr><td>同工艺重实现 CDSDC / Nexus + EDWAC</td><td>对照基线</td><td>公平的周期与端到端性能对比</td></tr>
+        </tbody>
+      </table>
+      <table>
+        <thead>
+          <tr><th>模块</th><th>面积</th><th>功耗</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>整芯片（P&amp;R 后）</td><td>1.62 mm²（1,622,592 µm²）</td><td>191.50 mW @ 400 MHz</td></tr>
+          <tr><td>APU</td><td>38,865 µm²</td><td>5.105 mW</td></tr>
+          <tr><td>PU</td><td>37,162 µm²</td><td>5.035 mW</td></tr>
+          <tr><td>128 KB SRAM</td><td>245,356 µm²</td><td>6.54 mW</td></tr>
+        </tbody>
+      </table>
+      <p>负载覆盖 9 个规则与不规则内核：MachSuite、PolyBench、AI 算子 gemm / SpMV、KMP、基因比对 nw。</p>
+    </section>
+
+    <section class="card" id="s8">
+      <h2>8. 性能、能效与局限</h2>
+      <ul>
+        <li><strong>周期数：</strong>几何平均领先 CDSDC <strong>1.33×</strong>、领先 Nexus <strong>1.23×</strong>。</li>
+        <li><strong>端到端（计入主频）：</strong>领先 Nexus 约 <strong>1.76×</strong>、领先 CDSDC <strong>1.90×</strong>。</li>
+        <li><strong>能效：</strong>perf/W 提升最高达 <strong>1.62×</strong>。</li>
+        <li><strong>正确性：</strong>全程零死锁。</li>
+      </ul>
+      <div class="callout warn">明确局限：在 SpMV 上 Ariadne 优于 CDSDC，但不及 Nexus。原因是 Ariadne 为保通用无死锁，对访存强制执行显式 memory-order chain；Nexus 针对不可预测随机访存做了专门优化。引用「全面领先」时要把 SpMV 这条例外写进去。</div>
+    </section>
+
+    <section class="card" id="s9">
+      <h2>9. 落地可行性与批判</h2>
+      <p>Ariadne 的工程价值主要在三处：第一，把 Temporal RDA 的死锁责任从编译器静态分析挪到硬件可证明协议，布局自由度显著上升；第二，局部 tag 把命名空间复杂度从「随程序增长」压到常数，对大图映射更友好；第三，交错切换直接对准长延迟访存，和现代近存 / 共享内存场景更合拍。</p>
+      <p>落地时仍要看清边界。28nm、1.62 mm²、191.50 mW 的实现是研究原型量级，不是产品级 SoC；性能对比依赖同工艺重实现基线，换一套 FIFO 深度或 NoC 时序，数字会动。显式访存序链换来的通用性，在随机不规则访存上会让出专门优化空间——这是协议选择，不是实现瑕疵。对 AI 芯片与 GPU 架构的启示是：数据流加速器若继续靠编译器「把危险布局禁掉」，并行度会被自己掐死；运行时准入与优先级协议，可能比再加一级巨大 FIFO 更划算。</p>
+      <p>开源制品降低了复现门槛，但要把协议搬到商业 CGRA / 边缘 AI 阵列，还需要：与生产 ISA 的控制流对齐、多 tile 局部 tag 的互操作规范，以及在真实多应用混部下的背压策略调参。</p>
+    </section>
+
+    <section class="card" id="s10">
+      <h2>10. 数字速查</h2>
+      <table>
+        <thead>
+          <tr><th>数字</th><th>含义</th><th>不要读成</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>400 MHz / 1.62 mm² / 191.50 mW</td><td>TSMC 28nm P&amp;R 后整芯片主频、面积、功耗</td><td>FPGA 原型频率，或对方原论文工艺数字</td></tr>
+          <tr><td>APU 38,865 µm² / 5.105 mW</td><td>单类 APU 后端数字</td><td>整阵列 12 个 APU 的总和已在总账里，勿重复相加当总面积</td></tr>
+          <tr><td>PU 37,162 µm² / 5.035 mW</td><td>单类 PU 后端数字</td><td>同上</td></tr>
+          <tr><td>SRAM 245,356 µm² / 6.54 mW</td><td>128 KB SRAM</td><td>片外 DRAM 功耗</td></tr>
+          <tr><td>周期 1.33× / 1.23×</td><td>相对 CDSDC / Nexus 的几何平均周期优势</td><td>已经计入主频的端到端加速</td></tr>
+          <tr><td>端到端 1.90× / 1.76×</td><td>计入主频后相对 CDSDC / Nexus</td><td>所有负载全面领先；SpMV 上不及 Nexus</td></tr>
+          <tr><td>能效 ≤1.62×</td><td>perf/W 提升上限</td><td>平均能效就是 1.62×</td></tr>
+          <tr><td>零死锁</td><td>评测负载上运行时无死锁</td><td>任意手工构造的恶意配置都已形式化穷尽</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <footer>
+      笔记对应 arXiv:2612.48541，MICRO 2026 录用。分析仓库路径：<code>arch/Ariadne_论文分析.html</code>。只上传分析文档，不上传论文 PDF。
+    </footer>
+  </div>
+</body>
+</html>

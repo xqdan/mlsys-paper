@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>QuNPU 论文分析 | 全数据通路运行时可缩放质量的节能 NPU</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="hero">
+      <div class="badge-row">
+        <span class="badge hot">arXiv cs.AR · 2026-12-30</span>
+        <span class="badge">客户端 NPU · 全数据通路质量缩放</span>
+        <span class="badge">7nm 综合 @ 1 GHz · P&amp;R 后仿真</span>
+        <span class="badge warn">未开源 · 无重训练</span>
+      </div>
+      <h1>QuNPU：精度旋钮不要只拧在 MAC 上——把 Load/Store 到后处理整条通路一起缩放</h1>
+      <p class="subtitle">Scale as You Need: An Energy-Efficient NPU with Runtime-Scalable Quality Across the Full Datapath</p>
+      <p class="meta">
+        <strong>论文：</strong>Scale as You Need: An Energy-Efficient NPU with Runtime-Scalable Quality Across the Full Datapath<br />
+        <strong>作者：</strong>Arghadip Das、Arnab Raha、Shamik Kundu、Amit Agarwal、Mark Anders、Deepak Mathaikutty、Vijay Raghunathan（普渡大学 Purdue University + Intel Corporation）<br />
+        <strong>来源：</strong><a href="https://arxiv.org/abs/2612.48007">arXiv:2612.48007</a>（2026-12-30）<br />
+        <strong>开源：</strong>未开源<br />
+        <strong>笔记：</strong>2026-12-31 读，Asia/Shanghai。只分析文档，不上传 PDF。
+      </p>
+    </header>
+
+    <nav class="toc">
+      <h2>目录</h2>
+      <ol>
+        <li><a href="#s1">一句话结论</a></li>
+        <li><a href="#s2">问题：外围通路比 MAC 更「过度设计」</a></li>
+        <li><a href="#s3">全数据通路质量旋钮</a></li>
+        <li><a href="#s4">QTune 统计认证调优</a></li>
+        <li><a href="#s5">评测口径</a></li>
+        <li><a href="#s6">面积开销与净节能</a></li>
+        <li><a href="#s7">落地可行性与批判</a></li>
+        <li><a href="#s8">数字速查</a></li>
+      </ol>
+    </nav>
+
+    <section class="card" id="s1">
+      <h2>1. 一句话结论</h2>
+      <p class="lead">客户端 NPU 要同时伺候 LLM prompt processing（Gemma / Llama 的 W8A8、W4A16 等）和视觉模型。已有「可配置精度」大多只动 MAC 阵列，但 Load/Store、Scale、累加器、后处理与片上 SRAM 访存仍按最苛刻模型过度设计——而这些外围模块加上片上访存的能耗，实际上超过 MAC 本身。QuNPU 给整条数据通路装上低开销质量旋钮，配合 training-free 的 QTune 逐层搜索；在 0.5% 质量退化界内净省数据通路能耗 <strong>5.3%–34.6%</strong>，相对「只配 MAC」还能再多省 <strong>4.3%–26%</strong>。</p>
+      <div class="kpi">
+        <div>
+          <div class="n">+3.8%</div>
+          <div class="k">全模块旋钮相对数据通路逻辑的面积开销（共 9,442 µm²）</div>
+        </div>
+        <div>
+          <div class="n">5.3–34.6%</div>
+          <div class="k">0.5% 质量界内数据通路净节能（无重训练）</div>
+        </div>
+        <div>
+          <div class="n">6.3–35.2%</div>
+          <div class="k">1% 质量界内净节能；L/S BFP 单模块可贡献 3.6–21.9%</div>
+        </div>
+        <div>
+          <div class="n">+4.3–26%</div>
+          <div class="k">相对仅配置 MAC 阵列的 NPU 额外节能</div>
+        </div>
+      </div>
+      <div class="callout warn">评估边界：7nm PDK 综合 @ 1 GHz；开源流程对单列 MAC 阵列含时钟树做 P&amp;R 后仿真；功能侧用比特级 RTL 一致仿真器。基线是含 4,096 权重 / 32 列数字存内计算 MAC + 2 MiB 片上 SRAM 的客户端 NPU。所有节能数字均为扣掉旋钮自身 1.2%–1.5% 开销后的净节能。不是流片实测。</div>
+    </section>
+
+    <section class="card" id="s2">
+      <h2>2. 问题：外围通路比 MAC 更「过度设计」</h2>
+      <p>端侧 / 客户端 NPU 的模型菜单很杂：LLM 的 prompt processing 与视觉分类可能共存在同一颗硅上。可配置精度 NPU 常见做法是让 MAC 阵列支持运行时精度缩放，但下列模块仍按「最难伺候的那一层」定规格：</p>
+      <ul>
+        <li>Load / Store 单元与片上 SRAM 访存位宽</li>
+        <li>Scale 单元</li>
+        <li>Accumulator</li>
+        <li>Post-processing</li>
+      </ul>
+      <p>论文的关键观察是：这些外围模块与片上访存的能耗之和，实际上超过 MAC 阵列本身。只拧 MAC 的旋钮，省不到大头。更麻烦的是，各层误差容忍度差异很大，若对每个模块、每一层做组合搜索，配置空间指数爆炸，而质量损失又只能在整模型上测量——没有自动搜索器就几乎不可用。</p>
+    </section>
+
+    <section class="card" id="s3">
+      <h2>3. 全数据通路质量旋钮</h2>
+      <p>QuNPU 的设计原则是：每个数据通路模块都有低开销质量旋钮；同时保留零误差的 Exact 全精度模式——Exact 下旋钮电路被门控关闭。每层一个配置字即可动态切换。</p>
+      <div class="fig">
+        <svg viewBox="0 0 780 210" role="img" aria-label="QuNPU 全数据通路旋钮">
+          <rect x="20" y="40" width="130" height="80" rx="6" fill="#ffedd5" stroke="#c2410c"/>
+          <text x="85" y="70" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">Load/Store</text>
+          <text x="85" y="92" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">BFP C(m,N)</text>
+          <rect x="170" y="40" width="130" height="80" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+          <text x="235" y="70" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">MAC 阵列</text>
+          <text x="235" y="92" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">Ta Tw Tp Ts S</text>
+          <rect x="320" y="40" width="120" height="80" rx="6" fill="#faf7f2" stroke="#a8a29e"/>
+          <text x="380" y="70" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">Scale</text>
+          <text x="380" y="92" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">Fc Fs W</text>
+          <rect x="460" y="40" width="130" height="80" rx="6" fill="#f0f4f8" stroke="#1e3a5f"/>
+          <text x="525" y="70" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">Accumulator</text>
+          <text x="525" y="92" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">Fa</text>
+          <rect x="610" y="40" width="140" height="80" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+          <text x="680" y="70" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">Post-process</text>
+          <text x="680" y="92" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">Fo</text>
+          <path d="M150 80 H170 M300 80 H320 M440 80 H460 M590 80 H610" stroke="#57534e" stroke-width="2"/>
+          <rect x="170" y="145" width="440" height="40" rx="4" fill="#ccfbf1" stroke="#0f766e"/>
+          <text x="390" y="170" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13">每层一个配置字 · Exact 模式门控关闭全部旋钮</text>
+        </svg>
+      </div>
+      <p class="figcap">图示：质量旋钮覆盖 Load/Store → MAC → Scale → Accumulator → Post-processing 全通路，而不是只改 MAC。</p>
+      <div class="grid-3">
+        <div class="tile">
+          <h4>MAC 阵列</h4>
+          <p>输入 / 权重 / 乘积 / 求和低位掩码截断（<code>Ta, Tw, Tp, Ts</code>）+ 局部移位缩放（<code>S</code>）。激活被压缩后低位恒 0 时，列级 pass gate 时钟门控直接关停空闲乘法 pass，让整数 MAC 以运行时可变尾数位宽的 BFP 模式运行，无需第二套数据通路。</p>
+        </div>
+        <div class="tile">
+          <h4>Load / Store</h4>
+          <p>低开销块浮点（BFP）编解码器（旋钮 <code>C</code>，可配尾数位宽 <code>m</code> 与分组大小 <code>N</code>），压缩片上 SRAM 激活存储，并联动 MAC 的低位清零。</p>
+        </div>
+        <div class="tile">
+          <h4>Scale / Acc / PP</h4>
+          <p>低位掩码与动态范围逻辑：<code>Fc, Fs, W, Fa, Fo</code>，把「过度设计的尾数与动态范围」按层收紧。</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="card" id="s4">
+      <h2>4. QTune 统计认证调优</h2>
+      <p>硬件旋钮 alone 不够——配置空间太大。QTune 是配套的统计认证调优器：</p>
+      <ol>
+        <li>在校准集上测量单旋钮 / 逐层敏感度；</li>
+        <li>结合全模型评估，自动搜索满足应用质量退化上界 <code>B</code>（如 0.5% / 1% / 5% 困惑度或 Top-1 精度损失）的每层全模块最优配置；</li>
+        <li>在独立测试集（WikiText-2 / LAMBADA / ImageNet-V2）上做统计认证。</li>
+      </ol>
+      <div class="callout teal">全程 <strong>training-free</strong>：不重训模型，只搜硬件配置字。这对客户端「模型由云端下发、本地不能 fine-tune」的场景尤其关键。</div>
+    </section>
+
+    <section class="card" id="s5">
+      <h2>5. 评测口径</h2>
+      <table>
+        <thead>
+          <tr><th>层次</th><th>方法</th><th>用途</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>7nm PDK 综合 @ 1 GHz</td><td>逻辑综合</td><td>面积、时序、旋钮开销</td></tr>
+          <tr><td>开源流程 P&amp;R（单列 MAC + 时钟树）</td><td>布局布线后仿真</td><td>验证时序与实现可行性</td></tr>
+          <tr><td>比特级 RTL 一致仿真器</td><td>功能仿真</td><td>质量 / 能耗与配置对应</td></tr>
+          <tr><td>基线客户端 NPU</td><td>4,096 权重 / 32 列数字存内计算 MAC + 2 MiB SRAM</td><td>对比参照</td></tr>
+        </tbody>
+      </table>
+      <p>负载覆盖 LLM prompt processing 与图像分类；质量界用困惑度或 Top-1 精度损失定义。</p>
+    </section>
+
+    <section class="card" id="s6">
+      <h2>6. 面积开销与净节能</h2>
+      <h3>面积</h3>
+      <p>全模块旋钮电路仅增加 <strong>3.8%</strong> 数据通路逻辑面积，合计 <strong>9,442 µm²</strong>：</p>
+      <table>
+        <thead>
+          <tr><th>模块</th><th>面积 / 占比</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>BFP 编解码</td><td>5,400 µm² / 2.2%</td></tr>
+          <tr><td>MAC 掩码</td><td>0.6%</td></tr>
+          <tr><td>累加器</td><td>0.5%</td></tr>
+          <tr><td>Scale</td><td>0.2%</td></tr>
+          <tr><td>后处理</td><td>0.1%</td></tr>
+          <tr><td>650 个时钟门控</td><td>&lt;0.1%</td></tr>
+        </tbody>
+      </table>
+      <p>所有模块满足 <strong>1 GHz</strong> 时序，不改变调度周期。旋钮启用时自身能耗开销仅 <strong>1.2%–1.5%</strong>；文中报告的节能均为净节能。</p>
+      <h3>节能</h3>
+      <ul>
+        <li><strong>0.5%</strong> 质量退化界：数据通路净节能 <strong>5.3%–34.6%</strong>。</li>
+        <li><strong>1%</strong> 界：<strong>6.3%–35.2%</strong>；其中 Load/Store BFP 单模块贡献 <strong>3.6%–21.9%</strong>，MAC 阵列贡献 <strong>0.0%–13.7%</strong>。</li>
+        <li>相对仅配置 MAC 阵列的 NPU：在 0.5%–5% 质量界内，QuNPU 额外多省 <strong>4.3%–26%</strong>。</li>
+      </ul>
+      <div class="callout navy">L/S BFP 的贡献区间经常大于 MAC——这直接验证了「外围比 MAC 更值得拧」的问题陈述。只报 MAC 节能会严重低估全通路方案。</div>
+    </section>
+
+    <section class="card" id="s7">
+      <h2>7. 落地可行性与批判</h2>
+      <p>QuNPU 对客户端 NPU 产品线很有工程吸引力：面积只涨 3.8%，Exact 模式可随时退回零误差，QTune 免重训，能覆盖 LLM 与视觉两类负载。把旋钮从 MAC 扩到 Load/Store，对准的是真实能耗账本，而不是基准测试里最好看的那一项。</p>
+      <p>局限同样清楚。第一，数字来自 7nm 综合与单列 MAC 的 P&amp;R 后仿真，不是完整 SoC 流片；SRAM 宏、NoC、DRAM 控制器不在旋钮账里。第二，质量界是校准 / 测试集上的统计认证，换分布或长上下文 LLM 任务，B 可能要重标定。第三，逐层配置字需要工具链与运行时协同下发，未开源限制了复现。第四，MAC 贡献可为 0.0%——说明某些模型上「全通路」的收益几乎全靠 L/S，架构师不能默认 MAC 旋钮总是主力。</p>
+      <p>对 AI 芯片演进的启示：近似计算若只停在阵列，会被过度设计的外围吃掉红利；下一代可配置 NPU 应把「质量」当成跨 Load-Compute-Store 的一等公民控制面，并用 training-free 搜索把指数配置空间收成可部署的配置字。</p>
+    </section>
+
+    <section class="card" id="s8">
+      <h2>8. 数字速查</h2>
+      <table>
+        <thead>
+          <tr><th>数字</th><th>含义</th><th>不要读成</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>+3.8%，9,442 µm²</td><td>旋钮相对数据通路逻辑的面积开销合计</td><td>相对整颗 SoC 或含 2 MiB SRAM 的总面积比例</td></tr>
+          <tr><td>BFP 5,400 µm² / 2.2%</td><td>Load/Store 编解码面积占比</td><td>MAC 掩码的开销</td></tr>
+          <tr><td>1 GHz，调度周期不变</td><td>综合 / 时序结论</td><td>已在产品频率点量产验证</td></tr>
+          <tr><td>旋钮能耗 1.2%–1.5%</td><td>启用旋钮自身开销</td><td>需要从净节能里再扣一次（报告已是净值）</td></tr>
+          <tr><td>5.3%–34.6% / 6.3%–35.2%</td><td>0.5% / 1% 质量界内数据通路净节能</td><td>系统级含 DRAM 的总能耗下降</td></tr>
+          <tr><td>L/S 3.6%–21.9%，MAC 0.0%–13.7%</td><td>1% 界内分模块贡献</td><td>两模块贡献简单相加等于总节能（有交互）</td></tr>
+          <tr><td>额外 +4.3%–26%</td><td>相对仅配 MAC 的 NPU</td><td>相对完全不可配置基线的总节能</td></tr>
+          <tr><td>4,096 权重 / 32 列 + 2 MiB SRAM</td><td>基线客户端 NPU 配置</td><td>QuNPU 旋钮面积已包含整块 2 MiB SRAM</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <footer>
+      笔记对应 arXiv:2612.48007。分析仓库路径：<code>arch/QuNPU_论文分析.html</code>。只上传分析文档，不上传论文 PDF。
+    </footer>
+  </div>
+</body>
+</html>
