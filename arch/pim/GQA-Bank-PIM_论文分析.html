@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GQA-Bank-PIM 论文分析 | 刻画 Bank 级 PIM 上的 Grouped-Query Attention</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.AR · 2026-12-19</span>
+      <span class="badge">arXiv:2612.31869v1</span>
+      <span class="badge">Bank-level PIM · GQA 刻画</span>
+      <span class="badge ok">UTSA × Pacific × FDU Vancouver</span>
+      <span class="badge warn">纯命令级仿真（DCC/AttAcc + Ramulator 2.0），不是硅片实测</span>
+    </div>
+    <h1>GQA-Bank-PIM：Grouped-Query Attention 在 Bank 级 PIM 上到底慢在哪</h1>
+    <p class="subtitle">Characterizing Grouped-Query Attention on Bank-Level Processing-in-Memory</p>
+    <p class="meta">
+      <strong>作者：</strong>Gunjan Jha¹、Anshul Jha²、Jeeho Ryoo³、Eugene John¹；¹The University of Texas at San Antonio、²University of the Pacific、³Fairleigh Dickinson University（Vancouver）<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2612.31869" target="_blank" rel="noopener">arXiv:2612.31869</a>
+      · <a href="https://arxiv.org/pdf/2612.31869" target="_blank" rel="noopener">PDF</a>（笔记依据 v1，2026-12-19；11 页；会议未写明）
+      · 致谢披露：Claude（Anthropic）用于润色与图脚本<br />
+      本文是阅读笔记，不是译文。图是根据论文结构重画的示意，不是原文插图。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：先前 PIM 评测只看了 MHA</a></li>
+      <li><a href="#s3">仿真系统与映射空间</a></li>
+      <li><a href="#s4">核心发现：K/V 并行度比 g 更关键</a></li>
+      <li><a href="#s5">内核、功耗约束与 HBM-PIM 后端</a></li>
+      <li><a href="#s6">端到端与相对 GPU</a></li>
+      <li><a href="#s7">落地可能性</a></li>
+      <li><a href="#s8">局限</a></li>
+      <li><a href="#s9">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">AttAcc、DCC 等 bank 级 PIM 工作几乎只在 Multi-Head Attention（MHA）上报告收益；现代 LLM 却普遍用 Grouped-Query Attention（GQA，Llama-3-70B / Qwen2.5-72B 的 g=8，Mixtral g=4）。本文在 DCC/AttAcc 仿真框架（Ramulator 2.0 命令级）上系统刻画 GQA：代价主要取决于 <strong>K/V 并行度 = batch × 每设备 K/V heads</strong> 相对 PIM groups（16）的关系，而不只是组大小 g。调优映射相对固定映射最多 <strong>2.01×</strong>（kernel）/ <strong>2.10×</strong>（inference）；但端到端 AttAcc Base+DCC 对 GPT-3 13B 的加速随 g 从 <strong>1.50× 降到 1.34–1.36×</strong>。全部数字来自建模 A100 + 命令级仿真，<strong>不是硅片实测</strong>。</p>
+    <div class="kpi">
+      <div><div class="n">2.01× / 2.10×</div><div class="k">调优 vs 固定映射峰值（kernel / inference，L=2048，MQA）</div></div>
+      <div><div class="n">3.77–4.04×</div><div class="k">MQA 相对 MHA 注意力变慢（L=512，MAC 受限）</div></div>
+      <div><div class="n">1.50→1.34×</div><div class="k">AttAcc Base+DCC vs GPU：MHA → g=8</div></div>
+      <div><div class="n">73% / 98.6%</div><div class="k">简单映射规则命中最优 / 平均达最优性能</div></div>
+    </div>
+    <div class="callout warn">GPU 基线是 AttAcc/DCC 模拟器里的<strong>性能模型</strong>（默认“一头一块”、不随 g 受益；另给 full-utilization 下界）。任何“相对 GPU 快 × 倍”都必须写成仿真对照，不能写成 A100 墙钟。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：先前 PIM 评测只看了 MHA</h2>
+    <p>Bank 级 PIM 瞄准解码步注意力 GEMV（约 <strong>1 Op/B</strong>，引自 AttAcc）。AttAcc 在每个 bank 旁放 GEMV 单元；Samsung HBM-PIM 每两 bank 共享一个 FP 单元。DCC 相对 AttAcc 固定划分最多再快 <strong>2.74×</strong>（引言引用先验数字）。但两者评测都只覆盖 MHA。</p>
+    <p>GQA 把注意力 Op/B 抬到 <strong>4–8</strong>。既有说法多建立在单一映射上：AttAcc 预期收益随 g 缩小；Duplex 认为 bank 级 PIM 对 Llama-3 算力不够。关键机制是：每个 GEMV 单元一次只能持有一个输入向量，g 个 query 要对同一组 K/V 行各做一次 MAC；query 还需经 LD/ST 拷贝到持有该 K/V head 切片的每个 group。设备只有 <strong>16 个 PIM groups</strong>，K/V heads 变少时，要么把 head 压在少数 group（重复 MAC），要么切开（增加 query 拷贝）。</p>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 仿真系统与映射空间</h2>
+    <div class="callout navy">方法是<strong>纯命令级仿真</strong>：DCC 框架扩展 AttAcc 模拟器，后端接 Ramulator 2.0；PIM 命令含 <code>PIM_WR_GB</code>、<code>PIM_MAC_AB</code>、<code>PIM_MV_SB</code> 以及重排用的 LD/ST。无实机、无硅片量测。</div>
+
+    <h3>Table I 配置摘要</h3>
+    <ul>
+      <li><strong>Host GPU（建模）：</strong>A100 — 108 SMs，312 TFLOPS FP16，80 GB，3352 GB/s。</li>
+      <li><strong>PIM：</strong>5 个 HBM3 设备 × 16 GB = 80 GB；每 pin 5.2 Gb/s；每设备 16 通道，2 pCH × 2 rank × 4 BG × 4 bank（64 banks）；DCC 资源 16 PIM groups × 64 PIM cores/设备。</li>
+      <li><strong>时序（cycles）：</strong>nCL=nRCD=nRP=19，nCCDL=4，nBL=2；nCCDAB=6（默认）或 4（无功耗约束）。</li>
+      <li><strong>AttAcc PIM：</strong>每 bank 一个 GEMV（16 FP16 乘法器），每设备一个 softmax；BG / pCH 累加器在 buffer die。</li>
+      <li><strong>HBM-PIM：</strong>每两 bank 一个 16-way FP16 FPU，无 softmax。</li>
+      <li><strong>精度：</strong>全部 FP16，dhead=128。</li>
+    </ul>
+
+    <div class="grid-2">
+      <div class="tile">
+        <h4>Fixed mapping（AttAcc 默认）</h4>
+        <p>头分散到 min(16, batch×heads) 个 PIM groups；剩余组分给 dhead 或 L；dhead 上每组 4 cores，L 上 16 cores。</p>
+      </div>
+      <div class="tile">
+        <h4>Tuned mapping（DCC）</h4>
+        <p>剪枝搜索空间里耗时最低的 draft；每个存活 draft 都<strong>仿真</strong>而非预测，避免预测误差污染。</p>
+      </div>
+    </div>
+
+    <h3>模型（Table II）</h3>
+    <table>
+      <thead><tr><th>模型</th><th>Layers</th><th>Hidden</th><th>Q / KV heads</th><th>g</th></tr></thead>
+      <tbody>
+        <tr><td>GPT-3 13B</td><td>40</td><td>5120</td><td>40 / 40</td><td>1</td></tr>
+        <tr><td>GPT-3 13B（GQA）</td><td>40</td><td>5120</td><td>40 / 20,10,5</td><td>2,4,8</td></tr>
+        <tr><td>LLaMA 65B</td><td>80</td><td>8192</td><td>64 / 64</td><td>1</td></tr>
+        <tr><td>Llama-3-70B</td><td>80</td><td>8192</td><td>64 / 8</td><td>8</td></tr>
+        <tr><td>Mixtral-8x7B</td><td>32</td><td>4096</td><td>32 / 8</td><td>4</td></tr>
+        <tr><td>Qwen2.5-72B</td><td>80</td><td>8192</td><td>64 / 8</td><td>8</td></tr>
+      </tbody>
+    </table>
+    <p>内核形状：组大小扫到 MQA；上下文 <strong>128–4096</strong>（每设备 8 query heads）；MoE 专家层每专家 <strong>1–32</strong> tokens。端到端配置：AttAcc Base（PIM 注意力，GPU 其余，串行）与 AttAcc Full（重叠 + FFN 也上 PIM）；各配 fixed（标 AttAcc）与 tuned（标 AttAcc+DCC）。注意力表每 64 tokens 采样；MoE 用均衡路由与“所有 token 打到同一对专家”两档括号。</p>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 核心发现：K/V 并行度比 g 更关键</h2>
+    <div class="fig">
+      <svg viewBox="0 0 900 200" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="K/V 并行度与瓶颈示意">
+        <rect x="30" y="40" width="250" height="120" fill="#fff7ed" stroke="#c2410c" stroke-width="2"/>
+        <text x="155" y="75" text-anchor="middle" font-size="14" fill="#9a3412">短上下文 L≤512</text>
+        <text x="155" y="105" text-anchor="middle" font-size="13" fill="#57534e">MAC 受限</text>
+        <text x="155" y="130" text-anchor="middle" font-size="12" fill="#78716c">利用率可掉到 22%</text>
+
+        <rect x="325" y="40" width="250" height="120" fill="#f0fdfa" stroke="#0f766e" stroke-width="2"/>
+        <text x="450" y="75" text-anchor="middle" font-size="14" fill="#0f766e">长上下文 L≥1024</text>
+        <text x="450" y="105" text-anchor="middle" font-size="13" fill="#57534e">数据搬运受限</text>
+        <text x="450" y="130" text-anchor="middle" font-size="12" fill="#78716c">query 拷贝膨胀</text>
+
+        <rect x="620" y="40" width="250" height="120" fill="#f0f4f8" stroke="#1e3a5f" stroke-width="2"/>
+        <text x="745" y="75" text-anchor="middle" font-size="14" fill="#1e3a5f">K/V 并行度 ≥ 16</text>
+        <text x="745" y="105" text-anchor="middle" font-size="13" fill="#57534e">≈ PIM groups</text>
+        <text x="745" y="130" text-anchor="middle" font-size="12" fill="#78716c">调优时间距 MHA ≤9%</text>
+      </svg>
+    </div>
+    <p class="figcap">示意：瓶颈随上下文与 K/V 并行度切换（非原文插图）</p>
+
+    <p>调优映射在 g=1/2/4、32 query heads、batch 1、L=512 时发出相同的 <strong>4096</strong> 条 <code>PIM_MAC_AB</code>——GQA 只减 K/V 数据，因此只会让 PIM 注意力变慢或持平，不会变快。MAC 利用率（每组 64 banks × 16 乘法器 = 1024 MACs / 命令）：L=4096 全形状 100%；L=512 且 K/V 并行度 ≥8 时 100%；并行度 4 时 <strong>67%</strong>，并行度 1 时 <strong>22%</strong>。</p>
+    <ul>
+      <li><strong>MQA 变慢：</strong>L=512 为 <strong>3.77–4.04×</strong>（调优映射 MAC 命令是 MHA 的 4.5×）；L=4096 为 <strong>1.41–1.42×</strong>（query 向量写入是 MHA 的 16×）。</li>
+      <li><strong>K/V 并行度 = 16：</strong>调优时间保持在 MHA 的 <strong>9%</strong> 以内。</li>
+      <li><strong>GPT-3 13B，batch 1，L=2048，g=1→8：</strong>固定映射慢 <strong>3.54×</strong>，调优映射慢 <strong>1.76×</strong>。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 内核、功耗约束与 HBM-PIM 后端</h2>
+
+    <h3>时间拆解（Fig.6，L=2048，GPT-3 13B，batch 1，每设备 8 Q heads）</h3>
+    <p>MAC × 6 cycles 占计算时间的 <strong>59–92%</strong>。短上下文：重排在 g=4/8、L=512 固定 <strong>344</strong> cycles，但 MAC 利用率 100%→22%，计算 448→1871 cycles。长上下文：<code>PIM_MAC_AB</code> 恒为 4096；<code>PIM_WR_GB</code> 2048→8192，LD+ST 6144→24576；重排部分增至约一半时间（约 3.0×）。</p>
+
+    <h3>调优相对固定的加速（Fig.7，每设备 8 Q heads，batch 1）</h3>
+    <table>
+      <thead><tr><th>模式 · g</th><th>L=128</th><th>256</th><th>512</th><th>1024</th><th>2048</th><th>4096</th></tr></thead>
+      <tbody>
+        <tr><td>Kernel · MQA</td><td>1.00</td><td>1.00</td><td>1.00</td><td>1.09</td><td><strong>2.01</strong></td><td>1.36</td></tr>
+        <tr><td>Kernel · g=4</td><td>1.00</td><td>1.00</td><td>1.00</td><td>1.23</td><td>1.48</td><td>1.43</td></tr>
+        <tr><td>Inference · MQA</td><td>1.00</td><td>1.00</td><td>1.00</td><td>1.43</td><td><strong>2.10</strong></td><td>1.46</td></tr>
+        <tr><td>Inference · g=4</td><td>1.00</td><td>1.00</td><td>1.00</td><td>1.55</td><td>1.35</td><td>1.37</td></tr>
+      </tbody>
+    </table>
+    <p>L=1024、g=4 时固定映射 MAC 利用率仅 <strong>40%</strong>（调优 100%）。MHA 最多约 <strong>1.07×</strong>。nCCDAB 6→4（至多 1.5× 功耗放宽）实测加速 <strong>1.09–1.35×</strong>；去掉约束后 L=4096、g=8 的调优优势从 1.36× 扩到 <strong>1.66×</strong>。</p>
+
+    <h3>HBM-PIM 第二后端（仅 score GEMV）</h3>
+    <p>g=1→8：调优时间增长 <strong>1.80–5.05×</strong>（AttAcc 为 1.55–3.65×）。L=128 上 HBM-PIM 比 AttAcc 慢 <strong>1.59–3.27×</strong>；g=8 时 MAC 命令是 g=1 的 8×（4096 vs 512），时间增 <strong>4.66×</strong>。调优映射收益峰值：HBM-PIM <strong>2.35×</strong>，AttAcc <strong>1.76×</strong>。</p>
+
+    <h3>映射规则与预测器</h3>
+    <p>规则：取 fixed tiling 与 copy-free tiling 中较快者。对全部 <strong>32</strong> 个 K/V heads &lt; PIM groups 的 GQA 内核形状选中最优；端到端 315 张注意力表中命中 <strong>229（73%）</strong>，平均达最优的 <strong>98.6%</strong>（fixed 82.2%；带 g 重训预测器在未见形状上 94.4%）。40 个内核形状上，中位 tiling 比最优慢 <strong>3.9–5.4×</strong>（L=512）或 <strong>2.5–3.0×</strong>（L=4096）；仅 <strong>1.6%</strong> tiling 用满 1024 cores。</p>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 端到端与相对 GPU</h2>
+    <h3>AttAcc Base</h3>
+    <ul>
+      <li>GPT-3 13B MHA：PIM 层占 GPU 时间 <strong>44%</strong>，加速上界 1.79×；Base+DCC 达 <strong>1.50×</strong>（可能节省的 76%）。</li>
+      <li>GQA g=8：PIM 层占 <strong>33%</strong>，上界 1.50×；Base+DCC <strong>1.34–1.36×</strong>（仍为可能节省的 72–75%）。</li>
+      <li>注意力映射相对 fixed 的优势随 g 从 <strong>2%→42%</strong>；但调优后注意力只占剩余时间 <strong>2–3%</strong>，FFN 占 <strong>73–77%</strong>。AttAcc+DCC 相对 AttAcc 从 1.22× 降到 1.14×；至少 <strong>89%</strong> 收益来自把 QKV 生成与 projection 放上 PIM，注意力映射本身最多贡献 3%（g≤4）或 4–11%（g=8）。</li>
+    </ul>
+    <table>
+      <thead><tr><th>模型</th><th>PIM 层占 GPU 时间</th><th>相对 GPU 加速</th></tr></thead>
+      <tbody>
+        <tr><td>LLaMA 65B</td><td>40%</td><td>1.42×</td></tr>
+        <tr><td>LLaMA 65B · g=8</td><td>27%</td><td>1.21×</td></tr>
+        <tr><td>Llama-3-70B</td><td>22%</td><td>1.17×</td></tr>
+        <tr><td>Mixtral-8x7B（g=4）</td><td>—</td><td>1.12–1.16×（vs AttAcc 再 1.04×）</td></tr>
+      </tbody>
+    </table>
+    <p>AttAcc Full 把 FFN 占比压到 26–31%；Full+DCC 相对 GPU <strong>4.5–5.6×</strong>（所有模型）；相对 AttAcc Full 从 g=1 的 1.75× 降到 g=8 的 1.52×（GPT-3 13B）。</p>
+
+    <h3>相对 GPU 边界（Fig.11）</h3>
+    <p>注意力内核、调优映射：默认 GPU 模型上 MHA <strong>12.2×</strong>、g=8 <strong>2.6×</strong>；full-utilization 下界上 MHA <strong>7.6×</strong>、g=8 <strong>1.14×</strong>，MQA 低于 1。MQA 下 PIM 对所有形状更慢（8 Q heads 时 <strong>0.21–0.91×</strong>）。端到端 GPT-3 13B：Base+DCC 从 1.50×→1.34×（默认）/ 1.37×→1.11×（下界）；Full+DCC 约 4.63–4.67×（默认），下界 4.23×→3.87×。</p>
+
+    <h3>MoE 专家层（Mixtral，Fig.12）</h3>
+    <p>每设备 23 个切片（128 输出特征 up/gate 或 128 输入特征 down）。Up/gate：fixed 写入向量是 tuned 的 <strong>21×</strong>，调优收益 <strong>5.8–6.1×</strong>；down：<strong>1.21–1.28×</strong>。相对 GPU：1 token 时 12.0×（默认）/ 6.4×（下界），8 tokens 时 1.49× / 0.80×；奇偶点约在 8–16（默认）或 4–8（下界）tokens。</p>
+    <div class="callout teal">结论性建议：更大 batch 或每模型更少设备，把注意力抬到 K/V 并行度阈值以上；再配更多每 bank 乘法器，以及把 g 写进编译器代价模型。</div>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 落地可能性</h2>
+    <p>价值主要是<strong>刻画与编译启示</strong>，不是新硬件。对已经跟 AttAcc/DCC/PIMphony 的人，它修正了一个常见外推：不能把 MHA 上的 PIM 倍数直接搬到 Llama-3 / Qwen GQA 服务上。简单“fixed vs copy-free 取快”规则在多数 GQA 形状上接近最优，工程上可落地为启发式，而不必每次穷举。</p>
+    <ul>
+      <li><strong>无 JEDEC / 硅片改动提案</strong>——短上下文 MAC 瓶颈需要“每 bank 更多乘法器”，本文不提供新微结构。</li>
+      <li><strong>软件：</strong>依赖 DCC 类编译器把 g、batch、设备数写入搜索特征；现有 XGBoost 预测器缺 g，重训后仍不稳定。</li>
+      <li><strong>系统边界：</strong>GQA/MoE 上 PIM 收益更取决于“哪些层下到 PIM、batch 与设备数”，而不是注意力映射本身。</li>
+      <li><strong>GPU 对照是模型：</strong>默认模型不吃 GQA 减 KV 流量的好处，真实 GPU 应落在默认与 full-utilization 之间。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 局限</h2>
+    <ul>
+      <li><strong>纯仿真，GPU 也是建模。</strong> 注意力表每 64 tokens 采样，“略微高估 PIM 时间”。</li>
+      <li><strong>范围窄：</strong>仅 FP16、dhead=128；HBM-PIM 只比 score 积（无 softmax）。</li>
+      <li><strong>不提新硬件</strong>，却把短上下文损失归因于乘法器数量。</li>
+      <li><strong>AI 辅助写作</strong>已披露；数字仍应以正文表格为准交叉核对。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s9">
+    <h2>9. 数字速查</h2>
+    <table>
+      <thead><tr><th>项目</th><th>数字</th><th>对照与条件</th></tr></thead>
+      <tbody>
+        <tr><td>调优 vs 固定（峰值）</td><td>2.01× / 2.10×</td><td>kernel / inference；L=2048，MQA</td></tr>
+        <tr><td>MQA 变慢</td><td>3.77–4.04× @ L=512；1.41–1.42× @ L=4096</td><td>相对 MHA</td></tr>
+        <tr><td>K/V 并行度 = 16</td><td>距 MHA ≤9%</td><td>调优映射</td></tr>
+        <tr><td>MAC 利用率</td><td>100%→67%→22%</td><td>并行度 ≥8 / 4 / 1 @ L=512</td></tr>
+        <tr><td>映射规则</td><td>73% 命中最优；平均 98.6%</td><td>315 张端到端注意力表</td></tr>
+        <tr><td>Base+DCC vs GPU</td><td>1.50× → 1.34–1.36×</td><td>GPT-3 13B，MHA → g=8</td></tr>
+        <tr><td>Llama-3-70B</td><td>1.17×</td><td>PIM 层占 GPU 时间 22%</td></tr>
+        <tr><td>Full+DCC vs GPU</td><td>4.5–5.6×</td><td>所有模型；仿真</td></tr>
+        <tr><td>注意力 vs GPU（默认模型）</td><td>12.2× → 2.6×</td><td>MHA → g=8；调优</td></tr>
+        <tr><td>MQA 注意力 vs 下界</td><td>0.21–0.91×</td><td>PIM 更慢</td></tr>
+        <tr><td>HBM-PIM 调优收益</td><td>最多 2.35×</td><td>相对该后端固定映射</td></tr>
+        <tr><td>功耗约束放松</td><td>1.09–1.35×</td><td>nCCDAB 6→4</td></tr>
+        <tr><td>MoE up/gate 映射收益</td><td>5.8–6.1×</td><td>fixed 写入向量多 21×</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>
+    阅读笔记依据 arXiv:2612.31869v1（2026-12-19）。全部性能数字来自 DCC/AttAcc + Ramulator 2.0 命令级仿真及建模 A100，不是硅片或实机墙钟。来源为论文摘要与实验章节。
+  </footer>
+</div>
+</body>
+</html>

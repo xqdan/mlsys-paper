@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LLM-PTP 论文分析 | 透明自适应的 GPU+PIM LLM 推理共设计</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">ICCD 2026</span>
+      <span class="badge">arXiv:2612.36251v1</span>
+      <span class="badge">GPU+PIM · 地址透明 / 自适应调度</span>
+      <span class="badge ok">UESTC 深圳高等研究院 × 西安邮电 × 中山大学</span>
+      <span class="badge warn">纯仿真（gem5 SE + Samsung PIMSimulator），不是硅片实测</span>
+    </div>
+    <h1>LLM-PTP：让 GPU+PIM 推理少做显式布局、多做运行时闭环</h1>
+    <p class="subtitle">LLM-PTP: A Transparent and Adaptive GPU+PIM Co-Design for LLM Inference</p>
+    <p class="meta">
+      <strong>作者：</strong>Gang Liu、Guizhe Zhang、Junyan Hu*（通讯）、Jianguo Chen、Lixin Duan；电子科技大学深圳高等研究院、西安邮电大学、中山大学软件工程学院（珠海）<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2612.36251" target="_blank" rel="noopener">arXiv:2612.36251</a>
+      · <a href="https://arxiv.org/pdf/2612.36251" target="_blank" rel="noopener">PDF</a>（笔记依据 v1，2026-12-22；6 页；脚注 “Manuscript created June, 2026”；任务标注 ICCD 2026，arXiv 正文未写明 venue）
+      · 基线对照：PAISE（HPCA 2025）等<br />
+      本文是阅读笔记，不是译文。图是根据论文结构重画的示意，不是原文插图。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：布局适配、静态卸载、在线地址演化</a></li>
+      <li><a href="#s3">三块设计：ATU、闭环调度、Active/Shadow</a></li>
+      <li><a href="#s4">实验怎么做的</a></li>
+      <li><a href="#s5">结果怎么读（注意两种增益口径）</a></li>
+      <li><a href="#s6">落地可能性</a></li>
+      <li><a href="#s7">局限</a></li>
+      <li><a href="#s8">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">相对 PAISE 一类 GPU+PIM 系统，LLM-PTP 用片上 SRAM + Address Translation Unit（ATU）去掉 GPU 侧显式数据重排，用运行时校正的闭环调度替代纯静态解析卸载，再用 Active/Shadow 双表支持 KV 增长时的在线重映射。在 gem5 SE + Samsung PIMSimulator 上，相对纯 GPU 最多约 <strong>1.60×</strong>；相对 PAISE，<strong>完整系统</strong>端到端解码改进 <strong>6.0%–8.3%</strong>，而<strong>仅调度</strong>相对静态 PAISE 卸载的增益是摘要里的 <strong>4.3%（GPT-2）/ 4.0%（Llama2-7B）</strong>。两套数字不要混用。全部为仿真，不是硅片实测。</p>
+    <div class="kpi">
+      <div><div class="n">1.60×</div><div class="k">相对 GPU-only 峰值（仿真）</div></div>
+      <div><div class="n">6.0%–8.3%</div><div class="k">完整系统相对 PAISE（正文口径）</div></div>
+      <div><div class="n">4.3% / 4.0%</div><div class="k">仅调度相对静态 PAISE（摘要口径）</div></div>
+      <div><div class="n">&lt;10 MB</div><div class="k">Active/Shadow 映射表总存储；约 &lt;2% die area 估计</div></div>
+    </div>
+    <div class="callout warn">
+      <strong>必须分开的两套增益：</strong>摘要与 Fig.6 写的是调度单独相对静态 PAISE 的 4.3%/4.0%；正文端到端写的是完整设计相对 PAISE 的 6.0%–8.3%。此外 Fig.8 里 Llama / Qwen 的 Shadow 均值与标准差略高于 Static，与“降低尾延迟”的文字叙述不完全吻合——笔记按表如实列出。
+    </div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：布局适配、静态卸载、在线地址演化</h2>
+    <p>Prefill 偏计算密集 GEMM；decoding 被 KV-cache 访存与内存带宽卡住。原文引用：decoding“通常贡献总推理延迟的 98% 以上”（ref [7]）。相对 PAISE（算子卸载 + DLA + HBM-PIM 上交错 GEMV）等系统，作者指出三点缺口：</p>
+    <div class="grid-3">
+      <div class="tile">
+        <h4>显式布局适配</h4>
+        <p>GPU 侧要为 PIM 物理组织做数据重排，软件开销与耦合都重。</p>
+      </div>
+      <div class="tile">
+        <h4>静态解析决策</h4>
+        <p>卸载依据静态分析；争用、干扰与负载动态会让放置偏离最优。</p>
+      </div>
+      <div class="tile">
+        <h4>缺少在线地址演化</h4>
+        <p>KV 持续增长会使初始放置失效，bank 失衡与碎片化上升。</p>
+      </div>
+    </div>
+    <p>本文<strong>没有</strong>给出自有的 profiling 数字来量化这三点；问题陈述主要依赖文献与定性分析。</p>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 三块设计：ATU、闭环调度、Active/Shadow</h2>
+
+    <div class="fig">
+      <svg viewBox="0 0 940 230" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="LLM-PTP 结构示意">
+        <rect x="20" y="40" width="160" height="140" fill="#fff7ed" stroke="#c2410c" stroke-width="2"/>
+        <text x="100" y="90" text-anchor="middle" font-size="14" fill="#9a3412">GPU</text>
+        <text x="100" y="118" text-anchor="middle" font-size="12" fill="#57534e">请求入 Host</text>
+        <text x="100" y="140" text-anchor="middle" font-size="12" fill="#57534e">Request Buffer</text>
+
+        <rect x="220" y="20" width="280" height="180" fill="#f0f4f8" stroke="#1e3a5f" stroke-width="2"/>
+        <text x="360" y="48" text-anchor="middle" font-size="14" fill="#1e3a5f">SRAM + ATU</text>
+        <text x="360" y="78" text-anchor="middle" font-size="12" fill="#57534e">逻辑→物理 单次查找</text>
+        <text x="360" y="108" text-anchor="middle" font-size="12" fill="#57534e">Active 表（前台）</text>
+        <text x="360" y="132" text-anchor="middle" font-size="12" fill="#57534e">Shadow 表（后台更新）</text>
+        <text x="360" y="165" text-anchor="middle" font-size="12" fill="#78716c">控制命令可旁路快路径</text>
+
+        <rect x="540" y="30" width="180" height="70" fill="#f0fdfa" stroke="#0f766e" stroke-width="2"/>
+        <text x="630" y="58" text-anchor="middle" font-size="13" fill="#0f766e">闭环调度器</text>
+        <text x="630" y="80" text-anchor="middle" font-size="11" fill="#57534e">η_l 运行时校正</text>
+
+        <rect x="540" y="120" width="180" height="70" fill="#ffedd5" stroke="#9a3412" stroke-width="2"/>
+        <text x="630" y="148" text-anchor="middle" font-size="13" fill="#9a3412">Remapping Engine</text>
+        <text x="630" y="170" text-anchor="middle" font-size="11" fill="#57534e">单周期原子切换</text>
+
+        <rect x="760" y="40" width="160" height="140" fill="#faf7f2" stroke="#e7e0d4" stroke-width="2"/>
+        <text x="840" y="95" text-anchor="middle" font-size="13" fill="#1c1917">HBM-PIM</text>
+        <text x="840" y="120" text-anchor="middle" font-size="12" fill="#57534e">Aquabolt-XL 模型</text>
+        <text x="840" y="145" text-anchor="middle" font-size="11" fill="#78716c">独立地址空间</text>
+      </svg>
+    </div>
+    <p class="figcap">示意：透明翻译 + 闭环调度 + 双表重映射（非原文插图）</p>
+
+    <h3>3.1 SRAM-assisted ATU</h3>
+    <p>片上 SRAM 保存逻辑→物理映射表，每个请求一次查找。访存请求进翻译流水；与地址无关的控制命令走旁路快路径。四级流水：逻辑地址提取 → SRAM 查表 → 物理地址重构 → 事务生成。表项 ⟨Addr_logic, Addr_phys, Type, Valid⟩，其中 Addr_phys 为 ⟨Channel, Bank, Row⟩；Type 区分权重 / KV / 激活 / 控制；Valid 支持惰性失效。N_entry = S / G。评测用 <strong>16 KB</strong> 管理粒度（Fig.2 标注另有 n=320 的粒度示意）。</p>
+
+    <h3>3.2 运行时校正闭环调度（Algorithm 1）</h3>
+    <ul>
+      <li>初始化 η_l ← 1.0。</li>
+      <li><strong>阶段门控：</strong>prefill 且 s &lt; s_th 时算子留在 GPU。</li>
+      <li><strong>PAISE 静态激励：</strong>FC 用 u = α_k·(L_seq − s)·L·k − γ·d²_model；AS/AV 用 u = α_1·(L_seq − s)·L·h·d_head − γ·h·d_head·s。</li>
+      <li>一层内至少 r 个任务完成后：T_avg,act = (1/r)·Σ T_act；η_l ← λ·η_l + (1−λ)·T_avg,act / T_static（λ ∈ [0.7, 0.9]）。</li>
+      <li>决策：u_corrected = u_PAISE − T_static·(η_l − 1)；正值走 PIM，否则 GPU。</li>
+    </ul>
+    <p>s_th、r、γ 等<strong>未给出数值</strong>。</p>
+
+    <h3>3.3 Active/Shadow 在线重映射</h3>
+    <p>Active 表服务前台翻译；Shadow 表后台更新。State Detector 周期监测 bank 利用率、访问强度与冲突率；失衡超阈值时 Remapping Engine 在 Shadow 中构建新放置，低利用率窗口增量迁移，最后<strong>单周期原子交换</strong>两表。阈值与迁移带宽同样未量化。</p>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 实验怎么做的</h2>
+    <div class="callout navy">
+      <strong>纯仿真：</strong>gem5 集成 Samsung PIMSimulator，System Emulation（SE）模式。无实机、无硅片。ATU / SRAM / 重映射引擎未做综合；除存储估计外无面积时序功耗分析。
+    </div>
+    <ul>
+      <li><strong>模拟 GPU：</strong>16 GB HBM2，1.0 TB/s，内存时钟 1.0 GHz。</li>
+      <li><strong>PIM：</strong>Samsung Aquabolt-XL HBM-PIM 模型；与 GPU 内存独立地址空间与 MC。</li>
+      <li><strong>模型：</strong>主结果 GPT-2（图注 GPT2-small）与 Llama2-7B；Fig.8 另含 Qwen、DeepSeek（参考文献指向 Qwen2-7B 与 DeepSeek）。</li>
+      <li><strong>序列：</strong>Fig.5 用 256/512/1024/2048；Fig.7 用 128/256/512；Fig.6 扫输出 token 至 400。</li>
+      <li><strong>基线：</strong>GPU-only、PAISE、Direct Offloading、PAISE-DLA。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 结果怎么读（注意两种增益口径）</h2>
+
+    <h3>整体与调度单独</h3>
+    <p>相对 GPU-only 最多约 <strong>1.60×</strong>。正文：相对 PAISE 的端到端解码改进 <strong>6.0%–8.3%</strong>（完整系统）。Fig.6 / 摘要：相对静态 PAISE 卸载，调度单独最多 <strong>4.3%（GPT-2）</strong>、<strong>4.0%（Llama2-7B）</strong>；短中等解码长度收益更大，序列变长后动态与静态决策收敛。Fig.5 有 GPU/Transfer/PIM 延迟分解柱，但柱上<strong>未标注数值</strong>，故不估读。</p>
+
+    <h3>入口 / 翻译开销（Fig.7，×10¹² cycles）</h3>
+    <table>
+      <thead><tr><th>序列长度</th><th>Direct</th><th>SRAM-ATU（本文）</th><th>PAISE-DLA</th></tr></thead>
+      <tbody>
+        <tr><td>128</td><td>0.38</td><td>0.40</td><td>0.67</td></tr>
+        <tr><td>256</td><td>0.39</td><td>0.42</td><td>0.86</td></tr>
+        <tr><td>512</td><td>0.41</td><td>0.47</td><td>1.06</td></tr>
+      </tbody>
+    </table>
+    <p>相对 Direct Offloading：SRAM-ATU 增加 <strong>3.9%–14.3%</strong> 延迟；PAISE 带来 <strong>1.74×–2.56×</strong> 开销。16 KB 粒度下完整映射表约需 <strong>8 MB</strong> SRAM；Active/Shadow 合计 <strong>&lt;10 MB</strong>，文称“不到现代加速器级处理器 die 面积的 2%”。</p>
+
+    <h3>地址适配能量（Table II，Llama2-7B，4K 序列）</h3>
+    <table>
+      <thead><tr><th>分量</th><th>GPU (DLA)</th><th>Ours</th><th>节省</th></tr></thead>
+      <tbody>
+        <tr><td>Data read</td><td>298.800 mJ</td><td>0.1876 mJ</td><td>298.6124 mJ</td></tr>
+        <tr><td>Address translation</td><td>66.400 mJ</td><td>0.0536 mJ</td><td>66.3464 mJ</td></tr>
+        <tr><td>Write-back / map update</td><td>298.800 mJ</td><td>0.0268 mJ</td><td>298.7732 mJ</td></tr>
+        <tr><td>合计</td><td>664.000 mJ</td><td>0.2680 mJ</td><td>663.7320 mJ</td></tr>
+      </tbody>
+    </table>
+    <p>正文写地址适配能量约降 664 mJ——这是<strong>地址适配子项</strong>，不是端到端系统能量。</p>
+
+    <h3>运行时重映射（Fig.8，每 token 延迟 cycles）</h3>
+    <table>
+      <thead><tr><th>模型</th><th>Static 均值 / 标准差</th><th>Shadow 均值 / 标准差</th></tr></thead>
+      <tbody>
+        <tr><td>GPT-2</td><td>377.9 / 35.1</td><td>377.5 / 34.4</td></tr>
+        <tr><td>Llama</td><td>565.0 / 38.8</td><td>566.3 / 42.1</td></tr>
+        <tr><td>Qwen</td><td>534.3 / 38.7</td><td>536.8 / 41.0</td></tr>
+        <tr><td>DeepSeek</td><td>551.6 / 40.5</td><td>551.2 / 38.0</td></tr>
+      </tbody>
+    </table>
+    <div class="callout warn">正文称静态与动态布局平均延迟差<strong>低于 0.5%</strong>。但 Llama 与 Qwen 上 Shadow 的均值与标准差都略高于 Static，并不直接支持“降低尾延迟”的断言；GPT-2 / DeepSeek 则略有改善。读结论时应按表，而不是只跟摘要措辞。</div>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 落地可能性</h2>
+    <p>方向合理：GPU+PIM 若要进生产，确实需要“GPU 不感知物理布局”的翻译层，以及 KV 增长时的在线维护。相对 PAISE 的增益幅度不大（个位数百分比），更像系统完备性补丁，而不是数量级架构跃迁。</p>
+    <ul>
+      <li><strong>硬件：</strong>GPU–PIM 通路上要加 ATU 与约 8–10 MB SRAM；无综合面积/时序/功耗，只有存储占比估计。</li>
+      <li><strong>协议 / JEDEC：</strong>本文不改 DRAM 命令集，改的是主机侧翻译与调度——相对 die 内 PIM ISA 扩展，落地路径更偏 SoC / 驱动。</li>
+      <li><strong>软件栈：</strong>驱动与 MC 如何挂接 ATU、如何暴露逻辑地址空间、失败回退，正文几乎未谈。</li>
+      <li><strong>参数缺口：</strong>s_th、失衡阈值、窗口 r、γ、迁移策略均未量化，可复现性与调参成本不透明。</li>
+      <li><strong>迁移成本：</strong>后台数据迁移带宽未报告；长上下文下可能吃掉“&lt;0.5%”平均差所暗示的余量。</li>
+    </ul>
+    <div class="callout teal">务实定位：若已有 PAISE 类 GPU+HBM-PIM 栈，LLM-PTP 提供“去掉显式 DLA + 闭环校正 + 双表重映射”的增量架构；在仿真增益仅 4–8% 的情况下，是否值得加 8–10 MB SRAM 与驱动改造，需要真机争用与迁移开销数据，而不是 gem5 SE 柱状图。</div>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 局限</h2>
+    <ul>
+      <li><strong>纯仿真</strong>（gem5 SE + PIMSimulator），无硅片、无综合。</li>
+      <li><strong>增益偏小</strong>，且摘要（仅调度）与正文（完整系统）口径不同。</li>
+      <li><strong>Fig.8 与文字不完全一致</strong>：Llama/Qwen 上 Shadow 均值与标准差略高。</li>
+      <li><strong>关键阈值未给出</strong>；无自有瓶颈 profiling 数字。</li>
+      <li><strong>模型规模有限</strong>（主测 GPT-2 / Llama2-7B），长上下文服务栈（paged attention、多租户）未接入。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 数字速查</h2>
+    <table>
+      <thead><tr><th>项目</th><th>数字</th><th>对照与条件</th></tr></thead>
+      <tbody>
+        <tr><td>vs GPU-only</td><td>最多 1.60×</td><td>仿真端到端解码</td></tr>
+        <tr><td>完整系统 vs PAISE</td><td>6.0%–8.3%</td><td>正文口径</td></tr>
+        <tr><td>仅调度 vs 静态 PAISE</td><td>4.3% / 4.0%</td><td>GPT-2 / Llama2-7B；摘要与 Fig.6</td></tr>
+        <tr><td>ATU vs Direct 开销</td><td>+3.9%–14.3%</td><td>Fig.7；PAISE 为 1.74×–2.56×</td></tr>
+        <tr><td>映射表 SRAM</td><td>≈8 MB；双表 &lt;10 MB</td><td>16 KB 粒度；&lt;2% die area 估计</td></tr>
+        <tr><td>地址适配能量</td><td>664.000 → 0.2680 mJ</td><td>Llama2-7B，4K；仅适配子项</td></tr>
+        <tr><td>Static vs Shadow（Llama）</td><td>565.0±38.8 vs 566.3±42.1</td><td>Shadow 均值与标准差略高</td></tr>
+        <tr><td>Static vs Shadow（Qwen）</td><td>534.3±38.7 vs 536.8±41.0</td><td>同上</td></tr>
+        <tr><td>平均延迟差</td><td>&lt;0.5%</td><td>正文对静态/动态布局的概括</td></tr>
+        <tr><td>模拟平台</td><td>16 GB HBM2 @ 1.0 TB/s + Aquabolt-XL</td><td>gem5 SE</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>
+    阅读笔记依据 arXiv:2612.36251v1（2026-12-22）。所有性能与能量数字来自 gem5 SE + Samsung PIMSimulator 仿真；摘要 4.3%/4.0% 为仅调度口径，正文 6.0%–8.3% 为完整系统口径。Fig.8 Llama/Qwen 的 Shadow 统计按原文表格如实记录。
+  </footer>
+</div>
+</body>
+</html>
