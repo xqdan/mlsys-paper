@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Feeding the Tensor Unit 论文分析 | Roofline 的延迟上限</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.AR · 2026-12-25</span>
+      <span class="badge">arXiv:2612.42285v1</span>
+      <span class="badge">Roofline · 张量单元微架构</span>
+      <span class="badge ok">Tensorica Inc.</span>
+      <span class="badge warn">预印本 · 公开文献二次分析</span>
+    </div>
+    <h1>Feeding the Tensor Unit：Roofline 漏掉的延迟上限</h1>
+    <p class="subtitle">A Latency Limit for the Roofline Model</p>
+    <p class="meta">
+      <strong>作者：</strong>Sameh Galal（Tensorica Inc. 创始人；论文明确披露 Tensorica 从事张量单元硬件设计，但本文未评估任何 Tensorica 设计，全部数据来自公开文献）<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2612.42285" target="_blank" rel="noopener">arXiv:2612.42285</a>
+      · v1，2026-12-25 · 预印本，未标明顶会录用；论文称数据与脚本可向作者索取，无公开 GitHub 仓库<br />
+      本文是阅读笔记，不是译文。图是根据论文结构重画的示意，不是原文插图。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：算力塞满了，利用率却上不去</a></li>
+      <li><a href="#s3">三上限模型是什么</a></li>
+      <li><a href="#s4">两种抬高延迟上限的范式</a></li>
+      <li><a href="#s5">六大架构横向定量评估</a></li>
+      <li><a href="#s6">结果怎么读</a></li>
+      <li><a href="#s7">落地可行性与局限性</a></li>
+      <li><a href="#s8">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">经典 Roofline 只有算力上限与带宽上限。对大 GEMM 来说，分块和跨核共享可以把算术强度抬得很高，带宽瓶颈常被消掉；但真实利用率仍可能远低于预测——因为还差第三个一阶上限：<strong>内存延迟上限</strong>。作者给出一行可落地的规划公式 <code>C<sub>min</sub> = (P / r<sub>t</sub>) · L</code>，并用它解释为何 Intel AMX、Google Coral NPU 会被延迟墙锁死，而 Blackwell、TPU、MI355X、M4 SME 靠「提前持有足够操作数」逃出延迟区。</p>
+    <div class="kpi">
+      <div><div class="n">C / C<sub>min</sub></div><div class="k">延迟决定的利用率上限；最终利用率 ≤ min(1, rW/P, C/C<sub>min</sub>)</div></div>
+      <div><div class="n">53%</div><div class="k">Intel AMX 单核延迟上限（C/C<sub>min</sub>=0.53）；实测单核仅 26%</div></div>
+      <div><div class="n">2.18×</div><div class="k">Blackwell 的 C/C<sub>min</sub>（228 KB / 105 KB），落在 compute-limited</div></div>
+      <div><div class="n">3.4%</div><div class="k">双路 112 核 AMX 实测利用率；即使带宽上限抬到 4.09，每核延迟上限仍死锁在 53%</div></div>
+    </div>
+    <div class="callout warn">全文没有自行复测任何硬件，数字全部来自口径不一的公开文献与若干代理/假设延迟（AMD 借用 Blackwell 600 ns，AMX 假设 L=56，TPU 延迟未公开，Coral 为估算）。把它当「规划公式与架构对照」，不要当「统一基准排行榜」。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：算力塞满了，利用率却上不去</h2>
+    <p>Roofline 告诉你：峰值算力 <code>P</code> 和有效带宽 <code>W</code>  jointly 决定利用率上限 <code>min(1, rW/P)</code>。AI 里的大矩阵乘通过 blocking 和跨核心共享，可以把全局算术强度 <code>r</code> 抬得很高，于是「按 Roofline 看」张量单元很少该被带宽卡住。</p>
+    <p>现实却经常打脸。论文点名的例子：Intel AMX 单核实测利用率约 <strong>26%</strong>，双路 112 核仅 <strong>3.4%</strong>。就算把块在 56 核之间共享、把带宽上限抬到 4.09，每核利用率仍上不去。作者的诊断是：Roofline 遗漏了第三个一阶上限——<strong>Latency Limit</strong>。跨核共享可以提高全局 <code>r</code>、消掉带宽瓶颈，但<strong>无法增加单个张量单元自身提前持有的操作数容量 <code>C</code></strong>，因此消不掉延迟瓶颈。</p>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 三上限模型是什么</h2>
+    <p>考虑张量单元做 <code>M×K</code> 乘 <code>K×N</code>（元素 <code>e</code> 字节）：完成 <code>2MNK</code> 次运算，读取 <code>eK(M+N)</code> 字节操作数，单元算术强度</p>
+    <p><code>r<sub>t</sub> = 2MN / [e(M+N)]</code> op/B。</p>
+    <div class="grid-3">
+      <div class="tile">
+        <h4>算力上限</h4>
+        <p>利用率 ≤ 1。硬件按峰值 <code>P</code>（op/cycle）跑满时的天花板。</p>
+      </div>
+      <div class="tile">
+        <h4>带宽上限</h4>
+        <p>利用率 ≤ <code>rW / P</code>。<code>W</code> 是每周期有效带宽（B/cycle）。</p>
+      </div>
+      <div class="tile">
+        <h4>延迟上限（核心）</h4>
+        <p>要在访存延迟 <code>L</code> 个周期内让乘法器持续满载，必须提前持有至少 <code>C<sub>min</sub> = (P / r<sub>t</sub>) · L</code> 字节在途/预取操作数。若实际 cover 为 <code>C</code>，则上限为 <code>C / C<sub>min</sub></code>。</p>
+      </div>
+    </div>
+    <div class="fig">
+      <svg viewBox="0 0 760 180" role="img" aria-label="三上限示意">
+        <rect x="20" y="40" width="220" height="110" rx="6" fill="#fff7ed" stroke="#fdba74"/>
+        <text x="130" y="75" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700" fill="#9a3412">Compute</text>
+        <text x="130" y="105" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">利用率 ≤ 1</text>
+        <text x="130" y="128" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">峰值 P op/cycle</text>
+        <rect x="270" y="40" width="220" height="110" rx="6" fill="#f0fdfa" stroke="#5eead4"/>
+        <text x="380" y="75" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700" fill="#115e59">Bandwidth</text>
+        <text x="380" y="105" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">利用率 ≤ rW/P</text>
+        <text x="380" y="128" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">跨核共享可抬 r</text>
+        <rect x="520" y="40" width="220" height="110" rx="6" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="630" y="75" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700" fill="#1e3a5f">Latency</text>
+        <text x="630" y="105" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">利用率 ≤ C/C<sub>min</sub></text>
+        <text x="630" y="128" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">C<sub>min</sub>=(P/r<sub>t</sub>)·L</text>
+      </svg>
+    </div>
+    <p class="figcap">最终利用率受限于 min(1, rW/P, C/C<sub>min</sub>)。共享能抬全局 r，抬不了单单元 cover C。</p>
+    <div class="callout teal">工程翻译：张量单元旁边必须有足够深的操作数缓冲（SRAM / 寄存器文件 / 异步拷贝引擎可提前持有的字节数），否则算力越大、延迟越高，延迟墙越厚。</div>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 两种抬高延迟上限的范式</h2>
+    <div class="grid-2">
+      <div class="tile">
+        <h4>独立拷贝引擎 + Staging Memory</h4>
+        <p><strong>Nvidia Blackwell</strong>：异步 TMA + 228 KB SM 共享内存，可提前持有约 2,432 周期操作数。<strong>Google TPU v4i</strong>：DMA + 144 MB 向量/公共内存，最多可持有约 73,728 周期操作数。</p>
+      </div>
+      <div class="tile">
+        <h4>软件线程超前加载</h4>
+        <p><strong>AMD MI355X</strong>：160 KB LDS + 512 KB 寄存器文件（≥5,120 周期操作数）。<strong>Apple M4 SME</strong>：与累加器分离的 2 KB 操作数寄存器，达到缓存延迟需求的两倍，并有较高的片上存储/算力比。</p>
+      </div>
+    </div>
+    <h3>反面教材</h3>
+    <ul>
+      <li><strong>Intel AMX（Sapphire Rapids）</strong>：操作数与累加器共享 8 KB tile 寄存器。全速运行时 8 个 tile 全部被占满，无法提前加载下一块；每 120 周期有 56 周期在等 tile load，平均仅约 1.9 KB 在途，对上需求 3.5 KB，单核延迟上限锁在 <strong>53%</strong>。</li>
+      <li><strong>Google Coral NPU</strong>：仅靠寄存器 / 256 B 在途缓冲，被延迟限制在 <strong>20–43%</strong>（带拷贝引擎）或 <strong>10–21%</strong>（仅编译器加载）。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 六大架构横向定量评估</h2>
+    <p>覆盖 Nvidia Blackwell (B200)、AMD MI355X、Google TPU v4i、Apple M4 Arm SME、Intel Sapphire Rapids AMX、Google Coral NPU。下列数字来自论文 Table I / II 对公开文献的整理与推算。</p>
+    <table>
+      <thead>
+        <tr>
+          <th>架构</th>
+          <th>P / r<sub>t</sub> / L</th>
+          <th>C<sub>min</sub> → C</th>
+          <th>延迟上限与公开实测</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Nvidia Blackwell (B200)</td>
+          <td>P=8,192；r<sub>t</sub>=85.3；L=1,116；r=1,101（148 单元，128×256 tile）</td>
+          <td>C<sub>min</sub>=105 KB；C=228 KB；C/C<sub>min</sub>=2.18</td>
+          <td>compute-limited，上限 100%；8192³ BF16 公开实测 1,570 / 2,200 TFLOP/s = <strong>71%</strong></td>
+        </tr>
+        <tr>
+          <td>Apple M4 Arm SME</td>
+          <td>P=512；r=r<sub>t</sub>=70.5；L=417（2048³ FP32）</td>
+          <td>C<sub>min</sub>=3.0 KB；C≥7.5 KB；C/C<sub>min</sub>≥2.55</td>
+          <td>compute-limited，上限 100%；实测 1,512–1,529 / 2,009 GFLOP/s = <strong>75–76%</strong></td>
+        </tr>
+        <tr>
+          <td>AMD MI355X</td>
+          <td>P=4,096；r<sub>t</sub>=128；r=2,048；L=1,440（用 Blackwell 600 ns 代理）</td>
+          <td>C<sub>min</sub>=45 KB；C=160–416 KB；C/C<sub>min</sub>≥3.56</td>
+          <td>compute-limited，上限 100%；8192³ BF16 公开实测 1,610 / 2,500 = <strong>64%</strong>；更大尺寸模型下 36–43%</td>
+        </tr>
+        <tr>
+          <td>Google TPU v4i</td>
+          <td>P=131,072；r<sub>t</sub>=64；r=512；带宽上限 2.28</td>
+          <td>延迟未公开（厂商称次要）</td>
+          <td>8 个生产推理模型平均实测 ~46 / 138 TFLOP/s = <strong>33%</strong></td>
+        </tr>
+        <tr>
+          <td>Intel AMX (SPR)</td>
+          <td>P=1,024；r<sub>t</sub>=16；L=56（假设，比 L1 公开 45 周期多 11）</td>
+          <td>C<sub>min</sub>=3.5 KB；C=1.9 KB；<strong>C/C<sub>min</sub>=0.53</strong></td>
+          <td>latency-limited，上限 53%；单核 OpenBLAS 4096³ BF16：914 / 3,482 = <strong>26%</strong>；双路 112 核：13.1 / 390 = <strong>3.4%</strong></td>
+        </tr>
+        <tr>
+          <td>Google Coral NPU (INT8)</td>
+          <td>P=512；r<sub>t</sub>=32；L=38–80</td>
+          <td>C<sub>min</sub>=0.6–1.2 KB；C=256 B；<strong>C/C<sub>min</sub>=0.20–0.43</strong></td>
+          <td>latency-limited，上限 20–43%；无公开实测利用率</td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 结果怎么读</h2>
+    <p>把六款硬件分成两类读：</p>
+    <ul>
+      <li><strong>Cover 够深的</strong>（Blackwell、M4 SME、MI355X，以及 TPU 的大 staging）：<code>C/C<sub>min</sub> ≥ 1</code>，延迟上限不再卡脖子。实测利用率掉到 64–76%（乃至 TPU 的 33%）时，要另找原因——调度、软件栈、工作负载形状、带宽争用等——而不是简单说「Roofline 带宽不够」。</li>
+      <li><strong>Cover 不够深的</strong>（AMX、Coral）：延迟上限直接给出硬顶。AMX 即使通过多核共享把带宽上限抬到 4.09，每核仍被 53% 锁死；Coral 更极端，256 B 缓冲对上 0.6–1.2 KB 的 <code>C<sub>min</sub></code>。</li>
+    </ul>
+    <div class="callout navy">最反直觉的一句：<strong>跨核心共享消除不了延迟墙</strong>。它抬的是全局算术强度 <code>r</code>，不是单个张量单元的操作数 cover <code>C</code>。把算力塞进与累加器共享的小寄存器文件（AMX 路线），天然会撞上「没空预取下一块」。</div>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 落地可行性与局限性</h2>
+    <div class="grid-2">
+      <div class="tile">
+        <h4>工程价值</h4>
+        <p>一行公式 <code>C<sub>min</sub> = (P / r<sub>t</sub>) · L</code> 直接指导 AI 芯片 / CPU 矩阵扩展单元的最小操作数缓冲容量，以及双缓冲、分离操作数寄存器、异步拷贝引擎的必要性。</p>
+      </div>
+      <div class="tile">
+        <h4>立场与证据边界</h4>
+        <p>作者为 Tensorica 创始人；虽未评估自家产品，但存在天然架构立场背景。全部数字来自二次文献，不是统一基准复测。</p>
+      </div>
+    </div>
+    <ul>
+      <li><strong>口径不一。</strong>精度、矩阵尺寸、工作负载在不同公开来源间不同，横向「利用率」不能当严格排行。</li>
+      <li><strong>若干延迟是代理或假设。</strong>AMD 借用 Blackwell 600 ns；AMX L2 延迟假设 56 周期；TPU 延迟未公开；Coral NPU 为估算。</li>
+      <li><strong>场景未覆盖小 batch LLM 解码。</strong>单维极小（M≈1）时算术强度塌缩，问题形态更接近带宽墙，与本文大 GEMM 设定不同。</li>
+      <li><strong>无可直接复现的公开仓库。</strong>论文称数据与脚本可向作者索取，无 GitHub 链接。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 数字速查</h2>
+    <table>
+      <thead><tr><th>项目</th><th>数字</th><th>对照 / 条件</th></tr></thead>
+      <tbody>
+        <tr><td>核心公式</td><td>C<sub>min</sub> = (P / r<sub>t</sub>) · L</td><td>利用率 ≤ min(1, rW/P, C/C<sub>min</sub>)</td></tr>
+        <tr><td>单元算术强度</td><td>r<sub>t</sub> = 2MN / [e(M+N)]</td><td>M×K × K×N，元素 e 字节</td></tr>
+        <tr><td>Blackwell cover</td><td>C=228 KB，C<sub>min</sub>=105 KB，比值 2.18</td><td>TMA + SM SMEM；公开 GEMM 利用率 71%</td></tr>
+        <tr><td>M4 SME cover</td><td>C≥7.5 KB，C<sub>min</sub>=3.0 KB，比值 ≥2.55</td><td>分离操作数寄存器；利用率 75–76%</td></tr>
+        <tr><td>MI355X cover</td><td>C=160–416 KB，C<sub>min</sub>=45 KB，比值 ≥3.56</td><td>L 用 Blackwell 600 ns 代理；8192³ 利用率 64%</td></tr>
+        <tr><td>AMX 延迟上限</td><td>C/C<sub>min</sub>=0.53 → 53%</td><td>C≈1.9 KB vs C<sub>min</sub>=3.5 KB；单核实测 26%，112 核 3.4%</td></tr>
+        <tr><td>Coral 延迟上限</td><td>C/C<sub>min</sub>=0.20–0.43</td><td>C=256 B；带拷贝引擎 20–43%，仅编译器加载 10–21%</td></tr>
+        <tr><td>TPU v4i 实测</td><td>~46 / 138 TFLOP/s ≈ 33%</td><td>8 个生产推理模型平均；延迟未公开</td></tr>
+        <tr><td>Blackwell 可提前持有</td><td>~2,432 周期操作数</td><td>TPU 最多 ~73,728；MI355X ≥5,120</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>
+    阅读笔记依据 arXiv:2612.42285v1（2026-12-25）。预印本，未标明顶会录用；无公开 GitHub，论文称数据与脚本可向作者索取。全部硬件数字来自公开文献二次整理与部分代理/假设延迟，作者未自行复测。未上传论文 PDF。本页是分析笔记，不代表论文作者立场。
+  </footer>
+</div>
+</body>
+</html>
