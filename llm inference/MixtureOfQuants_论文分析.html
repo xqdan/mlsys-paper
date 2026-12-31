@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mixture-of-Quants 论文分析 | 低带宽上托管高精度 LLM</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.DC · 2026-10-08</span>
+      <span class="badge">arXiv:2612.23031v1</span>
+      <span class="badge">LLM 推理 · 权重量化</span>
+      <span class="badge ok">Alan Turing Institute</span>
+      <span class="badge warn">单流 decode；权重全在 HBM 时更慢</span>
+    </div>
+    <h1>Mixture-of-Quants：多数 token 只读 4 bit，拿不准再读残差</h1>
+    <p class="subtitle">Mixture-of-Quants: Hosting High-Precision LLMs at Low-Precision Memory Bandwidth</p>
+    <p class="meta">
+      <strong>作者：</strong>Junade Ali、Chris Hicks；The Alan Turing Institute<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2612.23031" target="_blank" rel="noopener">arXiv:2612.23031</a>
+      · <a href="https://arxiv.org/pdf/2612.23031" target="_blank" rel="noopener">PDF</a><br />
+      本文是阅读笔记，不是译文。图是根据论文结构重画的示意，不是原文插图。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题与动机</a></li>
+      <li><a href="#s3">核心做法</a></li>
+      <li><a href="#s4">实验怎么做</a></li>
+      <li><a href="#s5">结果怎么读</a></li>
+      <li><a href="#s6">落地可行性</a></li>
+      <li><a href="#s7">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">单用户 decode 每生成一个 token 都要把全部权重读一遍。Mixture-of-Quants 把 8 bit 权重存成 4 bit 底平面加 4 bit 残差：默认只读底平面，只有 4 bit 模型自己的 top-2 概率差低于阈值时，才把这个 token 用两个平面重算一遍。容量和一份 8 bit 检查点一样大，读的字节在大多数 token 上只有一半。</p>
+    <div class="kpi">
+      <div><div class="n">0.93–0.95</div><div class="k">top-2 间隔预测 4/8 bit 分歧的 AUROC（三模型）</div></div>
+      <div><div class="n">58.93% = 58.90%</div><div class="k">升级 30.7% token 后，SuperGPQA 与 8 bit 打平</div></div>
+      <div><div class="n">1.38× → 1.70×</div><div class="k">相对 8 bit 的单流吞吐，带宽从 10% 迁到 LPDDR 直到全部迁出</div></div>
+      <div><div class="n">3.85×</div><div class="k">同样 11.7 GB 放慢内存，残差单独下放比均匀拆开更快</div></div>
+    </div>
+    <div class="callout warn">权重全部留在 HBM3 时，级联是 57.7 token/s，8 bit 是 69.9 token/s，级联只有 0.83 倍。精度对齐用的阈值会升级约 31% 的 token；教师强制下“抓住 80% 分歧”的那个阈值，在 SuperGPQA 上并没有显著超过 4 bit。全在 HBM 的数据中心 decode 不要直接套这篇的加速比。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：4 bit 省带宽，8 bit 保推理，二者按 token 切</h2>
+    <p>单流 decode 的算术很少，时间花在把几十 GB 权重从内存读出来。8 bit 相对 16 bit 把流量减半，论文引用的经验是它和 16 bit 往往分不出来；再减到 4 bit，多步推理上的损伤平均不大，但集中在长链上。服务方于是对每个 token 都要在“4 bit 的速度”和“8 bit 的精度”里二选一。</p>
+    <p>量化误差扰动的是 logits。4 bit 模型已经很有把握时，这个扰动改不了 argmax；两个候选几乎打平时，很小的扰动就会换掉输出 token。decode 循环为了采样，本来就拿着 softmax。论文要测的是：top-1 和 top-2 的概率差，能不能在动作之前指出“这一位 8 bit 会给出不同 token”。</p>
+    <p>这是带宽账，不是容量账。两平面加起来仍是每权重 8 bit，外加第二套分组 scale，大约多 1.5%。省下的是每个 token 读了多少字节。</p>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 核心做法：嵌套存储、间隔门、慢内存只放残差</h2>
+    <div class="fig">
+      <svg viewBox="0 0 760 196" role="img" aria-label="Mixture-of-Quants 的两平面与门控">
+        <rect x="16" y="28" width="200" height="140" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="116" y="56" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">每个 token</text>
+        <text x="116" y="82" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">先用 4 bit 底平面</text>
+        <text x="116" y="104" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">算出 top-2 间隔 m</text>
+        <text x="116" y="136" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">KV 两路共用</text>
+        <rect x="280" y="28" width="200" height="64" rx="6" fill="#ffedd5" stroke="#c2410c"/>
+        <text x="380" y="54" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">m ≥ τ</text>
+        <text x="380" y="74" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">接受 4 bit 的 token</text>
+        <rect x="280" y="108" width="200" height="60" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="380" y="132" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">m &lt; τ</text>
+        <text x="380" y="152" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">当前位置用两平面重算</text>
+        <rect x="544" y="28" width="200" height="140" rx="6" fill="#f8fafc" stroke="#1e3a5f"/>
+        <text x="644" y="56" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">存放</text>
+        <text x="644" y="82" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">底平面：每个 token 都读</text>
+        <text x="644" y="104" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">残差：只在升级时读</text>
+        <text x="644" y="136" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">慢内存优先放残差</text>
+      </svg>
+    </div>
+    <p class="figcap">门控发生在 4 bit 前向已经产出 logits 之后。升级的 token 因此算两遍，第一遍的激活不能复用。</p>
+    <h3>3.1 两平面怎么构成 8 bit</h3>
+    <p>底平面是对 16 bit 权重做普通的就近舍入、分组对称 4 bit 量化。把底平面反量化后剩下的误差，用同一套方案再量化一次，得到 4 bit 残差。8 bit 重建是两平面反量化之后相加。底平面的字节和单独的 4 bit 检查点相同。残差消掉底平面重建误差的 92.9%，一张步长细 16 倍的平坦 8 bit 网格理论上消掉 93.75%，所以论文把二者看成接近的 8 bit 构造。</p>
+    <p>在 Muse 上，只看底平面的相对权重误差是 11.5%，加上残差降到 0.83%；Qwen 上是 0.82%。相对误差大约降到 1/14，升级后的权误差低于 1%。附录写明：这和“另做一份独立的 8 bit 检查点”不是同一种 8 bit，不声称 token 与独立 8 bit 逐位相同。输出头在所有臂上都保持 16 bit。</p>
+    <h3>3.2 门和流量</h3>
+    <p>记 4 bit 分布最大的两个概率为 p1、p2，间隔 m = p1 − p2。m 小于阈值 τ 就升级。要预测的事件是：同一上下文下，4 bit 的 argmax 和 8 bit 的 argmax 不同。算这个间隔只是在一条 logit 上取 top-2。</p>
+    <p>门的决定要等 4 bit 前向结束才有，所以升级的 token 算两遍：先 4 bit，再读两个平面。两档精度进每一层的激活不同，第一遍不能复用。不升级的 token 每权重读 4 bit，升级的读 12 bit。升级比例为 f 时，平均流量是 4 + 8f bit：f = 0.13 时是 5.0 bit，f = 0.31 时是 6.5 bit，平坦 8 bit 是 8 bit。f 低于一半，读的字节就少于平坦 8 bit。</p>
+    <p>时间上，一步的期望是 t4 + f·c，c 至少是一次完整的 8 bit 前向。带宽充裕时 t8 接近 t4，任何升级都亏；带宽紧、t8 接近 2·t4 时，盈亏平衡接近 f = 1/2。实现里的升级若还有图重放之外的开销，平衡点会更低。</p>
+    <h3>3.3 为什么残差可以放慢内存</h3>
+    <p>底平面每个 token 都读，升级时再读一次；残差只在比例 f 上读。同样一块快内存，放在底平面上的价值大约是放在残差上的 (1+f)/f 倍。平坦 8 bit 没有“很少被读的那一半”，做不了这个交换。</p>
+    <p>测带宽时不靠仿真。GH200 上把比例 s 的权重字节从 HBM3 挪到 Grace 的 LPDDR，GPU 经 NVLink-C2C 直接读。有效带宽是两边的调和平均。测得 HBM3 流式读 3,850 GB/s，映射主机内存 83.8 GB/s。公式给出 s = 0.1 时 701 GB/s，s = 0.3 时 266 GB/s，s = 0.5 时 164 GB/s。70/30 的直接测量是 299 GB/s，预测 286 GB/s。</p>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 实验怎么做的</h2>
+    <table>
+      <thead><tr><th>项目</th><th>设置</th></tr></thead>
+      <tbody>
+        <tr><td>硬件</td><td>Isambard-AI 上的 NVIDIA GH200。Hopper GPU，96 GB HBM3，测得流式读 3,850 GB/s。72 核 Grace，LPDDR5X，GPU 经 NVLink-C2C 直接寻址，测得 83.8 GB/s。两池相差 46 倍。</td></tr>
+        <tr><td>软件</td><td>vLLM 0.28.2，插件把嵌套存储和门做成自定义编译算子，底平面前向保持 CUDA Graph。升级前向不能捕获：捕获的图会重放捕获时活着的那个平面，所以升级路径关图。权重在加载之后、捕获之前搬到 <code>cudaHostAlloc</code> 映射内存，替换设备指针；按张量名和字节比例放置两个平面。</td></tr>
+        <tr><td>量化</td><td>4 bit / 8 bit 都是仅权重量化、激活 16 bit（W4A16、W8A16）。同一套配方只改位宽：就近舍入、无校准、对称、组大小 128，用 LLM Compressor 构建，Hopper 上同一类混合输入 kernel（Machete）服务。16 bit 指未量化的 BF16。Oblivion 的 8 bit 臂是运行时 FP8，文中单独标明。</td></tr>
+        <tr><td>模型</td><td>主模型 Muse Glimmer 30B，四个研究问题都在它上面做。Qwen3.8-27B 和 Gemma4-31B-it 做分歧预测；Qwen 另外复现了 4 bit 对 8 bit 的精度差。三者注意力不同：Qwen3.8 有 Gated DeltaNet，Gemma4 有局部/全局注意力。Oblivion 把 Muse 主干和 Qwen、Gemma 的块拼在一起，只用来看 16 bit 对运行时 FP8 的门是否还成立，它没有同一套 4 bit 路径。</td></tr>
+        <tr><td>精度数据</td><td>SuperGPQA 固定 3,000 题，285 个学科。各臂同一提示、贪心、输出预算 32,768 token、上下文 65,536。答不出最终选项字母、或推理打满预算，都算错。显著性用配对的精确 McNemar。</td></tr>
+        <tr><td>分歧与吞吐</td><td>分歧用每模型固定的 198 条 GPQA Diamond 轨迹，教师强制，两位精度看同一上下文。吞吐是单流、开 CUDA Graph、单租户，沿固定轨迹生成 256 token，每格 3 次（30% 放在 Grace 上时 6 次）。eager 模式下 4 bit 与 8 bit 分别是 69.30 ms 和 69.40 ms，分不出来，所以开图是条件。四条臂并行抢一条 C2C 时是 42.96 token/s，单独跑是 18.00。</td></tr>
+      </tbody>
+    </table>
+    <p>底平面和独立 4 bit 检查点字节相同，但温度 0、1,200 题上仍有 93 题答案不一致（48 对 45，p = 0.84），来自引擎里归约顺序的非确定性。论文把大约 45–60 对不一致当成地板。从最初 1,200 题（差距 1.83 分，p = 0.092）外推，80% 功效大约要 3,000 题。</p>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 结果怎么读</h2>
+    <h3>5.1 间隔能不能指出该升级</h3>
+    <p>同一模型、同一上下文，4 bit 和 8 bit 输出不同 token 的比例：Muse 6.24%（101,376 个位置），Qwen 7.42%（100,681），Gemma 4.67%（99,225）。门若完美，级联会在 93%–95% 的 token 上只读 4 bit。</p>
+    <table>
+      <thead><tr><th>模型</th><th>分歧率</th><th>AUROC</th><th>抓住 80% 分歧的 τ</th><th>此时升级比例</th></tr></thead>
+      <tbody>
+        <tr><td>Muse Glimmer 30B</td><td>6.24%</td><td>0.946</td><td>0.544</td><td>13.1%</td></tr>
+        <tr><td>Qwen3.8-27B</td><td>7.42%</td><td>0.934</td><td>0.405</td><td>16.1%</td></tr>
+        <tr><td>Gemma4-31B-it</td><td>4.67%</td><td>0.944</td><td>0.536</td><td>12.2%</td></tr>
+        <tr><td>Oblivion，16 bit 对运行时 FP8</td><td>1.97%</td><td>0.975</td><td>0.246</td><td>5.5%</td></tr>
+      </tbody>
+    </table>
+    <p>最低间隔十分位的分歧率是 42.3%（Muse）、44.9%（Qwen）、34.0%（Gemma）；间隔高于 0.9 时只有 0.15%–0.24%。抓住 90% 分歧要升级 17.5%、21.2%、16.3%。三条曲线几乎重合。按 198 条轨迹自助，AUROC 的 95% 区间在 ±0.004 内，80% 召回处的升级比例在 ±0.8 个百分点内。</p>
+    <p>只用 top-1 概率，AUROC 是 0.947、0.930、0.944，和间隔差不多。间隔的理由是它已经在手里，不必再训练一个探针。阈值本身随模型变（Muse 0.544，Qwen 0.405），但对应的升级比例只差约 3 个百分点。Oblivion 上 16 bit 对 FP8 的分歧只有同一主干上 4/8 bit 分歧的大约三分之一，所以精度损失主要在 4 bit 这一步。</p>
+    <h3>5.2 升级能不能补回 8 bit 的题</h3>
+    <p>3,000 道配对 SuperGPQA 上，Muse 的 4 bit 是 57.20%，8 bit 是 58.90%，差 1.70 分：4 bit 独赢 164 题，8 bit 独赢 215 题，p = 0.010。Qwen 上 4 bit 61.30%、8 bit 63.23%，差 1.93 分（158/216，p = 0.003）。Qwen 没有做级联臂。</p>
+    <p>τ = 0.90 时，1,040 万步 decode 里升级了 30.7%。级联得分 58.93%，比 4 bit 高 1.73 分（171/223，p = 0.010），和 8 bit 分不开：级联独赢 142，8 bit 独赢 141，p = 1.000。摘要把 30.7% 写成 31%，把 57.20% / 58.93% / 58.90% 收成 57.2% 到 58.9%、与 8 bit 的 58.9% 对齐。</p>
+    <p>τ = 0.55 是第 6 节为 80% 教师强制召回选出的点。它在真实 decode 上升级 17.5%（620 万步），得分 57.90%，高于 4 bit、低于 8 bit，和两边都分不开（相对 4 bit 的 p = 0.31）。从 0.55 抬到 0.90 多 1.03 分（p = 0.068）。阈值先在前 1,200 题上定，再用于全部 3,000。从未参与选阈值的 1,800 题上，级联 59.94%，8 bit 59.89%（80/79，p = 1.000），比 4 bit 高 1.67 分（135/105，p = 0.061）。</p>
+    <p>同一阈值的升级率随负载变。τ = 0.55：吞吐用的短轨迹 6.8%，教师强制 13.1%，SuperGPQA 实况 17.5%。τ = 0.90：短轨迹 13.5%，教师强制 23.7%，实况 30.7%（前 1,200 题 31.6%，后 1,800 题 30.2%）。</p>
+    <p>打满 32,768 token 预算的题数在各臂上接近：Muse 为 62、52、58、54（4 bit、8 bit、τ = 0.55、τ = 0.90），Qwen 为 140 和 133。只留两边都答完的题，4 bit 对 8 bit 仍是 −1.65 分（p = 0.011），级联对 8 bit 是 −0.07（p = 0.95），Qwen 是 −1.71（p = 0.009）。</p>
+    <h3>5.3 吞吐随带宽变，全在 HBM 时变慢</h3>
+    <p>带宽扫描用 τ = 0.55，短轨迹上的升级率是 6.8%。每个臂的分离都超过 10 个标准差。</p>
+    <table>
+      <thead><tr><th>权重放置</th><th>级联相对 8 bit</th><th>正文给出的 token/s</th></tr></thead>
+      <tbody>
+        <tr><td>全部在 HBM3（3,850 GB/s）</td><td>0.83×</td><td>57.7 对 69.9</td></tr>
+        <tr><td>10% 字节在 Grace LPDDR</td><td>1.38×</td><td>29.7 对 21.6</td></tr>
+        <tr><td>30%</td><td>1.57×</td><td>15.3 对 9.74</td></tr>
+        <tr><td>50%</td><td>1.64×</td><td>正文未单列绝对吞吐</td></tr>
+        <tr><td>全部在 LPDDR（83.8 GB/s）</td><td>1.70×</td><td>5.51 对 3.25</td></tr>
+      </tbody>
+    </table>
+    <p>4 bit 相对 8 bit，在满 HBM 上只有 1.22 倍，因为那里受 kernel 启动限制，读一半字节买不到一半时间；全部在 LPDDR 上是 1.95 倍，接近字节比。级联在慢内存上保住 4 bit 吞吐的 85%–87%。交叉点落在 3,850 和 701 GB/s 之间。701 GB/s 仍高于论文所比的 LPDDR / DDR 一类设备，所以那些设备落在“级联更快”的一侧。</p>
+    <p>在 30% 驻留上扫阈值：6.8% 升级时 15.3 token/s，13.5% 时 13.7，23.1% 时 11.5，100% 时 6.01。拟合得到 t4 = 59.0 ms、升级成本 c = 108 ms；8 bit 一步 t8 = 102.7 ms，盈亏平衡 f* = 40%。精度对齐的 30.7% 落在这条预算内，但是拟合值：10.8 token/s，相对 8 bit 为 1.11 倍。直接测量的 τ = 0.90 跑在短轨迹上，那里这个阈值只升级 13.5%，得到 13.51±0.35 token/s，即 1.39 倍。论文把“精度对齐阈值上的吞吐”写成两端都超过 8 bit 的一个区间，两端的升级率并不相同。按 4+8f，30.7% 对应 6.5 bit，比平坦 8 bit 少 19%，理想加速 1.24 倍，测到的拟合是 1.11 倍。</p>
+    <p>108 ms 是 8 bit 一步的 1.06 倍，其中大约 6% 来自升级前向不能进 CUDA Graph。若 c 就等于 t8，这条带宽上的平衡点是 46%，测到的是 40%。无拟合参数的两遍模型，在全部权重放进 LPDDR 时预测 178.8 ms，测到 181.6 ms。</p>
+    <h3>5.4 同一份慢内存，放哪一平面差一个数量级</h3>
+    <p>Muse 的嵌套存储 23.4 GB，τ = 0.55。全部在 HBM：55.8 token/s。全部在 LPDDR：5.5 token/s。同样把 11.7 GB 放进 LPDDR：只下放残差是 39.3 token/s，约为全 HBM 的 70%；两个平面各放一半是 10.2；只下放底平面是 5.85，接近全 LPDDR。残差下放比均匀拆开快 3.85 倍（摘要写成 3.9 倍），比下放底平面快 6.71 倍。f = 6.8% 时纯流量账的 (1+f)/f 约 16 倍，6.71 倍更低，因为两边都有不随慢流量缩放的每步开销。</p>
+    <h3>5.5 和 DFlash 叠在一起时，门仍然要看每一位</h3>
+    <p>满 HBM 上，DFlash 把 16 bit 从 54.2 提到 164.4 token/s（3.03 倍），运行时 FP8 的 8 bit 从 81.9 到 243.1（2.97 倍），4 bit 从 83.9 到 258.0（3.07 倍）。倍数几乎不随精度变，所以“少读比特”在投机之后还在。</p>
+    <p>26,914 个已验证位置上，草稿拒绝 18.8%。16 bit 对运行时 FP8 的分歧，在被拒绝位置是 7.00%，在被接受位置是 0.63%，富集 11 倍；被拒绝集合里间隔的 AUROC 仍有 0.90。富集不够当门：把每次拒绝都升级，花 18.8% 的位置，只抓住 72.0% 的分歧，因为 28% 的精度分歧发生在草稿写对的位置。对每个已验证位置使用间隔门，同样 18.8% 的花费能抓住 99.6%，抓住 80% 只需 5.9%。两者取交，天花板仍是草稿的 72%，在 10.4% 升级时到达。带门的投机环端到端吞吐，论文留作未来工作：升级的单位变成整块，而捕获的图里还没有他们需要的那次草稿前向。</p>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 落地：vLLM 插件能做到哪，什么时候不该开</h2>
+    <p>作者的实现就是 vLLM 0.28.2 的插件：自定义算子保住底平面的 CUDA Graph，升级前向关图，权重指针在捕获前换成映射主机内存。这条路径和 vLLM 的加载、图捕获顺序绑在一起。SGLang 没有现成开关。要接进去，需要同样的三件事：两套分组 4 bit 权重、在 logits 之后读 top-2、以及一条不进图的第二次前向，并且 KV 在两次前向之间保持为“只重算当前位置”。工作量是一个推理后端插件，不是换一个量化 checkpoint。</p>
+    <p>前提：</p>
+    <ul>
+      <li><strong>单流、带宽绑死、最好还有分层内存。</strong> 满 HBM 上级联是 0.83 倍。论文写明，饱和的数据中心里约束可以回到算力；32K 上下文的 KV 流量对所有臂一起涨，把加速比往 1 压，但不改变排序。GH200 的 C2C 是测量手段，笔记本和手机上的 LPDDR 没有在这篇里直接跑。</li>
+      <li><strong>要有能打满带宽的 W4A16 kernel。</strong> 实验用的是 Hopper 上的 Machete 一类混合输入 kernel，外加 LLM Compressor 的组 128、对称、无校准量化。输出头保持 16 bit。没有这套 kernel 时，4 bit 和 8 bit 在 eager 下已经是 69.30 ms 对 69.40 ms。</li>
+      <li><strong>阈值按下游指标定，并且按模型定。</strong> 教师强制 80% 召回的 τ = 0.55 在 SuperGPQA 上不显著优于 4 bit。对齐 8 bit 的是 τ = 0.90、实况升级 30.7%。Qwen 的级联臂没有做。短轨迹、教师强制和实况推理的升级率可以差一倍以上，吞吐数字必须连同负载一起引用。</li>
+      <li><strong>容量不减少。</strong> 存储和 8 bit 检查点一样大。收益是少读字节，以及残差可以离开 HBM。HBM 已经装得下整份 8 bit、而且带宽没用满时，这套存储只增加一次门和可能的第二次前向。</li>
+    </ul>
+    <p>局限和风险：</p>
+    <ul>
+      <li><strong>精度实验是无校准的就近舍入。</strong> 这样 4 bit 和 8 bit 只差位宽。GPTQ 或 AWQ 的 4 bit 基线会降低分歧率，门会更便宜，但这篇没有测。分歧只数 argmax 翻转，不按后果加权；任务分是 SuperGPQA 的字母题。</li>
+      <li><strong>30.7% 那个加速比是拟合。</strong> 直接测到的 τ = 0.90 发生在短轨迹的 13.5% 升级上（1.39 倍）。用 SuperGPQA 的真实升级率去报吞吐，中间有一次外推。</li>
+      <li><strong>升级前向不在 CUDA Graph 里。</strong> 它大约比一次 8 bit 步多 6%。图捕获和“按 token 换平面”在现有实现里是冲突的。</li>
+      <li><strong>与独立 8 bit 检查点不是同一条数值路径。</strong> 残差是底平面误差的 4 bit 量化。级联对 8 bit 的 p = 1.000 是配对准确率打平，加上非劣侧界：相对 8 bit 的配对差，单侧 95% 下界是 −0.89 分。它也落在引擎非确定性的地板附近。</li>
+      <li><strong>模型范围是 27B–31B 的稠密或混合结构，没有 MoE。</strong> 结论把专家模型列为后续。投机解码的端到端组合也没有跑通。</li>
+      <li><strong>多租户会抢 C2C。</strong> 四条臂并行 42.96 token/s，相对单臂 18.00 的口径不能当成线性扩展。分层放置的测量是单租户。</li>
+    </ul>
+    <p>开源情况：论文没有给出作者代码仓库，arXiv 页面也没有。公开依赖是 vLLM 和 <a href="https://github.com/vllm-project/llm-compressor" target="_blank" rel="noopener">LLM Compressor</a>。插件本身需要按第 5 节和附录自己重做。附录记录了四项上线前检查：门永不触发时应复现独立 4 bit（6/6），升级应改变输出（6/6），阈值 0 和 1.01 的升级率是 0% 和 100%，以及 861 次升级前向平均 86 ms。</p>
+    <div class="callout teal">和同目录笔记的分工：<code>DQ_论文分析.html</code> 把 prefill 和 decode 拆成两套固定量化，每个阶段内部不再按 token 变。<code>Hopper4bitKV_论文分析.html</code> 和 <code>SealKV_论文分析.html</code> 动的是 KV 的比特，不是权重平面。MoQ 的权重足迹仍是 8 bit，变的是单流 decode 读了哪一个平面；残差可以放到 Grace LPDDR，这是平坦 8 bit 做不到的放置。</div>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 数字速查</h2>
+    <table>
+      <thead><tr><th>项目</th><th>数字</th><th>条件</th></tr></thead>
+      <tbody>
+        <tr><td>分歧预测</td><td>AUROC 0.946 / 0.934 / 0.944；80% 召回的升级率 13.1% / 16.1% / 12.2%</td><td>Muse / Qwen / Gemma，约 10 万个教师强制位置。分歧率 6.24% / 7.42% / 4.67%</td></tr>
+        <tr><td>SuperGPQA</td><td>4 bit 57.20%，τ=0.55 为 57.90%（升级 17.5%），τ=0.90 为 58.93%（升级 30.7%），8 bit 58.90%</td><td>Muse，n=3,000，贪心。级联对 8 bit：142/141，p=1.000。Qwen 只有 61.30% 对 63.23%，p=0.003，无级联臂</td></tr>
+        <tr><td>单流吞吐</td><td>0.83×、1.38×、1.57×、1.64×、1.70×</td><td>相对 8 bit；HBM、10%、30%、50%、100% LPDDR。τ=0.55，短轨迹升级 6.8%。GH200，vLLM 0.28.2</td></tr>
+        <tr><td>精度对齐点的吞吐</td><td>拟合 10.8 token/s（1.11×）；短轨迹实测 13.51±0.35 token/s（1.39×）</td><td>30% Grace。拟合对应 30.7% 升级；实测的 τ=0.90 在短轨迹上只升级 13.5%</td></tr>
+        <tr><td>盈亏平衡</td><td>f* = 40%（30% 驻留）；c = 108 ms，t8 = 102.7 ms，t4 拟合 59.0 ms</td><td>满 HBM 上任何升级都亏</td></tr>
+        <tr><td>平面放置</td><td>全 HBM 55.8；残差在 Grace 39.3；各一半 10.2；底平面在 Grace 5.85；全 Grace 5.5 token/s</td><td>23.4 GB，11.7 GB 慢内存预算，τ=0.55。残差下放比均匀快 3.85×</td></tr>
+        <tr><td>权重误差</td><td>底平面相对误差 11.5%；加残差后 Muse 0.83%、Qwen 0.82%</td><td>残差消掉底平面误差的 92.9%。组 128，对称，无校准</td></tr>
+        <tr><td>DFlash</td><td>16 / 8 / 4 bit 加速 3.03×、2.97×、3.07×</td><td>满 HBM。8 bit 为运行时 FP8。带门的端到端吞吐未测</td></tr>
+        <tr><td>流量公式</td><td>平均 4+8f bit；f=0.307 时 6.5 bit</td><td>升级 token 读 12 bit，因为 4 bit 那一遍不能省</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>
+    阅读笔记依据 arXiv:2612.23031v1（2026-10-08）HTML 全文。准确率用表 2 的未四舍五入数字；摘要里的 31%、57.2%、58.9% 和 3.9 倍在第 5、7 节标明了正文对应值。
+  </footer>
+</div>
+</body>
+</html>

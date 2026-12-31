@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SoloSpec 论文分析 | 让 LLM 做自己的扩散草稿</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.LG · 2026-12-14</span>
+      <span class="badge">arXiv:2612.23239v1</span>
+      <span class="badge">LLM 推理 · 投机解码</span>
+      <span class="badge ok">NVIDIA · 代码与部分权重已放</span>
+      <span class="badge warn">主结果是 batch = 1</span>
+    </div>
+    <h1>SoloSpec：冻结的自回归模型给自己起草一整块 token</h1>
+    <p class="subtitle">SoloSpec: Turning Any LLM into Its Own Diffusion Drafter</p>
+    <p class="meta">
+      <strong>作者：</strong>Pavlo Molchanov、Ali Taghibakhshi、Gongfan Fang、Yonggan Fu、Shih-Yang Liu、Jindong Jiang 等；NVIDIA<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2612.23239" target="_blank" rel="noopener">arXiv:2612.23239</a>
+      · <a href="https://arxiv.org/pdf/2612.23239" target="_blank" rel="noopener">PDF</a>
+      · <a href="https://github.com/NVlabs/SoloSpec" target="_blank" rel="noopener">代码</a>
+      · <a href="https://huggingface.co/collections/nvidia/solospec" target="_blank" rel="noopener">Hugging Face</a><br />
+      本文是阅读笔记，不是译文。图是根据论文结构重画的示意，不是原文插图。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题与动机</a></li>
+      <li><a href="#s3">核心做法</a></li>
+      <li><a href="#s4">实验怎么做</a></li>
+      <li><a href="#s5">结果怎么读</a></li>
+      <li><a href="#s6">落地可行性</a></li>
+      <li><a href="#s7">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">小 batch 的自回归 decode 绑在权重和 KV 的读取上。SoloSpec 只训练注意力（以及混合模型里的循环层）上的 LoRA：打开时，模型在一块 token 内部做双向注意力，一次前向起草多个 token；关掉时，同一套冻结权重按因果注意力验证，输出分布与原模型一致。不另挂草稿模型，也不另建一份草稿 KV。</p>
+    <div class="kpi">
+      <div><div class="n">至多 3.73×</div><div class="k">表 4：Gemma-4-31B one-pass，DGX Spark，相对自回归</div></div>
+      <div><div class="n">1.3–2.3×</div><div class="k">每次验证接受的 token，相对已发布草稿里最快的一个</div></div>
+      <div><div class="n">至多 19×</div><div class="k">少用的草稿参数：Qwen3.8 上 101M 对 DFlash2 的 1.9B</div></div>
+      <div><div class="n">+43%</div><div class="k">Qwen3.8 在 GB300 上，专训的 one-pass 相对 two-pass</div></div>
+    </div>
+    <div class="callout warn">主表是 batch size 1、温度 1 的 decode 吞吐，不含 prefill。摘要的“至多 3.7 倍于自回归、至多 1.5 倍于 DFlash”对应的是 one-pass 的高点，不是每个模型的 two-pass。Qwen3.8 的 two-pass 在 GB300 上是 DFlash2 的 0.85 倍（2.45 / 2.88）；同一张卡上 one-pass 才到 1.22 倍（3.51 / 2.88）。Qwen3.6 在 GB300 上与 MTP 持平（1.36 / 1.33 = 1.02）。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：外挂草稿要额外权重，长上下文还要额外 KV</h2>
+    <p>batch 为 1 时，一次前向读完权重和 KV 之后，多看几个位置往往比一步一个 token 便宜。投机解码用这个差：草稿先提议，目标一次因果前向验证。MTP、Medusa、EAGLE、DFlash、DSpark 都是外挂模块。它们带来额外权重和 kernel，常常还要自己的 KV，长提示上的接受长度也有限。</p>
+    <p>扩散语言模型可以一次预测一块 token，再自左向右验证，避免直接从因子分解的块分布里采样。TiDAR 把扩散起草和因果验证放进同一次前向；NLD 靠联合预训练同时会两种模式，并发现起草通路上的 LoRA 能提高每次验证接受的 token。SoloSpec 沿用这个观察，但不再要求扩散预训练：冻结的自回归模型加上 LoRA，就有一条双向起草通路。</p>
+    <p>和另外两条冻结模型上的起草通路相比：Orthrus 另学一套 QKV，共享目标 KV；Uno 在每个权重矩阵上放门控 LoRA，从均匀噪声起草一块。SoloSpec 把适配器并进投影的第二份拷贝，并用验证器在被拒绝后缀上的分布去初始化下一次起草。</p>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 核心做法：同一套权重，两套掩码</h2>
+    <div class="fig">
+      <svg viewBox="0 0 760 188" role="img" aria-label="SoloSpec 两遍与一遍调度">
+        <rect x="16" y="24" width="350" height="140" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="191" y="48" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">两遍</text>
+        <text x="191" y="74" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">LoRA 开，块内双向，产出提议</text>
+        <text x="191" y="96" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">LoRA 关，因果验证，分布不变</text>
+        <text x="191" y="118" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">草稿写进的 KV 槽被验证覆盖</text>
+        <text x="191" y="144" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">拒绝后缀的 top-k 变成下一块的软 token</text>
+        <rect x="394" y="24" width="350" height="140" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="569" y="48" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">一遍</text>
+        <text x="569" y="74" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">同一前向里：V 行因果、LoRA 关</text>
+        <text x="569" y="96" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">D 行打开 LoRA，起草下一块</text>
+        <text x="569" y="118" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">下一块在本块验证完成前就写好</text>
+        <text x="569" y="144" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">专训适配器后，至多比两遍快 43%</text>
+      </svg>
+    </div>
+    <p class="figcap">两遍对应论文图 1 左侧，一遍对应中部。验证始终读未修改的基座权重。</p>
+    <h3>3.1 起草和验证</h3>
+    <p>基座权重 θ 冻结。LoRA 加在部分注意力投影上，混合模型再加循环层投影。Gemma-4 适配 Wq、Wk、Wv、Wo。Qwen3.8 适配注意力和 Gated DeltaNet 的输出投影；Qwen3.6 适配全部注意力投影和全部 GDN 投影；Nemotron-3.5 适配全部注意力投影以及 Mamba 的输入、输出投影。专家、路由、MLP、嵌入和 LM 头不动。</p>
+    <p>一块里包含上一块的 bonus token，以及 B−1 个草稿位置。草稿前向打开适配器，前缀因果、块内全双向，输入是 mask 或上一块验证器留下的软 token。验证前向关掉适配器，对提议做因果前向。两次读同一份前缀 KV。草稿把自己的块 KV 写进缓存槽，验证随后覆盖这些槽，所以没有第二份草稿缓存。混合模型上，草稿也不改已经提交的循环状态。只适配输出投影就能工作；在同样的 rank 上把注意力和循环层投影都适配上，接受长度再高 2%–12%，低 rank 时更明显。</p>
+    <p>服务时适配器可以运行时加上，也可以并进第二份权重，按遍选择。验证遍读的是未修改的基座，提交的 token 服从目标分布。论文用的接受规则在温度 1 上是 sample-and-match：从验证器分布采样，和提议相等才接受。拒绝处从残差分布重采样，整块接受再加一个 bonus token，这是标准投机采样的分布不变性。</p>
+    <h3>3.2 树、LiteTree 和携带</h3>
+    <p>一次草稿在每个位置只给出一个边缘分布，所以同一深度的树节点原本共享同一组孩子。验证却取决于父 token。LiteTree 用一个 2.5M–8.7M 参数的 2-gram 头，按父 token 的名次、两处草稿分布、草稿最后隐状态和嵌入，重排每个位置的 top-20。树按路径得分做 best-first。另有一个 hedge：验证器用 Gumbel 噪声采样，噪声由请求种子、位置和 token 决定，草稿可以提前算出同一份噪声，把核内分布往“验证器下一步会抽到的 token”倾斜，混合权重 0.5。头和 hedge 只改提议。</p>
+    <p>树的宽度按模型取 8 到 32 个节点。固定块大小下，8 个节点的接受长度高 3%，32 个节点高 17%，验证仍受带宽限制时额外成本很小。在 Qwen3.8-27B 上，从 q 里采样孩子再用多草稿拒绝规则，接受长度反而低 1%–12%。</p>
+    <p>携带把验证器在被拒绝后缀上的分布，按已提交 token 数平移，取 top-k（k 在 8 到 10）再归一化，乘进嵌入，当作下一块前几个位置的输入，其余位置仍是 mask。验证器分布的携带把接受长度提高 2%–4%；携带草稿自己的分布，收益大约一半。</p>
+    <h3>3.3 损失、有损草稿、一遍调度</h3>
+    <p>Qwen 和 Gemma-4 的适配器在线训练：训练循环里就跑起草–验证，监督位置看到的上下文是解码环自己产生的。损失只落在已接受前缀和第一个被拒绝的位置上，是总变差距离加交叉熵，权重 2.7 和 0.3，梯度不穿过验证器分布。去掉任何一项，接受长度掉 4%–6%。期望接受长度损失把总变差那一项换成“直接拉长期望接受串”，rank 512 上再高 3%。监督被拒绝的尾巴会掉 27.8%。</p>
+    <p>只有验证分布必须精确。草稿可以更便宜，输出分布不变。batch 为 1 时，加速比大约是接受长度除以（草稿遍 + 验证遍）的自回归步数。RTX PRO 6000 上，短提示的草稿遍占一块时间的 34%–47%，128K 提示上占 32%–39%。论文只在“整段解码变快”时保留下面的杠杆：</p>
+    <ul>
+      <li><strong>权重精度。</strong> Qwen3.8 的 FP8 检查点上，草稿遍用各线性层和 LM 头的 NVFP4 拷贝，LoRA 折进去，验证仍是 FP8。没有这些拷贝，解码慢 10%。消融里这 13.6 GiB 换来 12% 速度。</li>
+      <li><strong>专家。</strong> Gemma-4-26B 上，32 token 的验证会碰到每层 128 个专家里的 43 个，而一个自回归 token 只碰 8 个。草稿每个 token 只走 top-4，并集降到 22。Nemotron-3.5 和 Qwen3.6 让整块草稿共享一套专家：分别是 128 里的 6 个、256 里的 8 个，由块内路由概率池化选出。Nemotron 上若仍按 token 选专家，解码慢 13%–15%；共享 top-6 的净收益是 17%。</li>
+      <li><strong>稀疏注意力。</strong> 长上下文的草稿只看 sink tile、最近一次验证里得分最高的 64–128 个 key tile，以及最后 2,048 个 token，任意长度大约 6K 个 key。验证仍读全缓存，并把每 32-key tile 的最大 logit 留下来给下一次草稿，不额外跑一遍。128K 上六个目标快 8%–35%，接受长度变化在 7% 以内；32K 上稠密目标值 5%–10%。</li>
+    </ul>
+    <p>一遍调度把“验证当前块”和“起草下一块”放进同一次前向：待定 token 和当前提议走因果、适配器关；B−1 行草稿打开适配器，并能看到尚未验证的提议。因此下一块在本块验证结果出来之前就写好了。不重训、直接套两遍适配器时，速度是两遍的 0.72–1.04 倍。在一遍调度里重新训练之后才稳定更快。Gemma-4-31B 的适配器训练 rank 160、服务 rank 128；Qwen3.8 的一遍适配器按训练 rank 336 服务。其余目标的一遍适配器留作后续。</p>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 实验怎么做的</h2>
+    <table>
+      <thead><tr><th>项目</th><th>设置</th></tr></thead>
+      <tbody>
+        <tr><td>硬件</td><td>RTX PRO 6000 Blackwell Max-Q；DGX Station 里的一张 GB300；DGX Spark（GB10）。自回归吞吐随目标从 10 到 710 token/s。</td></tr>
+        <tr><td>运行时</td><td>基于 SGLang，batch size 1。每种方法和每个目标的 kernel、草稿步数或块宽都调到该集合上最快的精确配置。论文写明这些配置由 Claude Code 里的 Opus 5.5 调过，逐格设置随代码发布。</td></tr>
+        <tr><td>目标</td><td>Qwen3.8-27B（16 层注意力 + 48 层 GDN）、Qwen3.6-35B-A3B（每 token 8/256 专家）、Gemma-4-31B、Gemma-4-26B-A4B（8/128 专家再加稠密 MLP）、由其微调来的 DiffusionGemma、Nemotron-3.5-Lightning-30B-A3B（Mamba–注意力，top-6/128）、循环三次的 Inkling-2-Mini。主表 Qwen3.8 用 NVFP4；图 4、第 8 节消融、LiteTree 对照和贪心解码用它的 FP8。</td></tr>
+        <tr><td>数据</td><td>SPEED-Bench 的 Qual（713 条）、16K（72 条）、32K（150 条），以及 128K 代理编码（DeepSWE 1.1 的 23 条加 Terminal-Bench 2.0 的 7 条，输入 131K–191K）。温度 1，top-p 0.95，top-k 20，种子 1234，思考关闭。GPQA-Diamond（198 题）和 LiveCodeBench v6（175 题）开思考。DGX Spark 的均值不含 Qual，改用 Qual 的编程子集，且不计入均值。吞吐是生成 token 除以 decode 时间，不含 prefill，加速比相对同一 GPU、同一权重的自回归。</td></tr>
+        <tr><td>块宽（RTX）</td><td>Qwen3.8 和 Gemma-4-31B 起草 32（Qwen3.8 在 128K 上为 16），Qwen3.6 和 Gemma-4-26B 为 16，Nemotron 为 8，并验证同样节点数的树。一遍调度起草 32、验证 16 节点的树，Qwen3.8 上验证 32。</td></tr>
+        <tr><td>基线</td><td>已发布的 MTP、DFlash（Qwen3.8 上是 DFlash2）、DSpark，各自取该集合最快设置。另与 Clover（微调整个 Qwen3.6）和 Uno（Qwen3-8B 上的门控 LoRA）比。DiffusionGemma 的原生解码器是有损的，输出分布不同于因果解码。</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 结果怎么读</h2>
+    <h3>5.1 主集合：接受得更多，一块也更贵</h3>
+    <p>下面是表 4 的几何平均加速比，温度 1，相对各卡自己的自回归。RTX 的均值覆盖 Qual、16K、32K、128K。Spark 列按表注是 16K、32K、128K。括号里是 RTX 上自回归的几何平均 token/s。SoloSpec 行带 LiteTree；表 4 给 Gemma-4-31B 的 Spark two-pass 标了“无 LiteTree”。</p>
+    <table>
+      <thead><tr><th>目标</th><th>最快已发布草稿（RTX）</th><th>SoloSpec two-pass</th><th>one-pass</th><th>GB300 / Spark 的 SoloSpec</th></tr></thead>
+      <tbody>
+        <tr><td>Qwen3.8-27B（AR 57.7 tok/s）</td><td>DFlash2 2.67×</td><td>3.07×</td><td>3.15×</td><td>2.45× / 3.32×；one-pass 3.51× / 3.65×</td></tr>
+        <tr><td>Qwen3.6-35B-A3B（284）</td><td>MTP 1.39×</td><td>1.60×</td><td>未训练</td><td>1.36× / 1.52×</td></tr>
+        <tr><td>Gemma-4-31B（62.6）</td><td>DFlash 2.39×</td><td>2.82×</td><td>2.98×</td><td>3.26× / 2.72×；one-pass 3.50× / 3.73×</td></tr>
+        <tr><td>Gemma-4-26B-A4B（301）</td><td>DFlash 1.14×</td><td>1.57×</td><td>未训练</td><td>2.08× / 1.69×</td></tr>
+        <tr><td>Nemotron-3.5（391）</td><td>DSpark 1.05×</td><td>1.31×</td><td>未训练</td><td>1.88× / 1.38×</td></tr>
+        <tr><td>DiffusionGemma（对照 Gemma-4-26B 的 AR，301）</td><td>原生扩散 1.52×（有损）</td><td>1.81×</td><td>未训练</td><td>2.52× / 1.86×；原生在 GB300 / Spark 为 2.76× / 1.39×</td></tr>
+      </tbody>
+    </table>
+    <p>RTX 上相对自回归的均值从 Nemotron 的 1.31 倍到 Qwen3.8 的 3.07 倍，相对各模型最快的已发布草稿是 1.15–1.37 倍。GB300 上这个倍数区间是 1.20–1.45，其中 Nemotron 的 1.88 / 1.30 = 1.45；例外就是上面说的 Qwen3.6 和 Qwen3.8 two-pass。专训的 one-pass 在三张卡上：Qwen3.8 为 3.15×、3.51×、3.65×，Gemma-4-31B 为 2.98×、3.50×、3.73×。表 1 在“两边都不用 LiteTree”的口径下，把 Gemma 的 Spark one-pass 写成 3.66×，和表 4 的 3.73× 不是同一格。摘要的 3.7 倍落在这附近。</p>
+    <p>非 MoE 目标每次验证接受 6.0–8.3 个 token，DFlash2 / DFlash 是 2.8–4.6。一块的代价，非 MoE 是 2.0–2.8 个自回归步（DFlash 为 1.3–1.5），MoE 是 3.2–3.7（DFlash / DSpark 为 2.2–2.7），因为一块要读 token 们选中的专家并集。接受长度几乎不随 GPU 变，块代价会变：Qual 上 Gemma-4-31B 在 RTX 和 GB300 都接受 6.66，块代价从 2.37 降到 2.08 个自回归步。</p>
+    <p>RTX 的 128K 代理集合上，Qwen3.8、Qwen3.6、Gemma-4-31B、Gemma-4-26B 接受 5.7–8.3 个 token，是最佳已发布草稿的 1.5–2.3 倍，吞吐高 11%–27%，且没有草稿 KV。表 4 的 128K 列可以核对，例如 Qwen3.8：SoloSpec 3.46 倍（接受 7.1），DFlash2 3.11 倍（接受 4.6）。</p>
+    <p>打开思考后，已发布草稿的接受变多，差距变窄。RTX 上 Qwen3.8 的 two-pass 接近 DFlash2，one-pass 快 8%–9%；Gemma-4-31B 比 DFlash 快 1%–4%；Nemotron 不用 LiteTree，和 DSpark 互有胜负（GPQA 1.37× 对 1.35×，LCB 1.31× 对 1.32×）。Gemma-4-26B 领先 10%–12%，Qwen3.6 领先 5%–9%。</p>
+    <h3>5.2 参数量、自草稿对照、扩散与循环模型</h3>
+    <p>加上 LiteTree 后，Qwen3.8 的草稿是 101M，DFlash2 是 1.9B，约 19 倍。Gemma-4-31B 是 369M 对 DFlash 的 1.5B（4.2 倍），Qwen3.6 是 264M 对 MTP 的 845M（3.2 倍），Inkling-2-Mini 是 173M 对 DSpark 的 318M（1.8 倍）。只算适配器：Nemotron 146M 对 DSpark 968M，Gemma-4-26B 92M 对 DFlash 430M。Qwen3.8 的 two-pass 适配器只打在注意力和 GDN 的输出投影上，92M；同样 rank 打满所有投影是 380M。贡献列表里的适配器范围是服务时 92M–402M。</p>
+    <p>Clover 微调整个 Qwen3.6-35B-A3B，top-1 匹配只在温度 0 下精确，输出服从微调后的模型。SoloSpec 用 9.6 万条提示、3 万步、2.04 亿 token 的 rank-128 检查点（期望长度损失），验证 16 节点的树。接受长度 5.23 对 4.46，解码速度是 Clover 的 1.29 倍，相对自回归是 1.47 对 1.13。训练参数 0.52B，服务 0.13B，Clover 训练全部 35B。26 万步、约 44 亿 token 的适配器是 Clover 的 1.36 倍。Clover 的 top-1 草稿从温度 0 到温度 1 丢掉大约四分之一接受长度。</p>
+    <p>Uno 冻结 Qwen3-8B，在全部投影上训练门控 LoRA，OpenThoughts3-1.2M 上三个 epoch，共 147 亿 token。SoloSpec 用目标自己生成的续写：6.5 万条提示、2.5 万步、7,100 万 token，大约少 200 倍。它验证一条链、不用 LiteTree，仍接受 4.47 对 4.21，草稿参数约三分之一，NVFP4 草稿遍更便宜，速度是 Uno 的 1.32 倍，相对自回归 2.11 对 1.59。</p>
+    <p>DiffusionGemma 的原生解码在 Qual 上每步提交 12.9 个 token，那里领先（2.05 对 1.63 倍自回归），但长上下文掉到 6.5–9.1，SoloSpec 变为 1.2–1.7 倍快。四集合平均：RTX 上 1.81 对 1.52，Spark 上 1.86 对 1.39。GB300 上原生解码的均值仍领先（2.76 对 2.52），思考集合也领先。精度在 GPQA-Diamond、不思考时：原版 Gemma-4-26B 73.7%，原生 DiffusionGemma 64.6%，DiffusionGemma 的自回归模式 67.2%；开思考是 82.3%、73.2%、79.8%。SoloSpec 从自回归分布采样，准确率和这个自回归模式相同。同一适配器配方下，DiffusionGemma 在 14 万生成 token 后达到每块 8 个接受 token，Gemma-4-26B-A4B 要 3,100 万，大约少 220 倍；最终 11.7 对 9.5。</p>
+    <p>Inkling-2-Mini 把 12 层核心跑三遍。草稿只跑一遍循环，读验证器在最后一轮写下的 KV 和卷积状态，16 行共享 top-8 专家，长上下文用稀疏注意力，验证 12 节点的 LiteTree。适配器 rank 768 训练、rank 256 服务，增加 171M 参数（另一处与 LiteTree 一起写成 173M），DSpark 是 318M。四集合几何平均接受长度约是 DSpark 的 1.45 倍（RTX 与 Spark 上 4.6 对 3.1，GB300 上 4.5 对 3.2）。相对自回归：RTX 2.25 对 1.80（1.25 倍），Spark 2.05 对 1.61（1.27 倍），GB300 1.96 对 1.68（1.16 倍）。Qual 上 RTX 的草稿遍 2.5 ms，验证加接受 11.5 ms。并发从 1 到 32 时，Spark 上相同每用户吞吐下，总吞吐至多是 DSpark 的 1.7 倍，并且只有 SoloSpec 超过每用户 46 token/s；32 并发时，DSpark 的三层草稿略快。</p>
+    <h3>5.3 消融里哪一项真的在加速</h3>
+    <p>训练消融在 Qwen3.5-9B 上，参考配方是只适配 Wo 和 GDN 输出、rank 128。把全部注意力和 GDN 投影都适配上，接受长度高 9.6%；rank 32（36M）已经高 3.5%，接近把参考位置的 rank 乘四（134M，+5.0%）。rank 512 训练再 SVD 截到服务 rank，每个 rank 都胜过直接在该 rank 训练；rank 32 上宽适配器压缩后仍有 +10.5%，直接训练只有 +3.5%。八倍数据预算 +20.4%。</p>
+    <p>Qwen3.8、温度 1、Coding 集合上，从一条没有携带的 32 token 链出发：携带 +12% 速度，树 +7%，NVFP4 草稿拷贝 +16%，不改变输出的系统优化（融合草稿 kernel、更快的树卷积、两遍流水）+18%，LiteTree +5%。这条朴素链只有完整配置速度的 58%。LiteTree 在五个目标、三张 GPU 上把 two-pass 的接受长度提高 1%–12%，解码速度提高 2%–11%；131K–191K 的代理提示上提高 5%–12%。同一适配器在 Qwen3.8 的 BF16、FP8、NVFP4 上保持接受长度，相对自回归的加速从 NVFP4 的 2.72 倍增到 BF16 的 3.99 倍，因为自回归随每 token 字节变慢得更多。</p>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 落地：SGLang 运行时已经跑通，上游没有一键开关</h2>
+    <p>评估跑在基于 SGLang 的运行时里，不是 SGLang 主线的一个旗标。项目页同时给了 SGLang 和 vLLM 的调优笔记，并指向 <a href="https://github.com/NVlabs/SoloSpec" target="_blank" rel="noopener">NVlabs/SoloSpec</a>。我在 2026-12-17 访问该仓库首页和 Hugging Face collection，两者都返回 200。项目页的模型表里，Qwen3.8 的 two-pass（92M）、DiffusionGemma（368M）和 Nemotron-3.5（293M）标为已发布权重；Qwen3.6、Gemma-4、Inkling 等仍是 “coming soon”，Qwen3.8 的 one-pass（402M）写的是“已评估，检查点即将放出”。论文里的 101M、369M 含 LiteTree，和项目页只计 LoRA 的数字不是同一列。</p>
+    <p>接进现有引擎要动的是解码环，不是换一个 checkpoint：</p>
+    <ul>
+      <li>两套掩码和两套权重视图（LoRA 开/关，或一份低精度合并拷贝）。Qwen3.8 的 NVFP4 草稿拷贝是 13.6 GiB，Gemma-4-31B 只给注意力做低精度拷贝时是 4.4 GiB。运行时 LoRA 在同精度下，Qwen3.8 不掉速度，Gemma-4-26B 掉 2%，Nemotron 掉 3%；若不做草稿专用量化，Qwen3.8 只多 0.19 GiB 的因子。</li>
+      <li>树验证的祖先掩码、sample-and-match，以及 LiteTree 的重排和 hedge。hedge 只用在温度 1。</li>
+      <li>把验证器 top-k 分布写成下一块的软嵌入。</li>
+      <li>MoE 上的块共享专家（附录给出池化权重、保留名额和温度 0.8），以及从验证 tile 统计里取稀疏 key。验证遍必须仍然全精度、全缓存，否则分布不变不成立。</li>
+      <li>一遍调度还要一次前向里混用两行掩码。未专训的适配器在 MoE 上比两遍慢 27%–28%。</li>
+    </ul>
+    <p>前提和风险：</p>
+    <ul>
+      <li><strong>每个目标要自己的适配器。</strong> 在线训练看的是目标分布，不是公开 token 标签。和 Clover 对比的 Qwen3.6 用了 2.04 亿生成 token，更长的检查点约 44 亿。Qwen3-8B 的例子有 PyTorch 单机教程；更大模型走 NVIDIA Model Optimizer 的分布式配方，先用 vLLM 生成贪心续写，再离线训练。没有适配器就没有这篇的接受长度。</li>
+      <li><strong>batch 变大后优势收缩。</strong> 结论写明，完整模型的草稿遍会变成算力瓶颈。Inkling 上 32 并发时，DSpark 的三层草稿已经略快。主表不能外推到饱和的在线 batch。</li>
+      <li><strong>精确性只在验证遍读未修改基座时成立。</strong> 低精度、少专家、稀疏注意力都限制在草稿遍。Clover 那种全参微调会改变被服务的模型；SoloSpec 的承诺是冻结目标的分布。温度 0 的 top-1 匹配和温度 1 的 sample-and-match 不是同一条规则，比较时要对齐。</li>
+      <li><strong>块更贵，所以接受长度必须跟得上。</strong> MoE 上一块是 3.2–3.7 个自回归步。共享专家若没打开，Nemotron 的按 token 路由会让解码慢 13%–15%。稀疏注意力在 32K 的四个 MoE 上价值不到 2%，它主要在 128K。</li>
+      <li><strong>配置是按集合调出来的。</strong> 块宽、树宽、是否 LiteTree、是否 one-pass，在 RTX 的 128K 和短集合上都不一样。论文把逐格配置放在随代码发布的文件里。直接拿一个全局块宽，不会复现表 4。</li>
+      <li><strong>思考模式和有损扩散解码会改排序。</strong> 开思考后与 DFlash 的差距缩到几个百分点，Nemotron 还会打平。DiffusionGemma 的原生解码在 Qual 和 GB300 均值上更快，但它的 GPQA 准确率低于同一模型的自回归模式。</li>
+    </ul>
+    <p>开源范围因此是：训练和推理代码、部分适配器、以及项目页上的 SGLang / vLLM 调优说明已经公开；主表里的多数检查点和“合入上游 SGLang”都还不是现成事实。集成难度中等偏高，卡在掩码、树和 MoE 草稿路径，不卡在再训练一个十亿参数的外挂草稿。</p>
+    <div class="callout teal">和同目录笔记的分工：<code>DFly2_论文分析.html</code> 仍是外挂的块并行草稿，它借用目标 indexer 已经选好的位置和已经写下的 KV。<code>SuffixDecoding_vLLM_分析.html</code> 走的是后缀匹配，不改模型前向。SoloSpec 不增加第二份上下文 KV，用 LoRA 把目标自己变成双向草稿，验证时关掉 LoRA。</div>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 数字速查</h2>
+    <table>
+      <thead><tr><th>项目</th><th>数字</th><th>条件</th></tr></thead>
+      <tbody>
+        <tr><td>相对自回归</td><td>RTX 均值 1.31×–3.07×；one-pass 高点表 4 为 Gemma-4-31B 在 Spark 上的 3.73×</td><td>batch 1，温度 1，不含 prefill。表 1 无 LiteTree 口径下该格是 3.66×</td></tr>
+        <tr><td>相对最快已发布草稿</td><td>RTX 1.15–1.37×；GB300 1.20–1.45×</td><td>Qwen3.8 two-pass 在 GB300 是 DFlash2 的 0.85×；one-pass 为 1.22×。Qwen3.6 在 GB300 是 MTP 的 1.02×</td></tr>
+        <tr><td>接受长度</td><td>非 MoE 6.0–8.3，对 DFlash 的 2.8–4.6；整体是最佳已发布草稿的 1.3–2.3 倍</td><td>128K 上四个命名模型接受 5.7–8.3，吞吐 +11%–27%</td></tr>
+        <tr><td>块代价</td><td>非 MoE 2.0–2.8 个自回归步；MoE 3.2–3.7</td><td>DFlash 1.3–1.5；DFlash/DSpark 在 MoE 上 2.2–2.7</td></tr>
+        <tr><td>参数</td><td>Qwen3.8 101M 对 DFlash2 1.9B；适配器服务时 92M–402M</td><td>101M 含 LiteTree。LiteTree 头 2.5M–8.7M，速度 +2%–11%</td></tr>
+        <tr><td>one-pass 相对 two-pass</td><td>Qwen3.8：1.03 / 1.43 / 1.10；Gemma-4-31B：1.06 / 1.07 / 1.34</td><td>RTX / GB300 / Spark，表 1。未重训时只有两遍速度的 0.72–1.04</td></tr>
+        <tr><td>Clover / Uno</td><td>1.29× Clover（接受 5.23 对 4.46）；1.32× Uno（4.47 对 4.21）</td><td>RTX，温度 1。Qwen3-8B 训练 token 约少 200 倍（7,100 万对 147 亿）</td></tr>
+        <tr><td>Inkling-2-Mini</td><td>RTX 2.25× AR，是 DSpark 的 1.25×；32 并发时 DSpark 略快</td><td>草稿只跑一遍循环。Spark 上同等每用户吞吐，总吞吐至多 1.7×</td></tr>
+        <tr><td>有损草稿</td><td>NVFP4 拷贝 +12%（13.6 GiB）；共享专家 +17%；128K 稀疏注意力 +8%–35%</td><td>均只改草稿遍。验证仍精确</td></tr>
+        <tr><td>代码</td><td>github.com/NVlabs/SoloSpec；部分 Hugging Face 权重已放</td><td>2026-12-17 仓库首页与 collection 均可打开。主表多数检查点尚未齐</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>
+    阅读笔记依据 arXiv:2612.23239v1（2026-12-14）HTML 全文。加速比来自表 1 与表 4–5；摘要中的 3.7 倍、1.5 倍在第 1、5 节用表内格子核对。开源范围同时对照了论文项目页。
+  </footer>
+</div>
+</body>
+</html>
