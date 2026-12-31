@@ -1,6 +1,6 @@
 # AI 芯片 / GPU 片上网络（NoC）条目清单
 
-截至 2026-12-14（Asia/Shanghai）。用于持续追加，不必先改综述页。本清单只收与**片上网络**直接相关的材料；片间 / 机柜级互联（NVLink、NVSwitch、UALink、TPU ICI、NeuronLink、Cerebras SwarmX、Dojo 的 Tile 间与 Z-plane 等）仅在条目里作界限说明，不作为主体。
+截至 2026-12-28（Asia/Shanghai）。用于持续追加，不必先改综述页。本清单只收与**片上网络**直接相关的材料；片间 / 机柜级互联（NVLink、NVSwitch、UALink、TPU ICI、NeuronLink、Cerebras SwarmX、Dojo 的 Tile 间与 Z-plane 等）仅在条目里作界限说明，不作为主体。
 
 摘要中的事实与数字均来自已打开的公开源（论文摘要或正文、官方文档、Hot Chips 报道、公司技术文），并标明出处。未核实的数字不写。
 
@@ -153,3 +153,11 @@
 - **2026-09-01** · 论文 · 加速器 / 网内计算 · LLM Inference on IMC-NoC Architecture with Balanced Dataflow and Fine-Grained Parallelism（arXiv:2609.00857，NUS，Yimin Wang、Yue Jiet Chong、Xuanyao Fong）
   提出 LEAP：2D mesh NoC，每个 PE+router 称为 macro；router 同时含 NMC（scratchpad+矩阵乘逻辑）与 INC（in-router 互联与归约逻辑）。IMC PE 存静态权重、NMC 处理动态数据、INC 做部分和归约；软件侧做分区/映射/调度，并用 prefill-decode 解耦动态重配 PE 组织。摘要称相对商用 GPU 平台吞吐 ≥1.52×、能效 24.91×（正文对照 H100 的 LEAP-D）。对比表与 FRED、CINOC 等 in-router computing 并列，可作为「网内计算」脉络（与已收录的 Collective-Capable NoC 对照）的新增例子。macro 级分解中 router 占功耗 56.32%、面积仅 17.51%，因承担数据搬运与网内处理。
   https://arxiv.org/abs/2609.00857
+
+- **2026-12-18** · 论文 · 加速器 · FlashAttention Backward Pass on a NoC-Connected Core Grid（arXiv:2612.30497，Tenstorrent，Bazyli Klockiewicz）
+  针对因果 FlashAttention-2 反向：GPU 依赖 L2 全局原子加累加 dQ（热点、层次流量、非确定性），Blackhole 等 NoC 空间架构又无主存原子加、此前只能 two-pass。提出 CyclicFlashAttention（循环调度消除原子加、完美负载均衡）与 RelayFlashAttention（奇偶蛇近邻无碰撞中继行包、端点溢出信号量取代全片 barrier）。Blackhole p150 上全量 kernel 相对 512 GB/s 主存理论下界快 1.25–2.3×（等效最高 1.16 TB/s = 2.3× DRAM 峰值），仅搬运最快达下界 1/6（等效最高 3.00 TB/s = 5.9×）；相对 two-pass 完整反向快 1.3–5.6×（DRAM 带宽仅占 12%–55%）；8 卡 Ring Attention 反向快 2.4–5.7×。本目录另有深度笔记（RelayFlashAttention_论文分析.html）。
+  https://arxiv.org/abs/2612.30497
+
+- **2026-12-23** · 论文 · chiplet · Characterizing and Optimizing LLM Serving on Chiplet GPUs（arXiv:2612.39729，Chihan Cui, Yang Zhou, Ming Liu）
+  系统刻画 AMD Instinct MI300X（8 XCD + 4 IOD + 8 HBM3，256 MiB MALL，16 SDMA）在计算与通信并发时的封装内 chiplet 互连瓶颈。给出其 Network-on-Interposer 带宽层次（L1 38.6 TB/s、L2 25.5 TB/s、XCD–IOD 6.2 TB/s、IOD–MEM 4.4 TB/s、IOD–IOD 2.4 TB/s，片外 xGMI 每链路单向约 50 GB/s 且在 4 颗 IOD 上按 {1,2,2,2} 非对称分布）。归因四类架构根因：(1) 跨 XCD 同步：每 XCD 4 条 MEC pipe 以约 95 µs 时间片异步切换，SPX 下调度停顿较 CPX 放大 7.0×（3.29→23.17 µs），7-peer SDMA 逐传输事件记录使 decode attention 在冲突 pipe 上慢 34–36%、聚合带宽卡在 134.4–139.5 GB/s（去逐传输事件后恢复至 328.4 GB/s，2.4×）；(2) 共享 IOD 争用：远端 Pull 读响应与本地访存争抢 IOD 队列，7-peer SDMA Pull 使 HBM 读带宽降 42.6%（MoE Grouped +135.7%），CU-Pull 64b 7p 使 HBM 读降 92.0%、MoE Grouped +2,524%，而 SDMA Push 仅使 HBM 读降 5.7%；(3) 物理链路非对称与 (4) Die 级隔离不足。基于 vLLM 在 8×MI300X（30B–671B 模型，PD 分离）上实现相对混布最高 5.08× 吞吐与 16.3× 更低尾延迟，并消除 TP 下的 HSA 队列竞争崩溃（SIGSEGV）。注：xGMI 属片间互连，本文核心归因聚焦其与封装内 XCD–IOD/IOD–IOD 共享数据通路的耦合，可与已收录的 arXiv:2609.24270 对照。
+  https://arxiv.org/abs/2612.39729
