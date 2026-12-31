@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>KernelBenchX 论文分析 | LLM 生成 GPU Kernel 的综合评测基准</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.LG · 2026-12-29 v3</span>
+      <span class="badge">arXiv:2605.04956v3</span>
+      <span class="badge">AI 编译器 · LLM Kernel 生成基准</span>
+      <span class="badge ok">代码已开源</span>
+      <span class="badge warn">Strict 通过率仍低；量化/融合最难</span>
+    </div>
+    <h1>KernelBenchX：把 LLM 生成的 Triton Kernel 放到五卡、两阶段正确性协议上拆开看</h1>
+    <p class="subtitle">KernelBenchX: A Comprehensive Benchmark for Evaluating LLM-Generated GPU Kernels</p>
+    <p class="meta">
+      <strong>作者：</strong>Han Wang*、Jintao Zhang*、Kai Jiang、Haoxu Wang、Jianfei Chen、Jun Zhu<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2605.04956" target="_blank" rel="noopener">arXiv:2605.04956</a>
+      · <a href="https://arxiv.org/html/2605.04956v3" target="_blank" rel="noopener">HTML v3</a>
+      · 代码 <a href="https://github.com/BonnieW05/KernelBenchX" target="_blank" rel="noopener">BonnieW05/KernelBenchX</a><br />
+      基于 TritonBench-T，覆盖 176 任务 × 5 GPU = 880 个 task–GPU 对/方法。本文是阅读笔记，不是译文；数字均来自原文，未另行复现。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：现有基准量不到“可用且更快”</a></li>
+      <li><a href="#s3">方法：基准设计与两阶段正确性协议</a></li>
+      <li><a href="#s4">实验设置与总结果</a></li>
+      <li><a href="#s5">核心发现怎么读</a></li>
+      <li><a href="#s6">部署可行性</a></li>
+      <li><a href="#s7">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">KernelBenchX 证明：当前 LLM / Agent 生成 Triton Kernel 时，<strong>能编译调用 ≠ 严格正确 ≠ 比 PyTorch eager 更快</strong>。五方法最高 Strict 仅 23.0%（GEAK），Call→Strict 转化常掉一半以上；Fusion 60 题中 83.3% 全军覆没，LinearAlgebra / Quantization / SpatialOps 的 Strict 均为 0%；迭代精炼主要在修 Bug（Call↑、Strict↑），平均加速比反而下降；655 个完整 Strict 计时里 35.0% 比 eager 更慢。</p>
+    <div class="kpi">
+      <div><div class="n">176×5</div><div class="k">任务 × GPU = 880 slots/方法</div></div>
+      <div><div class="n">23.0%</div><div class="k">最高 Strict（GEAK）；KernelAgent Call 最高 61.4%</div></div>
+      <div><div class="n">83.3%</div><div class="k">Fusion 任务五种方法均失败比例</div></div>
+      <div><div class="n">35.0%</div><div class="k">Strict 通过后仍慢于 eager 的计时占比</div></div>
+    </div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：现有基准量不到“可用且更快”</h2>
+    <p>GPU Kernel 效率已成为大规模机器学习负载的中心瓶颈，随之出现一波用 LLM 自动生成 Triton Kernel 的工作：训练型（AutoTriton、TritonRL）、Agent 迭代型（GEAK、STARK）、搜索/推理型（KernelEvolve、ReGraph）等。配套基准如 KernelBench、TritonBench 等，往往在任务覆盖、低精度/量化语义、严格实现约束与异常输入上不够齐。</p>
+    <p>作者要回答的不是“某个模型能不能写出看起来像 Triton 的代码”，而是三道关能否同时过：</p>
+    <ul>
+      <li>能否导入、编译、调用，并满足任务约束（Call）；</li>
+      <li>在标准输入与异常值注入下，数值是否在 dtype-aware 容差内（Execution / Strict）；</li>
+      <li>相对 PyTorch eager，中位加速是否真正有用。</li>
+    </ul>
+    <div class="callout navy">方向标签：AI 编译器 / Agent 算子生成评测。与仓库同目录的 AscendInfraBench、KernelOPT、CompoundingKernel 等互补——KernelBenchX 专攻 <strong>Triton 生成在多 GPU 上的正确性分层与加速真实性</strong>。</div>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 方法：基准设计与两阶段正确性协议</h2>
+    <h3>3.1 任务组织</h3>
+    <p>构建于 TritonBench-T 之上，共 <strong>176 个任务、15 个计算结构类别</strong>：Activation、Convolution、Fusion、Index、LinearAlgebra、Loss、Math、MatrixMultiply、Normalization、Optimizer、Pooling、Quantization、Random、Reduce、SpatialOps。扩展了 fp16 / bf16 / int8 低精度变体，并加入 <strong>6 个专用量化任务</strong>（覆盖 W8A8 与 W4A16），带静态约束检查器，以及余弦相似度 / L1 相对误差 / RMSE 校验。</p>
+    <h3>3.2 两阶段正确性</h3>
+    <div class="grid-2">
+      <div class="tile">
+        <h4>Call Accuracy</h4>
+        <p>导入、编译、调用成功，且满足任务级约束（含量化静态检查）。过不了这一关的候选直接失败。</p>
+      </div>
+      <div class="tile">
+        <h4>Execution Accuracy</h4>
+        <p>在标准输入与异常值注入输入上跑通，容差按 dtype 设定。再叠加实现约束区分 Strict / Hybrid。</p>
+      </div>
+    </div>
+    <h3>3.3 Strict vs Hybrid</h3>
+    <ul>
+      <li><strong>Strict</strong>：全部张量计算必须在 Triton 中完成；事后源码审查确认，禁止悄悄回退 PyTorch。</li>
+      <li><strong>Hybrid</strong>：允许部分计算回退 PyTorch。Call 率高但 Strict 低时，往往落在这条缝里。</li>
+    </ul>
+    <h3>3.4 性能协议</h3>
+    <p>100 ms warmup + 1000 ms 测量预算，取中位数；关闭 PyTorch TF32；Triton 默认 FP32 设为 IEEE。加速比相对 PyTorch eager 基线。</p>
+    <h3>3.5 对比方法</h3>
+    <table>
+      <thead><tr><th>方法</th><th>设置要点</th></tr></thead>
+      <tbody>
+        <tr><td>AutoTriton</td><td>SFT+RL 专用模型，单次生成</td></tr>
+        <tr><td>GEAK</td><td>DeepSeek-V3.2-Chat，3 轮进化/反思；top-5 祖先 × 4 后代；T=1.0</td></tr>
+        <tr><td>KernelAgent</td><td>DeepSeek-V3.2-Chat，3 并行 worker × 最多 5 轮；T=0.4；49 个任务缺响应计失败</td></tr>
+        <tr><td>Claude</td><td>通用模型，单次</td></tr>
+        <tr><td>DeepSeek-Coder</td><td>通用代码模型，单次；结果全 0（不可用 Triton API / 未定义变量等）</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 实验设置与总结果</h2>
+    <p><strong>硬件</strong>：RTX 5090、RTX 4090、A100-PCIE-40GB、H20、H800（5 款）。<strong>软件</strong>：Python 3.12、CUDA 12.8、PyTorch 2.11.0+cu128、Triton 3.6.0。每方法 176×5 = 880 个 task–GPU 对。</p>
+    <h3>4.1 Table 1 总结果</h3>
+    <table>
+      <thead>
+        <tr>
+          <th>方法</th><th>Call%</th><th>Strict%</th><th>Hybrid%</th><th>Conversion%</th><th>N</th><th>Mean Speedup</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td>AutoTriton</td><td>34.7</td><td>14.8</td><td>18.9</td><td>42.6</td><td>125</td><td>1.597×</td></tr>
+        <tr><td>GEAK</td><td>53.4</td><td>23.0</td><td>29.3</td><td>43.0</td><td>202</td><td>1.156×</td></tr>
+        <tr><td>KernelAgent</td><td>61.4</td><td>20.8</td><td>20.8</td><td>33.9</td><td>163</td><td>1.256×</td></tr>
+        <tr><td>Claude</td><td>39.8</td><td>19.3</td><td>23.3</td><td>48.6</td><td>165</td><td>1.326×</td></tr>
+        <tr><td>DeepSeek-Coder</td><td>0.0</td><td>0.0</td><td>0.0</td><td>—</td><td>—</td><td>—</td></tr>
+      </tbody>
+    </table>
+    <p style="font-size:13.5px;color:var(--muted)">Conversion = Strict 条件于 Call 成功。N = 有完整计时的 Strict 通过 task–GPU 对数。Mean 为这些样本的平均加速比。摘自论文 Table 1。</p>
+    <div class="callout teal">在五种方法均有非空响应的 127 个任务（635 slots）上：KernelAgent 183 次 Strict 通过（28.8%）领先 GEAK 的 157 次（24.7%）。Call 最高不等于 Strict 最高；覆盖面与“修好后还快”是不同能力。</div>
+    <h3>4.2 按类别分层（Table 2 节选）</h3>
+    <table>
+      <thead>
+        <tr><th>类别</th><th>Slots</th><th>Call%</th><th>Strict%</th><th>Conversion%</th><th>Hybrid%</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Activation</td><td>200</td><td>70.0</td><td>57.5</td><td>82.1</td><td>57.5</td></tr>
+        <tr><td>Math</td><td>720</td><td>68.8</td><td>46.5</td><td>67.7</td><td>46.5</td></tr>
+        <tr><td>Fusion</td><td>1200</td><td>37.5</td><td>5.4</td><td>14.4</td><td>10.4</td></tr>
+        <tr><td>MatrixMultiply</td><td>200</td><td>56.5</td><td>28.5</td><td>50.4</td><td>36.5</td></tr>
+        <tr><td>LinearAlgebra</td><td>340</td><td>19.1</td><td>0.0</td><td>0.0</td><td>4.4</td></tr>
+        <tr><td>Quantization</td><td>120</td><td>29.2</td><td>0.0</td><td>0.0</td><td>0.0</td></tr>
+        <tr><td>SpatialOps</td><td>60</td><td>25.0</td><td>0.0</td><td>0.0</td><td>0.0</td></tr>
+      </tbody>
+    </table>
+    <p style="font-size:13.5px;color:var(--muted)">四方法中至少有一次 Call 成功的类别汇总；Slots 为跨方法聚合。Fusion 的 Hybrid 10.4% 仍远高于 Strict 5.4%，说明大量“能跑”依赖了 PyTorch 回退。</p>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 核心发现怎么读</h2>
+    <h3>5.1 正确性高度按任务类别分层</h3>
+    <p>leave-one-task-out 预测：按类别预测 Strict 接受率的 log loss 为 <strong>0.363</strong>，优于按方法预测的 <strong>0.397</strong>——任务结构比选哪个方法更能解释成败。Math 36 题中 28 题至少被一种方法解出；Activation Strict 57.5%（Conversion 82.1%）。反面：Fusion 60 题中 <strong>83.3%（50 题）全军覆没</strong>；LinearAlgebra / Quantization / SpatialOps Strict 均为 0.0%（尽管 Quantization Call 达 29.2%）。</p>
+    <h3>5.2 迭代精炼主要在修 Bug，不在提性能</h3>
+    <p>GEAK 三轮：Call 43.8% → 53.4%，Strict 14.5% → 23.0%，平均加速比却从 <strong>1.26× 降至 1.16×</strong>。新修好的 kernel 平均仅 0.90×，此前已正确的为 1.27×；跨轮仍正确（含改过代码）的中位加速比几乎平坦（约 1.002× / 1.000×）。</p>
+    <h3>5.3 高性能仍是未解前沿</h3>
+    <p>655 个完整 Strict 计时中 <strong>35.0%</strong> 慢于 eager；池化中位加速仅约 1.0036×。静态结构代理里，中间赋值数量与失败率相关性最强（r ≈ 0.28），圈复杂度 r ≈ 0.17——复杂度有关，但远不能单独解释失败。</p>
+    <h3>5.4 作者指出的三个未来方向</h3>
+    <ol>
+      <li>跨融合算子的全局协调；</li>
+      <li>显式建模数值精度与量化语义；</li>
+      <li>把硬件效率纳入生成闭环（而不只是“修到能跑”）。</li>
+    </ol>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 部署可行性</h2>
+    <p><strong>落地收益：</strong>若你在做 Triton / Agent 算子生成，KernelBenchX 可直接当作回归闸门——把 Call、Strict、Hybrid、加速比拆开报，避免“Call 高就宣传成功”。量化任务与 Fusion 的零/近零 Strict，也给训练数据与奖励设计标出了缺口。</p>
+    <p><strong>硬件/软件栈前提：</strong>需要能覆盖文中五卡或等价 CUDA 环境；依赖 PyTorch 2.11 + Triton 3.6 一类新栈。评测成本按 880 slots/方法 × 多方法迭代，墙钟与 GPU 小时都不便宜。</p>
+    <div class="callout warn">
+      <strong>明显局限与风险：</strong>
+      <ul style="margin-bottom:0">
+        <li>Strict 依赖事后源码审查，自动化 CI 需自建审查器，否则 Hybrid 泄漏会虚高。</li>
+        <li>KernelAgent 有 49 个任务缺响应计失败，跨方法排名要核对样本对齐。</li>
+        <li>DeepSeek-Coder 全 0 说明“通用代码模型直接写 Triton”仍脆弱；不要外推到所有代码模型。</li>
+        <li>加速比只对 Strict 通过且完成计时的子集；不能把 Mean Speedup 当成全基准吞吐。</li>
+        <li>基准绑 NVIDIA + Triton；昇腾 / ROCm / 其他 DSL 不能直接套用分数。</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 数字速查</h2>
+    <table>
+      <thead><tr><th>条目</th><th>数字</th><th>口径</th></tr></thead>
+      <tbody>
+        <tr><td>规模</td><td>176 任务 · 15 类 · 6 量化题 · 880 slots/方法</td><td>5 GPU：5090 / 4090 / A100 / H20 / H800</td></tr>
+        <tr><td>软件栈</td><td>Py 3.12 · CUDA 12.8 · PT 2.11.0+cu128 · Triton 3.6.0</td><td>§评测设置</td></tr>
+        <tr><td>计时</td><td>100 ms warmup + 1000 ms 预算 · 中位数</td><td>关 TF32；Triton FP32=IEEE</td></tr>
+        <tr><td>最高 Call / Strict</td><td>61.4% / 23.0%</td><td>KernelAgent / GEAK</td></tr>
+        <tr><td>对齐子集</td><td>KernelAgent 28.8% vs GEAK 24.7% Strict</td><td>127 任务 · 635 slots</td></tr>
+        <tr><td>类别预测</td><td>log loss 0.363 vs 方法 0.397</td><td>leave-one-task-out</td></tr>
+        <tr><td>Fusion</td><td>Strict 5.4% · 83.3% 题全败</td><td>60 题中 50 题</td></tr>
+        <tr><td>GEAK 三轮</td><td>Call 43.8→53.4 · Strict 14.5→23.0 · 加速 1.26→1.16×</td><td>修 Bug 偏置</td></tr>
+        <tr><td>慢于 eager</td><td>35.0% of 655 Strict 计时</td><td>池化中位 ≈1.0036×</td></tr>
+        <tr><td>结构相关</td><td>中间赋值 r≈0.28 · 圈复杂度 r≈0.17</td><td>与 Strict 失败</td></tr>
+      </tbody>
+    </table>
+    <p>本笔记根据 <a href="https://arxiv.org/html/2605.04956v3">arXiv:2605.04956v3</a> 整理，未上传 PDF，未修改仓库已有文件。</p>
+  </section>
+
+  <footer>AI 编译器跟踪笔记 · KernelBenchX · 2026-12-31 · 原文：arXiv:2605.04956v3</footer>
+</div>
+</body>
+</html>

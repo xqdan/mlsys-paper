@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Clew 论文分析 | 用预测的单选项边际效应缩小 GCC 代码体积</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.PL · 2026-12-29</span>
+      <span class="badge">arXiv:2612.47047v1</span>
+      <span class="badge">AI 编译器 · GCC 代码体积 / 自动调优</span>
+      <span class="badge ok">代码与基准已开源</span>
+      <span class="badge warn">依赖近似可加性；不做运行时联合预测</span>
+    </div>
+    <h1>Clew：不猜整套配置排名，而是按每个 flag 的预测边际效应做符号决策</h1>
+    <p class="subtitle">Clew: Using Predicted Flag Effects to Reduce Code Size</p>
+    <p class="meta">
+      <strong>作者：</strong>Reza Sajjadinasab、Xiteng Yao、Sanjay Arora、Ulrich Drepper、Martin Herbordt<br />
+      <strong>单位：</strong>Boston University &amp; Red Hat Inc.<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2612.47047" target="_blank" rel="noopener">arXiv:2612.47047</a>
+      · <a href="https://arxiv.org/html/2612.47047v1" target="_blank" rel="noopener">HTML v1</a>
+      · 代码 <a href="https://github.com/RS9977/Clew" target="_blank" rel="noopener">RS9977/Clew</a><br />
+      本文是阅读笔记，不是译文。数字均来自原文，未另行复现。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：-Oz 固定，整套配置预测又怕排错</a></li>
+      <li><a href="#s3">方法：近可加性、代价模型与符号规则</a></li>
+      <li><a href="#s4">实验：Table I 与主结果</a></li>
+      <li><a href="#s5">HPC 泛化与其它迁移</a></li>
+      <li><a href="#s6">部署可行性</a></li>
+      <li><a href="#s7">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">在 115 个二值 GCC 优化开关（空间 2¹¹⁵）上，相对 <code>-Oz</code> 的代码体积对数比近似可加。Clew 用 5 个代价模型估计每个 flag 的平均边际效应，再按<strong>符号规则</strong>独立决定开/关，实现<strong>零试编（first build）</strong>直接给出候选：91 个 C 程序上几何平均比 <code>-Oz</code> 小 <strong>1.03%</strong>（中位数 0.57%，95% bootstrap CI 不含 0）；对照的 <strong>10 个学习型选择器首次编译平均体积均大于 <code>-Oz</code></strong>。</p>
+    <div class="kpi">
+      <div><div class="n">1.03%</div><div class="k">首次编译相对 -Oz 几何平均缩小</div></div>
+      <div><div class="n">6.25%</div><div class="k">20 次编译预算下的几何平均缩小</div></div>
+      <div><div class="n">10/10</div><div class="k">学习型选择器首次编译平均仍大于 -Oz</div></div>
+      <div><div class="n">1.64%</div><div class="k">11 个未见 HPC 包首次编译平均缩小</div></div>
+    </div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：-Oz 固定，整套配置预测又怕排错</h2>
+    <p>编译产物会复制到每台机器；每少一字节，存储与传输成本在副本间重复节省。GCC 的 <code>-Oz</code> 对所有程序套同一组优化选项。程序专用配置可以更小，但自动调优通常要数十到数百次编译；学习型选择器虽可少试编，却在“预测完整配置排序、取第一名”时，微小预测误差就可能选出<strong>比 <code>-Oz</code> 更差</strong>的配置。</p>
+    <div class="callout navy">核心矛盾：搜索贵；排序式选择器在零构建预算下不稳健。Clew 换问题表述——不问“哪一套配置总分第一”，而问“每个 flag 相对 <code>-Oz</code> 该不该翻”。</div>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 方法：近可加性、代价模型与符号规则</h2>
+    <h3>3.1 近可加性（near-additivity）</h3>
+    <p>对程序 p，配置 <code>x ∈ {0,1}^n</code>（相对 <code>-Oz</code> 的开关翻转）定义体积比与对数比 <code>y_p(x)=log r_p(x)</code>。作者观察到各 flag 对 <code>y_p</code> 的效应近似可加，可用</p>
+    <p style="text-align:center;font-family:Cambria Math,Times New Roman,serif;"><code>y_p(x) ≈ Σ_j β_{p,j} x_j + ε</code></p>
+    <p>来拟合。于是最优方向可由每个 <code>β_j</code>（或估计的边际效应）的符号独立决定。</p>
+    <h3>3.2 五个代价模型</h3>
+    <p>每个代价模型结构：预训练代码模型嵌入（Qwen2.5-Coder-1.5B，权重冻结，对 Clang -O0 的 LLVM IR）+ 两个适配器 + 注意力网络躯干 + <strong>10 个编译期属性多任务输出头</strong>（含代码体积对数比，以及分配/文本大小、编译 CPU/墙钟、指令/分支/访存/除法等计数）。在约 2,000 个采样配置上，对每个选项拟合独立平均边际效应；五模型集成并与 per-flag prior 融合。</p>
+    <h3>3.3 符号规则（sign rule）与候选列表</h3>
+    <div class="grid-2">
+      <div class="tile">
+        <h4>First build（零试编）</h4>
+        <p>对每个 flag j：若估计效应 <code>ã_j &lt; 0</code>（预测减小体积）则翻转，否则保持。一次编译即交付。</p>
+      </div>
+      <div class="tile">
+        <h4>有预算时</h4>
+        <p>同一套模型再生成短候选列表（模型引导搜索 + 独立搜索），在 ≤20 次编译内取最优实测体积。</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 实验：Table I 与主结果</h2>
+    <p><strong>基准：</strong>91 个 C 程序（LLVM SingleSource 37、MultiSource 32、cBench 16、MiBench 6）；每程序 2,000 配置；每次编译做输出一致性校验（182,000 中 181,459 通过，99.70%）。GCC 14.4.0；115 个二值 flag（<code>-Oz</code> 下 88 on / 27 off）。</p>
+    <h3>4.1 Table I：相对 <code>-Oz</code> 的体积缩小（% ↑）</h3>
+    <table>
+      <thead>
+        <tr><th>方法</th><th>First build</th><th>20 builds</th></tr>
+      </thead>
+      <tbody>
+        <tr><td><strong>Clew</strong></td><td><strong>1.03</strong></td><td><strong>6.25</strong></td></tr>
+        <tr><td>Random search</td><td>−14.27</td><td>4.63</td></tr>
+        <tr><td colspan="3" style="background:#f5f0e6;font-weight:650;">Learned selectors</td></tr>
+        <tr><td>Learned ranker</td><td>−2.33</td><td>5.83</td></tr>
+        <tr><td>Learned ranker, 8 seeds</td><td>−2.47</td><td>5.76</td></tr>
+        <tr><td>Learned ranker, 5-model ensemble</td><td>−0.81</td><td>5.59</td></tr>
+        <tr><td>TPE prior</td><td>−2.92</td><td>4.20</td></tr>
+        <tr><td>Additive ridge</td><td>−1.07</td><td>5.49</td></tr>
+        <tr><td>LightGBM</td><td>−0.80</td><td>5.50</td></tr>
+        <tr><td>Nearest-neighbor prior, k=1</td><td>−2.03</td><td>5.07</td></tr>
+        <tr><td>Nearest-neighbor prior, k=8</td><td>−3.24</td><td>5.32</td></tr>
+        <tr><td>Coreset prior</td><td>−1.27</td><td>5.45</td></tr>
+        <tr><td>Global coreset</td><td>−1.95</td><td>5.71</td></tr>
+      </tbody>
+    </table>
+    <p style="font-size:13.5px;color:var(--muted)">摘自论文 Table I。正数表示比 <code>-Oz</code> 更小。Clew 首次编译几何平均 1.03%，95% bootstrap 区间 [0.59, 1.48]（不含 0；均值±sd 为 1.03±0.09）；中位数程序 0.57% 更小；<strong>58/91</strong> 个程序首次构建体积低于 <code>-Oz</code>（Fig. 4）。</p>
+    <div class="callout teal">关键对比不是“Clew 在 20 次预算上碾压一切”，而是：在<strong>零先前构建</strong>时，只有 Clew 的平均效果稳稳好于 <code>-Oz</code>，而 10 个学习型选择器平均都更差。有预算后差距缩小，但 Clew 在 20 builds 上仍领先随机搜索约 1.62 个百分点。</div>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. HPC 泛化与其它迁移</h2>
+    <h3>5.1 未见过的 HPC 软件包（自带构建系统，无需重训练）</h3>
+    <table>
+      <thead>
+        <tr><th>Package</th><th>-Oz 体积 (KB)</th><th>First build (%)</th><th>20 builds (%)</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>MPICH</td><td>9,397</td><td>6.69</td><td>6.69</td></tr>
+        <tr><td>PETSc</td><td>11,953</td><td>0.89</td><td>0.89</td></tr>
+        <tr><td>hypre</td><td>3,305</td><td>0.49</td><td>0.94</td></tr>
+        <tr><td>HDF5</td><td>3,262</td><td>0.33</td><td>0.33</td></tr>
+        <tr><td>FFTW</td><td>783</td><td>2.15</td><td>5.95</td></tr>
+        <tr><td>SUNDIALS</td><td>986</td><td>−0.20</td><td>0.00</td></tr>
+        <tr><td>SuperLU</td><td>341</td><td>0.92</td><td>1.13</td></tr>
+        <tr><td>netCDF-C</td><td>573</td><td>0.42</td><td>0.42</td></tr>
+        <tr><td>METIS</td><td>254</td><td>1.20</td><td>1.20</td></tr>
+        <tr><td>XSBench</td><td>12</td><td>2.06</td><td>5.27</td></tr>
+        <tr><td>CoMD</td><td>24</td><td>3.08</td><td>3.08</td></tr>
+        <tr><td><strong>Mean over packages</strong></td><td>—</td><td><strong>1.64</strong></td><td><strong>2.36</strong></td></tr>
+        <tr><td>Random search, mean</td><td>—</td><td>—</td><td>0.16</td></tr>
+        <tr><td>Mean without MPICH</td><td>—</td><td>1.13</td><td>1.92</td></tr>
+        <tr><td>Byte-weighted</td><td>—</td><td>2.54</td><td>2.70</td></tr>
+        <tr><td>更小 / 相等 / 更大</td><td>—</td><td>10 / 0 / 1</td><td>10 / 1 / 0</td></tr>
+      </tbody>
+    </table>
+    <p>20 次编译预算下，Clew 候选列表优于随机搜索（包均值 2.36% vs 0.16%）。首次编译仅 SUNDIALS 略差于 <code>-Oz</code>（−0.20%）。</p>
+    <h3>5.2 其它 GCC 版本 / 构建设置（摘要）</h3>
+    <p>无需重训练：GCC 13 / 15、section GC、PIE、x86-64-v3 等设置上，首次编译平均仍能缩小体积；20 builds 相对随机搜索保持优势。LTO、AArch64 等场景首次编译可能不显著，但 20 builds 仍有收益（详见原文迁移表）。</p>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 部署可行性</h2>
+    <p><strong>落地收益：</strong>适合发行版/嵌入式/HPC 站点这类“同一二进制复制很多份、编译预算紧”的场景。零试编就能相对 <code>-Oz</code> 平均再挤约 1%，且不像排序式学习器那样系统性劣于 <code>-Oz</code>。有少量编译预算时，同一模型可继续给短列表。</p>
+    <p><strong>硬件/软件栈前提：</strong>GCC 二值优化开关工作流；需能生成 Clang IR 做嵌入；代价模型推理开销：编码（含 IR）约 5.09 s/程序，2,000 配置打分约 0.10 s/模型，挑选首配置通常 &lt;6 s。训练一次性成本：标签约 2.68 compile-hours，每模型 ≤1.5 GPU-hours。</p>
+    <div class="callout warn">
+      <strong>明显局限与风险（原文 Section VII）：</strong>
+      <ul style="margin-bottom:0">
+        <li>依赖目标的<strong>近似可加性</strong>；强交互目标需要建模选项对，符号规则不够。</li>
+        <li>仅支持<strong>二值开关</strong>，不支持数值型 flag。</li>
+        <li>代价模型只基于<strong>编译期特征</strong>，不联合预测运行时间；NPB 上需编译后实测再权衡体积与性能。</li>
+        <li>平均收益约 1% 量级，对单次开发者体感可能不明显；价值在大规模复制与包管理场景。</li>
+        <li>跨架构（如 AArch64）与 LTO 场景，首次编译收益可能不显著，需保留 20 builds 预算或接受回退 <code>-Oz</code>。</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 数字速查</h2>
+    <table>
+      <thead><tr><th>条目</th><th>数字</th><th>口径</th></tr></thead>
+      <tbody>
+        <tr><td>搜索空间</td><td>115 二值 flag · 2¹¹⁵</td><td>GCC 14.4.0；-Oz 为 88 on / 27 off</td></tr>
+        <tr><td>基准</td><td>91 程序 × 2,000 配置</td><td>输出校验通过率 99.70%</td></tr>
+        <tr><td>First build</td><td>1.03% [0.59, 1.48]；中位 0.57%</td><td>几何平均 vs -Oz</td></tr>
+        <tr><td>20 builds</td><td>6.25%</td><td>同基准</td></tr>
+        <tr><td>学习型对照</td><td>10/10 首次平均 &gt; -Oz</td><td>Table I</td></tr>
+        <tr><td>HPC 包</td><td>均值 1.64% / 2.36%</td><td>First / 20 builds；11 包</td></tr>
+        <tr><td>随机搜索（HPC）</td><td>20 builds 均值 0.16%</td><td>同包集合</td></tr>
+        <tr><td>推理延迟</td><td>编码 ~5.09 s；打分 0.10 s/模型</td><td>无构建路径</td></tr>
+      </tbody>
+    </table>
+    <p>本笔记根据 <a href="https://arxiv.org/html/2612.47047v1">arXiv:2612.47047v1</a> 整理，未上传 PDF，未修改仓库已有文件。</p>
+  </section>
+
+  <footer>AI 编译器跟踪笔记 · Clew · 2026-12-31 · 原文：arXiv:2612.47047v1</footer>
+</div>
+</body>
+</html>
