@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FARM 论文分析 | 用智能体推理与 CPU 共分配做低成本编译器 bug 检测</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.PL · v2 2026-12-23</span>
+      <span class="badge">arXiv:2612.37731v2</span>
+      <span class="badge">编译器测试 · 智能体 · CPU 共分配</span>
+      <span class="badge ok">ETH Zurich × University of Toronto</span>
+      <span class="badge warn">主实验钉死 GCC 17.0.0 trunk；代理奖励易过优化</span>
+    </div>
+    <h1>FARM：别让 CPU 吞吐冲垮正确率——用严格有效性门控和核/智能体比做低成本编译器 bug 发现</h1>
+    <p class="subtitle">Cost-Effective Compiler Bug Detection via Agentic Reasoning and CPU Co-Allocation</p>
+    <p class="meta">
+      <strong>论文</strong>：Zhiyang Chen, Fan Long, Zhendong Su. <em>FARM: Cost-Effective Compiler Bug Detection via Agentic Reasoning and CPU Co-Allocation</em>.
+      <a href="https://arxiv.org/abs/2612.37731">arXiv:2612.37731v2</a>
+      · <a href="https://arxiv.org/html/2612.37731">HTML</a>
+      · <a href="https://arxiv.org/pdf/2612.37731">PDF</a>。<br />
+      <strong>单位</strong>：Chen（ETH Zurich + University of Toronto）；Long（University of Toronto）；Su（ETH Zurich）。License CC BY 4.0。<br />
+      智能体栈：Claude Code v2.1.323 + Claude Opus 5.5；另有 Codex CLI v0.169.0 / gpt-6.3-astra 迁移实验。本文是阅读笔记，不是译文；数字均取自论文原文。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#takeaway">一句话结论</a></li>
+      <li><a href="#problem">问题：standalone 智能体贵，naive 卸载更糟</a></li>
+      <li><a href="#method">做法：外环写生成器，内环 Soft-Doubling TS</a></li>
+      <li><a href="#setup">评测设置</a></li>
+      <li><a href="#results">主结果与消融</a></li>
+      <li><a href="#realworld">真实世界报告</a></li>
+      <li><a href="#deploy">落地可行性</a></li>
+      <li><a href="#numbers">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="takeaway">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">FARM（文中系统名 Farm）把“写定向测试生成器”的智能体推理，和“零 token 消耗的 CPU worker 池”解耦：外环三个短会话 builder 负责写生成器，内环用 Soft-Doubling Thompson Sampling 调度种子、严格 valid-only 计分，并用四级懒去重把 bisect 成本打下来。目标不是多报候选，而是在 token 预算与 CPU 预算下最大化<strong>互不相同的有效 wrong-code bug 组</strong>。</p>
+    <div class="kpi">
+      <div><div class="n">$3.24</div><div class="k">6-core FARM 每个 L3 bug 组成本（Standalone $18.00，便宜 5.56×）</div></div>
+      <div><div class="n">2.27×</div><div class="k">八块配对：8.50 vs 3.75 L3 bugs/run（p=0.0469）</div></div>
+      <div><div class="n">68.0%</div><div class="k">Blocks 5–8 双盲有效性（Standalone 41.2%）</div></div>
+      <div><div class="n">$2.35</div><div class="k">W/K=6.0 时最低 $/L3（相对 Standalone 7.7×）</div></div>
+    </div>
+    <p>作者先展示了一个反直觉的 <strong>throughput paradox</strong>：naive 把测试卸到 CPU，候选从 194 涨到 699（3.6×）、token 成本还更低，有效 bug 却从 45 掉到 13，validity 从 68% 崩到 22%。</p>
+  </section>
+
+  <section class="card" id="problem">
+    <h2>2. 问题：standalone 智能体贵，naive 卸载更糟</h2>
+    <p>任务定义（Definition 3.1）：找确定性、无 UB 的 C 程序，使同一编译器在 <code>-O0</code> 与 <code>-O3</code> 下输出不同整数，且双方正常退出。受控实验里约 97.5%–97.9% 执行为 SAME，整体约 98% SAME——信号极稀。</p>
+    <p>历史也稀：自 2022 年既有公开列表 261 条 GCC 报告里，仅 58 条（22%）带 wrong-code；LLM 工具中仅 LegoFuzz 的 wrong-code 超过 5。</p>
+    <h3>2.1 Standalone Claude Code 的浪费（Stage 1：42 runs / 140 sessions）</h3>
+    <ul>
+      <li>Csmith / YARPGen 占 shell 时间 10.4%，但 <strong>0/371</strong> 个 valid 来自它们；找 bug 的 agent 中 51/52 自发改写生成器。</li>
+      <li>Bisect 中位 47 min；作者预建 1,028 个 snapshot（每 16 commits，约 6h）。</li>
+      <li>约 90% wall time 在等前台测试；上下文从 30 分钟 21K 涨到 6 小时 123K（$1.25→$4.99 / agent-hour）。</li>
+      <li>6 agent-hours 下，1/3/6 个 agent 的平均 bugs 是 2.29 / 1.29 / 0.71；重复宣布 22/23。</li>
+    </ul>
+    <h3>2.2 Throughput paradox 的根因</h3>
+    <div class="grid-3">
+      <div class="tile"><h4>代理奖励泄漏</h4><p>unsure 给 0.5 credit → 32% 新 key 是 unsure；validity 崩盘。</p></div>
+      <div class="tile"><h4>生成器重尾</h4><p>91% 生成器零 bug 却占 83% CPU；top 5% 贡献 72% valid bugs。</p></div>
+      <div class="tile"><h4>反馈缺口</h4><p>naive offload 回调信息约为 oracle 的 1/20（59.4K vs 2.9K–3.6K）。</p></div>
+    </div>
+  </section>
+
+  <section class="card" id="method">
+    <h2>3. 做法：外环写生成器，内环 Soft-Doubling TS</h2>
+    <p>双层目标：在 token 预算 B 与 CPU 预算 W·T 下最大化 distinct valid bugs。四条设计原则：① Soft-Doubling TS（16→32→64，不永久杀掉）；② <strong>W/K ≥ 2</strong>（物理核 / builder）；③ SAME 静默留在 CPU，hit/UB 即时回调；④ 四级懒去重 + 严格 valid-only 门控。</p>
+    <div class="grid-2">
+      <div class="tile">
+        <h4>外环</h4>
+        <p>3 个 builder，短会话（handoff ≤2K tokens），中位上下文约 35.7K；sessions 从 65 收到 23。非 LLM controller 管预算与回调。</p>
+      </div>
+      <div class="tile">
+        <h4>内环</h4>
+        <p>Soft-Doubling Thompson Sampling 调度生成器种子；严格 <code>unsure=0, pending=0</code>；生成器契约是“integer seed → 一个自包含 C 程序”。</p>
+      </div>
+    </div>
+    <h3>3.1 四级懒去重</h3>
+    <p>L1 release → L2 16-commit 粗定位 → L3 exact first-failing commit（≤4 builds）→ L4 pass。相对 eager 全量编译，compiles 从 44,757 降到 15,777（−65%），时间 5,598.3s→2,883.4s（1.94×）；文中也给出相对其他配置最高 4.56× 的加速区间。</p>
+    <div class="callout navy">Witness：<code>Det(P) ∧ ¬UB(P) ∧ run(P,-O0) ≠ run(P,-O3)</code>。FARM 优化的是 dual-rater 认可的 valid bug 组，不是“多跑出多少候选”。</div>
+  </section>
+
+  <section class="card" id="setup">
+    <h2>4. 评测设置</h2>
+    <ul>
+      <li><strong>目标编译器</strong>：冻结 GCC 17.0.0 trunk；每 run 120 min；one-hour prompt cache（$8/MTok writes）；6 核 CPU 两小时 &lt;$0.50。</li>
+      <li><strong>规模</strong>：53 runs（12 diagnostic + 16 Blocks1–4 + 16 Blocks5–8 + 9 Blocks9–11）；另有 140 motivating sessions、99-run 因子消融、661-generator 审计、728-generator 回放。</li>
+      <li><strong>双盲 agreement</strong>：90.5% / 92.5% / 91.5% / 94.7%（148 / 241 / 260 / 169 pairs）。</li>
+      <li><strong>对照臂</strong>：Standalone、Standalone-30m、FARM-Base（40 warmup + unsure=0.5）、FARM-Screen（hard retire）、Farm（soft TS + event callbacks）。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="results">
+    <h2>5. 主结果与消融</h2>
+    <h3>5.1 Blocks 5–8（Table 2，严格 valid-only）</h3>
+    <table>
+      <thead>
+        <tr><th>系统</th><th>Pass Mean (U)</th><th>L3 Mean (U, Com.)</th><th>Valid</th><th>Med Ctx</th><th>Cost</th><th>$/L3</th></tr>
+      </thead>
+      <tbody>
+        <tr><td><strong>FARM 6c strict</strong></td><td><strong>17.00 (50)</strong></td><td><strong>10.50 (40, 13)</strong></td><td><strong>68.0%</strong></td><td><strong>35.7K</strong></td><td><strong>$34.02</strong></td><td><strong>$3.24</strong></td></tr>
+        <tr><td>FARM-Base 6c</td><td>12.50 (35)</td><td>8.00 (26, 6)</td><td>63.3%</td><td>36.0K</td><td>$31.95</td><td>$3.99</td></tr>
+        <tr><td>FARM 2c strict</td><td>6.00 (18)</td><td>5.25 (17, 5)</td><td>51.1%</td><td>34.7K</td><td>$27.67</td><td>$5.27</td></tr>
+        <tr><td>Standalone 6c</td><td>3.50 (9)</td><td>3.50 (12, 5)</td><td>41.2%</td><td>227.6K</td><td>$63.01</td><td>$18.00</td></tr>
+      </tbody>
+    </table>
+    <p>相对 Standalone：LLM 成本 −46%（$34.02 vs $63.01）；L3 mean 3.00×；$/bug 5.56× 更便宜。leave-one-block-out 稳定在 4.34×–8.22×。Farm vs FARM-Base：L3 +31.3%，union +53.8%，exact post-2024 commits 2.17×。</p>
+    <p>八块配对（Blocks 1–8）：6-core Farm <strong>8.50 vs 3.75</strong>（2.27×），差分 [+7, −5, +2, +6, 0, +9, +8, +11]，two-sided paired sign-flip <strong>p=0.0469</strong>。</p>
+    <h3>5.2 W/K 成本前沿</h3>
+    <table>
+      <thead>
+        <tr><th>W/K</th><th>配置</th><th>$/L3</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>0.67</td><td>K=3, W=2（CPU 饥饿）</td><td>$5.27</td></tr>
+        <tr><td>1.0</td><td>K=6, W=6</td><td>$3.89</td></tr>
+        <tr><td>2.0</td><td>K=3, W=6（平衡膝点）</td><td>$2.98–$3.24</td></tr>
+        <tr><td>6.0</td><td>K=1, W=6</td><td>$2.35（相对 Standalone 7.7×）</td></tr>
+      </tbody>
+    </table>
+    <p>物理核弹性 <code>β̂_C = +0.63</code>（CI [+0.28, +1.42]）；builder 弹性 <code>β̂_A = +0.56</code>；K=1→3→6 的 L3 mean：5.00→10.33→13.67。</p>
+    <h3>5.3 其他消融要点</h3>
+    <ul>
+      <li>728-generator 回放（50% CPU）：hard stop 平台于 8.00 keys；Soft-Doubling 9.00；Flat 10.01——硬停会杀掉晚开花的生成器。</li>
+      <li>99-run 消融：online families 首 bug −10.6 min；bounded sessions 每 run −$28（Holm p=0.004）。</li>
+      <li>12-run 诊断（Table 3）：FARM-Base / Screen6w / Screen2w / Standalone-30m 的 mean 为 4.00 / 5.33 / 4.00 / 6.33；valid 31.6% / 35.6% / 42.9% / 54.3%。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="realworld">
+    <h2>6. 真实世界报告</h2>
+    <p>截至 2026-12-21：共 218 份报告（Farm 43 + Earlier 175），其中 156 confirmed、68 fixed。</p>
+    <table>
+      <thead>
+        <tr><th>目标</th><th>Reports</th><th>Fixed</th><th>Confirmed open</th><th>Pending</th><th>D/R</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>GCC</td><td>107</td><td>36</td><td>51</td><td>9</td><td>11</td></tr>
+        <tr><td>LLVM/Clang</td><td>71</td><td>15</td><td>29</td><td>26</td><td>1</td></tr>
+        <tr><td>CompCert</td><td>3</td><td>2</td><td>0</td><td>0</td><td>1</td></tr>
+        <tr><td>solc / solx / Vyper</td><td>7 / 12 / 7</td><td>4 / 7 / 1</td><td>1 / 1 / 6</td><td>1 / 2 / 0</td><td>1 / 2 / 0</td></tr>
+        <tr><td>Z3 / cvc5</td><td>9 / 2</td><td>1 / 2</td><td>0 / 0</td><td>0 / 0</td><td>8 / 0</td></tr>
+      </tbody>
+    </table>
+    <p>GCC P1/P2 占比 58%（43/74），同期他人 19%；confirmation rate 81.3%；full Farm 的 D/R 仅 5.6%。迁移上只需改合法输入过滤与差分目标；full Farm 已到 solx（4）与 Vyper（3）。</p>
+  </section>
+
+  <section class="card" id="deploy">
+    <h2>7. 落地可行性</h2>
+    <p>如果你在做编译器 / 中间件的差分测试，FARM 的可迁移零件很明确：短会话 builder、零 token CPU 池、严格 valid-only、懒 bisect、以及不要让 W/K 掉到 1 以下。成本结构上，6 核两小时 CPU &lt;$0.50，真正贵的是 LLM token。</p>
+    <ul>
+      <li><strong>不能纯静态模拟</strong>：作者承认 1500 万行编译器无法靠静态代理穷尽；distinct-bug 收益次线性。</li>
+      <li><strong>代理过优化</strong>：给 unsure 半分开就是 throughput paradox 的直接成因；部署时必须 valid-only。</li>
+      <li><strong>维护者容量</strong>：成本可压到 &lt;$1/bug（订阅价）时，必须去重+控速；Z3 要求附 patch，曾因此关掉 8 条。</li>
+      <li><strong>效度边界</strong>：bisection 是 first-failing 而非必然引入点；sanitizer + 双 rater 不构成无 UB 的数学证明；pre-bank F1=0.341；Farm vs FARM-Base 在 n=4 时 p=0.50。</li>
+      <li><strong>栈绑定</strong>：主结果在 GCC + Claude Opus 5.5；其他目标靠改过滤与 oracle，不是开箱即用。</li>
+    </ul>
+    <div class="callout warn">FARM 解决的是“智能体 + 便宜 CPU”的共分配，不是又一个 Csmith 替代品。若只加并行、不加严格门控，论文已经证明会更糟。</div>
+  </section>
+
+  <section class="card" id="numbers">
+    <h2>8. 数字速查</h2>
+    <table>
+      <thead>
+        <tr><th>条目</th><th>数字</th><th>口径</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>主结果 $/L3</td><td>$3.24 vs $18.00</td><td>FARM 6c vs Standalone；5.56×</td></tr>
+        <tr><td>配对产量</td><td>8.50 vs 3.75</td><td>八块 6-core；2.27×；p=0.0469</td></tr>
+        <tr><td>Validity</td><td>68.0% vs 41.2%</td><td>Blocks 5–8</td></tr>
+        <tr><td>上下文</td><td>35.7K vs 227.6K</td><td>中位 active tokens</td></tr>
+        <tr><td>Throughput paradox</td><td>候选 3.6×，valid 45→13</td><td>validity 68%→22%</td></tr>
+        <tr><td>懒去重</td><td>编译 −65%；时间 1.94×</td><td>44,757→15,777 compiles</td></tr>
+        <tr><td>真实报告</td><td>218 / 156 confirmed / 68 fixed</td><td>截至 2026-12-21</td></tr>
+      </tbody>
+    </table>
+    <p>本笔记根据 <a href="https://arxiv.org/html/2612.37731">arXiv:2612.37731v2</a>（2026-12-23）原文整理，数字均来自论文，未另行复现实验。</p>
+  </section>
+
+  <footer>AI 编译器跟踪笔记 · FARM · arXiv:2612.37731</footer>
+</div>
+</body>
+</html>
