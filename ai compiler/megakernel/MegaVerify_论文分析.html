@@ -1,0 +1,418 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MegaVerify 论文分析 | 用任务分解自动检查 GPU megakernel 的数据竞争与死锁</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">MLC 博客 · 2026-12-14</span>
+      <span class="badge">未找到配套论文（arXiv 检索无结果）</span>
+      <span class="badge">Megakernel · 正确性检查</span>
+      <span class="badge ok">MLC Community · TIRx Harness</span>
+      <span class="badge ok">代码与 97 个示例已开源（Apache-2.0）</span>
+      <span class="badge warn">只对测试输入成立；需用 TIRx 编写</span>
+    </div>
+    <h1>MegaVerify：让 agent 把 megakernel 写成“任务 + 带权限的数据交接”，再逐个检查，把全局竞争检查变成随任务数线性增长的局部检查</h1>
+    <p class="subtitle">Automated Checking of GPU Megakernels with Task Decomposition</p>
+    <p class="meta">
+      <strong>博客署名：</strong>MLC Community（正文未列出具体作者）<br />
+      <strong>原文：</strong><a href="https://blog.mlc.ai/2026/12/14/automated-checking-of-gpu-megakernels-with-task-decomposition" target="_blank" rel="noopener">MLC Blog, 2026-12-14</a>
+      · 代码 <a href="https://github.com/mlc-ai/TIRx-harness" target="_blank" rel="noopener">mlc-ai/TIRx-harness</a>（模块 <code>tirx_harness.megaverify</code>，示例 <a href="https://github.com/mlc-ai/TIRx-harness/tree/main/tools/examples/megaverify" target="_blank" rel="noopener">tools/examples/megaverify</a>）<br />
+      <strong>配套论文：</strong>未找到。博客正文没有提到论文；arXiv 按 “MegaVerify” 检索无结果，网页检索也只找到博客本身、转载页和 X 上的转发。<br />
+      本文是阅读笔记，不是译文。数字来自博客；仓库相关的事实（许可证、目录、Lean 证明、运行要求）来自 TIRx-harness 仓库的 README 和文档，出处分开标注。仓库状态核对于 2026-12-16 14:45（Asia/Shanghai）。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：同步形式五花八门，全局检查代价爆炸</a></li>
+      <li><a href="#s3">做法：agent 写任务分解</a></li>
+      <li><a href="#s4">检查：CPU 单次执行 + 向量时钟，两半检查</a></li>
+      <li><a href="#s5">Lowering：检查过的就是要部署的</a></li>
+      <li><a href="#s6">实验一：97 个 kernel 里的 52 个 bug</a></li>
+      <li><a href="#s7">实验二：检查速度与可扩展性</a></li>
+      <li><a href="#s8">开源情况与配套论文</a></li>
+      <li><a href="#s9">和 RESOLVE / TxVerify / Racecheck 的关系</a></li>
+      <li><a href="#s10">落地可行性</a></li>
+      <li><a href="#s11">局限</a></li>
+      <li><a href="#s12">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">megakernel 里各部分之间的同步写法很多（CTA 内 mbarrier、跨 CTA 异步写、全局计数器轮询……），而现有检查器要么只认几种固定的同步模式，要么要把整个 launch 里所有可能冲突的访问两两排序，代价随规模超线性增长。MegaVerify 的办法是：让 agent 读代码，把 kernel 写成一组<strong>任务（task）</strong>和任务之间的<strong>链接（link）</strong>，链接上用 <code>give</code>/<code>take</code> 交接的是数据的<strong>访问权限</strong>，每种同步写法用一份<strong>链接契约（link contract）</strong>描述。然后在 CPU 上逐条指令执行一次，用向量时钟分别做“任务内”和“任务间”两半检查。在两个执行假设下，通过检查就意味着：<strong>在这组输入上，任何调度顺序都不会出现数据竞争或死锁</strong>，且每个任务的结果与它的参考函数在容差内一致。agent 写的分解不被信任，写错只会让检查失败，不会换来假的保证。检查完，任务和链接 lower 回原生同步指令，部署的就是被检查过的 kernel。</p>
+    <div class="kpi">
+      <div><div class="n">52 个 bug</div><div class="k">97 个 kernel 中的 51 个原始代码里找到（同根因同来源只算一次）</div></div>
+      <div><div class="n">475.2 s</div><div class="k">MegaMoE（148 SM、4096 token、384 专家）检查时间</div></div>
+      <div><div class="n">~30 min → &lt;2 min</div><div class="k">FP8 MoE megakernel 16 token：无分解 Racecheck vs MegaVerify</div></div>
+      <div><div class="n">83% / 96%</div><div class="k">lowered kernel 在 1% / 3% 以内的配置占比（B200，92 个 kernel、2,227 个配置）</div></div>
+    </div>
+    <div class="callout warn">这里的“保证”有三个前提：只对测试过的输入成立；依赖两个执行假设（契约库之外的原子操作只做累加或分发任务；所有 CTA 同时驻留在 GPU 上）；kernel 必须用 TIRx 编写并带上分解。它不是对所有输入的形式化证明——那是同团队 TxVerify 的路线。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：同步形式五花八门，全局检查代价爆炸</h2>
+    <p>博客的出发点：agent 写和调 kernel 的速度越来越快，人工 review 跟不上；数值测试和 Compute Sanitizer 这类动态检查器只看到一个输入上的一次执行，调度“运气好”时，漏掉同步造成的数据竞争能通过所有测试而不留痕迹。MLC 团队为此并行走两条路：</p>
+    <ul>
+      <li><strong>路线一：最终签收用的严格形式化证明</strong>，例如 TxVerify，在 Lean 里给 PTX 级 kernel 做完全符号化的证明。</li>
+      <li><strong>路线二：开发阶段的快速检查与定位</strong>，例如 TIRx Harness 里的 Synccheck 和 Racecheck，低成本地发现数据竞争和死锁并指出位置。</li>
+    </ul>
+    <p>MegaVerify 属于路线二。普通 kernel 上这类检查已经好用，但 megakernel 带来两个新困难：</p>
+    <h3>2.1 同步形式多样且复杂</h3>
+    <p>博客从一个 FP8 MoE megakernel 简化出十几行代码，里面就有三种交接数据的方式：(1) CTA 内的 mbarrier（等任务槽空、写槽、arrive）；(2) 跨 CTA 的异步写（<code>st_async</code> 写对端 CTA 的任务槽并通知它）；(3) 全局内存计数器（第二层 GEMM 用 <code>ld_acquire</code> 轮询 <code>done[e, mt]</code>，等第一层完成）。跨 CTA 的等待还可以写成各种各样的轮询循环。很多现有 GPU 验证器建立在特定同步模式的假设上（如 collective barrier、受限形式的 CTA 内 mbarrier），超出这些假设的代码既认不出来，也判断不了顺序是否正确。</p>
+    <h3>2.2 检查代价随规模超线性爆炸</h3>
+    <p>TIRx Harness 早先的 Racecheck 原型会检查 launch 中每一对可能冲突的访问。在上面的 FP8 MoE megakernel 上，token 从 1 增加到 16，访问数只增加 8 倍，Racecheck 的时间却增加 94 倍，接近 30 分钟；到 32 token 超过时间上限。</p>
+    <div class="callout navy">两个困难其实是同一个根源：底层代码只说“谁等谁”，不说“等的是哪份数据”。检查器不知道交接的语义，只能从同步指令本身推全局 happens-before，于是既要理解每一种同步写法，又要在全局范围内排序所有冲突访问。</div>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 做法：agent 写任务分解</h2>
+    <p>作者的观察：不管 megakernel 底层多复杂，它在计算和数据依赖层面的高层结构通常清楚得多——一组协作的任务，每个算一部分，任务之间的每次交互都是一次带同步的数据交接。例如 MegaMoE 里，路由任务把分组交给专家 GEMM，GEMM 完成后把中间结果交给激活和 combine。</p>
+    <p>难点在于：写成 CUDA/PTX 后，这个结构埋在扁平的循环、分支和原始同步指令里，静态分析很难恢复。但<strong>从代码语义里读出结构正是 agent 擅长的事</strong>，而“检查一个给定的结构”远比“从零推导结构”容易。于是分工是：agent 写分解，MegaVerify 不信任其中任何一句，逐条检查。</p>
+    <div class="fig">
+      <svg viewBox="0 0 960 260" xmlns="http://www.w3.org/2000/svg" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="13">
+        <defs><marker id="ar" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#57534e"/></marker></defs>
+        <rect x="10" y="40" width="190" height="180" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="105" y="68" text-anchor="middle" font-weight="700">原始 kernel</text>
+        <text x="105" y="98" text-anchor="middle" fill="#57534e">扁平循环 + 分支</text>
+        <text x="105" y="120" text-anchor="middle" fill="#57534e">atomic add / 轮询循环</text>
+        <text x="105" y="142" text-anchor="middle" fill="#57534e">mbarrier / st_async</text>
+        <text x="105" y="176" text-anchor="middle" fill="#9a3412">只说“谁等谁”</text>
+        <text x="105" y="196" text-anchor="middle" fill="#9a3412">不说“等哪份数据”</text>
+        <line x1="200" y1="130" x2="250" y2="130" stroke="#57534e" marker-end="url(#ar)"/>
+        <text x="225" y="120" text-anchor="middle" fill="#57534e" font-size="11">agent</text>
+        <rect x="255" y="20" width="300" height="220" fill="#fff7ed" stroke="#9a3412"/>
+        <text x="405" y="46" text-anchor="middle" font-weight="700" fill="#9a3412">分解后的 kernel（计算代码不变）</text>
+        <rect x="275" y="64" width="110" height="60" fill="#fffdf8" stroke="#9a3412"/>
+        <text x="330" y="88" text-anchor="middle">task A</text>
+        <text x="330" y="108" text-anchor="middle" fill="#57534e" font-size="11">ref 函数 + 容差</text>
+        <rect x="425" y="64" width="110" height="60" fill="#fffdf8" stroke="#9a3412"/>
+        <text x="480" y="88" text-anchor="middle">task B</text>
+        <text x="480" y="108" text-anchor="middle" fill="#57534e" font-size="11">ref 函数 + 容差</text>
+        <line x1="385" y1="94" x2="423" y2="94" stroke="#0f766e" stroke-width="2" marker-end="url(#ar)"/>
+        <text x="405" y="150" text-anchor="middle" fill="#0f766e">link：A give(写权限 B[i,:]) → B take</text>
+        <text x="405" y="174" text-anchor="middle" fill="#0f766e">读者用完要把读权限还回去</text>
+        <text x="405" y="210" text-anchor="middle" fill="#1e3a5f">contract：Counter / Mbarrier / …</text>
+        <text x="405" y="228" text-anchor="middle" fill="#57534e" font-size="11">规定 give 先于配对 take 的条件 + lowering</text>
+        <line x1="555" y1="130" x2="605" y2="130" stroke="#57534e" marker-end="url(#ar)"/>
+        <rect x="610" y="20" width="160" height="220" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="690" y="46" text-anchor="middle" font-weight="700" fill="#0f766e">MegaVerify</text>
+        <text x="690" y="76" text-anchor="middle">CPU 逐指令执行一次</text>
+        <text x="690" y="98" text-anchor="middle">向量时钟</text>
+        <text x="690" y="132" text-anchor="middle">① 任务内检查</text>
+        <text x="690" y="154" text-anchor="middle">② 任务间检查</text>
+        <text x="690" y="188" text-anchor="middle" fill="#57534e" font-size="11">分解写错 → 检查失败</text>
+        <text x="690" y="206" text-anchor="middle" fill="#57534e" font-size="11">不会换来假保证</text>
+        <line x1="770" y1="130" x2="810" y2="130" stroke="#57534e" marker-end="url(#ar)"/>
+        <rect x="815" y="60" width="135" height="140" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="882" y="90" text-anchor="middle" font-weight="700">lowering</text>
+        <text x="882" y="116" text-anchor="middle" fill="#57534e">link → 原生同步</text>
+        <text x="882" y="138" text-anchor="middle" fill="#57534e">不留检查代码</text>
+        <text x="882" y="168" text-anchor="middle" fill="#57534e">部署的 = 检查过的</text>
+      </svg>
+    </div>
+    <p class="figcap">图 1 · 按博客文字描述重画的流程示意，不是原图。</p>
+    <h3>3.1 三个构件</h3>
+    <div class="grid-3">
+      <div class="tile"><h4>任务（task）</h4><p>边界落在已有的同步上，内部不与其他任务交互，所以每次运行可以单独检查。任务声明自己应算出的结果（参考函数），数值错误能追溯到产生它的任务。API 上是 <code>with mk.task(name, item):</code> 块，<code>ref</code> 为参考函数、<code>tol</code> 为 (rtol, atol)，任务不嵌套，可用 <code>scope="cluster"</code>（仓库文档）。</p></div>
+      <div class="tile"><h4>任务间链接（link）</h4><p>说明交接的是哪份数据。生产者在发信号处 <code>give</code>，消费者在等待处 <code>take</code>，交接的是<strong>访问权限</strong>：一份数据要么只有一个写者，要么有多个读者；写者想再写，必须等所有读者把读权限还回来。</p></div>
+      <div class="tile"><h4>链接契约（link contract）</h4><p>每种同步写法一份契约，说明它在什么条件下保证 give 先于配对的 take，以及两端分别 lower 成什么指令。检查器只检查每次使用是否满足条件；支持新的同步形式就是加一份契约。</p></div>
+    </div>
+    <p>博客的例子是两阶段归约：第一阶段每个 CTA 算部分和写入 <code>B[i, j]</code>，再原子递增全局计数器 <code>cnt[i]</code>；第二阶段某个 CTA 轮询 <code>cnt[i]</code> 到 4，把四个部分和加到 <code>C[i]</code>。原代码只有一个 atomic add 和一个轮询循环，哪里都没写交接的是 <code>B[i, :]</code>；分解就是把这层含义写回代码。</p>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 检查：CPU 单次执行 + 向量时钟，两半检查</h2>
+    <p>对每个测试输入，MegaVerify 在 CPU 上把分解后的 kernel 逐指令执行一次，记录每次内存访问和同步。要确认三件事：无数据竞争、无死锁、结果与参考函数一致。因为 kernel 已分成任务，检查分成两个独立的半边：</p>
+    <div class="grid-2">
+      <div class="tile"><h4>任务内检查（每次任务运行单独查）</h4><p>① 只访问持有权限的数据：每次访问在取得权限的 take 之后、交出权限的 give 之前；② 内部无竞争：不同线程对同一数据的两次访问（至少一个写）由任务自己的同步排序；③ 结果正确：give 交出的值在容差内等于参考函数结果。</p></div>
+      <div class="tile"><h4>任务间检查（每条 link 查）</h4><p>① 权限只交接、不凭空产生：写权限拆给多个读者后，必须所有读者归还份额才能再写；② 每个 take 的等待由与之配对的 give 结束，而不是比如复用缓冲区上一轮留下的信号；永远等不到的 take 就是死锁；③ 每份契约在其条件内使用，例如到达计数、参与线程和作用域。</p></div>
+    </div>
+    <h3>4.1 为什么一次 CPU 执行能覆盖 GPU 上所有调度</h3>
+    <ul>
+      <li><strong>不看实际执行顺序，只看程序序与同步确定的顺序</strong>（用向量时钟实现），所以是否有竞争与这一次执行的调度无关。</li>
+      <li><strong>两半检查合起来覆盖所有冲突</strong>：一对冲突访问要么在同一次任务运行内（任务内检查覆盖），要么属于两次运行，而两次运行只能通过 link 交接数据（任务间检查覆盖）。</li>
+    </ul>
+    <h3>4.2 向量时钟怎么更新</h3>
+    <p>每个线程 <code>t</code> 维护向量时钟 <code>C_t</code>，<code>C_t[u]</code> 是线程 <code>u</code> 在 <code>t</code> 当前事件之前发生的事件数。<code>t</code> 每执行一个事件就递增 <code>C_t[t]</code>；在 acquire（例如一次成功的 mbarrier wait）处，<code>C_t</code> 与配对 release 的时钟逐项取最大。<code>u</code> 的第 <code>e</code> 个事件先于 <code>t</code> 当前事件当且仅当 <code>C_t[u] &gt;= e</code>。对每个持有的字节，记录之前的读写及其线程和事件号；<code>t</code> 的新访问若与之冲突且 <code>C_t[u] &lt; e</code>，即为竞争。</p>
+    <div class="callout teal">分解让这个代价有界：向量时钟只需覆盖<strong>一次任务运行</strong>的线程，而不是整个 kernel 的线程；一份数据的访问历史在任务把它 give 出去后就可以丢掉。这就是“全局超线性检查 → 随任务数和交接数线性增长的局部检查”的来源。</div>
+    <h3>4.3 两个执行假设</h3>
+    <ol>
+      <li>契约库之外的原子操作只用于累加结果或分发（调度）任务；</li>
+      <li>所有 CTA 同时驻留在 GPU 上。</li>
+    </ol>
+    <p>博客称这两点 megakernel 通常满足；两半检查都通过后，这组输入上没有任何调度会出现数据竞争或死锁。仓库文档的表述相同（“all CTAs of the launch run at the same time”“atomics outside the links only accumulate results or hand out work”）。</p>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. Lowering：检查过的就是要部署的</h2>
+    <p>lowered kernel 保留每个任务的代码和分配工作的循环，只替换手写的同步：每条 link 按契约库里的契约 lower。仓库 API 文档列出的契约及其 lowering：</p>
+    <table>
+      <tr><th>契约</th><th>give lower 成</th><th>take lower 成</th></tr>
+      <tr><td><code>Mbarrier(bar)</code></td><td>一次 arrive</td><td>mbarrier wait</td></tr>
+      <tr><td><code>NamedBarrier(count=n)</code></td><td><code>bar.arrive id, n</code></td><td><code>bar.sync id, n</code></td></tr>
+      <tr><td><code>WarpSync</code></td><td>无</td><td><code>__syncwarp</code></td></tr>
+      <tr><td><code>Counter(words)</code></td><td>全局字上的 atomic add</td><td>轮询直到计数</td></tr>
+      <tr><td><code>BulkGroup</code></td><td><code>cp.async.bulk.commit_group</code></td><td><code>cp.async.bulk.wait_group[.read] n</code></td></tr>
+      <tr><td><code>CpAsyncGroup</code></td><td><code>cp.async.commit_group</code></td><td><code>cp.async.wait_group n</code></td></tr>
+      <tr><td><code>Lamport(...)</code></td><td>写一条记录</td><td>轮询直到没有元素是哨兵值</td></tr>
+    </table>
+    <p><code>Mbarrier</code> 还覆盖 cluster 作用域 barrier、对其他 CTA barrier 的 arrive（<code>remote=</code>）以及 2-CTA tcgen05 commit（<code>cta_group=2</code>）。不带契约的 <code>mk.link()</code> 代表 launch 本身：任务从它 take 没有其他任务交接的数据（输入输出），结束时 give 回去，不生成任何指令（以上均出自仓库文档）。</p>
+    <p><strong>性能（博客）：</strong>在 B200 上对 92 个 kernel 的 2,227 个配置比较 lowered kernel 与原 kernel：83% 的配置在原 kernel 的 1% 以内，96% 在 3% 以内，少数较大差异有快有慢。结论是契约生成的同步与它替换的手写同步一样高效，检查过的 kernel 可以直接部署。</p>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 实验一：97 个 kernel 里的 52 个 bug</h2>
+    <p><strong>语料：</strong>97 个 kernel 全部由 agent 用 TIRx 编写并分解，其中 82 个转写自 FlashInfer、cuDNN Frontend、DeepGEMM、FlashMLA、FlashAttention、MiniMax Sparse Attention 和 DeepEP，15 个从零编写。除 MoE、稀疏注意力 decode 等 megakernel 外，还覆盖注意力、线性注意力、GEMM、归一化和量化；同步从 CTA 内 mbarrier 流水线到 grid 级计数器，再到跨 GPU 轮询的 Lamport 记录。每个 kernel 有多个检查配置，共 1,114 个。检查在 16 核 CPU 上运行，GPU 测量用 B200。</p>
+    <p><strong>结果：</strong>在 97 个 kernel 的原始代码上，在其中 51 个里找到 52 个不同的 bug（同一来源族、同一根因只算一次）。修复后每个 kernel 在所有检查配置上都通过。</p>
+    <table>
+      <tr><th>bug 类别</th><th>个数</th><th>例子（博客）</th></tr>
+      <tr><td>异步操作未等待</td><td>20</td><td><code>tcgen05.ld</code>、tensor core 指令或 bulk copy 还在访问一块内存时，这块内存被复用、交给别的线程或释放；例如没做 <code>tcgen05.wait::ld</code> 就归还 Tensor Memory</td></tr>
+      <tr><td>缺少 proxy fence</td><td>11</td><td>generic 访问与 TMA / <code>tcgen05</code> 访问同一内存</td></tr>
+      <tr><td>线程间缺同步</td><td>7</td><td>—</td></tr>
+      <tr><td>mbarrier wait 落在错误相位或永远不完成</td><td>7</td><td>—</td></tr>
+      <tr><td>内存仍在使用就被释放</td><td>6</td><td>对端 CTA 还没用完就释放 Tensor Memory</td></tr>
+      <tr><td>越界读</td><td>1</td><td>—</td></tr>
+    </table>
+    <h3>6.1 案例一：读者从不说自己读完了</h3>
+    <p>来自一个稀疏注意力 decode megakernel。prep warp 把每个工作项的元数据写进两个槽之一，softmax warps 和 MMA warp 都读它。槽的 <code>free</code> barrier 计数只算了 256 个 softmax 线程，没算 MMA warp；当 prep warp 领先 MMA warp 两个工作项时，就会在 MMA warp 还在读时覆盖槽。MegaVerify 能抓到是因为 link 交接的是<strong>权限</strong>而不只是信号：prep 任务要重新写槽，必须拿回独占写权限，也就是每个读者的读权限都要通过 <code>free</code> 还回来；MMA 任务从不归还，于是报告两次访问无序。修复：<code>free</code> 计数改为 256 + 32，MMA warp 的 32 个线程读完各 arrive 一次。</p>
+    <h3>6.2 案例二：一个线程替所有线程清了标志</h3>
+    <p>同一 megakernel 中，每个工作项的注意力由两个 CTA 各算一半。split 0 写完部分结果后由 thread 0 置全局 flag；split 1 的 128 个线程都轮询 flag，thread 0 合并完自己那份就立即清 flag。如果同一 warpgroup 里某个 warp 那时还没开始轮询，它就永远看不到 flag，死锁。分解中 flag 是一条 Counter link，每个线程的轮询是一次 take；Counter 契约要求清零发生在本轮所有 take 之后，thread 0 的清零与其他线程的 take 无序，于是被报告。修复：只让 thread 0 轮询，读部分结果前整个 warpgroup 在 barrier 汇合，清零挪到汇合之后。</p>
+    <div class="callout teal">两个 bug 都只在特定调度下出现，测试很少碰到；MegaVerify 只检查一条 link、在测试已经覆盖的配置上就找到了它们。这说明“权限交接”这个抽象比“信号配对”强：信号配对能说明 A 等到了 B，但说明不了 B 是否真的用完了 A 要覆盖的数据。</div>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 实验二：检查速度与可扩展性</h2>
+    <h3>7.1 真实规模下的检查时间（博客表格）</h3>
+    <table>
+      <tr><th>Kernel</th><th>规模</th><th>检查时间</th></tr>
+      <tr><td>BSA forward + combine</td><td>8 heads, 2048 queries</td><td>6.5 s</td></tr>
+      <tr><td>Mamba SSU (MTP)</td><td>batch 64, 64 heads, 128 states</td><td>21.3 s</td></tr>
+      <tr><td>MSA forward + combine</td><td>16 query heads, ring of 16</td><td>19.8 s</td></tr>
+      <tr><td>Gather grouped GEMM</td><td>4 groups, 512 × 4096 × 7168</td><td>67.9 s</td></tr>
+      <tr><td>GDN decode (BF16)</td><td>batch 512, 8 tokens</td><td>109.6 s</td></tr>
+      <tr><td>Gather grouped GEMM</td><td>4 groups, 1024 × 4096 × 7168</td><td>131.9 s</td></tr>
+      <tr><td>GDN decode (FP32)</td><td>batch 128, 8 tokens</td><td>227.5 s</td></tr>
+      <tr><td>MegaMoE</td><td>148 SMs, 4096 tokens, 384 experts</td><td>475.2 s</td></tr>
+    </table>
+    <p>MegaMoE 跑满 148 个 SM，用全局内存计数器协调 CTA 之间细粒度的 token 交换；4,096 token 下检查约 8 分钟。</p>
+    <h3>7.2 有无分解对比</h3>
+    <p>同一个 launch 查两次：分解后用 MegaVerify，原 kernel 用同一模拟器上的 TIRx Harness Racecheck（必须仅凭同步给整个 launch 的每对冲突访问排序）。token 少时两者相近，token 多了就拉开：</p>
+    <ul>
+      <li>FP8 MoE megakernel：无分解在 16 token 已需近 30 分钟；MegaVerify 保持在 2 分钟以内。</li>
+      <li>MegaMoE（DeepSeek-V3 规模）：无分解在 4096 token 超过 20 分钟；MegaVerify 在 8 分钟以内。</li>
+      <li>稀疏注意力、MLA decode、FlashAttention-4 等 warp/CTA/stage 之间交接数据的代表性 kernel，有分解快 2–21 倍。</li>
+    </ul>
+    <h3>7.3 可扩展性</h3>
+    <p>逐步放大代表性 kernel（更多工作项、更长序列、更多 head），检查时间与执行的指令数接近线性，而不是随规模急剧上升。</p>
+    <div class="callout warn">注意口径：对比基线是团队自己的 Racecheck 原型（同一模拟器），不是 Compute Sanitizer 或其他第三方验证器；博客没有给出与其他工具的横向对比。</div>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 开源情况与配套论文</h2>
+    <table>
+      <tr><th>项目</th><th>情况</th><th>出处</th></tr>
+      <tr><td>是否开源</td><td>是。MegaVerify 是 TIRx Harness 的一部分（<code>tirx_harness.megaverify</code>），仓库 <a href="https://github.com/mlc-ai/TIRx-harness" target="_blank" rel="noopener">mlc-ai/TIRx-harness</a></td><td>博客、仓库</td></tr>
+      <tr><td>许可证</td><td>Apache-2.0（GitHub API）；示例中移植自其他项目的文件在头部注明原项目 commit、版权与 SPDX 许可</td><td>仓库、示例 README</td></tr>
+      <tr><td>97 个示例</td><td><code>tools/examples/megaverify</code> 存在，含 <code>examples/</code>、<code>mvtools/</code>、<code>pyproject.toml</code>；<code>examples/records/bugs.json</code> 记录发现的 bug；示例不在 PyPI 包里</td><td>示例 README</td></tr>
+      <tr><td>运行要求</td><td>只用 CPU，不需要 GPU；Linux、Python 3.12/3.13、Rust 工具链；示例依赖 TIRx-kernels 的指定 commit（14c672d）；<code>gpu</code>/<code>bench</code> 子命令才需要 GPU</td><td>示例 README</td></tr>
+      <tr><td>文档</td><td><code>docs/components/tools.md#megaverify</code>、<code>docs/api/megaverify.md</code>，以及 <code>tools/docs/megaverify/</code>（checker-design、decomposition、effect-contract、impl-contracts）</td><td>仓库</td></tr>
+      <tr><td>Lean 证明</td><td><code>tools/docs/megaverify/lean</code>：Lean 4 项目，陈述 19 条 one-hop 规则，证明满足规则即无错误，并对检查器的 share ledger 建模、证明 ledger 接受的运行满足规则（在 6 个 ledger 不检查的条件下），无 <code>sorry</code>。README 明确写了未证明的部分：Rust 实现与 Lean 模型的一致性靠测试；模型对应 commit <code>597310eb</code>，之后未更新；ADD/APPEND 未覆盖</td><td>Lean README</td></tr>
+      <tr><td>PyPI</td><td><code>tirx-harness</code> 0.1.3（PyPI 页面日期 2026-11-16）</td><td>PyPI</td></tr>
+      <tr><td>配套论文</td><td><strong>未找到</strong>。博客未提及；arXiv 检索 “MegaVerify” 无结果</td><td>检索于 2026-12-16</td></tr>
+    </table>
+    <p>仓库最近一次推送为 2026-12-15 04:36（Asia/Shanghai），即博客发布当天前后，核对时 243 star。</p>
+  </section>
+
+  <section class="card" id="s9">
+    <h2>9. 和 RESOLVE / TxVerify / Racecheck 的关系</h2>
+    <p>同目录的 <a href="RESOLVE_论文分析.html">RESOLVE</a>（MSR）和本文都在回答“megakernel 怎么确认是对的”，但取舍几乎相反。MLC 团队自己也有两条路线：TxVerify（Lean 证明 PTX，签收用）和 TIRx Harness 的 Synccheck / Racecheck（开发期快速检查），MegaVerify 是后者在 megakernel 上的扩展。</p>
+    <table>
+      <tr><th>维度</th><th>MegaVerify（MLC）</th><th>RESOLVE（MSR）</th><th>TxVerify（MLC）</th><th>Racecheck（TIRx Harness 原型）</th></tr>
+      <tr><td>定位</td><td>开发期快速检查 + 定位</td><td>测试 + 归约 + 证明的端到端验证</td><td>最终签收的形式化证明</td><td>开发期竞争检查</td></tr>
+      <tr><td>并发正确性如何得出</td><td>CPU 模拟一次执行 + 向量时钟；在测试输入上覆盖所有调度（两个假设下）</td><td>真 GPU 上插随机延迟做确定性测试，并发结论来自测试</td><td>Lean 证明（核心模型 + 每个 kernel 列出的假设）</td><td>对整个 launch 的冲突访问两两排序</td></tr>
+      <tr><td>数值正确性</td><td>每个任务对参考函数做容差比较</td><td>F* 证明与参考实现在实数上等价</td><td>证明满足规格（实数上）</td><td>不涉及</td></tr>
+      <tr><td>适用输入</td><td>测试过的输入</td><td>所检查的 shape / 负载</td><td>满足前提的所有 launch 和输入</td><td>测试过的输入</td></tr>
+      <tr><td>对 kernel 的要求</td><td>用 TIRx 写，并由 agent 加任务分解</td><td>输出需逐位确定；语言无关（CUDA/CUTLASS/Triton/Gluon）</td><td>PTX（sm_100a）</td><td>TIRx</td></tr>
+      <tr><td>agent 的角色</td><td>写分解（不被信任）</td><td>归约、写循环不变式</td><td>—（博客未在本文涉及）</td><td>—</td></tr>
+      <tr><td>megakernel 规模</td><td>MegaMoE 4096 token 约 8 分钟</td><td>每个 megakernel 测试/归约/证明中位 0.6/3.2/6.8 小时</td><td>13 个 Blackwell kernel</td><td>FP8 MoE 16 token 近 30 分钟，32 token 超时</td></tr>
+    </table>
+    <div class="callout">一句话区别：RESOLVE 把“并发”交给真机测试、把“数学”交给证明；MegaVerify 把“结构”交给 agent、把“并发”交给可扩展的模拟检查、把“数学”交给参考函数比较。两者可以互补：MegaVerify 不要求确定性（允许做累加的原子操作），能覆盖 RESOLVE 必须先改成确定性才能处理的 kernel；RESOLVE 则不要求用特定 DSL 重写。</div>
+    <p>和其他 megakernel 笔记的关系：<a href="MPK_论文分析.html">MPK</a>、<a href="Mirage_论文分析.html">Mirage</a>、<a href="EventTensor_论文分析.html">Event Tensor</a>、<a href="Fleet_论文分析.html">Fleet</a> 关心怎么生成和调度 megakernel；本文和 RESOLVE 关心生成之后怎么确认正确。MegaVerify 的“任务 + 带权限的 link”与这些编译器里的 task 图 / 事件依赖在形态上很接近（这是笔者的判断，博客未讨论）。</p>
+  </section>
+
+  <section class="card" id="s10">
+    <h2>10. 落地可行性</h2>
+    <p>以下是笔者基于博客和仓库文档的判断，博客本身没有讨论这些接入路径。</p>
+    <h3>10.1 手写 CUDA / CuTe megakernel</h3>
+    <ul>
+      <li><strong>不能直接用。</strong>MegaVerify 检查的是 TIRx 程序；博客的 82 个“转写” kernel 都是 agent 先把 FlashInfer、DeepGEMM 等的实现转写成 TIRx 再分解的。所以对 CUDA/CuTe 代码库，现实路径是：让 agent 转写成 TIRx（计算代码可以基本照搬结构）→ 分解 → 检查 → 把发现的同步问题回填到原 CUDA 代码。52 个 bug 正是在“原始代码”的转写版上发现的，说明这条回填路径有效，但转写本身是否忠实仍要靠 GPU 测试对拍（示例里有 <code>gpu</code> 子命令跑原 kernel 的 <code>run_test</code>）。</li>
+      <li><strong>可以直接借鉴的是方法论：</strong>把每处同步标注成“交接哪份数据、交接读还是写权限”，即使不跑 MegaVerify，也能在 code review 时发现案例一那种“读者不归还权限”的问题。bug 分类表（异步未等待、proxy fence、mbarrier 相位）可直接作为 Blackwell kernel review checklist。</li>
+    </ul>
+    <h3>10.2 MPK / Mirage / Event Tensor 等 megakernel 编译器</h3>
+    <ul>
+      <li>这些系统本来就有显式的 task 图和事件/计数器依赖，<strong>分解可以由编译器直接生成，不需要 agent 去猜</strong>：每个 task 就是一个 MegaVerify task，每条事件依赖就是一条 Counter 或 Mbarrier link，交接的 tensor 区域就是 give/take 的权限。参考函数可以取图里对应算子的 PyTorch 实现。</li>
+      <li>障碍是后端：MegaVerify 的模拟器执行 TIRx。Event Tensor 若基于 TVM/TIRx 栈，接入成本最低；MPK/Mirage 生成 CUDA，要么增加 TIRx 后端，要么把 give/take 语义移植到它们自己的检查工具上。</li>
+      <li>编译器生成的 megakernel 同步模式相对固定，契约库里的 Counter / Mbarrier / NamedBarrier 大概率够用；动态调度（运行时 work stealing）若用到契约库之外的原子操作，需要确认它只用于“分发任务”，才满足假设 1。</li>
+    </ul>
+    <h3>10.3 国产 / 其他硬件</h3>
+    <ul>
+      <li><strong>可迁移的部分：</strong>“任务 + 权限交接 + 契约”的分解思想、向量时钟、任务内/任务间两半检查和覆盖性论证都与具体 ISA 无关。任何“生产者发信号—消费者等待”的同步原语（如 NPU 上流水线之间的 set/wait flag、DMA 完成事件、跨核计数器）都可以写成一份契约。</li>
+      <li><strong>需要重做的部分：</strong>契约库和 lowering 是 NVIDIA 特定的（mbarrier、tcgen05、TMA、cp.async.bulk、proxy fence）；CPU 模拟器需要目标硬件的指令和内存语义，尤其是异步引擎（DMA/TMA 类）的完成语义——bug 分类里最多的一类恰恰是“异步操作未等待”，说明这部分建模最关键也最难。</li>
+      <li><strong>假设 2（所有 CTA 同驻）</strong>在其他硬件上要换成“所有核/cluster 同时在跑”，持久化 kernel 通常满足，但如果硬件或运行时会抢占、分批调度，这个保证就不成立。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s11">
+    <h2>11. 局限</h2>
+    <ul>
+      <li><strong>只对测试输入成立：</strong>保证是“这组输入上任何调度都无竞争/死锁”，不是对所有输入。依赖输入的控制流（如 MoE 路由分布、稀疏 pattern）没覆盖到的路径不受保证，检查配置的选择仍然重要。</li>
+      <li><strong>依赖两个执行假设：</strong>契约库外的原子只做累加或任务分发；所有 CTA 同时驻留。前者 kernel 自己可能违反，后者依赖 launch 配置与硬件/驱动行为，都不在检查范围内。</li>
+      <li><strong>依赖 TIRx 编写：</strong>必须先把 kernel 写成（或转写成）TIRx 并加上分解；对 CUDA/CuTe/Triton 生态有迁移门槛，转写本身是否忠实需另外验证。</li>
+      <li><strong>数值只做容差比较：</strong>参考函数 + (rtol, atol)，不给误差界，容差设置的问题（RESOLVE 博客批评过的那类）依然存在。</li>
+      <li><strong>契约库是信任根：</strong>每份契约“在什么条件下 give 先于 take”是人写的；契约本身写错，检查结论就不可靠。Lean 证明覆盖的是 share ledger 模型，Rust 实现与模型的一致性靠测试，且模型停留在某个 commit，ADD/APPEND 未覆盖（Lean README 自述）。</li>
+      <li><strong>CPU 模拟的保真度：</strong>检查建立在模拟器对 Blackwell 指令语义（异步、proxy、相位）的建模上，博客没有讨论模拟器本身如何验证。</li>
+      <li><strong>只有博客，没有论文：</strong>没有同行评审的论文，部分实验细节（例如“超过时间上限”的具体上限、可扩展性曲线的数值）博客只以图示给出。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s12">
+    <h2>12. 数字速查</h2>
+    <table>
+      <tr><th>项目</th><th>数字</th><th>出处</th></tr>
+      <tr><td>kernel 语料</td><td>97 个（82 个转写自 FlashInfer / cuDNN Frontend / DeepGEMM / FlashMLA / FlashAttention / MiniMax Sparse Attention / DeepEP，15 个从零编写）</td><td>博客</td></tr>
+      <tr><td>检查配置</td><td>1,114 个；16 核 CPU</td><td>博客</td></tr>
+      <tr><td>发现的 bug</td><td>52 个，分布在 51 个 kernel；20 异步未等待 / 11 缺 proxy fence / 7 线程间缺同步 / 7 mbarrier 相位 / 6 使用中释放 / 1 越界读</td><td>博客</td></tr>
+      <tr><td>Racecheck 无分解扩展性</td><td>FP8 MoE 1→16 token：访问数 ×8，时间 ×94，近 30 分钟；32 token 超时</td><td>博客</td></tr>
+      <tr><td>MegaVerify vs 无分解</td><td>FP8 MoE 16 token：&lt;2 分钟 vs 近 30 分钟；MegaMoE 4096 token：&lt;8 分钟 vs &gt;20 分钟</td><td>博客</td></tr>
+      <tr><td>其他 kernel 加速</td><td>稀疏注意力、MLA decode、FlashAttention-4 等快 2–21 倍</td><td>博客</td></tr>
+      <tr><td>MegaMoE 检查时间</td><td>475.2 s（148 SM、4096 token、384 专家）</td><td>博客</td></tr>
+      <tr><td>lowered kernel 性能</td><td>B200，92 个 kernel、2,227 个配置：83% 在 1% 内，96% 在 3% 内</td><td>博客</td></tr>
+      <tr><td>Lean 规则</td><td>19 条 one-hop 规则；6 个 ledger 不检查的条件</td><td>仓库 Lean README</td></tr>
+      <tr><td>许可证</td><td>Apache-2.0</td><td>GitHub API</td></tr>
+    </table>
+  </section>
+
+  <footer>
+    分析基于 MLC 博客（2026-12-14）与 mlc-ai/TIRx-harness 仓库文档 · 同目录：<a href="RESOLVE_论文分析.html">RESOLVE</a> · <a href="Mirage_论文分析.html">Mirage</a> · <a href="MPK_论文分析.html">MPK</a> · <a href="EventTensor_论文分析.html">Event Tensor</a> · <a href="Fleet_论文分析.html">Fleet</a> · <a href="PDL重构Megakernel_论文分析.html">PDL 重构</a> · <a href="OneMegakernelIsNotEnough_论文分析.html">One Megakernel</a> · <a href="Weave_论文分析.html">Weave</a>
+  </footer>
+</div>
+</body>
+</html>
