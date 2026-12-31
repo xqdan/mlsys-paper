@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Padding-Aware SpecDec 论文分析 | 用固定形状里的填充位做可复现投机验证</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.DC · 2026-12-18</span>
+      <span class="badge">arXiv:2612.31105v1</span>
+      <span class="badge">确定性推理 · 投机解码 · 固定形状</span>
+      <span class="badge ok">庆北国立大学</span>
+      <span class="badge warn">论文未给系统专名，也未见代码仓库</span>
+    </div>
+    <h1>把固定形状里的填充位，改成可复现的投机验证位</h1>
+    <p class="subtitle">Padding-Aware Adaptive Speculative Decoding for Efficient Deterministic LLM Serving</p>
+    <p class="meta">
+      <strong>作者：</strong>Jaeyeong Park、Changjo Lee、Myeonggyun Han；韩国庆北国立大学（Kyungpook National University）<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2612.31105" target="_blank" rel="noopener">arXiv:2612.31105</a>
+      · <a href="https://arxiv.org/html/2612.31105" target="_blank" rel="noopener">HTML</a>
+      · <a href="https://arxiv.org/pdf/2612.31105" target="_blank" rel="noopener">PDF</a><br />
+      本文是阅读笔记，不是译文。图是根据论文结构重画的示意，不是原文插图。论文通篇称 “our system”，没有给系统起专名；下文用“本文系统”指代。实现挂在 SGLang v0.5.21 上，正文没有给出代码仓库。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：固定形状保住了复现，也留下了填充</a></li>
+      <li><a href="#s3">填满填充位并不自动更快</a></li>
+      <li><a href="#s4">做法：预测接受率，再决定起草多深</a></li>
+      <li><a href="#s5">怎样在变长验证下保持可复现</a></li>
+      <li><a href="#s6">实验怎么做的</a></li>
+      <li><a href="#s7">结果怎么读</a></li>
+      <li><a href="#s8">落地可行性</a></li>
+      <li><a href="#s9">局限：这些倍数依赖什么假设</a></li>
+      <li><a href="#s10">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">要让同一请求在相同模型、硬件和配置下吐出同一串 token，CoRun 这类系统把目标模型的 decode 固定成 <i>M</i> 个 token 位置。活跃请求少于 <i>M</i> 时，多出来的位置用 padding 填上。在线服务里活跃并发一直在变，论文在峰值回放里看到 42.2% 的位置是 padding，而 worker 空闲只有 1.9%。本文把这些空位改成投机验证位：草稿模型提出候选，目标模型仍按固定的 <i>M</i> 行做一次前向。控制器同时选“这一批起草多深”和“每个请求验证多长”，用接受率估计和一轮时延估计，在期望多走的 token 和起草开销之间取舍。H200、Qwen3-32B、1–5 QPS 上，相对 CoRun，平均端到端时延降 37.9%–59.6%，平均 TPOT 降 25.0%–47.2%。在评测过的 batch 和投机配置下，输出 token 序列和被选 token 的对数概率保持一致。</p>
+    <div class="kpi">
+      <div><div class="n">42.2%</div><div class="k">M=128 的峰值回放里，固定形状位置中的 padding 占比</div></div>
+      <div><div class="n">37.9%–59.6%</div><div class="k">相对 CoRun 的平均 E2E 时延下降，1–5 QPS</div></div>
+      <div><div class="n">1.53×</div><div class="k">3 QPS 代表负载上，相对 CoRun 的前向 decode 效率</div></div>
+      <div><div class="n">0</div><div class="k">192 对回复、7278 个对齐位置上，被选 token 对数概率的最大绝对差</div></div>
+    </div>
+    <div class="callout warn">1 QPS 时本文系统比 batch-invariant 投机解码（BI-SD）的平均 E2E 高 8.7%、TPOT 高 7.8%；优势出现在 2–5 QPS。相对不要求复现的固定深度投机解码（ND-SD），1–2 QPS 更慢，3–5 QPS 才更快。活跃 batch 顶到 M=128 时，padding 用尽，吞吐上 CoRun 反而更快。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：固定形状保住了复现，也留下了填充</h2>
+    <p>连续批处理让请求随时进出。batch 组成一变，GPU 算子的形状和内核配置就可能变；浮点加法不满足结合律，同样的输入和随机种子也可能走出不同的数值，再被自回归放大成不同的输出序列。评测、回归测试和强化学习实验需要可复现，于是出现两条路：LLM-42 用验证和恢复，对部分请求强制确定；CoRun 用隔离的 prefill 加固定形状 decode，让执行条件不随 batch 变。</p>
+    <p>固定形状的代价写在容量上。设一次目标前向固定 <i>M</i> 个 token 位置，当前有 <i>B ≤ M</i> 个活跃 decode 请求。自回归时这 <i>B</i> 个请求各占 1 个位置，剩下 <i>M − B</i> 个是 padding。把形状缩到刚好等于当前 batch，padding 会消失，论文认为这会破坏复现所需的执行不变量。</p>
+    <p>投机解码正好能吃掉这些空位。请求 <i>r</i> 若再验证 <i>K<sub>r</sub></i> 个草稿 token，约束是 Σ <i>K<sub>r</sub></i> ≤ <i>M − B</i>。目标前向的行数仍是 <i>M</i>，形状不变。</p>
+    <p>空位是否常见，论文用 BurstGPT 的到达时间戳，配上 ShareGPT 的输入输出长度，回放约 3.3 万条请求，并专门取到达高峰窗口，<i>M</i> = 128。执行过的 decode 调用里，活跃位置占 57.8%，padding 占 42.2%；另外测到的 worker 空闲比例只有 1.9%。高峰期机器并不闲，闲的是固定形状里的空行。</p>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 填满填充位并不自动更快</h2>
+    <p>图 2(a) 比较普通自回归和 CoRun 固定形状自回归的目标前向时延。普通路径随时延随活跃 batch 上升；CoRun 在 <i>M</i> = 128 附近几乎走平。空位因此可以拿来验证，而不改变目标形状。</p>
+    <p>论文接着做了一个均匀分配的解析估计：每个请求分到 <i>k</i> = ⌊(<i>M − B</i>)/<i>B</i>⌋ 个草稿位，余数再分给前若干请求。假设条件接受概率恒为 <i>α</i>，一次前向期望提交 Σ<sub>j=0..K<sub>r</sub></sub> <i>α<sup>j</sup></i> 个 token。再把起草步数 <i>D</i> = ⌈(<i>M − B</i>)/<i>B</i>⌉ 和测得的起草时延算进去，得到相对固定形状自回归的“单位时间进度”。对照的 Zero-Draft-Cost 假设起草免费。</p>
+    <p>取 <i>M</i> = 128、<i>α</i> = 0.5，并用实验平台上测得的目标和起草时延后，图 2(b) 的结论是：batch 很小时 padding 很多，要填满就得起草更深，起草成本可以超过多走的 token。所以策略不能是“有空位就填满”。</p>
+    <div class="callout navy">图 2(b) 是解析估计，论文写明不含验证和状态管理开销。它用来说明动机，不能直接当成端到端加速比。</div>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 做法：预测接受率，再决定起草多深</h2>
+    <p>调度器仍管接纳、prefill 和请求生命周期。每一轮 decode，本文系统拿到 <i>B</i> 个活跃请求和固定行预算 <i>M</i>。四个部件是：接受率预测器、成本感知控制器、按 padding 打包的验证引擎、确定性提交管理器。</p>
+    <div class="fig">
+      <svg viewBox="0 0 760 168" role="img" aria-label="一轮 decode 的四个部件">
+        <rect x="16" y="36" width="160" height="88" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="96" y="68" text-anchor="middle" font-size="13" font-family="Segoe UI, sans-serif" font-weight="700">接受率预测</text>
+        <text x="96" y="90" text-anchor="middle" font-size="11">已生成 / 前瞻两套</text>
+        <rect x="200" y="36" width="160" height="88" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="280" y="68" text-anchor="middle" font-size="13" font-family="Segoe UI, sans-serif" font-weight="700">成本控制器</text>
+        <text x="280" y="90" text-anchor="middle" font-size="11">选 D 和各请求 K_r</text>
+        <rect x="384" y="36" width="160" height="88" rx="6" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="464" y="68" text-anchor="middle" font-size="13" font-family="Segoe UI, sans-serif" font-weight="700">固定 M 行验证</text>
+        <text x="464" y="90" text-anchor="middle" font-size="11">空位继续 padding</text>
+        <rect x="568" y="36" width="176" height="88" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="656" y="68" text-anchor="middle" font-size="13" font-family="Segoe UI, sans-serif" font-weight="700">按前缀提交</text>
+        <text x="656" y="90" text-anchor="middle" font-size="11">逻辑位置决定采样</text>
+      </svg>
+      <p class="figcap">目标前向的行数始终是 M。预测只影响怎么分配验证位，最终提交仍由目标模型核对。</p>
+    </div>
+    <h3>4.1 接受率预测</h3>
+    <p>对请求 <i>r</i> 的第 <i>j</i> 个草稿 token，预测器估计“前面都已接受”条件下它被接受的概率 ĉ<sub>r,j</sub>。已生成的候选，特征包括草稿置信度和请求上下文；还没起草的前瞻候选，只用已有前缀和历史。两套轻量模型分开。因为验证只接受连续前缀，前 <i>j</i> 个都接受的概率是这些条件概率的乘积；验证 <i>K<sub>r</sub></i> 个候选时，期望接受的草稿数是这些前缀概率之和。</p>
+    <p>预测误差只影响效率。对错由目标模型验证决定，不由预测器决定。</p>
+    <h3>4.2 控制器</h3>
+    <p>控制器选整批共用的起草深度 <i>D</i> ∈ {1, …, <i>K</i><sub>max</sub>}，以及每个请求的验证长度 <i>K<sub>r</sub></i>，满足 0 ≤ <i>K<sub>r</sub></i> ≤ <i>D</i> 且 Σ (1 + <i>K<sub>r</sub></i>) ≤ <i>M</i>。规划目标是最大化 (<i>B</i> + Ĝ) / T̂：分子是活跃请求数加上期望接受的草稿数，分母是预测的一轮时延，含起草、验证、提交和运行时开销。</p>
+    <p>实现上拆成两步。深度固定时，把 <i>M − B</i> 个验证位贪心分给当前前缀存活概率最高的下一个位置；因为存活概率随深度不增，给更深的位置之前一定先给更浅的位置，平局按前缀顺序。这一步最大化的是期望接受数，还没有计入时延。然后从 <i>D</i> = 1 起，用前瞻估计问：再起草一步，期望进度增量是否大于 λ 乘以时延增量。λ 是当前估计的提交 token 吞吐，第一轮用“不做投机”的预测吞吐初始化，之后每轮更新为刚选中方案的预测吞吐。</p>
+    <p>一轮时延由对实测 decode 轮次拟合的回归给出。特征包括 batch 大小、上下文总长和最大长度、额外起草步数、验证长度的差异、控制器开销。目标行数固定，并不意味着一轮时延固定。</p>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 怎样在变长验证下保持可复现</h2>
+    <p>验证引擎把每个请求收成 “锚点 token + 选中的草稿前缀”，再打包进固定的 <i>M</i> 行，剩下的位置继续 padding。数值路径上，目标验证走固定形状、位置不变的稠密算子；decode 时关掉 Split-KV，避免按切分变化的归约；每个请求用自己的因果 mask，和其他请求、未来位置、padding 隔开。注意力核对“逻辑前缀相同”的情况走同一条算术路径，与 <i>K<sub>r</sub></i> 无关。</p>
+    <p>提交时，第 <i>j</i> 个目标预测对应逻辑输出位置 <i>c<sub>r</sub> + j − 1</i>，其中 <i>c<sub>r</sub></i> 是该请求已经提交的 token 数。采样用 Gumbel-max，噪声由请求种子、逻辑输出位置和目标 token ID 哈希得到，因此与物理 batch 槽位、本轮投机长度无关。接受规则跟 EAGLE 一类做法相同：草稿 token 与目标选出的 token 连续匹配，接受这段前缀，再提交下一个目标 token，并处理结束符和长度上限。</p>
+    <p>状态保持“差一个 token”的续写形式：最后一个已提交 token 作为下一步目标输入，持久 KV 里是它前面的已提交前缀。若本轮提交了 <i>m<sub>r</sub></i> 个 token，就只留下这 <i>m<sub>r</sub></i> 个新算出的输入 KV，丢掉未提交候选的条目，再把草稿状态同步到已提交前缀。这些更新不依赖本轮选了多大的 <i>D</i> 或 <i>K<sub>r</sub></i>。</p>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 实验怎么做的</h2>
+    <table>
+      <thead><tr><th>部件</th><th>设定</th></tr></thead>
+      <tbody>
+        <tr><td>GPU / CPU / 内存</td><td>NVIDIA H200 SXM 141 GB HBM3e；2× Intel Xeon Platinum 8462Y+；2 TB</td></tr>
+        <tr><td>软件</td><td>Ubuntu 24.04.2，驱动 580.126.16，CUDA 13.0，PyTorch 2.13.0，Python 3.12.3，SGLang v0.5.21</td></tr>
+        <tr><td>模型</td><td>Qwen3-32B，BF16，张量并行 1；草稿为 EAGLE3 风格、按步顺序生成</td></tr>
+        <tr><td>容量</td><td>固定 <i>M</i> = 128；<i>K</i><sub>max</sub> = 3，由 120 条离线请求在 {2,3,4,5,7} 里按平均 E2E 选出，并检查尾时延</td></tr>
+        <tr><td>在线负载</td><td>HumanEval、GSM8K、ShareGPT、Blazedit 共 1320 条，1–5 QPS</td></tr>
+        <tr><td>预测器训练</td><td>按深度的逻辑回归，512 条 ShareGPT，与评测请求分开，Platt 校准</td></tr>
+      </tbody>
+    </table>
+    <p>对照有四个。BI-SD 把投机解码和 He / Thinking Machines 的 batch-invariant 数值路径合在一起。CoRun 是固定形状自回归。LLM-42 用全文所述的 full verification。ND-SD 是不保证复现的投机解码，只作性能参照。所有投机基线的深度固定为 <i>K</i> = 3，与本文的 <i>K</i><sub>max</sub> 对齐。同一 QPS 下各系统吃同一份到达负载。指标是平均 E2E、平均 TPOT 和输出 token 吞吐。</p>
+    <p>实现细节：prefill 按请求隔离；第一个草稿候选在上一轮准备好；目标验证关闭 Split-KV。</p>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 结果怎么读</h2>
+    <h3>端到端时延和 TPOT</h3>
+    <p>图 4、图 5 把每个 QPS 上的平均时延归一化到 BI-SD。正文给出的比较是：相对 CoRun，1–5 QPS 上平均 E2E 降 37.9%–59.6%，平均 TPOT 降 25.0%–47.2%。相对 BI-SD，1 QPS 时 E2E 高 8.7%，2–5 QPS 时低 12.7%–78.9%；最大降幅在 3 QPS（78.9%），4 和 5 QPS 分别为 68.2% 和 56.3%。TPOT 的对应数字是：1 QPS 高 7.8%，2–5 QPS 低 13.9%–48.1%。</p>
+    <p>论文对 BI-SD 的解释是：batch-invariant 内核的目标前向成本随活跃 batch 上升，固定形状路径涨得更缓。低负载时，本文还要付接受率预测和规划开销。相对 LLM-42，所有测到的 QPS 上时延都更低。相对 ND-SD，3–5 QPS 的 E2E 更低，1–2 QPS 更慢；3–5 QPS 上 TPOT 还低 21.0%–33.2%。ND-SD 深度固定为 3，论文据此认为自适应分配能在较高负载上抵掉确定性执行的成本。</p>
+    <h3>活跃 batch 扫一遍</h3>
+    <p>图 6 在 ShareGPT、3 QPS 上扫活跃 batch，吞吐归一化到同 batch 的 BI-SD。相对 CoRun，<i>B</i> = 32 时最高 1.47×，一直快到 <i>B</i> = 96；<i>B</i> = 112 时两者接近，<i>B</i> = 128 时 CoRun 更快。padding 随 batch 靠近 <i>M</i> 而变少，投机位也就没了。相对 BI-SD，中高 batch 仍占优，<i>B</i> = 80 时 1.70×，<i>B</i> = 128 时 1.35×。前一个优势看空位，后一个优势看目标前向本身的效率。</p>
+    <h3>多走的 token 是否抵得过额外前向时间</h3>
+    <p>3 QPS 下，相对 CoRun，总前向执行时间增加 26.6%，其中目标模型计算只增加 5.4%，多出来的主要是起草、状态管理和其他运行时开销。每次前向提交的 token 约 1.94×，按毫秒计的 decode 效率 1.53×。效率倍数小于进度倍数，差额就是多出来的执行时间。</p>
+    <h3>复现性</h3>
+    <p>固定 prompt 和采样种子，改变 batch 组成、前缀长度和各请求的投机长度，比较 token ID 和被选 token 的对数概率。测试关闭 radix cache 和 chunked prefix cache。batch 从 1 到 50，单 prompt 和混合前缀各得到 1275 条回复，token ID 无不一致。另取 192 对回复、7278 个对齐位置，对数概率最大绝对差为 0。论文写明：这只覆盖测过的配置，不构成对未测配置的保证。</p>
+    <h3>分配策略消融</h3>
+    <p>三种策略共用 <i>M</i> = 128 和 <i>K</i><sub>max</sub> = 3。Static-K 在空位够时固定 <i>K</i> = 3。Dynamic-K（Uniform）把空位均匀分给各请求，不做接受率预测和成本规划。空位不够时，两个基线都跳过投机。1–2 QPS 上三者接近，本文还有一点额外开销。3 QPS 时两种自适应策略都比 Static-K 低约 11%。4–5 QPS 时本文低 33.9%–35.2%，均匀分配只低 10.3%–14.0%。负载升高后空位变少，分给谁更要紧。</p>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 落地可行性</h2>
+    <p>这条路径的前提是服务本来就要固定形状 decode。若业务不要求跨 batch 复现，直接用普通连续批加投机解码更省事，论文自己也把 ND-SD 放在 1–2 QPS 的更快一侧。若已经上了 CoRun 或同类固定形状 worker，padding 在高峰回放里接近四成，把空位改成验证位是顺手的增量，目标行数不用改。</p>
+    <p>要落地，至少得同时具备：按请求隔离的 prefill、关闭 Split-KV 的验证注意力、按逻辑位置取噪声的采样、按提交前缀裁剪 KV 和草稿状态，以及一套离线标定的接受率模型和一轮时延回归。<i>K</i><sub>max</sub> 和 <i>M</i> 都是部署前选定的全局常数，评测里分别是 3 和 128。预测器在 512 条 ShareGPT 上训练，换域之后应重训，尽管预测错了不会改最终 token。</p>
+    <p>和仓库里 HeadStart、DFly2 等投机笔记的差别在约束：那些工作优化的是草稿怎么更快、更深；这篇优化的是固定形状里那截本来浪费的行，以及变长验证时怎样不把复现性做丢。接受规则沿用 EAGLE 式的目标 token 匹配，论文明确说贡献在分配和可复现续写，不在新的接受判据。</p>
+    <div class="callout teal">实现基于 SGLang v0.5.21。SGLang 在 2025-09 的博客里讨论过确定性推理，CoRun 则是 2026 年的固定形状方案。要把本文系统接到更新的 SGLang 或其他引擎，需要重新核对注意力内核是否仍能在变长 <i>K<sub>r</sub></i> 下保持同一条算术路径。</div>
+  </section>
+
+  <section class="card" id="s9">
+    <h2>9. 局限：这些倍数依赖什么假设</h2>
+    <ul>
+      <li><strong>单卡、单模型、TP=1。</strong>平台是一张 H200 和 Qwen3-32B BF16。多卡张量并行、更大模型和 MoE 的固定形状成本，论文没有测。</li>
+      <li><strong>M=128 把收益窗口卡死。</strong>活跃 batch 到 112 已接近打平，到 128 时 CoRun 更快。高并发、几乎坐满固定容量的服务，padding 红利会消失。</li>
+      <li><strong>低负载并不占优。</strong>1 QPS 时落后 BI-SD，1–2 QPS 时落后 ND-SD。预测和规划的固定开销在请求稀时更显眼。</li>
+      <li><strong>复现性是实测，不是证明。</strong>覆盖 batch 1–50、关掉两类前缀缓存后的 token 与对数概率；论文自己写了不推广到未测配置。温度、内核版本、多卡归约一旦变化，需要重做同一套对照。</li>
+      <li><strong>图中的归一化曲线缺少正文里的绝对毫秒。</strong>跨系统比较应使用论文写出的百分比和倍数，不宜从柱状图上的溢出标注反推绝对时延。</li>
+      <li><strong>解析图假设均匀接受率 α=0.5。</strong>真实接受率随请求和深度变化，这也是后来要上预测器的原因。</li>
+      <li><strong>草稿是顺序 EAGLE3，不是树。</strong>更深的树状草稿会改变“一步起草、整批共用 D”的成本结构。</li>
+      <li><strong>代码未公开，系统也没有专名。</strong>第三方要复现，需要按 SGLang v0.5.21 重接控制器、打包和提交路径。</li>
+      <li><strong>只有预印本。</strong>2026-12-18 挂上 arXiv，未见会议录用信息。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s10">
+    <h2>10. 数字速查</h2>
+    <table>
+      <thead><tr><th>项目</th><th>数字</th><th>条件</th></tr></thead>
+      <tbody>
+        <tr><td>padding 占比</td><td>42.2%；活跃 57.8%；空闲 1.9%</td><td>M=128，BurstGPT×ShareGPT 峰值回放，约 3.3 万请求</td></tr>
+        <tr><td>相对 CoRun 的 E2E</td><td>降 37.9%–59.6%</td><td>Qwen3-32B，H200，1–5 QPS，1320 条混合负载</td></tr>
+        <tr><td>相对 CoRun 的 TPOT</td><td>降 25.0%–47.2%</td><td>同上</td></tr>
+        <tr><td>相对 BI-SD 的 E2E</td><td>1 QPS 高 8.7%；2–5 QPS 低 12.7%–78.9%</td><td>最大降幅在 3 QPS</td></tr>
+        <tr><td>相对 ND-SD</td><td>3–5 QPS 的 E2E 更低；TPOT 低 21.0%–33.2%</td><td>1–2 QPS 时 ND-SD 更快</td></tr>
+        <tr><td>吞吐 vs CoRun</td><td>B=32 最高 1.47×；B=128 时 CoRun 更快</td><td>ShareGPT，3 QPS</td></tr>
+        <tr><td>吞吐 vs BI-SD</td><td>B=80 为 1.70×；B=128 为 1.35×</td><td>同上</td></tr>
+        <tr><td>前向账</td><td>时间 +26.6%，目标计算 +5.4%；进度 1.94×；效率 1.53×</td><td>3 QPS，相对 CoRun</td></tr>
+        <tr><td>复现</td><td>1275+1275 条回复 token 一致；7278 位置对数概率差为 0</td><td>batch 1–50，关闭 radix / chunked prefix cache</td></tr>
+        <tr><td>消融</td><td>4–5 QPS 相对 Static-K 降 33.9%–35.2%</td><td>均匀分配同期只降 10.3%–14.0%</td></tr>
+        <tr><td>默认旋钮</td><td>M=128，K_max=3</td><td>K_max 由 120 条离线请求标定</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>
+    阅读笔记依据 arXiv:2612.31105v1（2026-12-18，cs.DC）。数字来自摘要、第 2–4 节正文和图表说明；图 4–6 的绝对毫秒正文未给出，故速查表只收录论文写出的百分比与倍数。分析路径：<code>llm inference/PaddingAwareSpecDec_论文分析.html</code>。只新增分析文档，不放入论文 PDF。
+  </footer>
+</div>
+</body>
+</html>

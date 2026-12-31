@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MappedAttention 论文分析 | 按 key 相似性组成虚拟页，缩短稀疏注意力路由扫描</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.LG · 2026-12-18</span>
+      <span class="badge">arXiv:2612.30315v1</span>
+      <span class="badge">稀疏注意力 · 路由 · 百万 token</span>
+      <span class="badge warn">论文未标注作者机构</span>
+      <span class="badge warn">仅预印本，未见代码仓库</span>
+    </div>
+    <h1>MappedAttention：页按 key 来组，KV 仍留在原地</h1>
+    <p class="subtitle">MappedAttention: Grouping Similar Keys into Virtual Pages for Sparse Attention</p>
+    <p class="meta">
+      <strong>作者：</strong>Xiangzhong Ye、Qiuzhen Lin、Xiangtao Li、Ka-Chun Wong。PDF 与 arXiv 页面均未列出机构。<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2612.30315" target="_blank" rel="noopener">arXiv:2612.30315</a>
+      · <a href="https://arxiv.org/html/2612.30315" target="_blank" rel="noopener">HTML</a>
+      · <a href="https://arxiv.org/pdf/2612.30315" target="_blank" rel="noopener">PDF</a><br />
+      arXiv 提交日期为 2026-12-18；PDF 页眉写作 Preprint，December 21, 2026。本文是阅读笔记，不是译文。图是根据论文结构重画的示意，不是原文插图。论文没有给出代码仓库。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：路由要扫完全部 block，粗页又会稀释</a></li>
+      <li><a href="#s3">做法：因果在线组页</a></li>
+      <li><a href="#s4">页 key 再压一档：分平面、分节奏</a></li>
+      <li><a href="#s5">实验怎么做的</a></li>
+      <li><a href="#s6">结果怎么读</a></li>
+      <li><a href="#s7">落地可行性</a></li>
+      <li><a href="#s8">局限：这些倍数依赖什么假设</a></li>
+      <li><a href="#s9">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">带原生稀疏注意力的模型，每个 decode 步都要让路由器扫一遍全部 block key，再把预算内的 top block 交给注意力。Qwen4-35B-A3B、batch 32、一百万 token 时，10 个稀疏层的路由器占整步时间的 32.3%。把相邻 4 个 block 收成 16 token 的连续页，扫描量大约降到四分之一，但页 key 是成员的平均，一个相关 block 和三个无关邻居混在一起，分数会被摊薄。MappedAttention 不改模型权重，也不搬 KV：每个新 block 按 NoPE key 的相似性、与上一 block 同页的奖励、以及旋转跨度代价，加入最多 64 个开放虚拟页之一；页里只存均值 key 和最多 4 个 block 指针。页 key 再用 NVFP4 分成 NoPE 平面和慢旋转平面，慢平面每 8 步刷新一次，路由器 key 读取量降到原来的 1/12.64。同一设定下，路由器快 7.88 倍，整步从 25.37 ms 降到 18.20 ms（1.39 倍）；五个推理、长代码和检索任务平均 77.6%，原路由器 76.3%，连续粗页 75.8%。</p>
+    <div class="kpi">
+      <div><div class="n">32.3%</div><div class="k">Qwen4 在 1M token、batch 32 时，原路由器占 decode 步的比例</div></div>
+      <div><div class="n">7.88× / 1.39×</div><div class="k">路由器加速 / 整步加速；吞吐从 1,261 到 1,758 token/s</div></div>
+      <div><div class="n">12.64×</div><div class="k">路由器 key 字节相对原 FP8 block key 的读取下降（名义值）</div></div>
+      <div><div class="n">77.6%</div><div class="k">Qwen4 五任务平均；原路由器 76.3%，连续 16-token 页 75.8%</div></div>
+    </div>
+    <div class="callout warn">12.64× 是把每页平均读取上取整到 40 B、再按 15.8 token/页折算的名义值。附录精确账：满页且不计 8 B 分数缓存时是 13.00×；把分数缓存算进去、按实测填充，是 10.59×。主文速度数字来自一张 RTX PRO 6000 上的 vLLM 实测，质量数字是另一套任务平均，两者不要并成一个加速比。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：路由要扫完全部 block，粗页又会稀释</h2>
+    <p>近期开源模型给稀疏注意力层配一个轻量路由器：每个小 block 存一把与注意力 key 分开的 router key。Qwen4、DeepSeek-V4、GLM-5.3 的 block 是 4 个 token；更早的 NSA 用 32 或 64。decode 步 <i>t</i> 上，路由器对每个 block 算各 query head 的 ReLU 点积再加权求和，注意力只读取预算内的 top block。Qwen4 的预算是 2048 token：4 个 sink block、最近 64 个 block，以及路由器选出的 444 个远程 block。注意力成本可以不随上下文涨，路由器仍要给每一个 block 打分，预算再小也省不掉这次扫描。</p>
+    <p>连续粗页的问题出在均值。一页最多 4 个 block，页 key 是成员 key 的平均。对每个 head，query 与页 key 的点积等于成员点积的平均。四个成员里只有一个相关时，这个 block 的领先大约只剩四分之一。页若仍被选中，另外三个无关 block 还会占掉注意力预算。物理相邻并不等于会被同一 query 一起激活：仓库问题可能指向很早的函数定义，固定 16 token 边界却可能把它和三段样板代码收进同一页。</p>
+    <p>论文给出的实测损失：连续 16 token 页让 DeepSeek-V4-Flash 在 32K 和 64K 的 RULER 上掉 8.8 分，并让 Qwen4 在 RULER 与 LongBench-4 上的平均下降 2.6 分。图 1 的示意里，代码 query 对最好的连续页打 2.50，对收齐四个代码 block 的虚拟页打 4.00。</p>
+    <p>新的分组还要同时满足三件事。KV 不能搬，因为引擎要跨请求共享前缀，注意力内核按原地布局读 cache。分组必须因果，prefill 里的 query 只能看见它自己位置之前已经建好的页。最好也不要训练，原生路由器是和模型一起训出来的。</p>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 做法：因果在线组页</h2>
+    <div class="fig">
+      <svg viewBox="0 0 760 170" role="img" aria-label="连续页与虚拟页">
+        <text x="20" y="24" font-size="12" font-family="Segoe UI, sans-serif" fill="#57534e">连续页：按位置切，页 key 容易混进不同内容</text>
+        <rect x="20" y="36" width="70" height="36" rx="4" fill="#ffedd5" stroke="#c2410c"/><text x="55" y="58" text-anchor="middle" font-size="12">0-3</text>
+        <rect x="96" y="36" width="70" height="36" rx="4" fill="#ffedd5" stroke="#c2410c"/><text x="131" y="58" text-anchor="middle" font-size="12">4-7</text>
+        <rect x="172" y="36" width="70" height="36" rx="4" fill="#ffedd5" stroke="#c2410c"/><text x="207" y="58" text-anchor="middle" font-size="12">8-11</text>
+        <text x="20" y="100" font-size="12" font-family="Segoe UI, sans-serif" fill="#57534e">虚拟页：按 NoPE key 收拢，KV 仍按原位置存放</text>
+        <rect x="20" y="112" width="70" height="36" rx="4" fill="#f0fdfa" stroke="#0f766e"/><text x="55" y="134" text-anchor="middle" font-size="12">0,2,5,9</text>
+        <rect x="96" y="112" width="70" height="36" rx="4" fill="#f0f4f8" stroke="#1e3a5f"/><text x="131" y="134" text-anchor="middle" font-size="12">3,6,8,11</text>
+        <rect x="172" y="112" width="78" height="36" rx="4" fill="#fff7ed" stroke="#c2410c"/><text x="211" y="134" text-anchor="middle" font-size="12">1,4,7,10</text>
+        <rect x="300" y="48" width="430" height="88" rx="6" fill="#faf7f2" stroke="#e7e0d4"/>
+        <text x="515" y="78" text-anchor="middle" font-size="13" font-family="Segoe UI, sans-serif">每页：均值 key + 最多 4 个 block 指针</text>
+        <text x="515" y="100" text-anchor="middle" font-size="12">开放页上限 W=64；满 4 个 block 即封页</text>
+        <text x="515" y="120" text-anchor="middle" font-size="12" fill="#57534e">注意力按指针回到原 token</text>
+      </svg>
+      <p class="figcap">路由器改的是“哪些 block 共用一把页 key”，注意力仍读原来的 KV。</p>
+    </div>
+    <p>路由器 key 拆成旋转部分和位置无关的 NoPE 部分。Qwen4 和 DeepSeek-V4 上两者都是 64 维；GLM-5.3 没有旋转部分，NoPE 为 128 维。组页只比较 NoPE。原始 key 有很大的公共分量，不相关的 block 也会显得相似，因此先减 running mean、再经固定线性映射 <i>A</i> 并归一化，得到 <i>z<sub>b</sub></i>。开放页 <i>w</i> 保存成员 <i>z</i> 的归一化和 <i>c<sub>w</sub></i>，新 block 对它的分数是：</p>
+    <p><i>u(b, w) = z<sub>b</sub><sup>⊤</sup> c<sub>w</sub> + γ · 1[w 是上一 block 的页] − α · ln(1 + Δ<sub>w</sub>/2) / ln θ</i></p>
+    <p>三项分别管相似性、局部连续、旋转跨度。γ = 0.15，α = 0.5；没有旋转部分时 α = 0。跨度项的理由是：RoPE 频率在 1 到 1/θ 之间按几何间隔排列，相距 Δ 的成员会在大约 ln Δ / ln θ 的旋转维上失相，均值里这些维互相抵消。</p>
+    <p>分数达到阈值 τ 就加入最好的开放页，否则新开一页。页满 4 个 block 就封存并腾出槽位。开放页最多 64 个；全满时阈值降到 τ<sub>low</sub>。若仍没有页过线，就淘汰最久未更新的页，其成员改填顺序溢出页。<i>d<sub>N</sub></i> = 64 时 (τ, τ<sub>low</sub>) = (0.55, 0.30)，其他宽度按 √(64/<i>d<sub>N</sub></i>) 缩放。这样七个模型上平均每页 15.4 到 16.0 个 token。每次接纳是 O(<i>W d<sub>N</sub></i>)，与上下文长度无关。</p>
+    <p>prefill 期间页会变。若先按最终页打分再屏蔽未来 block，未来成员已经改过页均值，排名也就变了。论文把每次变更存成带有效区间的页版本，每个 prefill query 只打它自己位置上有效的版本。decode 期间页表原地更新。一百万 token 序列在 10 层上建页表用 6.5 ms。</p>
+    <p>全注意力层没有路由器。这时 block key 取 4 个 token 的注意力 key 平均，页 logit 为 <i>q<sup>⊤</sup> k̄<sub>p</sub> / √d<sub>h</sub> + ln n<sub>p</sub></i>。<i>n<sub>p</sub></i> 是页上的 token 数：若页内每个 token 的 logit 都是 <i>a</i>，它们对 softmax 分母的贡献相当于单个 logit <i>a</i> + ln <i>n<sub>p</sub></i>。共享同一个 KV head 的多个 query head，先对页上的 softmax 概率取平均再排序，随后在入选 token 上做精确注意力。</p>
+    <p>全部实验都不改权重。只有 Qwen4 用校准统计：先验均值 μ<sub>0</sub> 按 FineWeb-Edu、代码、数学 0.4 / 0.3 / 0.3 加权，<i>n</i><sub>0</sub> = 16；映射 <i>A</i> 把单位阵和 72 篇 FineWeb-Edu 上路由器 query 二阶矩的归一化平方根各取一半。其余模型 μ<sub>0</sub> = 0、<i>A</i> = I。Qwen4 在不做校准、仍用匹配字节的连续页对照时，三套件平均仍显著更高。</p>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 页 key 再压一档：分平面、分节奏</h2>
+    <p>Qwen4 原路由器为每个 block 存 128 维 FP8 key，16 个 token 合计 512 B。页 key 改用 NVFP4：4-bit E2M1，每 16 个值一个 FP8 E4M3 scale。16 个最快的旋转维在几步之内就会失去对齐：Qwen4 上它们跨 8 步的 query 自相关是 0.37，另外 48 个慢旋转维是 0.69，NoPE 是 0.66。DeepSeek-V4-Flash 上这 16 维只占 key 能量的 0.9%，论文直接丢掉。剩下两平面：64 维 NoPE 占 36 B，48 维慢旋转占 27 B，一把 63 B 的页 key 相对它替代的四把 block key 少 8.13 倍字节。</p>
+    <p>NoPE 平面每步都打分。慢旋转平面的分数按 head 用 FP16 缓存，每 <i>R</i> = 8 步刷新一次；页新收进一个 block 时立刻重打；prefill 两平面都精确计算。<i>R</i> = 8 时，只复用慢平面能保住新鲜分数所选注意力质量的 97.9%，整分复用只保住 87.4%。</p>
+    <p>八步平均下来，一页读 39.4 B，原路由器为同样 16 个 token 读 512 B。主文把读取上取整到 40 B、填充取 15.8 token/页，得到 12.64×。<i>R</i> = 1 的工作点是 8.13×，用来在字节和精度之间换挡。KV cache 的布局和精度全程不动。</p>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 实验怎么做的</h2>
+    <p>七个模型，权重全部冻结。计时在一张 96 GB 的 RTX PRO 6000 上，vLLM 打开 piecewise CUDA graph；一批请求共享前缀，每个请求读自己的物理页。每个配置跑 48 个 decode 步，交错取中位数。<i>R</i> = 8 的步时按 1 次刷新加 7 次复用平均。</p>
+    <p>主模型是 Qwen4-35B-A3B：40 层里 10 层稀疏注意力，其余 30 层是 Gated DeltaNet。质量任务包括：AIME 24+25（n=60）、MATH-500 level 5（n=134）、LiveCodeBench v6（n=90），思考模式贪婪解码，最多 12,288 个新 token，prompt 不超过 1,716；LongBench v2 Code（n=50）把 128K 代码放进 prompt；RULER 13 个任务，32K 与 64K 各 65 例；消融里还用 LongBench-4（HotpotQA、2WikiMQA、MuSiQue、RepoBench-P，各 25 例）。</p>
+    <p>迁移模型：DeepSeek-V4-Flash（文中写明剪到 150B，21 个稀疏层）、GLM-5.3-Flash（320B，11 个稀疏层）、MiniMax-M3.1-Flash（60 层全是稀疏）。全注意力混合模型：Nemotron-3.5-Lightning-30B-A3B、Qwen3.5-9B、Kimi-Linear-48B-A3B。后一类只把全注意力层改成稀疏，sink / local 仍保留，远程再选 1024 token。对照包括原路由器或全注意力、连续页，以及 Quest。</p>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 结果怎么读</h2>
+    <h3>百万 token 解码</h3>
+    <p>原路由器占步时的比例从 128K 的 5.9% 升到 1M 的 32.3%。1M、batch 32 时，10 个路由器从 8.19 ms 降到：FP8 虚拟页 2.57 ms（3.19×），NVFP4-112d 1.30 ms，再加上分节奏 1.04 ms（7.88×），此时路由器只占步时的 5.7%。整步从 25.37 ms 降到 18.20 ms（1.39×），吞吐从 1,261 到 1,758 token/s。若把路由器整段拿掉，步时加速的上限是 1.48×。512K 时整步已经快 1.16×。路由器之外的时间几乎不变：分节奏 17.16 ms，原路由器 17.18 ms，按指针取 block 没有测到额外注意力时间。刷新步 18.68 ms，复用步 18.14 ms。</p>
+    <p>加速不依赖前缀共享：32 个请求各用各的 key 缓冲和页表时，路由器仍快 7.75×（8.14 ms 到 1.05 ms），key 工作集从 10.74 GB 降到 1.35 GB。chunked prefill（8192 token 一块）时，按块回收过渡页版本，版本表峰值 3.37 MiB；512K 的最终页表 28.5 MiB，原方案 160 MiB；512K 的 TTFT 从 24.80 s 到 23.88 s，快 3.7%。</p>
+    <h3>Qwen4 质量</h3>
+    <table>
+      <thead><tr><th>路由器</th><th>AIME</th><th>MATH-500 L5</th><th>LCB v6</th><th>LBv2 Code</th><th>RULER</th><th>平均</th></tr></thead>
+      <tbody>
+        <tr><td>原 4-token block，FP8</td><td>80.0</td><td>90.3</td><td>61.1</td><td>54.0</td><td>96.2</td><td>76.3</td></tr>
+        <tr><td>连续 16-token 页，FP32</td><td>81.7</td><td>90.3</td><td>62.2</td><td>50.0</td><td>94.8</td><td>75.8</td></tr>
+        <tr><td>MappedAttention，FP32</td><td>85.0</td><td>90.3</td><td>64.4</td><td>54.0</td><td>94.3</td><td>77.6</td></tr>
+        <tr><td>MappedAttention，NVFP4-112d，R=8</td><td>83.3</td><td>89.6</td><td>64.4</td><td>54.0</td><td>96.9</td><td>77.6</td></tr>
+      </tbody>
+    </table>
+    <p>FP32 虚拟页在 AIME 上高 5.0 分、LiveCodeBench 上高 3.3 分，LongBench v2 Code 保持 54.0，连续页掉到 50.0。压缩后的工作点平均仍是 77.6%，RULER 96.9，高于原路由器的 96.2。MATH-500 各行都在 89.6 到 90.3。推理任务的 prompt 短于 2048 预算，路由器要等思考轨迹超出预算才开始挑选，因此组页也作用在模型自己写出的 token 上。</p>
+    <h3>另外两个原生路由器</h3>
+    <p>DeepSeek-V4-Flash 上，连续页的三套件平均 60.8，原路由器 65.1，MappedAttention 63.7，距原方案 1.4 分。RULER 上连续页掉 8.8 分，虚拟页收回 6.2 分。32K 的 8 个大海捞针任务，虚拟页 96.3，连续页 82.5。八项基准平均 70.7，介于连续页 69.2 和原方案 71.6 之间。入选 block 保住原路由器注意力质量的 90.0%，连续页为 85.9%。</p>
+    <p>GLM-5.3-Flash 上 MappedAttention 三套件平均 74.1，连续页 72.2，原方案 73.5。差距主要来自打开思考的 LongBench v2 Code：64.0 对 58.0 和 62.0。RULER 上两种 16 token 布局都是 97.3，比原方案低 1.2 分。</p>
+    <p>MiniMax-M3.1-Flash 是迁移的边界：60 层全稀疏，没有稠密层给漏选托底，路由器按 token 打分，再按 128 token 大块里最好的 token 排序。虚拟 16 token 页在 32K RULER 上与连续页同为 98.5，在 128K RepoBench-P 上 40.4，低于连续页的 46.1。</p>
+    <h3>混合模型的全注意力层</h3>
+    <p>64K RULER 上，虚拟页相对连续页：Nemotron 高 8.2 分，Qwen3.5 高 6.4 分，Kimi-Linear 高 9.6 分。Kimi-Linear 的 87.7 还高于全注意力的 86.7。三套件平均分别高 0.7、4.2、3.6 分。Nemotron 的 LongBench-4 掉 5.3 分，论文把它和“注意力 key 没有旋转部分、跨度项关闭、页更容易收进相距很远的 block”对上。相对 Quest，三套件平均分别高 7.5、14.9、9.7 分；Quest 每页存逐维最小最大，元数据是均值 key 的两倍。</p>
+    <p>Qwen3.5-9B、128K、batch 16：4 token block、远程预算 256 时，8 个稀疏层的 block key 占 8,124 MiB，路由加注意力 7.36 ms；虚拟页把远程预算放到 1024，key 降到 2,101 MiB（3.87×），时间 3.28 ms（2.24×）。同设定全注意力要 47.07 ms。</p>
+    <h3>消融里值得单独记住的点</h3>
+    <ul>
+      <li>同等 NVFP4 字节、<i>R</i> = 1 时，虚拟页三套件平均 85.2，连续页 81.6；<i>R</i> = 8 时 84.1 对 82.1。</li>
+      <li>页从 8 token 加宽到 32 token，连续页平均从 84.9 降到 82.5；虚拟页在 32 token 时回到原路由器的 85.5，扫描量少 7.66×。主工作点仍是 16 token。</li>
+      <li>去掉均值中心化、跨度代价或连续奖励，LongBench-4 从 62.4 降到 59.5–60.1。</li>
+      <li>真实文档上 96.1% 的 Qwen4 页装满 4 个 block，平均 15.68 token。128K 代码上 93.5% 的虚拟页仍是连续 16 token，但只有 23.4% 落在 0, 16, 32, … 的固定格子上。</li>
+      <li>128K RepoBench-P 这种“补全文件下一行”的任务，连续页在 Qwen4 上 53.4，高于原方案 52.0；FP32 虚拟页 47.5。仓库问答 LongBench v2 Code 则是另一回事，连续页会掉分。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 落地可行性</h2>
+    <p>MappedAttention 适合已经带 block 路由器的长上下文 decode：Qwen4、DeepSeek-V4、GLM-5.3 这类 4 token 路由单位。它替换的是“block 到页”的映射和路由器 key 的存储格式，注意力预算、sink / local 窗口和模型权重都可以不动。KV 不搬，前缀共享和 PagedAttention 的物理布局还能用。百万 token、batch 32 时，路由器已占步时三成，这时缩短扫描会直接变成整步加速；128K 时原路由器只占 5.9%，整步收益会小得多。</p>
+    <p>工程上要加的是：每层一张虚拟页表、最多 64 个开放页的在线接纳、prefill 用的页版本区间、decode 用的 NVFP4 分页 key，以及慢平面的 FP16 分数缓存。接纳本身在 1M 序列上只要 6.5 ms。分支请求复制 10 层、32 路的 64 个开放页，论文测到 13.3 µs、每请求 585 KiB。</p>
+    <p>没有原生路由器的混合模型也能用，但那是另一条产品路径：用层自己的注意力 key 做页选择，把全注意力改成稀疏。Qwen3.5-9B 上 key 内存和稀疏层时间都下降，同时远程预算从 256 放到 1024，质量和全注意力的差距要按任务看，不能只报速度。</p>
+    <p>和仓库里 Quest、NSA、稀疏注意力笔记的差别：那些方法仍按位置固定每个摘要 key 背后的 block；这篇把成员资格改成推理期决定，并明确要求不搬 KV、保持因果、尽量不训练。</p>
+    <div class="callout teal">计时 GPU 是 RTX PRO 6000，不是 H100/H200/B200。NVFP4 的收益和这张卡的数据通路绑在一起。换到没有 NVFP4 的卡上，仍可用 FP8 虚拟页，论文在 1M 上给出的这一档路由器加速是 3.19×，低于 7.88× 的完整工作点。</div>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 局限：这些倍数依赖什么假设</h2>
+    <ul>
+      <li><strong>作者机构未写。</strong>PDF 和 arXiv 都只有姓名。笔记不补机构。</li>
+      <li><strong>速度主结果是单卡 RTX PRO 6000、batch 32、共享前缀。</strong>batch 1 时原路由器在各长度上都大约 1.05 ms，整步 9.2–9.3 ms，MappedAttention 每步只省 0.6–0.75 ms 路由器时间。低并发、短上下文时，路由器本来就不是大头。</li>
+      <li><strong>12.64× 是名义字节比。</strong>计入分数缓存和实测填充后，附录给出 10.59×。对外同步时应同时给出这两个口径。</li>
+      <li><strong>质量并不全面超过原路由器。</strong>Qwen4 的 RULER 在 FP32 虚拟页上是 94.3，低于原方案 96.2；LongBench-4 上所有 16 token 布局都低于原方案的 64.2，HotpotQA 占了剩余差距的大部分。压缩到 NVFP4 且 <i>R</i> = 8 后，LongBench-4 平均 58.44。</li>
+      <li><strong>单行代码补全不吃这一套。</strong>128K RepoBench-P 上连续页可以持平或超过原路由器，虚拟页在 Qwen4 FP32 上低 4.5 分。页均值适合“仓库级、证据分散”的问题，不适合“下一行必须贴着前缀”。</li>
+      <li><strong>孤立匹配仍会被均值封顶。</strong>合成的单 block 大海捞针里，原路由器 96.6，连续页 16.8，MappedAttention 37.5。邻居全不相关时，组页找不到内容相近的同伴。</li>
+      <li><strong>MiniMax 全稀疏模型上，RepoBench-P 落后连续页。</strong>没有稠密层托底时，漏选的代价更高。</li>
+      <li><strong>Nemotron 的 LongBench-4 下降 5.3 分。</strong>无旋转 key 时跨度项关闭，检索和多文档问答会走向不同方向。</li>
+      <li><strong>Qwen4 主结果用了校准统计。</strong>无校准仍能超过匹配字节的连续页，但五任务平均 76.4%，低于带校准且 prefill 精确打分的 77.6%。</li>
+      <li><strong>代码未公开。</strong>页版本、NVFP4 分平面内核和 vLLM 接入都要按论文重写。目前只有预印本。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s9">
+    <h2>9. 数字速查</h2>
+    <table>
+      <thead><tr><th>项目</th><th>数字</th><th>条件</th></tr></thead>
+      <tbody>
+        <tr><td>原路由器占比</td><td>5.9% → 32.3%</td><td>Qwen4-35B-A3B，batch 32，128K → 1M</td></tr>
+        <tr><td>1M 路由器 / 整步</td><td>8.19 → 1.04 ms（7.88×）；25.37 → 18.20 ms（1.39×）</td><td>RTX PRO 6000，vLLM，NVFP4-112d，R=8</td></tr>
+        <tr><td>吞吐</td><td>1,261 → 1,758 token/s</td><td>同上；拿掉路由器的上限是 1.48×</td></tr>
+        <tr><td>key 读取</td><td>名义 12.64×；精确满页 13.00×；含分数缓存与实测填充 10.59×</td><td>相对原 FP8 128 维 block key</td></tr>
+        <tr><td>Qwen4 五任务平均</td><td>77.6% / 76.3% / 75.8%</td><td>MappedAttention / 原路由器 / 连续页</td></tr>
+        <tr><td>DeepSeek RULER</td><td>连续页掉 8.8 分，虚拟页收回 6.2 分</td><td>32K 与 64K 平均，无校准</td></tr>
+        <tr><td>GLM 三套件平均</td><td>74.1 / 73.5 / 72.2</td><td>MappedAttention / 原方案 / 连续页</td></tr>
+        <tr><td>64K RULER，混合模型</td><td>相对连续页 +8.2 / +6.4 / +9.6</td><td>Nemotron / Qwen3.5 / Kimi-Linear</td></tr>
+        <tr><td>Qwen3.5 稀疏层</td><td>key 内存 3.87× 更少，时间 2.24× 更快</td><td>128K，batch 16，远程预算 1024 对 256</td></tr>
+        <tr><td>建表开销</td><td>1M 序列 10 层共 6.5 ms</td><td>接纳 O(W d_N)，W=64</td></tr>
+        <tr><td>页填充</td><td>Qwen4 平均 15.68 token，96.1% 满页</td><td>12 篇真实文档</td></tr>
+        <tr><td>默认超参</td><td>γ=0.15，α=0.5，(τ, τ_low)=(0.55, 0.30)，页宽 16 token</td><td>无旋转部分时 α=0；阈值随 d_N 缩放</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>
+    阅读笔记依据 arXiv:2612.30315v1（提交 2026-12-18，cs.LG；PDF 标注 2026-12-21）。数字来自摘要、第 2–3 节和附录 A–J。12.64× 的名义口径与附录精确账已分开写出。分析路径：<code>llm inference/MappedAttention_论文分析.html</code>。只新增分析文档，不放入论文 PDF。
+  </footer>
+</div>
+</body>
+</html>
