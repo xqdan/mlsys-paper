@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Weft 论文分析 | 可组合的高性能 CPU 内核编程模型与编译器</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.PL · 2026-11-19</span>
+      <span class="badge">arXiv:2612.40002v1</span>
+      <span class="badge">AI 编译器 · CPU 内核</span>
+      <span class="badge ok">山东大学</span>
+      <span class="badge warn">当前后端：x86 + RISC-V；ARM/GPU 为计划</span>
+      <span class="badge ok">Triton 扩展 · 开源</span>
+    </div>
+    <h1>Weft：把 CPU 内核的「组织」从物理实现里拆出来</h1>
+    <p class="subtitle">A Composable Programming Model and Compiler for High-Performance CPU Kernels</p>
+    <p class="meta">
+      <strong>论文</strong>：Zhenyu Zhang、Yanhu Wang、Shuhao Ren、Fan'an Meng、Hongjun Dai.
+      <em>Weft: A Composable Programming Model and Compiler for High-Performance CPU Kernels</em>.
+      <a href="https://arxiv.org/abs/2612.40002">arXiv:2612.40002</a>
+      · <a href="https://arxiv.org/pdf/2612.40002">PDF</a>
+      · <a href="https://arxiv.org/html/2612.40002v1">HTML</a>
+      · <a href="https://github.com/Tianchen-ai/triton-weft">代码</a>。<br />
+      <strong>单位</strong>：Shandong University, Jinan, China；通讯邮箱 <code>dahogn@sdu.edu.cn</code>（原文拼写）。<br />
+      v1 提交于 2026-11-19。本文是阅读笔记，不是译文；数字均取自论文原文，未另行复现。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#takeaway">一句话结论</a></li>
+      <li><a href="#problem">问题：组织绑死在物理实现上</a></li>
+      <li><a href="#model">编程模型：四项逻辑决策</a></li>
+      <li><a href="#compiler">编译器：容量划分与选择</a></li>
+      <li><a href="#eval">实验：543 组对比与 llama.cpp</a></li>
+      <li><a href="#ablation">消融：模型效应与编译器效应</a></li>
+      <li><a href="#related">与仓库笔记的关系</a></li>
+      <li><a href="#deploy">落地可行性</a></li>
+      <li><a href="#numbers">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="takeaway">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">CPU 正在成为 AI 处理器，但快内核仍把「如何组织工作」与「如何落到某指令集」绑在同一段代码里。Weft 是 Triton 扩展：把字段解释、算术形式、准备作用域、状态寿命写成独立逻辑作用域，由编译器在 x86 与 RISC-V 上选择存储、布局与向量/矩阵指令，并证明划分后仍保持允许的数值结果与可观察效应。543 组匹配算子–平台对比中 476 组快于生产库，分目标几何平均 1.32–1.83×；8 个 llama.cpp 部署的 prefill / decode 几何平均 1.27× / 1.14×；给完整内核加第二种权重格式只需 70 个源 token，比其余四种做法少 75–86%。</p>
+    <div class="kpi">
+      <div><div class="n">1.32–1.83×</div><div class="k">四目标相对生产库的几何平均</div></div>
+      <div><div class="n">476 / 543</div><div class="k">匹配对比中快于参考库</div></div>
+      <div><div class="n">1.27× / 1.14×</div><div class="k">llama.cpp 八部署 prefill / decode</div></div>
+      <div><div class="n">+70 token</div><div class="k">完整内核增加第二种权重格式</div></div>
+    </div>
+    <div class="callout warn">NVFP4 在 RISC-V 上的巨大加速（decode 4.62–9.53×，SG2044 prefill 最高 22.35×）对照的是评测用 GGML 的通用 C 回退，不是手写向量/矩阵内核。</div>
+  </section>
+
+  <section class="card" id="problem">
+    <h2>2. 问题：组织绑死在物理实现上</h2>
+    <p>量化线性层接口只写 <code>Y=XW<sup>⊤</sup></code>，但快内核必须同时决定：打包位的含义（field interpretation）、中间算术形式（arithmetic form）、权重解码一次供多少输出复用（preparation scope）、累加器跨多少归约存活（state lifetime），以及这些工作如何落到寄存器与指令。现有路径把组织绑在块大小、调度、缓冲或指令上：GGML 为每种格式与指令集维护独立内核；Triton 的块尺寸同时承担共享、状态与寄存器装载；Halide / TensorIR / Exo 2 则把字段与算术放进算法、把复用与状态放进调度。作者的对照表里，只有 Weft 把这四项都做成 typed logical construct。</p>
+    <p>以 Q4_K 为例：每条记录 256 个整数码，每组 G=32 共享尺度与偏移。可先还原再乘，也可先求和再加权，使尺度/偏移次数从 K 降到 K/G。x86 VNNI 再把四个 unsigned×signed 字节积加成 32-bit 部分和；源程序还可声明 16-bit 部分和（u4×i8 足够）。这些决策彼此争寄存器，最佳设置依赖形状与目标。</p>
+  </section>
+
+  <section class="card" id="model">
+    <h2>3. 编程模型：四项逻辑决策</h2>
+    <p>Weft 复用 Triton 张量运算、helper 与 JIT。作用域是逻辑的，不是寄存器或硬件 tile。</p>
+    <table>
+      <thead><tr><th>决策</th><th>源构造</th><th>作者指定</th><th>编译器构造</th></tr></thead>
+      <tbody>
+        <tr><td>字段解释</td><td><code>tl.View[E, shape]</code> + Encoding</td><td>字段、坐标、field map</td><td>读、解码、操作数切片</td></tr>
+        <tr><td>算术形式</td><td>typed grouped ops，如 <code>tl.mac_groups</code></td><td>组成员、结果类型、系数</td><td>等价向量/矩阵运算</td></tr>
+        <tr><td>准备作用域</td><td><code>tl.stage(e)</code></td><td>快照所有者与消费者</td><td>operand supply</td></tr>
+        <tr><td>状态寿命</td><td><code>tl.state(t, shape, init=e)</code></td><td>初值与更新</td><td>状态表示</td></tr>
+        <tr><td>逻辑作用域</td><td><code>tl.level</code></td><td>逻辑区域与更新顺序</td><td>物理划分与寄存器使用</td></tr>
+      </tbody>
+    </table>
+    <p><code>mac_groups</code> 对每 n 个积形成类型 t 的结果。Q4_K 四个 u4×i8 积之和落在 [−7680, 7620]，i16 精确；会溢出时宽度改变结果（四个 (−128)(−128) 之和为 65536：i16 wrap 得 0，i32 得 65536）。<code>tl.stage</code> 是该 level 实例的快照；之后写原存储不改变快照。改一项决策时：新格式改 Encoding 与 field helper；算术在 direct/grouped、whole-block/subgroup 间切换；<code>SHARED</code> 只改哪些行共享快照；状态可按块写回内存中的 Y，或跨输入块保留累加器。</p>
+    <div class="callout navy">源参数（含 <code>tl.auto</code>）在目标编译前绑定；不同绑定定义不同程序，可改变工作量或数值结果——作者或 autotuner 选这些，编译器负责不改变允许行为的物理选择。</div>
+  </section>
+
+  <section class="card" id="compiler">
+    <h2>4. 编译器：容量划分与选择</h2>
+    <p>方法定义停在目标无关的 Canonical Kernel IR。x86 发 LLVM IR；RISC-V 因 RVV 长度由处理器决定、SpacemiT IME/IME2 操作 packed fragments，另有 Physical IR 规划寄存器分组与 fragment 转换。</p>
+    <div class="grid-2">
+      <div class="tile">
+        <h4>Capacity</h4>
+        <p>快照与跨块累加器可能超过寄存器，按输出列切成不相交切片。消费者可保留快照、重算或在使用附近重读；准备后原地覆盖则重读非法。定理 4.1：经 Rules 1–4 构造的物理程序，观察属于源程序允许行为集。</p>
+      </div>
+      <div class="tile">
+        <h4>Selection</h4>
+        <p>三类：精确算术（证明组和落入窄宽后用宽点积实现窄结果）；操作数供给（encoded-field vs decoded-wide，可编译期或加运行时 guard）；状态表示（deferred reduction：lane 分别累加，退出再水平归约）。</p>
+      </div>
+    </div>
+    <p>实现规模（附录 B.5）：前端 5,158；Canonical IR 4,996；runtime 4,598；x86 13,744；RISC-V 94,636；应用与格式集成 1,910。改 21 个 Triton 3.8 文件：+765 / −167。</p>
+  </section>
+
+  <section class="card" id="eval">
+    <h2>5. 实验：543 组对比与 llama.cpp</h2>
+    <h3>5.1 平台与协议</h3>
+    <table>
+      <thead><tr><th>目标</th><th>向量</th><th>位宽</th><th>矩阵</th><th>应用线程</th></tr></thead>
+      <tbody>
+        <tr><td>SG2044</td><td>RVV</td><td>128</td><td>—</td><td>64</td></tr>
+        <tr><td>K1 / SpacemiT X60</td><td>RVV</td><td>256</td><td>IME</td><td>8</td></tr>
+        <tr><td>K3 / SpacemiT A100</td><td>RVV</td><td>1024</td><td>IME2</td><td>8</td></tr>
+        <tr><td>Xeon Platinum 8470Q</td><td>AVX-512, VNNI</td><td>512</td><td>AMX</td><td>8</td></tr>
+      </tbody>
+    </table>
+    <p>553 个算子–平台用例中 543 有匹配库计时参考。完整投影主形状 N=K=4096，decode M=1，prefill M=128。参考库为 GGML 原生路径；完整 FP32 GEMM 另比 oneDNN 3.13.4 与 OpenBLAS 0.3.34。计时：3 次 warmup 且至少 50 ms；交替 21 批、每批至少 20 ms；加速比 = 参考中位数 / Weft 中位数。</p>
+    <h3>5.2 总体结果</h3>
+    <table>
+      <thead><tr><th>家族 / 目标</th><th>对比数</th><th>更快</th><th>几何平均</th></tr></thead>
+      <tbody>
+        <tr><td>SG2044 / K1 / K3 / x86</td><td>—</td><td>—</td><td>1.60× / 1.54× / 1.83× / 1.32×</td></tr>
+        <tr><td>Quantized dot</td><td>192</td><td>155</td><td>1.33×</td></tr>
+        <tr><td>Complete projection</td><td>200</td><td>175</td><td>1.54×</td></tr>
+        <tr><td>Format conversion</td><td>108</td><td>105</td><td>2.11×</td></tr>
+        <tr><td>Dense / matrix tiles</td><td>19</td><td>17</td><td>1.28×</td></tr>
+        <tr><td>Elementwise / row</td><td>24</td><td>24</td><td>1.82×</td></tr>
+      </tbody>
+    </table>
+    <ul>
+      <li>Q4_K decode/prefill 与 Q6_K prefill：跨目标 0.970–2.33×。</li>
+      <li>NVFP4 完整 decode：RISC-V 4.62–9.53×，x86 1.02×；SG2044 prefill（M=128，N=K=4096）达 22.35×——匹配集最大比。</li>
+      <li>x86 行内核：softmax 4.68×，RMSNorm 1.85×。</li>
+      <li>单线程 FP32 GEMM（含打包）：相对 GGML 1.61–1.75×，OpenBLAS 1.06–1.21×，oneDNN 0.982–1.03×。</li>
+      <li>1→8 线程：GEMM / Q4_K 投影 / Welford 自身加速 5.15× / 5.74× / 10.46×；8 线程相对参考 1.26× / 1.93× / 1.13×。</li>
+    </ul>
+    <h3>5.3 嵌入 GGML / llama.cpp</h3>
+    <p>只替换 Q4_K 计算（M=1,N=256,K=4096，1–8 线程）：1.00–1.19×。单线程 prefill M=128：GGML 1.607 ms → 换 Weft 量化器 0.870 ms → 再换计算 0.786 ms（2.05×）；同一计算独立 grid 0.777 ms。</p>
+    <p>8 个 llama.cpp 部署：prefill / decode 几何平均 1.27× / 1.14×，最大 1.70× / 1.36×。x86 三模型 prefill 1.15–1.70×、decode 1.18–1.22×；SG2044 1.17–1.26× / 1.01–1.02×；K1 1.19–1.43× / 1.03–1.17×；K3 vs 厂商 IME2 为 1.16× / 1.36×。x86 角色拆分显示：只换计算几乎贡献全部阶段加速，只换激活量化贡献很小（decode 1.00–1.03×）。被替换矩阵节点占原生 decode 时间 74.52–90.56%。</p>
+  </section>
+
+  <section class="card" id="ablation">
+    <h2>6. 消融：模型效应与编译器效应</h2>
+    <h3>6.1 编程模型</h3>
+    <p>五种做法、同一决策（local/shared × direct/grouped；M=1,16,128）：Weft 相对 intrinsic C 1.12–2.55×，Exo 2 1.74–2.66×，TensorIR 2.54–5.24×，Triton CPU 2.65–9.24×。源码上加 Q6_K：Weft +70 token（1 文件），intrinsic C +283，Exo +477/−9，TensorIR +366/−2，Triton CPU +379/−12——格式增量少 75–86%。库复用因子 2.50（13,265 → 5,296 SLOC）；140 个 RVV 工作负载名中 93 个在全部已注册目标上用同一作者程序。</p>
+    <div class="grid-3">
+      <div class="tile">
+        <h4>算术形式</h4>
+        <p>多行、按块更新输出时，whole-block weighting 相对 subgroup 2.34–3.70×。grouped/direct 延迟在 x86 上约 0.99–1.01。</p>
+      </div>
+      <div class="tile">
+        <h4>准备 / 状态</h4>
+        <p>共享准备在 SG2044 抬 1.10–1.25×。单行保留累加器：Q4_K 2.04×，Q6_K 1.97×；多行反而按块更新更快（1.53–2.39×）。</p>
+      </div>
+      <div class="tile">
+        <h4>有状态算法</h4>
+        <p>Blocked Welford 相对顺序 Weft 32.85–49.27×；blocked attention 3.33–5.09×，相对完整参考 1.31–1.48×。</p>
+      </div>
+    </div>
+    <h3>6.2 编译器（源程序固定）</h3>
+    <ul>
+      <li>Encoded-array lowering：Q4_K / Q6_K 提升 8.06× / 7.12×；Q4_K 标量 <code>llvm.load</code> 从 98 降到 2。</li>
+      <li>范围证明后用 i32 点积实现 i16 部分和：Q4_K 在 SG2044/K1 为 7.68× / 6.23×；Q6_K 为 20.38× / 10.92×。</li>
+      <li>操作数供给选择：M=1 时 default 相对 encoded-field 为 SG2044 1.43×、K1 6.04×；M=128 时相对 decoded-wide 为 1.18× / 1.15×。</li>
+      <li>Deferred reduction（适用配置）：1.09–1.42×。</li>
+      <li>Array forwarding：RMSNorm 1.20×，LayerNorm 1.93×；K1 fragment retention 约 1.90–2.03×。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="related">
+    <h2>7. 与仓库笔记的关系</h2>
+    <ul>
+      <li>GPU 侧的 Triton / CuTe / megakernel 笔记（如 <a href="WeaveProfiler_论文分析.html">WeaveProfiler</a>、<a href="megakernel/Weave_论文分析.html">Weave</a>）回答的是 GPU 核内组织；Weft 把同类「组织」问题搬到 CPU，并显式拆成四项逻辑决策。</li>
+      <li><a href="MLIR-NanoKernel_论文分析.html">MLIR-NanoKernel</a> / TensorIR 类调度编译：作者把 TensorIR、Exo 2、Triton CPU 放进对照，强调它们不能在同一层独立陈述四项决策。</li>
+      <li><a href="agent-operator/ThePriceOfControl_论文分析.html">The Price of Control</a>：LLM 在多种 GPU 表示间选择。Weft 的作者路径是「人写组织、编译器选物理」；结论也提到未来用 agent 搜索算术形式、准备作用域与状态寿命。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="deploy">
+    <h2>8. 落地可行性</h2>
+    <p>论文给出的落地路径是：生成内核进入现有 GGML/llama.cpp 图与 worker 团队，沿用持久权重布局与输出划分，可按算子逐个采用。</p>
+    <ul>
+      <li><strong>收益边界。</strong>分目标几何平均 1.32–1.83×，但 67/543 组未快于参考；完整 Q4_K/Q6_K 下界 0.970×，相对 oneDNN 下界 0.982×。x86 decode 里矩阵计算占原生时间大部分，替换计算几乎贡献全部加速。</li>
+      <li><strong>工程门槛。</strong>当前公开实现面向 RISC-V 与 x86；ARM/GPU 仍是计划。x86 冷编译约 1.31–5.35 s；缓存后 Q4_K 投影 0.328 ms，热调用 204.0 μs（含 Python grid launch）。</li>
+      <li><strong>正确性合同。</strong>量化逐字节精确；完整投影与应用全词表 logits 检查说明作者按可替换生产节点来验证。</li>
+      <li><strong>风险。</strong>NVFP4 大倍数对照通用 C 回退；K3 应用是短上下文；若干图的逐用例数字未进正文；作者 vs 编译器分工要求人仍决定会改变数值/工作量的绑定。</li>
+    </ul>
+    <div class="callout">对仓库读者的建议：把它读成「CPU 侧的 Triton-like 组织语言 + 可证明的物理 lowering」，不是又一个量化格式手写库。最值得抄的是：四项决策各自可改；容量与选择分开；生成核可嵌入 GGML 图。</div>
+  </section>
+
+  <section class="card" id="numbers">
+    <h2>9. 数字速查</h2>
+    <table>
+      <thead><tr><th>条目</th><th>数字</th><th>口径</th></tr></thead>
+      <tbody>
+        <tr><td>匹配对比</td><td>543；更快 476</td><td>四 CPU</td></tr>
+        <tr><td>分目标 GM</td><td>1.60 / 1.54 / 1.83 / 1.32×</td><td>SG2044 / K1 / K3 / x86</td></tr>
+        <tr><td>家族 GM</td><td>dot 1.33；投影 1.54；转换 2.11；dense 1.28；row 1.82</td><td>Table 11</td></tr>
+        <tr><td>NVFP4</td><td>RISC-V decode 4.62–9.53×；SG2044 prefill 22.35×</td><td>对照 GGML 通用 C</td></tr>
+        <tr><td>llama.cpp</td><td>prefill 1.27×；decode 1.14×；最大 1.70× / 1.36×</td><td>8 部署</td></tr>
+        <tr><td>加 Q6_K</td><td>Weft +70 token；其余 +283–477</td><td>少 75–86%</td></tr>
+        <tr><td>vs C / Exo / TensorIR / Triton CPU</td><td>1.12–2.55 / 1.74–2.66 / 2.54–5.24 / 2.65–9.24×</td><td>§5.3</td></tr>
+        <tr><td>FP32 GEMM</td><td>vs GGML 1.61–1.75×；vs oneDNN 0.982–1.03×</td><td>Xeon 8470Q</td></tr>
+        <tr><td>Encoded-array</td><td>Q4_K 8.06×；load 98→2</td><td>§5.4</td></tr>
+        <tr><td>范围证明</td><td>Q6_K SG2044/K1：20.38× / 10.92×</td><td>§5.4</td></tr>
+        <tr><td>实现 SLOC</td><td>x86 13,744；RISC-V 94,636</td><td>Triton 3.8：+765/−167</td></tr>
+        <tr><td>冷编译</td><td>1.31–5.35 s</td><td>Table 15</td></tr>
+      </tbody>
+    </table>
+    <p>本笔记根据 <a href="https://arxiv.org/abs/2612.40002">arXiv:2612.40002v1</a> 原文整理，数字均来自论文，未另行复现实验。</p>
+  </section>
+
+  <footer>AI 编译器跟踪笔记 · Weft · 2026-12-28 · 原文：arXiv:2612.40002v1</footer>
+</div>
+</body>
+</html>

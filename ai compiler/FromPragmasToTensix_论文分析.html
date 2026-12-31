@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>From Pragmas to Tensix 论文分析 | 把 OpenMP/OpenACC 降到 Tenstorrent</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.DC · 2026-12-23</span>
+      <span class="badge">arXiv:2612.39925v1</span>
+      <span class="badge">AI 编译器 · 空间数据流</span>
+      <span class="badge ok">EPCC · University of Edinburgh</span>
+      <span class="badge warn">arXiv HTML 在 §3.1 截断；以 PDF 为准</span>
+      <span class="badge warn">正文未给 artifact URL</span>
+    </div>
+    <h1>From Pragmas to Tensix：未改写循环加一两行 pragma 就能上 Tensix</h1>
+    <p class="subtitle">Compiling OpenMP and OpenACC HPC codes for Tenstorrent accelerators</p>
+    <p class="meta">
+      <strong>论文</strong>：Jake Davies、Nick Brown.
+      <em>From Pragmas to Tensix: Compiling OpenMP and OpenACC HPC codes for Tenstorrent accelerators</em>.
+      <a href="https://arxiv.org/abs/2612.39925">arXiv:2612.39925</a>
+      · <a href="https://arxiv.org/pdf/2612.39925">PDF</a>
+      · <a href="https://arxiv.org/html/2612.39925v1">HTML</a>。<br />
+      <strong>单位</strong>：EPCC at the University of Edinburgh, Edinburgh, UK。<br />
+      PDF 页边戳记 2026-12-23；v1。本文是阅读笔记，不是译文；数字均取自论文原文（优先 PDF），未另行复现。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#takeaway">一句话结论</a></li>
+      <li><a href="#problem">背景：Metalium 太底层，HPC 要 pragma</a></li>
+      <li><a href="#method">方法：四层抽象降到 Tensix</a></li>
+      <li><a href="#kernels">基础核：相对 TT-NN / TT-Lang</a></li>
+      <li><a href="#dwarfs">Berkeley Dwarfs 与跨架构</a></li>
+      <li><a href="#related">与仓库笔记的关系</a></li>
+      <li><a href="#deploy">落地可行性</a></li>
+      <li><a href="#numbers">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="takeaway">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">Tenstorrent 由 Tensix 核网格构成，但通用 HPC 代码通常要手写 Metalium。本文把已有 Fortran/C 循环加上 OpenMP 或 OpenACC 注解后，经张量 → 分片 → 数据搬运 → 硬件四层降级到 Wormhole / Blackhole。Blackhole 上未融合 SAXPY / 点积 / L2 分别为 30.36 / 29.93 / 15.00 ms，快于 TT-NN 的 46.49 / 50.06 / 49.79 ms，代码行数少一个数量级；GEMM 0.28 ms 对 TT-NN 0.15 ms（作者口径 within 2×）。同一未调优 GRAM 源码是否能打过 cuBLAS，取决于你读表还是读正文——表载 32880 GFLOP/s，正文写作 16.9 TFLOP/s；逐元素 N-body、跨步 FFT、部分 stencil 仍更适合 CPU 或 GPU。</p>
+    <div class="kpi">
+      <div><div class="n">30.36 ms</div><div class="k">Blackhole SAXPY（TT-NN 46.49；LoC 9 vs 310）</div></div>
+      <div><div class="n">0.28 vs 0.15</div><div class="k">GEMM 1024² ms：Ours vs TT-NN（BH）</div></div>
+      <div><div class="n">32880</div><div class="k">表 4 GRAM BH GFLOP/s（正文写 16.9 TFLOP/s）</div></div>
+      <div><div class="n">660</div><div class="k">Nekbone AX GFLOP/s（前作 242）</div></div>
+    </div>
+    <div class="callout warn">正文与 Table 4 对 GRAM Blackhole 吞吐不一致（16.9 TFLOP/s vs 32880 GFLOP/s），能耗相对 cuBLAS 的「约两倍」与表中两边同为 0.10 J 也不一致。笔记两边照录，不自行改数。</div>
+  </section>
+
+  <section class="card" id="problem">
+    <h2>2. 背景：Metalium 太底层，HPC 要 pragma</h2>
+    <p>Blackhole p150 有 120 个 Tensix 核（Metalium 只暴露 110）、32 GiB GDDR6、每核 1.5 MiB SRAM；两条 NoC 回绕成 2D torus。每个核 5 个 baby RISC-V 分别做读入、协处理器发令、写出；协处理器含矩阵单元 FPU（低精度 TF32 每周期可做 4096 次加减乘）、向量单元 SFPU（最高 FP32，一次 32 元素）等。</p>
+    <p>开源栈建立在裸机 Metalium / LLK 上：每个核写 reader / compute / writer 三件套，用 circular buffer 做核内同步，还要显式管 dst 锁、四级同步、双 NoC 与对齐。作者的问题是：经少数抽象层、每层只处理一类决定，是否足以从未经改写的 pragma 注解代码，自动且有效地瞄准空间数据流加速器。HPC 动机还包括：英国国家超算上超过 60% 工作负载用 Fortran。</p>
+  </section>
+
+  <section class="card" id="method">
+    <h2>3. 方法：四层抽象降到 Tensix</h2>
+    <table>
+      <thead><tr><th>层</th><th>固定的决定</th><th>主要方言</th></tr></thead>
+      <tbody>
+        <tr><td>Tensor</td><td>算什么</td><td><code>tensor</code>, <code>tosa</code></td></tr>
+        <tr><td>Shard</td><td>哪些核持有哪些数据</td><td><code>tensor</code>, <code>tosa</code>, <code>shard</code></td></tr>
+        <tr><td>Data movement</td><td>核内以 tile、核间以 stream 移动什么</td><td><code>affine</code>/<code>memref</code>/<code>ttce</code>；核间 <code>ttstream</code></td></tr>
+        <tr><td>Hardware</td><td>如何落地</td><td><code>cb</code> → reader/writer/compute → <code>ttmtlm</code> → Metalium C++ JIT</td></tr>
+      </tbody>
+    </table>
+    <p>前端：Fortran 走 Flang + xdsl-ftn；C 走 Clang + xdsl-clang。本文贡献方言：<code>ttce</code>、<code>ttstream</code>、<code>cb</code>、<code>ttmtlm</code>。提升后编译器不再知道源语言或编程模型。编译期拒绝三类：循环体内数据相关控制流、间接访存、尚未实现规则的运算。</p>
+    <h3>3.1 分片与数据搬运</h3>
+    <p>SPMD：核数由 IR 或命令行给出；<code>shard.grid</code> / <code>shard.sharding</code> 均匀分片；每个张量变为原来的 1/N，此时仍不绑定物理核。二维运算只沿一条网格轴切开，另一轴上复制，后续当作 broadcast，并可标为 resident 留在 SRAM。</p>
+    <p>核内：每核张量运算拆成 tile 运算，外层 affine 循环逐 tile；乘后再沿收缩轴归约 → 识别为矩阵乘，换成 <code>ttce.matmul</code>。归约受 dst 所有权切换会清零整个寄存器的约束，必须拆到独立循环。核间：<code>ttstream</code> 把通信表达为虚通道上的 Kahn 进程流——计算值不依赖时序，也不依赖实现（DRAM、NoC multicast、邻核转发都只是优化选择）；从分片网格推断 fan-out broadcast 与 fan-in reduction。</p>
+    <h3>3.2 硬件层</h3>
+    <p>用 <code>dlti</code> 携带板卡资源描述以支持多代产品；插入 circular buffer 并补全大小与同步。拆成 reader / compute / writer 后，逻辑 rank → 核坐标采用固定 column-first 遍历，<strong>当前不建模 NoC 距离</strong>。最后一对一映射到 Metalium C++ API，主机二进制按文件名引用，首次执行时 JIT。</p>
+  </section>
+
+  <section class="card" id="kernels">
+    <h2>4. 基础核：相对 TT-NN / TT-Lang</h2>
+    <p>软件：TT-Metalium v0.74.0，TT-Lang v1.1.6，LLVM v22.1.2。计时 device-only，50 次 hot run 平均，-O3；Tenstorrent 在首次 JIT 之后计时。除 GEMM 用 64 核外，其余用全部可用核：Wormhole 128，Blackhole 110。全部数据 BF16。本文方法是已有代码加一两行 pragma；TT-NN / TT-Lang 行数全部是专用代码。</p>
+    <table>
+      <thead>
+        <tr>
+          <th>Kernel</th><th>Size</th>
+          <th>Ours WH</th><th>Ours BH</th><th>Ours LoC</th>
+          <th>TT-NN WH</th><th>TT-NN BH</th><th>TT-NN LoC</th>
+          <th>TT-Lang BH</th><th>TT-Lang LoC</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td>expm1</td><td>1.85e9</td><td>52.22</td><td>34.36</td><td>7</td><td>18.5</td><td>28.04</td><td>60</td><td>21.44</td><td>37</td></tr>
+        <tr><td>SAXPY</td><td>1.85e9</td><td>53.58</td><td>30.36</td><td>9</td><td>44.36</td><td>46.49</td><td>310</td><td>26.72</td><td>43</td></tr>
+        <tr><td>Dot Product</td><td>1.85e9</td><td>53.55</td><td>29.93</td><td>10</td><td>58.33</td><td>50.06</td><td>372</td><td>20.2</td><td>52</td></tr>
+        <tr><td>L2 Norm</td><td>1.85e9</td><td>27.37</td><td>15.00</td><td>11</td><td>58.37</td><td>49.79</td><td>122</td><td>28.92</td><td>99</td></tr>
+        <tr><td>Softmax</td><td>5.77e7</td><td>3.43</td><td>2.55</td><td>24</td><td>963.60</td><td>861.10</td><td>160</td><td>3.67</td><td>174</td></tr>
+        <tr><td>GEMM</td><td>1024²</td><td>0.57</td><td>0.28</td><td>16</td><td>0.14</td><td>0.15</td><td>950</td><td>0.42</td><td>92</td></tr>
+      </tbody>
+    </table>
+    <p>单位 ms。作者口径：未融合流式核快于 TT-NN；最简单核在 TT-Lang 的 1.6× 以内（expm1 BH：34.36/21.44≈1.60）；相对重度优化 GEMM within 2×（0.28/0.15≈1.87）；TT-NN GEMM 代码行数大约多 60 倍。TT-NN Softmax 是离群点——面向 batched，单数组时作者观察到只有 1 个 Tensix 核在工作。</p>
+  </section>
+
+  <section class="card" id="dwarfs">
+    <h2>5. Berkeley Dwarfs 与跨架构</h2>
+    <p>对比平台：Blackhole（本文编译器）、AMD EPYC 9825 / Zen5（OpenMP 全核）、Nvidia A100。Blackhole 输入输出 FP32，FPU 计算用 BF16，SFPU 用 FP32；CPU/GPU 用 FP32（当时最快配置）。能耗：tt-smi / RAPL / NVML。BLAS 行为 OpenBLAS v0.3.26 与 cuBLAS v12.4。</p>
+    <h3>5.1 稠密线性代数与谱方法</h3>
+    <table>
+      <thead><tr><th>Benchmark</th><th>Size</th><th>BH GFLOP/s</th><th>BH J</th><th>CPU</th><th>CPU J</th><th>GPU</th><th>GPU J</th></tr></thead>
+      <tbody>
+        <tr><td>GRAM（C+OpenMP）</td><td>2048</td><td>32880</td><td>0.10</td><td>948</td><td>2.80</td><td>289</td><td>4.05</td></tr>
+        <tr><td>Cholesky</td><td>512</td><td>61</td><td>0.1</td><td>1.67</td><td>8.32</td><td>0.44</td><td>16.76</td></tr>
+        <tr><td>DFT GEMM</td><td>256</td><td>1091</td><td>0.02</td><td>268</td><td>0.15</td><td>187</td><td>0.32</td></tr>
+        <tr><td>FFT CT</td><td>256</td><td>6</td><td>0.03</td><td>41</td><td>0.007</td><td>17</td><td>0.03</td></tr>
+        <tr><td>GRAM BLAS</td><td>2048</td><td>N/A</td><td>N/A</td><td>1954</td><td>0.49</td><td>15085</td><td>0.10</td></tr>
+        <tr><td>DFT GEMM BLAS</td><td>256</td><td>N/A</td><td>N/A</td><td>807</td><td>0.03</td><td>4263</td><td>0.01</td></tr>
+      </tbody>
+    </table>
+    <p>作者强调：表中 CPU/GPU 的 GRAM 是同一份未调优三重循环，不是 A100 的 GEMM 能力上限；流水线识别收缩并降到矩阵引擎，CPU/GPU 编译器没有做等价重构。正文另写 GRAM Blackhole 16.9 TFLOP/s、cuBLAS 15.1 TFLOP/s、OpenBLAS 1.95 TFLOP/s，并称相对 cuBLAS「roughly twice the energy」——与表中两边同为 0.10 J 冲突，见首页 callout。DFT-as-GEMM 能上矩阵引擎；FFT CT 主导的是 SFPU 与 NoC，Blackhole 仅 6 GFLOP/s。</p>
+    <h3>5.2 N-body、非结构网格、stencil</h3>
+    <table>
+      <thead><tr><th>Benchmark</th><th>Size / 指标</th><th>BH</th><th>CPU</th><th>GPU</th></tr></thead>
+      <tbody>
+        <tr><td>LJMD</td><td>2048；GFLOP/s / J</td><td>16 / 1.2</td><td>1058 / 0.35</td><td>2513 / 0.02</td></tr>
+        <tr><td>Nbody</td><td>81920；GFLOP/s / J</td><td>293 / 55.4</td><td>855 / 35.61</td><td>4075 / 0.98</td></tr>
+        <tr><td>Nekbone AX</td><td>100000；GFLOP/s / J</td><td>660 / 37.5</td><td>686 / 98.80</td><td>928 / 28.6</td></tr>
+        <tr><td>Gauss-Seidel</td><td>GPt/s / J</td><td>61.90 / 0.07</td><td>21.06 / 0.05</td><td>26.17 / 0.05</td></tr>
+        <tr><td>PW adv</td><td>GPt/s / J</td><td>19.50 / 0.03</td><td>113.30 / 0.03</td><td>38.41 / 0.02</td></tr>
+        <tr><td>SWM</td><td>GPt/s / J</td><td>13.82 / 0.04</td><td>59.61 / 0.02</td><td>16.84 / 0.08</td></tr>
+      </tbody>
+    </table>
+    <p>N-body / LJMD 的 reciprocal 等必须走更慢的 SFPU，不适合 FPU。Nekbone 单元内 Laplacian 化为三个小稠密矩阵乘；只卸载每单元计算，gather/scatter 留在主机——相对前作同配置 242 GFLOP/s，本文约三倍（660）。Gauss-Seidel 吞吐高于 CPU/GPU；PW adv 与 SWM 则落后。</p>
+    <div class="callout teal">匹配矩阵引擎的负载（GRAM、Cholesky、DFT-as-GEMM、Nekbone 小 GEMM）适合这条流水线；逐元素或跨步访存为主的负载，论文数字显示更适合 CPU 或 GPU。</div>
+  </section>
+
+  <section class="card" id="related">
+    <h2>6. 与仓库笔记的关系</h2>
+    <ul>
+      <li><a href="libtt/Libtt_论文分析.html">Libtt</a> / Tenstorrent 软件栈相关笔记：本文不换编程模型，而是把既有 OpenMP/OpenACC HPC 代码接到 Metalium。</li>
+      <li><a href="MLIR-NanoKernel_论文分析.html">MLIR-NanoKernel</a>：同属 MLIR/xDSL 逐级降级；本文贡献点是面向 Tensix 的 <code>ttce</code>/<code>ttstream</code>/<code>cb</code>/<code>ttmtlm</code> 与 pragma 前端。</li>
+      <li><a href="Weft_论文分析.html">Weft</a>：CPU 侧把「组织」拆成逻辑决策；本文是加速器侧把「算什么 / 谁持有 / 搬什么 / 如何落地」拆成四层。</li>
+      <li>相关工作中的 TileLoom：相对 TT-NN 在 GEMM / FlashAttention 上 1–2×，但要求输入已 tiled，前端是 Triton / Helium——与「未改写循环 + pragma」定位不同。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="deploy">
+    <h2>7. 落地可行性</h2>
+    <p>接入条件很窄但很清晰：Fortran 或 C 的循环代码，加上 OpenMP target 或 OpenACC；超出提升规则、含一般分支或间接访问会在编译期被拒绝。C++/<code>stdpar</code> 是未来工作。</p>
+    <ul>
+      <li><strong>收益边界。</strong>未融合流式核与可识别收缩/GEMM 的负载最有利；GEMM 相对 TT-NN within 2×、相对 TT-Lang 可更快；FFT CT / LJMD / PW adv / SWM 数字上更适合 CPU 或 GPU。</li>
+      <li><strong>工程门槛。</strong>依赖 Flang/Clang MLIR 路径、xDSL、TT-Metalium v0.74.0、LLVM v22.1.2；设备代码首次 JIT。放置忽略 NoC 距离。测量均为 device-only，落地还需主机传输与 JIT 成本。</li>
+      <li><strong>风险。</strong>正文未给 artifact URL；精度路径不对称（Blackhole FPU BF16 vs CPU/GPU FP32）；GRAM 正文/表格不一致需人工复核；Softmax 的 TT-NN 对比受「单核工作」离群影响。</li>
+      <li><strong>适用场景。</strong>已有 pragma 化 HPC 循环、目标板是 Wormhole/Blackhole、负载能映射到 FPU/矩阵引擎时，这条路径最有说服力：一两行注解换小倍数内的厂商/手写核性能，代码行数少若干倍。</li>
+    </ul>
+    <div class="callout">对仓库读者的建议：把它读成「空间数据流加速器上的 pragma 卸载编译器」，不是新的 Metalium 手写库。最值得抄的是：每层只固定一类决定；<code>ttstream</code> 的确定性数据流；以及「匹配矩阵引擎才值得上 Tensix」的负载筛选。</div>
+  </section>
+
+  <section class="card" id="numbers">
+    <h2>8. 数字速查</h2>
+    <table>
+      <thead><tr><th>条目</th><th>数字</th><th>口径</th></tr></thead>
+      <tbody>
+        <tr><td>硬件</td><td>Wormhole 128 核 / Blackhole 110 可用核</td><td>p150 物理 120；Metalium 暴露 110</td></tr>
+        <tr><td>峰值（表 2）</td><td>WH 131 / BH 166 BF16 TFLOPS</td><td>引言另写 664 BlockFP8 TFLOPS</td></tr>
+        <tr><td>软件</td><td>Metalium v0.74.0；TT-Lang v1.1.6；LLVM v22.1.2</td><td>CUDA 12.4；OpenBLAS 0.3.26</td></tr>
+        <tr><td>SAXPY / Dot / L2（BH）</td><td>30.36 / 29.93 / 15.00 ms</td><td>TT-NN 46.49 / 50.06 / 49.79</td></tr>
+        <tr><td>Softmax / GEMM（BH）</td><td>2.55 / 0.28 ms</td><td>TT-NN 861.10 / 0.15；TT-Lang 3.67 / 0.42</td></tr>
+        <tr><td>作者口径</td><td>最简单核 within 1.6× TT-Lang；GEMM within 2× TT-NN</td><td>TT-NN GEMM ~60× LoC</td></tr>
+        <tr><td>GRAM（表 / 正文）</td><td>32880 GFLOP/s / 16.9 TFLOP/s</td><td>cuBLAS 15085 GFLOP/s；两边能耗表均为 0.10 J</td></tr>
+        <tr><td>DFT GEMM / FFT CT</td><td>1091 / 6 GFLOP/s</td><td>cuBLAS DFT 4263</td></tr>
+        <tr><td>LJMD / Nbody</td><td>16 / 293 GFLOP/s</td><td>GPU 2513 / 4075</td></tr>
+        <tr><td>Nekbone</td><td>660 GFLOP/s</td><td>前作 242；AX ~90% 时间</td></tr>
+        <tr><td>Gauss-Seidel / PW / SWM</td><td>61.90 / 19.50 / 13.82 GPt/s</td><td>Table 5</td></tr>
+      </tbody>
+    </table>
+    <p>本笔记根据 <a href="https://arxiv.org/abs/2612.39925">arXiv:2612.39925v1</a> PDF 原文整理；arXiv HTML 在 §3.1 截断。数字均来自论文，未另行复现实验。</p>
+  </section>
+
+  <footer>AI 编译器跟踪笔记 · From Pragmas to Tensix · 2026-12-28 · 原文：arXiv:2612.39925v1</footer>
+</div>
+</body>
+</html>

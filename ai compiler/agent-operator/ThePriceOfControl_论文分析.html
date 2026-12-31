@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>The Price of Control 论文分析 | LLM 驱动 GPU 核优化中表示与剖析的代价</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.PL · 2026-11-20</span>
+      <span class="badge">arXiv:2612.39995v1</span>
+      <span class="badge">算子生成 · 编程表示</span>
+      <span class="badge ok">University of Toronto</span>
+      <span class="badge warn">单卡 RTX 4090；25 个 Level 1 子集</span>
+      <span class="badge ok">代码：kernelscape</span>
+    </div>
+    <h1>The Price of Control：LLM 搜核时「控制权」不是免费的</h1>
+    <p class="subtitle">An Empirical Study of Programming Representations and Profiling for LLM-Driven GPU Kernel Optimization</p>
+    <p class="meta">
+      <strong>论文</strong>：Tara Saba、Xujie Si、Fan Long.
+      <em>The Price of Control: An Empirical Study of Programming Representations and Profiling for LLM-Driven GPU Kernel Optimization</em>.
+      <a href="https://arxiv.org/abs/2612.39995">arXiv:2612.39995</a>
+      · <a href="https://arxiv.org/pdf/2612.39995">PDF</a>
+      · <a href="https://arxiv.org/html/2612.39995v1">HTML</a>
+      · <a href="https://github.com/taratt/kernelscape">代码</a>。<br />
+      <strong>单位</strong>：University of Toronto（三位作者均署多伦多大学）。<br />
+      v1 提交于 2026-11-20（arXiv 页眉）。本文是阅读笔记，不是译文；数字均取自论文原文，未另行复现。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#takeaway">一句话结论</a></li>
+      <li><a href="#problem">问题：表示是 optimization prior</a></li>
+      <li><a href="#method">方法：四表示 × 三剖析 × 五模型</a></li>
+      <li><a href="#rq1">RQ1：表示 × 模型能力</a></li>
+      <li><a href="#rq2">RQ2：任务与自选表示</a></li>
+      <li><a href="#rq3">RQ3：剖析时机</a></li>
+      <li><a href="#rq4">RQ4：优化轨迹与源码分类</a></li>
+      <li><a href="#related">与仓库笔记的关系</a></li>
+      <li><a href="#deploy">落地可行性</a></li>
+      <li><a href="#numbers">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="takeaway">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">在单卡 RTX 4090 上，用 5 个 LLM、4 种编程表示（Triton / CuTe / CUDA / PTX）、3 种 Nsight Compute 剖析时机，优化 25 个 KernelBench Level 1 算子，共 1,500 条轨迹。聚合几何平均加速上，最强两模型（Kimi K3、GPT-5.6 Sol）更受益于 CuTe（1.91× / 1.73×），其余三模型更受益于 Triton；PTX 对五个模型都是聚合最弱。Immediate profiling 平均把 PTX 再抬 +26.6%，却把 Triton 压 −8.7%；模型写代码前自选表示从不选 CuTe/PTX，而逐 kernel oracle 仍可比最佳固定表示再高 6.8–26.3% GM。</p>
+    <div class="kpi">
+      <div><div class="n">1.91×</div><div class="k">Kimi K3 聚合最优：CuTe（Triton 1.69×）</div></div>
+      <div><div class="n">+26.6%</div><div class="k">Immediate 对 PTX 的五模型平均 GM 增益</div></div>
+      <div><div class="n">−22.0%</div><div class="k">Sonnet 5 自选表示相对最佳固定表示</div></div>
+      <div><div class="n">75.4% vs 3.1%</div><div class="k">最快 matmul/conv 中 tensor-core 构造：Triton vs PTX</div></div>
+    </div>
+    <div class="callout warn">主 GM 只在「有效正确核」上计算，必须与 Correct / fast<sub>1</sub> 一起读。作者拒绝靠改精度换速度；RTX 4090 上允许的 FP32-operand tensor-core 路径只有 TF32。</div>
+  </section>
+
+  <section class="card" id="problem">
+    <h2>2. 问题：表示是 optimization prior</h2>
+    <p>现代 AI 负载依赖高性能 GPU kernel，而同一算子可写在抽象层级差很大的表示里：Triton 写 block 级程序，线程映射与指令选择多交给编译器；CuTe 暴露 layout algebra；CUDA 直接管线程、共享内存与同步；PTX 则是指令级控制。作者把它们统称为 programming representations。</p>
+    <p>LLM 作为「程序员」时，冗长代码消耗的是 token，熟练度取决于语料频率，反馈以文本形式进入有界上下文——没有先验理由认为适合人类专家的表示也适合 LLM。现有系统多固定一种表示；支持多种的系统通常按 kernel 类型预分配，而不是系统比较。论文用同一预算下的对照打出痛点：GPT-5.6 Luna 在 Triton 上相对 PyTorch 的几何平均加速为 1.30×，在 PTX 上仅为 0.34×；最快 Triton matmul/conv 中 75.4% 出现 tensor-core-capable 构造，最快 PTX 仅 3.1%，尽管 PTX 通过 <code>mma.sync</code> 直接暴露同类指令。</p>
+    <p>两个总问题：① 编程表示如何影响跨模型、跨负载的 LLM kernel 优化；② 硬件 profiling 的收益如何依赖表示、模型与反馈时机。</p>
+  </section>
+
+  <section class="card" id="method">
+    <h2>3. 方法：四表示 × 三剖析 × 五模型</h2>
+    <h3>3.1 优化框架</h3>
+    <p>从 PyTorch 参考出发，在深度 <code>d<sub>0</sub></code> 生成初始核，再提出、验证、修复后继，直到预算耗尽或达到最大深度。单条活跃谱系，无并行候选、无 beam search。模型先把核分成四类（matmul / activation·elementwise / convolution / other），再从该类菜单选恰好一项优化。Profiler 为 NVIDIA Nsight Compute。修复必须留在原表示内，以 line-scoped patches 发出；禁止退回更简单核、库调用或其他表示。</p>
+    <div class="grid-2">
+      <div class="tile">
+        <h4>硬件与软件</h4>
+        <p>单卡 NVIDIA GeForce RTX 4090 24 GB；CUDA 13.0；PyTorch 2.8.0；CuTe 路径另用 CUTLASS v4.3.0。</p>
+      </div>
+      <div class="tile">
+        <h4>预算</h4>
+        <p>最大深度 10（<code>d<sub>0</sub></code>–<code>d<sub>10</sub></code>）；每深度最多 3 次尝试；每个 proposal 最多 5 次 repair。推进最新正确候选，报告轨迹中最快正确实现。</p>
+      </div>
+    </div>
+    <h3>3.2 模型、基准与剖析时机</h3>
+    <p>五模型：Kimi K3、Claude Sonnet 5、GPT-5、GPT-5.6 Luna、GPT-5.6 Sol。「最强」依据公开编码/推理基准，正文同时声明本节 capability 指本基准上的总体表现。</p>
+    <p>25 个 KernelBench Level 1 算子（matmul、convolution、activation、normalization、reduction、loss，并保留 attention）。类别规模：Convolution <code>k=10</code>，Matmul <code>k=5</code>，Activation / Normalization 各 <code>k=3</code>，Reduction <code>k=2</code>；attention 与 loss 各 1。论文未列出完整 25 个 kernel 名单。</p>
+    <table>
+      <thead><tr><th>Regime</th><th>规则</th></tr></thead>
+      <tbody>
+        <tr><td>No Profiling</td><td>全程不给 profiling</td></tr>
+        <tr><td>Immediate</td><td>初始生成后启用，从 <code>d<sub>1</sub></code> 起可用</td></tr>
+        <tr><td>Delayed</td><td>activation 在 <code>d<sub>2</sub></code> 后；loss 在 <code>d<sub>3</sub></code> 后；reduction/normalization 在 <code>d<sub>5</sub></code> 后；matmul/convolution/attention 在 <code>d<sub>6</sub></code> 后</td></tr>
+      </tbody>
+    </table>
+    <p>总轨迹 1,500（5×4×3×25）。正确性跟 KernelBench：shape/dtype 匹配，atol=rtol=<code>10<sup>−2</sup></code>，10 次随机输入。计时 warm-cache，5 warmup + 100 次，CUDA events；基线关闭 <code>torch.compile</code>。加速比 <code>S<sub>i</sub>=T<sub>PyTorch</sub>/T<sub>kernel</sub></code>。</p>
+    <h3>3.3 指标</h3>
+    <ul>
+      <li><strong>Correct</strong>：至少得到一个有效正确实现的任务数。</li>
+      <li><strong>fast<sub>1</sub></strong>：25 任务中有效核快于 PyTorch 的比例；编译失败、正确性失败、从未得到有效实现都计失败。</li>
+      <li><strong>GM</strong>：仅在有效正确核上的几何平均，必须与 Correct / fast<sub>1</sub> 同读。</li>
+      <li><strong>AM</strong>：全队列算术平均，失败记 0。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="rq1">
+    <h2>4. RQ1：表示 × 模型能力</h2>
+    <p>跨三种 profiling regime 平均后的聚合 GM（表 2）：</p>
+    <table>
+      <thead><tr><th>模型</th><th>Triton</th><th>CuTe</th><th>CUDA</th><th>PTX</th><th>Cap.</th><th>CV</th></tr></thead>
+      <tbody>
+        <tr><td>Kimi K3</td><td>1.69</td><td><strong>1.91</strong></td><td>1.72</td><td>1.42</td><td>1.66</td><td>0.118</td></tr>
+        <tr><td>GPT-5.6 Sol</td><td>1.68</td><td><strong>1.73</strong></td><td>1.57</td><td>1.39</td><td>1.58</td><td>0.097</td></tr>
+        <tr><td>Sonnet 5</td><td><strong>1.43</strong></td><td>1.17</td><td>1.03</td><td>0.92</td><td>1.12</td><td>0.193</td></tr>
+        <tr><td>GPT-5.6 Luna</td><td><strong>1.30</strong></td><td>0.92</td><td>0.86</td><td>0.34</td><td>0.80</td><td>0.458</td></tr>
+        <tr><td>GPT-5</td><td><strong>1.31</strong></td><td>0.77</td><td>0.90</td><td>0.44</td><td>0.78</td><td>0.421</td></tr>
+      </tbody>
+    </table>
+    <p>本基准总体最强的 Kimi K3 与 GPT-5.6 Sol，聚合最高是 CuTe；其余三个是 Triton。更强模型的表示曲线更平（CV 0.097–0.118 vs GPT-5/Luna 的 0.421–0.458）。PTX 对五个模型都是聚合 GM 最低。表 1 中单格最高 GM 出现在 Kimi CuTe + Immediate：2.060×，fast<sub>1</sub> 92%。正确率相同也不等于优化效果相同：Delayed 下 Sol 四种表示都是 25/25 Correct，但 CuTe GM 1.693×、fast<sub>1</sub> 76%，PTX 为 1.345×、60%。</p>
+    <div class="callout teal">Finding：最有效表示取决于模型能力；有用抽象仍然重要——即使对最强模型，PTX 也是聚合最弱；表示的影响超出正确性本身。</div>
+  </section>
+
+  <section class="card" id="rq2">
+    <h2>5. RQ2：任务与自选表示</h2>
+    <p>按负载类看（图 3 多数柱高未印成数字，下列只收录正文写出的值）：Activation 几乎与表示无关，约 1.7–2.3× GM；Convolution 五个模型中四个偏好 Triton，Kimi 仍偏好 CuTe；Matmul 上 Kimi 的 Triton/CuTe 为 1.36× vs 1.37×，Sol 为 1.20× vs 1.26×；Normalization 三向偏好但领先幅度低于 1%。</p>
+    <p>No-Profiling 下，逐 kernel oracle 相对该模型最佳固定表示：</p>
+    <table>
+      <thead><tr><th>模型</th><th>最佳固定</th><th>固定 GM</th><th>Oracle GM</th><th>ΔGM</th></tr></thead>
+      <tbody>
+        <tr><td>Kimi K3</td><td>CuTe</td><td>1.926</td><td>2.158</td><td>+12.0%</td></tr>
+        <tr><td>GPT-5</td><td>Triton</td><td>1.312</td><td>1.487</td><td>+13.3%</td></tr>
+        <tr><td>GPT-5.6 Luna</td><td>Triton</td><td>1.119</td><td>1.413</td><td>+26.3%</td></tr>
+        <tr><td>Sonnet 5</td><td>Triton</td><td>1.526</td><td>1.630</td><td>+6.8%</td></tr>
+        <tr><td>GPT-5.6 Sol</td><td>CuTe</td><td>1.857</td><td>2.289</td><td>+23.3%</td></tr>
+      </tbody>
+    </table>
+    <p>模型写代码前自选表示：125 次选择中 CUDA 88、Triton 37，<strong>从未选 CuTe 或 PTX</strong>；而实测 oracle 平均有 44% 的 kernel 选 CuTe 或 PTX。自选相对最佳固定表示：GPT-5 +3.2%，Sol −1.1%，Kimi −4.8%，Luna −18.8%，Sonnet −22.0%。自选没有降低正确率，但四个模型速度变差。</p>
+  </section>
+
+  <section class="card" id="rq3">
+    <h2>6. RQ3：剖析时机</h2>
+    <p>Profiling 并非普遍有益。Immediate 对 PTX 的 GM 变化：Kimi +50.2%，GPT-5 +61.0%，Sonnet +24.3%，Sol +7.3%，Luna −9.8%，五模型平均 <strong>+26.6%</strong>；Delayed 对 PTX 平均 <strong>−6.7%</strong>。Immediate 对 PTX 的增益显著大于其他表示（Mann–Whitney <code>U=68</code>，单侧 <code>p=0.0027</code>）。</p>
+    <p>Triton 相反：Delayed 平均 +8.8%（主要由 Luna +42.9% 拉动；GPT-5 +12.8%；Kimi −4.4%；Sol −8.0%），Immediate 平均 −8.7%。CUDA 与 CuTe 两种 schedule 下平均都轻度为负（约 −6% 到 −10%）。Luna 的 PTX 还叠可靠性问题：三 regime Correct 仅 19/19/17。</p>
+    <p>按负载类合并五模型：PTX 增益集中在 normalization——Delayed +31.4%，Immediate +92.3%；Triton 的 Delayed 优势出现在五个作图类别中的四个。</p>
+    <div class="callout">Finding：优化器应使用按表示区分的 profiling 策略——PTX 要 Immediate，Triton 更适合 Delayed。</div>
+  </section>
+
+  <section class="card" id="rq4">
+    <h2>7. RQ4：优化轨迹与源码分类</h2>
+    <h3>7.1 轨迹汇总</h3>
+    <table>
+      <thead><tr><th>表示</th><th>GM(<code>d<sub>0</sub></code>)</th><th>GM(best)</th><th>Gain</th><th>% Improved</th><th>最佳中位深度</th><th>未修复错误</th><th>Tok./kernel</th></tr></thead>
+      <tbody>
+        <tr><td>Triton</td><td>0.73</td><td>1.47</td><td>2.03×</td><td>82.6%</td><td>4</td><td>9.7%</td><td>160K</td></tr>
+        <tr><td>CuTe</td><td>0.67</td><td>1.23</td><td>1.84×</td><td>81.7%</td><td>4</td><td>13.4%</td><td>214K</td></tr>
+        <tr><td>CUDA</td><td>0.57</td><td>1.17</td><td>2.05×</td><td>82.7%</td><td>5</td><td>4.4%</td><td>187K</td></tr>
+        <tr><td>PTX</td><td>0.39</td><td>0.80</td><td>2.06×</td><td>65.7%</td><td>3</td><td>28.0%</td><td>270K</td></tr>
+      </tbody>
+    </table>
+    <p>四种表示从初始到最佳 GM 都大约翻倍；但 PTX 相对 <code>d<sub>0</sub></code> 改进比例只有 65.7%，更早见顶，留下更多未修复错误，token 最贵。Triton 失败中编译错误占 90.3%；PTX 仅 41.5%，失败以正确性错误为主。</p>
+    <h3>7.2 优化类别与 tensor-core</h3>
+    <p>有效已计时转移中，CuTe / CUDA / PTX 的 on-chip/pipeline 占比分别为 15.8% / 16.4% / 18.9%，Triton 仅 4.1%。平均编辑 LOC：Triton 22.1，CuTe 52.1，CUDA 55.4，PTX 102.3。最快 matmul/conv 中的 tensor-core 构造：Triton 75.4%（几乎全是 <code>tl.dot</code>），CuTe 6.9%，CUDA 4.7%，PTX 3.1%。作者强调：这是源码审计，不能证明实际执行了 tensor-core 指令，也不能把加速归因于它们；Triton 也因此更常走上 TF32 路径。</p>
+    <h3>7.3 附录稳健性与切换案例</h3>
+    <ul>
+      <li>失败计入 GM 后，五个模型跨 regime 合并的表示排序全部不变；15 组 regime 内排序保留 14 组。</li>
+      <li>配对任务 bootstrap：Triton/CuTe/CUDA 相对 PTX 的匹配成功 GM 比 1.880 / 1.558 / 1.472，三个 95% CI 都不含 1。Kimi/Sol 的 CuTe÷Triton 区间含 1。</li>
+      <li>回溯截到深度 8：最后两层中位 GM 提升仅 2.9%；58/60 配置提升 ≤10%。</li>
+      <li>附录 B：Kimi 先无 profiling 跑 CuTe 到 <code>d<sub>5</sub></code>，再切到带 profiling 的 PTX——最终 GM 1.841×，与从头 PTX+profiling 的 1.842× 持平，AM 与 fast<sub>1</sub> 反而最弱；12/23 个 kernel 全程最佳仍停在 CuTe 阶段结束时。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="related">
+    <h2>8. 与仓库笔记的关系</h2>
+    <ul>
+      <li><a href="CorrectButUnsafe_论文分析.html">Correct but Unsafe</a> / <a href="KernelArmor_论文分析.html">KernelArmor</a>：录取看正确性与安全。本文回答的是「通过正确性后选哪种表示、何时给 profiler」，不测内存/线程安全。</li>
+      <li><a href="KernelOPT_论文分析.html">KernelOPT</a> / <a href="CompoundingKernel_论文分析.html">CompoundingKernel</a> / CudaForge 类 agent 搜核：多数固定一种表示。本文给出跨表示对照与「不要让模型自选表示」的证据。</li>
+      <li><a href="../WeaveProfiler_论文分析.html">WeaveProfiler</a>：核内时间线传感器。本文用的是 Nsight Compute 汇总反馈，并证明反馈时机必须按表示分流。</li>
+      <li><a href="KernelTolerance_论文分析.html">KernelTolerance</a>：容差通过 ≠ 行为不变。本文从另一侧补洞：表示选择与 TF32 路径会改变「看起来更快」的含义。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="deploy">
+    <h2>9. 落地可行性</h2>
+    <p>若你已经在搭 LLM 搜核流水线，这篇最该抄进配置层的不是「再加一个 PTX agent」，而是：按模型能力选默认表示、按表示分流 profiling、不要让模型在写代码前自选表示。</p>
+    <ul>
+      <li><strong>表示选择。</strong>本队列中 Kimi/Sol 默认 CuTe，Sonnet/GPT-5/Luna 默认 Triton。Sol 的 CuTe 相对 Triton 优势很小（1.73× vs 1.68×），bootstrap 区间含 1——能力接近时不要过度解读。</li>
+      <li><strong>Profiling。</strong>Immediate 平均抬 PTX +26.6%、压 Triton −8.7%；Delayed 平均抬 Triton +8.8%、压 PTX −6.7%。CUDA/CuTe 两种时机平均都轻度为负。模型修不好某表示时（如 Luna 的 PTX），profiler 补不上。</li>
+      <li><strong>成本。</strong>深度 10 × 每深度 3 次 × 每 proposal 5 次 repair；PTX 约 270K token/kernel。最后两层中位只再抬 2.9%，预算紧时可截断，但作者未把它写成新的推荐预算。</li>
+      <li><strong>风险。</strong>单卡 RTX 4090、25 个 Level 1 子集、共同搜索策略；换 GPU 代际或 TF32 可用性后无外推数字。主 GM 条件于成功生成。源码 tensor-core 审计 ≠ 指令执行证明。中途 CuTe→PTX 只是单模型案例。</li>
+      <li><strong>可得性。</strong>代码声明在 <code>github.com/taratt/kernelscape</code>；复现需要兼容 NVIDIA GPU、指定软件栈，以及所评 LLM 的访问权限。</li>
+    </ul>
+    <div class="callout">对仓库读者的建议：把它读成「agent 搜核的表示与反馈调度表」，不是又一个端到端核生成器。最值得抄的是：表示=optimization prior；Immediate≠Delayed；自选表示不可信，oracle 选择才是上界。</div>
+  </section>
+
+  <section class="card" id="numbers">
+    <h2>10. 数字速查</h2>
+    <table>
+      <thead><tr><th>条目</th><th>数字</th><th>口径</th></tr></thead>
+      <tbody>
+        <tr><td>规模</td><td>5 模型 × 4 表示 × 3 regime × 25 kernel = 1,500 轨迹</td><td>RTX 4090 24 GB</td></tr>
+        <tr><td>软件</td><td>CUDA 13.0；PyTorch 2.8.0；CUTLASS v4.3.0</td><td></td></tr>
+        <tr><td>预算</td><td>深度 10；每深度 3 次；每次 5 次 repair</td><td></td></tr>
+        <tr><td>正确性 / 计时</td><td>atol=rtol=1e-2，10 trials；5+100</td><td>KernelBench 协议</td></tr>
+        <tr><td>Kimi / Sol 聚合最优</td><td>CuTe 1.91× / 1.73×</td><td>vs Triton 1.69× / 1.68×</td></tr>
+        <tr><td>Sonnet / GPT-5 / Luna</td><td>Triton 1.43× / 1.31× / 1.30×</td><td>PTX 均为最弱</td></tr>
+        <tr><td>表 1 最高 GM</td><td>Kimi CuTe Immediate 2.060×</td><td>fast<sub>1</sub> 92%</td></tr>
+        <tr><td>Oracle 增益</td><td>6.8–26.3% GM</td><td>No-Profiling；Correct→25/25</td></tr>
+        <tr><td>自选表示</td><td>CUDA 88 / Triton 37 / CuTe 0 / PTX 0</td><td>125 次；最差 Sonnet −22.0%</td></tr>
+        <tr><td>Immediate→PTX</td><td>平均 +26.6%</td><td>U=68，p=0.0027</td></tr>
+        <tr><td>Immediate→Triton</td><td>平均 −8.7%</td><td>Delayed→Triton +8.8%</td></tr>
+        <tr><td>未修复 / token</td><td>PTX 28.0% / 270K</td><td>CUDA 4.4% / 187K</td></tr>
+        <tr><td>Tensor-core 构造</td><td>Triton 75.4%；PTX 3.1%</td><td>最快 matmul/conv</td></tr>
+        <tr><td>深度 8 截断</td><td>最后两层中位 +2.9%</td><td>58/60 ≤10%</td></tr>
+        <tr><td>CuTe→PTX 切换</td><td>GM 1.841×</td><td>Kimi；Correct 23/25</td></tr>
+      </tbody>
+    </table>
+    <p>本笔记根据 <a href="https://arxiv.org/abs/2612.39995">arXiv:2612.39995v1</a> 原文整理，数字均来自论文，未另行复现实验。</p>
+  </section>
+
+  <footer>AI 编译器跟踪笔记 · The Price of Control · 2026-12-28 · 原文：arXiv:2612.39995v1</footer>
+</div>
+</body>
+</html>
