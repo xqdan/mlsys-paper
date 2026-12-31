@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>UnifiedKV 论文分析 | 把 prefill 的 HBM 借给稀疏解码</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.DC · 2026-12-09</span>
+      <span class="badge">arXiv:2612.15197v1</span>
+      <span class="badge">LLM 推理 · PD 分离 · 稀疏 KV</span>
+      <span class="badge ok">港科大 · EPFL · USM · 中科大 · 腾讯</span>
+      <span class="badge ok">做在 vLLM 0.25.0 上</span>
+      <span class="badge warn">32× H20-3e，长上下文池</span>
+    </div>
+    <h1>UnifiedKV：计算仍拆开，HBM 在 NVLink 域里合用</h1>
+    <p class="subtitle">Cross-Phase KV Pooling for Disaggregated Sparse LLM Serving</p>
+    <p class="meta">
+      <strong>作者：</strong>Jiazhi Mi、Zicong Hong、Jian Lin、Ye Yang、Jiawei You、Haodong Wang、Yi Xiong、Qianli Liu、Yangjia Hu、Bochao Wang、Song Guo。论文列出的单位是香港科技大学、EPFL、马来西亚理科大学、中国科学技术大学、腾讯。HTML 把单位分成两组，没有把每位作者逐一对上。通讯作者只以脚注标出，笔记不指定是哪一位。<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2612.15197" target="_blank" rel="noopener">arXiv:2612.15197</a>
+      · <a href="https://arxiv.org/html/2612.15197" target="_blank" rel="noopener">HTML</a>
+      · <a href="https://arxiv.org/pdf/2612.15197" target="_blank" rel="noopener">PDF</a><br />
+      本文是阅读笔记，不是译文。图是根据论文结构重画的示意，不是原文插图。论文未给出代码仓库。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：稀疏注意力只少读，不少留</a></li>
+      <li><a href="#s3">三处可以借的容量</a></li>
+      <li><a href="#s4">分层块、容量调度、双粒度拉取</a></li>
+      <li><a href="#s5">实验怎么做的</a></li>
+      <li><a href="#s6">结果怎么读</a></li>
+      <li><a href="#s7">落地可行性</a></li>
+      <li><a href="#s8">局限：这些倍数依赖什么假设</a></li>
+      <li><a href="#s9">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">PD 分离把 prefill 和 decode 的计算拆开，KV 却整段留在 decode 的 HBM 里。原生稀疏注意力每步只读选出的一小段，但未来每一步的选择都可能变，完整历史仍要常驻，decode 显存先于算力饱和。UnifiedKV 把配对的 prefill GPU 和 decode GPU 放在同一个 NVLink 域：热页留在 decode，冷页留在 prefill 的 HBM，缺失项由 decode 侧拉回，并和本地注意力重叠。计算仍然分离。三个稀疏注意力 MoE、长上下文 agent 负载上，SLO 约束的 goodput 是纯 HBM 的 vLLM-DP8 的 1.49×–1.77×，是主机卸载 HiSparse 的 1.51×–1.70×。更紧的延迟目标下，相对 HiSparse 最高到 5.30×。</p>
+    <div class="kpi">
+      <div><div class="n">1.49×–1.77×</div><div class="k">相对 vLLM-DP8 的峰值 SLO goodput。TP4 拓扑对照是 1.62×–2.22×</div></div>
+      <div><div class="n">5.30×</div><div class="k">0.75× SLO 下相对 HiSparse。同一点相对 TP4 / DP8 是 1.24× / 1.45×</div></div>
+      <div><div class="n">12% / 88%</div><div class="k">热页留在 decode HBM，冷页放在配对 prefill 的 HBM</div></div>
+      <div><div class="n">19.3 μs</div><div class="k">NVLink 取回，对照本地注意力 75.7 μs、PCIe 102.5 μs</div></div>
+    </div>
+    <div class="callout warn">摘要里的「纯 HBM vLLM」在正文对上的是 vLLM-DP8，不是更早把显存用完的 vLLM-TP4。5.30× 出现在 ITL / TTFT 收到默认的 0.75 倍时：HiSparse 的 PCIe 取页在低并发就越过更紧的 ITL，goodput 在并发 24 附近掉到接近零。图 10 的绝对 tok/s 正文没有逐个列出。负载滤掉了短请求和子 agent，量的是长上下文池。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：读得少，留得还是全量</h2>
+    <p>PD 分离让长 prefill 不堵住解码，两阶段可以各自扩缩、各自选并行。常规部署里，prefill GPU 算完提示后把 KV 交给 decode GPU，decode 把它留在 HBM 里并继续追加。计算拆开了，解码能用的 KV 容量仍等于 decode 侧的 HBM。</p>
+    <p>DeepSeek Sparse Attention 这一类原生稀疏注意力用一个轻量 indexer 选出 top-k 个历史位置，再做主注意力。选择随层、随解码步变化，没被选中的条目以后还可能被选中，所以历史不能丢。MLA 把每个 token 的 KV 收成共享潜变量，省的是每 token 的字节；若每个 TP rank 各自物化一份，这份潜变量会在 rank 之间复制，HBM 反而更紧。稀疏注意力把解码的时间从「每个请求都读不完的 KV」挪到 MoE：专家权重可以被 batch 摊薄。容量墙还在。</p>
+    <p>现有两条路都用延迟换容量。一是用数据并行注意力代替张量并行，避免复制共享潜变量，代表是 DeepInfer 和 vLLM 的 DP 路径。DP 让未切分的稠密 GEMM、EP 集合通信和同步气泡留在每一步里，而且容量仍封在 decode HBM。二是 HiSparse、OasisKV 把 KV 卸到主机 DRAM。动态选择会造成反复未命中，PCIe 传输落在解码关键路径上。</p>
+    <p>图 1 在 8× H20-3e、GLM-5.1、128K 冷提示上把这个缺口画出来：DP 和 HiSparse 的吞吐–交互曲线（交互度是 1000/ITL）都低于「HBM 无限的理想 TP8」。理想 TP8 的吞吐最高到它们的 1.9 倍。图 3 拆开一步的时间，128K、batch = 4：核心计算几乎不变，从 TP8 换成 DP8+EP8，步时延从 20.2 ms 升到 31.5 ms；再加上 HiSparse，到 34.5 ms，多出来的是驻留查找、PCIe 传输和跨 rank 的未命中拖尾。</p>
+    <div class="callout">要保住 TP 的低步时延，又要多一块 GPU 上的 KV 容量，存放位置就得和「解码跑在哪」分开。论文的观察是：prefill GPU 的 HBM 可以当解码的下一层存储，只要两边在同一个 NVLink 域里。</div>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 三处可以借的容量</h2>
+    <p>画像做在 GLM-5.1-FP8、H20-3e 上。32 卡集群、2P2D、每阶段 16 张 GPU、DP8+EP8、149K 的 AgentX 负载（图 4）：并发 32–64 时，正在跑的请求占满 decode KV 的 94.3%–95.2%，却只占 prefill KV 的 5.2%–8.2%。prefill 侧另有 57.3%–73.7% 是空的、可驱逐的前缀，或是已经算完、等 decode 接收的积压。引言把正在跑的 prefill 写成不到 9%，把空闲、未引用前缀和积压写成 57%–74%。解开 decode 的内存压力，积压占用的那一块可以改去给正在解码的请求。</p>
+    <div class="grid-3">
+      <div class="tile"><h4>Prefill 扛得住主机加载</h4><p>前缀 KV 每个请求加载一次。8 张网卡的 RDMA 读 150 万个前缀 token 要 0.58–0.63 秒，落在一步 8K token prefill 的 3.31 秒里面。未引用的前缀可以卸到主机 DRAM。</p></div>
+      <div class="tile"><h4>解码未命中吃不消 PCIe</h4><p>稀疏未命中会跨层、跨步重复出现。batch = 96、MTP k = 1、top-k = 2048、10% 未命中：PCIe 102.5 μs，长过本地 FlashMLA 的 75.7 μs；NVLink 19.3 μs，落在注意力窗口里。</p></div>
+      <div class="tile"><h4>访问又斜又粘</h4><p>最热的 40% 页占选中 token 访问的 85%。相邻解码步的 token 选择，Jaccard 相似度 0.65。热页可以留在本地，冷页上反复被选中的 token 可以放进小缓冲。</p></div>
+    </div>
+    <p>放置条件只有一条：持有同一份 KV 的 prefill GPU 和 decode GPU 在同一个 NVLink 域。NVLink 域本来就跨节点、或者模型并行度小于一节点时，直接共置即可。一实例会占满 8 卡节点时（常规 TP8），论文用流水并行把对应的 stage 放回同一 NVLink 域，图 2 的例子是 PP2×TP4。计算仍在不同 GPU 上。</p>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 三件事：分层块、容量调度、双粒度拉取</h2>
+    <p>一个 prefill 实例 P 配一个 decode 实例 D。P 照常算新提示，同时替 D 留着冷的提示 KV。D 的本地 HBM 放热页、indexer 和滑动窗口状态，以及解码新生成的 KV。对称部署里每个 P 都配一个 D。不对称部署（P 的实例多于 D）里，多出来的独立 prefill P<sub>std</sub> 只加提示算力，不替解码留冷 KV。</p>
+    <div class="fig">
+      <svg viewBox="0 0 860 200" role="img" aria-label="冷页留在 prefill，热页留在 decode">
+        <rect x="24" y="36" width="360" height="130" rx="6" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="204" y="62" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="15" font-weight="700">Prefill GPU</text>
+        <text x="204" y="86" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13">算新提示</text>
+        <text x="204" y="108" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13">冷页留在 HBM</text>
+        <text x="204" y="130" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">未引用前缀可卸到主机</text>
+        <rect x="476" y="36" width="360" height="130" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="656" y="62" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="15" font-weight="700">Decode GPU</text>
+        <text x="656" y="86" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13">热页 + 新生成的 KV</text>
+        <text x="656" y="108" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13">侧流拉取未命中</text>
+        <text x="656" y="130" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">本地注意力与取页重叠</text>
+        <path d="M384 100 H476" stroke="#1c1917" stroke-width="1.6" marker-end="url(#ukv)"/>
+        <text x="430" y="92" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11" fill="#57534e">NVLink</text>
+        <defs><marker id="ukv" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0 0 L6 3 L0 6 Z" fill="#1c1917"/></marker></defs>
+      </svg>
+      <p class="figcap">按图 6 重画。两边的计算不合并。远程读取发生在解码步里，和一次性的提示 KV 交接不是同一条流量。</p>
+    </div>
+
+    <h3>4.1 每层一张页表</h3>
+    <p>热页按层迁移，因为每一层的稀疏选择互相独立。逻辑块 0 可能在层 0 热、在其余层冷，逻辑块 1 相反。vLLM 的 PagedAttention 用一张跨层共享的块表：一个逻辑块在所有层映射到同一个物理块号。于是迁走层 0 的热页时，P 上的物理块仍被其他层的冷页钉住，D 上又得分配一整块、其余层空着。论文给的例子：每层迁走 40% 的页，跨层绑定只能释放 7.6% 的物理块。</p>
+    <p>UnifiedKV 换成每层一张页表。冷页在各层被装进同一批物理块，热页装进另一批。迁移时热块整块去 D，冷块留在 P，P 上腾出的块可以马上给后续 prefill，不必等其他层松手。解码期间若 D 要把一个冷页换上来、挤走一个热页，就地交换：被挤走的页写回 P 上那个空位，再交换这一层的页表项，不新分配块。</p>
+    <p>页表从一张变成每一层一张，元数据按层数倍增。块交换不改变请求的块数，所以替换决定和页表更新放在 decode worker 上异步做，和 GPU 计算重叠。GPU HBM 里留着页表的持久副本，每步只从 DRAM 经 PCIe 增量同步改过的表项。</p>
+
+    <h3>4.2 按剩余容量调度，而不是只看队列</h3>
+    <p>配对的 P 上，解码冷 KV 长期占着 HBM，本地 prefill 却是一阵一阵的。图 8：本地 prefill 占用平均 18.2%，突发会冲过 40%，高于均值的两倍。只按队列深度调度，会把这一阵送到已经堆着冷 KV 的 P 上，物理内存超卖，准入停住。</p>
+    <p>对称部署里每个 P 都背着冷 KV，但占用随会话来去而岔开。调度器跟踪有效占用：引擎当时的内存遥测，加上已经承诺、还在飞的请求。提示被送往剩余空间大的 P，同时平衡算力和 KV。</p>
+    <p>不对称部署里，P<sub>std</sub> 不背冷 KV，基线压力本来就不对称。把 KV 在所有实例上摊平，P 仍会超卖；把所有高复用请求无条件送去 P<sub>std</sub>，算力又不平。论文用的不对称是：冷提示的新 token 尾巴 T 长，FLOPs 大，预先钉住的前缀 KV 少；长前缀、短尾巴的多轮请求一准入就钉住大块前缀 KV，算力占比小。P 还有余量时，请求直接在 P 上跑，免得再把冷 KV 从别的节点搬回来。P 的有效占用越过安全阈值或 P 变忙，就把高 ℓ/T 的请求溢到 P<sub>std</sub>。prefill 结束后，冷 KV 落到当时最空、且放得下的 P 上。安全阈值的具体数值，论文未给出。</p>
+
+    <h3>4.3 块级晋升，token 级补洞</h3>
+    <p>引擎的块通常是 16–256 个 token，稀疏注意力每步选的是单个 token。纯 LRU 按块搬：块里只命中几个 token，也要整块取来、再把挤走的块整块写回。纯 token 表会把每层页表放大 16–256 倍。</p>
+    <p>主存储和页表仍是块。每个请求、每一层、每一页维护指数衰减的热度：h<sub>t</sub>(p) = α h<sub>t−1</sub>(p) + c<sub>t</sub>(p)，c 是这一步该页里被选中的条目数。冷页换上一个常驻页，要满足 h(p<sub>in</sub>) ≥ r · h(p<sub>out</sub>)，并且每个请求、每一层、每一步最多交换四次。实验用 α = 0.7、r = 1.5。不够格整页晋升的未命中，只按 token 去取。</p>
+    <p>这些 token 放进一个有界缓冲，例子是每请求每层 1K 条，避免下一步再远程取一次。查找顺序是本地页缓存，然后 token 缓冲，两边都没有才拉取。</p>
+    <p>拉取由 D 的侧流上的 kernel 发起，不占 P 的 SM。MLA 在 TP 下每个 rank 要的是同一份潜变量；逐 rank 单播会卡在源 GPU 的出口带宽上，论文举的例子是 H20 上 450 GB/s，再被 TP 度除掉。NVLink Switch 的硬件组播只从 P 读一次，在硬件里复制到参与的 TP rank，聚合交付带宽最高到单卡 NVLink 的 TP 倍（H20 上写成 450×TP GB/s）。kernel 把多个稀疏 token 在一个 warp 里合并，并用多缓冲流水把远程读填满。本地命中先做部分注意力，远程结果回来后再做一次，用 softmax 统计量合并。关键路径大约是选择时间，加上本地注意力和远程取回的较大者，再加上远程注意力和合并。目标是让取回时间落在本地注意力里面。</p>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 实验怎么做的</h2>
+    <p>实现基于 vLLM v0.25.0，包含每层 KV 池、容量感知调度、双粒度缓存控制器和 NVLink 取回 kernel。代码量超过 55,000 行，其中 Python 约 37K 行，CUDA/C++ 约 18.5K 行。论文未给出仓库。</p>
+    <p>测试台是四节点、32 张 NVIDIA H20-3e，每张 141 GiB HBM3e。主实验是 2P2D：16 张 prefill、16 张 decode。每节点 8 张 NVLink GPU、2.2 TiB 主机 DRAM、8 张 RoCE 网卡。所有系统共用 2.4 TB 的 RDMA MooncakeStore 前缀缓存（每节点 600 GB）。</p>
+    <table>
+      <thead><tr><th>模型</th><th>规模与精度</th><th>投机</th><th>过滤后的输入 / 输出</th><th>TTFT SLO</th></tr></thead>
+      <tbody>
+        <tr><td>DeepSeek-V3.2</td><td>671B / 37B 激活，FP8 KV</td><td>MTP k=1</td><td>135K / 1.2K</td><td>15 s</td></tr>
+        <tr><td>GLM-5.1</td><td>744B / 40B 激活，FP8 KV</td><td>MTP k=1</td><td>149K / 1.2K</td><td>15 s</td></tr>
+        <tr><td>Mistral-Large-4</td><td>1T / 52B 激活，NVFP4</td><td>DSpark k=3</td><td>512K / 2.3K</td><td>30 s</td></tr>
+      </tbody>
+    </table>
+    <p>负载是 AgentX（SemiAnalysis InferenceX v3）里匿名的 Claude Code 生产轨迹，原轨迹最长到 1M token、前缀复用超过 94%。用 AIPerf 闭环回放，每个固定并发跑 30 分钟。短请求和子 agent 被滤掉，轮次被剪到模型的上下文窗口。默认 ITL SLO 是 25 ms，对应文中引用的交互编码 40 tok/s/用户。Goodput 是同时满足 TTFT 和 ITL 的请求所贡献的输出吞吐（tok/s）。</p>
+    <p>同一 32 卡预算下，UnifiedKV 把 12% 的热页留在 decode，88% 放在 NVLink 配对的 prefill HBM。三个基线：vLLM-TP4 用和 UnifiedKV 相同的 PP2×DP4 prefill、PP2×TP4 decode 拓扑，但不池化，用来隔离「池化」本身；vLLM-DP8 是 DP8×EP8 的纯 HBM MLA 路径，避免 TP 复制；HiSparse 在 DP8 上加每 rank 64 GiB（每节点 512 GiB）的 PCIe 主机稀疏 KV 池。</p>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 结果怎么读</h2>
+    <h3>峰值 goodput 随内存压力变大</h3>
+    <p>三个模型上，峰值 SLO goodput 相对 vLLM-DP8 是 1.49×–1.77×，相对 HiSparse 是 1.51×–1.70×，相对不池化的 vLLM-TP4 是 1.62×–2.22×。DeepSeek-V3.2 和 Mistral-Large-4 在过载、最大并发处的 goodput 仍高于每个基线的峰值。GLM 没有被写进这句。</p>
+    <p>TP4 复制 MLA 潜变量，每个模型上都最早把 decode HBM 用完，P90 TTFT 超过 1,600 秒，goodput 接近零。DP8 去掉复制。DeepSeek-V3.2 权重最小、上下文 135K，DP8 先碰到算力而不是 HBM，并且超过 HiSparse。GLM-5.1 和 Mistral-Large-4 上，单 rank 的 HBM 仍会饱和，P90 TTFT 到 90–115 秒。HiSparse 在这两个模型上用主机容量超过 DP8，但 PCIe 未命中和跨 rank 拖尾让 ITL 越过 25 ms。DeepSeek 上 DP8 本来不缺内存，这笔 PCIe 税使 HiSparse 的峰值低于 DP8。</p>
+    <p>正文点名的倍数：DeepSeek 相对 DP8 为 1.49×；GLM 相对 DP8 为 1.59×、相对 HiSparse 为 1.51×；Mistral 相对两者为 1.77× 和 1.70×。DeepSeek 相对 HiSparse 的倍数没有单独写出。</p>
+
+    <h3>SLO 收紧时，PCIe 先破</h3>
+    <p>GLM-5.1、149K 上，ITL 和 TTFT 从默认（25 ms / 15 s）的 0.75 倍扫到 1.5 倍。每一档，UnifiedKV 的峰值 goodput 是该档最强基线的 1.24×–1.51×。</p>
+    <p>0.75 倍（18.75 ms / 11.25 s）时，步时延成为约束。HiSparse 在低负载就破更紧的 ITL，并发 24 时 goodput 接近零。不池化的 TP4 因为步时延更低，反过来超过 DP8。UnifiedKV 是 TP4 的步时延加上池化容量：相对 TP4、DP8、HiSparse 的峰值 goodput 是 1.24×、1.45×、5.30×。1.25 倍和 1.5 倍时，纯 HBM 基线从 1.0 倍 SLO 到 1.5 倍只再多 6%–12%，因为排队造成的百秒级 TTFT 不是放宽一点 ITL 能吸收的。HiSparse 随 ITL 放宽恢复，UnifiedKV 仍比它高 1.33×–1.44×，比两个 vLLM 基线高 1.63×–1.76×。</p>
+
+    <h3>容量、缓存、链路各算一笔</h3>
+    <p>GLM-5.1、149K、并发 40。vLLM-DP8 的 decode rank 饱和（P99 占用 81.7%，等待 3.0），P→D 交接堵住，算完的提示留在 prefill HBM：积压平均占 prefill HBM 的 14.3%（已用 KV 的 56%），P99 占 43.4%。借出的冷 KV 平均占 25.6%、P99 占 36.2%，decode 的 P99 占用降到 62.0%，等待接近零，P90 交接停顿降到 0.91 秒，是原来的 1/17.0。积压消失后，UnifiedKV 的 P99 prefill HBM 是 87.8%，低于 DP8 的 93.4%。HiSparse 在这张图里报的是 GPU HBM 占用。</p>
+    <p>双粒度缓存，78 层。在静态放置加 1,024 槽 token 缓冲之上，再加上每步最多四次热页晋升，端到端未命中减半到 6.0%，和 HiSparse 的 4K 槽缓冲对齐；关键路径取回流量减 35.3%，关键路径之外的写回只多 2.9 MB/步。token 缓冲从 0 到 1,024 槽，未命中从 12.1% 降到 6.0%。热页驻留从 12% 提到 40%，未命中从 6.0% 降到 1.2%，最大解码并发从 23.6 降到 13.6。主实验选 12%，是为了并发，剩下的未命中交给 NVLink 去藏。</p>
+    <p>链路，MTP k = 1、并发 40。prefill 空闲时，78 层传输时间比 HiSparse 低 43%；prefill kernel 同时在跑时低 34%。组播去掉 TP4 下的四倍源端流量，边际带宽 326 GB/s，PCIe 是 41.3 GB/s。78 层时延从 1.83 ms 降到空闲时的 1.04 ms、prefill 忙碌时的 1.21 ms。每 GPU 的载荷比 DP8 更大，时延仍然更低。</p>
+
+    <h3>不对称部署：余量门控，而不是把队列换个地方</h3>
+    <p>Mistral-Large-4、512K、40 卡 3P2D、并发 32。两组 NVLink 配对共 32 卡（8 个 prefill DP rank 配 2 个 TP4 decode 实例），另有一个独立 prefill 实例、4 个 DP rank、8 卡。三者跑在同一引擎上：vLLM 默认的最少负载、会话粘滞路由；无条件把高复用轮次送去独立实例（86.6% 的请求进了三分之一的 prefill GPU）；以及本文的 KV-Balanced。</p>
+    <p>KV-Balanced 在四档 SLO 上把联合 goodput 提高 15.6%–26.5%，P90 TTFT 从 96 秒降到 51 秒，解码并发从 12.3 升到 13.4，抢占次数为零。无条件分流把稳态吞吐降低 5.1%，紧 SLO 的 goodput 比默认路由还低 0.6%–2.3%；冷 KV 最终仍要回到共享池，集群等待几乎不变（10.4 对 10.5 个请求）。</p>
+    <p>两种策略的集群有效 KV 占用都在 62% 左右。默认路由在 35.4% 的时间窗口里把长提示送到已经持有冷 KV 的 rank 上，八个共享 rank 有 26.3% 的时间准入停住。按实时余量门控后，集群超卖降到原来的 1/3.3，硬停顿降 61%，全部队列上的等待降 34%。「一个分块 prefill 步未满足的 KV 需求」按 B = 2048 计算。</p>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 落地可行性</h2>
+    <p>原型就在 vLLM 0.25.0 里面，改的是块管理器、PD 调度和注意力两侧的传输，不是一个卸载开关。论文没有说已经合进上游，也没有给仓库。55,000 行这个量级是一条分叉，合入时要单独看块表、kernel 和路由三处的接口是否还和 0.25.0 对齐。</p>
+    <p>留在 vLLM 上的路径是五块。第一，跨层共享的块表换成每层页表，交换走就地换位，表项增量经 PCIe 同步。第二，持有同一 KV 的 P 和 D 必须共处一个 NVLink 域；8 卡节点上 TP8 占满一节点时，用 PP2×TP4 把对应 stage 拉回域内。第三，prefill 结束后按访问统计迁热页，冷页留在配对的 P 上；请求若算在 P<sub>std</sub> 上，冷页再落到有余量的 P。第四，路由读实时 HBM 余量。对称部署把提示送往更空的配对实例；不对称部署在余量够时就地算，不够时把高 ℓ/T 溢到独立 prefill。第五，decode 侧拉回 kernel：组播、合并稀疏 token、多缓冲，和本地部分注意力重叠，再用 softmax 统计量合并。写回不能和未完成的读重叠出错，图 9 把这件事标成约束。</p>
+    <div class="grid-2">
+      <div class="tile">
+        <h4>什么模型吃得到池化</h4>
+        <p>MLA + DSA 的 MoE，上下文长到 decode HBM 先饱和的那一档。DeepSeek-V3.2 上 DP8 先饱和算力，相对 DP8 只有 1.49×，HiSparse 的 PCIe 税在这里是负的。Mistral-Large-4、512K 上相对 DP8 / HiSparse 是 1.77× / 1.70×。稠密全量注意力的未命中比例，论文未测。</p>
+      </div>
+      <div class="tile">
+        <h4>SGLang 没有现成的每层块</h4>
+        <p>SGLang 有 PD 分离、radix 前缀缓存、HiCache 和 FlashInfer。库存的分页 KV 和 vLLM 一样，一个逻辑块跨层共用物理块号，这正是第 4.1 节要拆开的结构。组播拉取、token 缓冲和按余量的 PD 路由都要新写。论文没有 SGLang 实验。HiCache 卸的是可复用前缀，不是解码步里从对端 HBM 取稀疏未命中。</p>
+      </div>
+    </div>
+    <p>依赖和风险集中在这几处。</p>
+    <ul>
+      <li><strong>NVLink 域是硬条件。</strong> 19.3 μs 对 102.5 μs 是节点内 NVLink 对 PCIe，batch = 96、10% 未命中的微基准，不是跨节点 RDMA。文中的 RDMA 数字是 prefill 一次加载 150 万 token 的 0.58–0.63 秒。P 和 D 分在没有 NVLink 的两台机器上时，解码未命中能否藏进注意力，论文未给出。组播依赖 NVLink Switch；退回单播时源端带宽被 TP 度除掉，这篇没有单播的 goodput。</li>
+      <li><strong>12% 热页是并发旋钮，不是免费的命中率。</strong> 驻留提到 40%，未命中从 6.0% 降到 1.2%，并发从 23.6 降到 13.6。40% 页占 85% 访问是轨迹上的局部性，和「驻留比例取 40%」不是同一个 40%。</li>
+      <li><strong>和 prefill 抢 HBM。</strong> 忽略余量会超卖。3P2D 上默认路由有 35.4% 的窗口超卖。安全阈值的数值未给出，换模型要重新看突发（图 8 的均值 18.2%、尖峰过 40% 是他们的轨迹）。</li>
+      <li><strong>硬件是 H20-3e，141 GiB，例子里的单卡 NVLink 是 450 GB/s。</strong> 更大的 NVLink 域可以不靠 PP 共置，论文这么写，但没有在 B200 或多节点 NVLink 上重跑 goodput。边际带宽 326 GB/s 是这台集群上相对 PCIe 41.3 GB/s 的测量。</li>
+      <li><strong>投机配置绑在模型上。</strong> 两个模型 MTP k = 1，Mistral 是 DSpark k = 3。图 5 的微基准注明 MTP k = 1。投机步数对热页稳定性的单独消融，论文未给出。</li>
+      <li><strong>前缀缓存已经在基线里。</strong> 2.4 TB MooncakeStore 是所有系统共用的。倍数是池化相对「已有分布式前缀缓存」的增量，不是从零开始的前缀复用。</li>
+    </ul>
+    <div class="callout navy">和同目录已有笔记的分工：<code>DepthPivot_论文分析.html</code> 把同一次提示按层切给 P 池和 D 池，搬的是后缀层的计算。<code>AMPD_论文分析.html</code> 决定多轮里的增量 prefill 留在 decode 还是送回 prefill。<code>ExpertPlex_论文分析.html</code> 让两阶段共享专家、只拆注意力。UnifiedKV 不搬层、不改专家放置：P 和 D 的计算仍在不同 GPU 上，合用的是 HBM，链路是解码步里的稀疏未命中。同一次提交里的 Prism（<code>TwoBirds_论文分析.html</code>）是集群入口的路由，选哪个 prefiller、哪个 decoder；它的提示在两千 token 以内。两边在架构上可以前后相接，两篇都没有做这个实验。</div>
+    <div class="callout teal">论文第 7 节把近邻划开了。H2O、SnapKV、StreamingLLM 丢掉 KV，Quest、ShadowKV、InfiniGen 用近似或预测减少读取。DSA 要求未选中的历史仍然精确可读。HiSparse 把完整历史放在主机，用层次缓存解未命中。OasisKV 把提示 KV 留在 prefill 侧的主机内存里，用投机的 lookahead 预取。semi-PD 在同一张 GPU 上用 SM 划分把计算拆开、存储合并，论文认为 HBM 带宽争用拆不开。UnifiedKV 的冷页在另一张 GPU 的 HBM 上，取回走 NVLink。</div>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 局限：这些倍数依赖什么假设</h2>
+    <ul>
+      <li><strong>1.49×–1.77× 是三张模型上相对 DP8 的范围，不是每个格子。</strong> DeepSeek 是 1.49×，Mistral 是 1.77×。相对 HiSparse 的 1.51× 和 1.70× 点名的是 GLM 和 Mistral。</li>
+      <li><strong>5.30× 的分母接近零。</strong> 0.75× SLO 下 HiSparse 在并发 24 时 goodput 接近零。同一档相对还活着的 TP4 是 1.24×。读摘要时要把「更紧 SLO」和「相对 HiSparse」绑在一起。</li>
+      <li><strong>长上下文池。</strong> 短请求和子 agent 被滤掉。原轨迹前缀复用超过 94%。短上下文、低复用的混合池上，prefill HBM 是否仍有 57%–74% 可借，论文未给出。</li>
+      <li><strong>绝对吞吐未在正文逐点列出。</strong> 图 10、图 11 用倍数和「虚线标出峰值」。能对上的绝对量是时延、占用百分比、未命中率和 3P2D 的 96 秒到 51 秒。</li>
+      <li><strong>只测了三个 MLA+DSA MoE。</strong> 稠密模型、非 MLA 的稀疏模型、以及不带组播的拓扑，没有 goodput。</li>
+      <li><strong>运行 30 分钟、固定并发。</strong> 开放到达、会话粘滞和 Mooncake 未命中同时变化时的尾部，论文未给出。P99 占用是按 rank 样本算的。</li>
+      <li><strong>代码仓库未给出。</strong> 能核对的实现规模是 vLLM 0.25.0 上约 37K 行 Python 和 18.5K 行 CUDA/C++。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s9">
+    <h2>9. 数字速查</h2>
+    <table>
+      <thead><tr><th>项目</th><th>数字</th><th>口径</th></tr></thead>
+      <tbody>
+        <tr><td>SLO goodput</td><td>1.49×–1.77× DP8；1.51×–1.70× HiSparse；1.62×–2.22× TP4</td><td>32× H20-3e，2P2D，三个模型。点名：DS 1.49× DP8；GLM 1.59× / 1.51×；Mistral 1.77× / 1.70×</td></tr>
+        <tr><td>紧 SLO</td><td>1.24× / 1.45× / 5.30×</td><td>GLM，0.75× SLO，相对 TP4 / DP8 / HiSparse。HiSparse 在并发 24 接近零</td></tr>
+        <tr><td>松 SLO</td><td>比 HiSparse 高 1.33×–1.44×；比 vLLM 高 1.63×–1.76×</td><td>1.25× 与 1.5×。纯 HBM 从 1.0× 到 1.5× 只多 6%–12%</td></tr>
+        <tr><td>步时延</td><td>TP8 20.2 ms；DP8+EP8 31.5 ms；HiSparse 34.5 ms</td><td>GLM-5.1-FP8，8× H20-3e，128K，bs = 4</td></tr>
+        <tr><td>理想 TP8</td><td>吞吐最高到实测曲线的 1.9×</td><td>图 1，128K 冷提示，HBM 无界。不是本文系统的实测</td></tr>
+        <tr><td>Prefill 占用</td><td>活跃 5.2%–8.2%；空闲 / 前缀 / 积压 57.3%–73.7%</td><td>GLM，2P2D，并发 32–64。Decode 活跃 KV 94.3%–95.2%</td></tr>
+        <tr><td>取页</td><td>NVLink 19.3 μs；注意力 75.7 μs；PCIe 102.5 μs</td><td>bs = 96，MTP k = 1，top-k = 2048，10% 未命中。前缀 RDMA：150 万 token，0.58–0.63 s，对照 8K prefill 的 3.31 s</td></tr>
+        <tr><td>局部性</td><td>最热 40% 页占访问 85%；相邻步 Jaccard 0.65</td><td>解码轨迹。驻留比例是另一个旋钮</td></tr>
+        <tr><td>跨层块</td><td>每层迁 40% 页，只释放 7.6% 物理块</td><td>共享块表的例子。模型未点名</td></tr>
+        <tr><td>热度</td><td>α = 0.7，r = 1.5，每步最多 4 次交换</td><td>token 缓冲例为 1K。主实验热页 12%、冷页 88%</td></tr>
+        <tr><td>未命中</td><td>晋升后 6.0%；缓冲 0→1024 槽为 12.1%→6.0%</td><td>GLM，149K，78 层。取回流量 −35.3%，写回 +2.9 MB/步。驻留 40% 时未命中 1.2%，并发 23.6→13.6</td></tr>
+        <tr><td>交接</td><td>P90 停顿 ÷17.0，到 0.91 s</td><td>并发 40。Decode P99 占用 81.7%→62.0%。Prefill P99 HBM 93.4%→87.8%</td></tr>
+        <tr><td>链路</td><td>326 GB/s 对 PCIe 41.3 GB/s；78 层 1.83→1.04 / 1.21 ms</td><td>空闲低 43%，prefill 忙碌低 34%。H20 单卡出口例子 450 GB/s</td></tr>
+        <tr><td>3P2D</td><td>goodput +15.6%–26.5%；P90 TTFT 96 s→51 s</td><td>Mistral，512K，40 卡，并发 32。超卖窗口 35.4%→1/3.3。无条件分流吞吐 −5.1%</td></tr>
+        <tr><td>代码</td><td>vLLM 0.25.0，约 37K + 18.5K 行</td><td>仓库未给出。SGLang 实验未做</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>
+    阅读笔记依据 arXiv:2612.15197v1（2026-12-09，cs.DC）。Goodput 倍数来自摘要和第 6.2–6.3 节；占用和未命中来自第 3 节与第 6.4 节；3P2D 来自第 6.5 节。图 10 的绝对 tok/s、DeepSeek 相对 HiSparse 的单独倍数、容量调度的安全阈值，正文没有给出。
+  </footer>
+</div>
+</body>
+</html>
