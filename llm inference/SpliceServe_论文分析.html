@@ -1,0 +1,415 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SpliceServe 论文分析 | 让位置无关 KV 缓存在并发长推理里真正提高吞吐</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.DC · 2026-12-28</span>
+      <span class="badge">arXiv:2612.45125v1</span>
+      <span class="badge">LLM 推理 · PIC / 并发长推理</span>
+      <span class="badge ok">复旦 × 哈工大 × 人大 × 北大</span>
+      <span class="badge warn">论文未给出代码仓库</span>
+    </div>
+    <h1>SpliceServe：把位置无关 KV 缓存做成并发长推理的吞吐收益</h1>
+    <p class="subtitle">SpliceServe: Making Position-Independent KV Caching Pay Off for Concurrent Reasoning</p>
+    <p class="meta">
+      <strong>作者：</strong>Shuxiao Xie、Shuyang Xie（共同一作）、Dezhi Ran、Wei Yang、Tao Xie；复旦大学、哈尔滨工业大学、中国人民大学、北京大学等<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2612.45125" target="_blank" rel="noopener">arXiv:2612.45125</a>
+      · <a href="https://arxiv.org/html/2612.45125" target="_blank" rel="noopener">HTML</a>
+      · <a href="https://arxiv.org/pdf/2612.45125" target="_blank" rel="noopener">PDF</a><br />
+      本文是阅读笔记，不是译文。图是根据论文结构重画的示意，不是原文插图。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：并发把重复 prefill 放大</a></li>
+      <li><a href="#s3">现有 PIC 服务卡在哪</a></li>
+      <li><a href="#s4">存储层：一份文档服务两条路径</a></li>
+      <li><a href="#s5">执行层：按层组切片修复</a></li>
+      <li><a href="#s6">控制层：何时用 PIC、修多少</a></li>
+      <li><a href="#s7">实验怎么做的</a></li>
+      <li><a href="#s8">结果怎么读</a></li>
+      <li><a href="#s9">落地可行性与局限</a></li>
+      <li><a href="#s10">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">检索文档会以不同组合和顺序反复出现，前缀缓存只能复用完全相同的开头，于是并发长推理里 GPU 时间越来越多花在重复 prefill 上。SpliceServe 把每篇文档的 KV 做成位置无关缓存，用层组切片把跨文档注意力修复插进解码步之间，再用一份模型–GPU 计时画像决定何时走 PIC、修多少 token。在预计算缓存、H20 上，稠密模型吞吐是 SGLang 主机内存前缀缓存 HiCache 的 1.60–3.00 倍，MoE 是 1.19–1.43 倍；17 组设定里每条请求最长解码停顿的 90 分位停在 0.109–0.223 s，答案质量与完整 prefill 相当。</p>
+    <div class="kpi">
+      <div><div class="n">1.60–3.00×</div><div class="k">稠密模型相对更快 HiCache 策略的吞吐（H20，16 路在飞）</div></div>
+      <div><div class="n">0.109–0.223 s</div><div class="k">17 组 H20 设定的 p90 解码停顿</div></div>
+      <div><div class="n">1.105 s → 0.109 s</div><div class="k">Qwen3-8B 三论文 QA：层切片把 p90 停顿压下来，吞吐代价约 3%</div></div>
+      <div><div class="n">0.59×</div><div class="k">Qwen3-8B QASPER 主机存储相对精确项与 PIC 基分开存</div></div>
+    </div>
+    <div class="callout warn">摘要里的 1.60–3.00× 是相对“两种 HiCache 里更快的那一种”。MoE 增益明显更小：30B-A3B 基线 GPU 时间里 prefill 只占 44.3%–61.2%，稠密模型和 235B 则是 62.3%–93.0%。读倍数时要把稠密和 MoE 分开。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：缺的是非前缀复用，并发会把它放大</h2>
+    <p>多文档问答和段落检索里，同一批文档会以不同组合、不同顺序出现。前缀缓存（SGLang 的 radix cache、vLLM 的 prefix sharing）只复用完全相同的前导 token 序列。第一个不同 token 之后，后面的文档即使已经算过，也要重新 prefill。</p>
+    <p>论文回放 RAGPulse：97.5% 的段落引用重复此前出现过的段落，但即便两种提示布局里更好的那一种，在无限前缀缓存下仍漏掉 68.6% 的引用。系统提示放在最前时几乎全部漏掉；段落放在最前时，仍漏掉超过三分之二的引用、接近三分之一的输入 token。三论文 QASPER、Qwen3-8B 上，预热后的 HiCache 大致只复用了最前面那一篇论文。</p>
+    <p>单条长输出推理请求大部分时间在解码，重算漏掉的文档看起来不贵。并发把账翻过来。迭代级批处理把权重读取摊到整批请求上，每条未缓存文档的 prefill 仍是计算受限。Qwen3-8B、H20、三论文 QA、预加载 HiCache：在飞请求从 1 到 32，估计 prefill 占比从 30% 升到 82%；摊到每条请求的解码时间降了 11 倍，prefill 时间几乎持平，到 4 路在飞时 prefill 已超过 GPU 时间的一半。</p>
+    <ul>
+      <li>分块 prefill 能缩短解码停顿，但把延迟挪到新到达的请求上。Qwen3-8B 默认分块下 p90 停顿 4.394 s；把混合块缩小后，p90 可从超过 4 s 降到接近 0.1 s，代价是平均 TTFT 飙升、吞吐下降，提示复用率几乎不变。</li>
+      <li>Prefill–decode 分离把两阶段放到不同 GPU 上。八张 H20 上，HiCache 按 6:2 拆分能压住停顿，吞吐并不高于共置 HiCache（表 5）。</li>
+    </ul>
+    <div class="fig">
+      <svg viewBox="0 0 760 168" role="img" aria-label="前缀缓存与 PIC 的差别">
+        <rect x="16" y="28" width="220" height="112" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="126" y="54" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">前缀缓存</text>
+        <text x="126" y="78" text-anchor="middle" font-size="12">只复用相同开头</text>
+        <text x="126" y="98" text-anchor="middle" font-size="12" fill="#57534e">A 之后换了 B</text>
+        <text x="126" y="118" text-anchor="middle" font-size="12" fill="#57534e">B 整段重新 prefill</text>
+        <rect x="270" y="28" width="220" height="112" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="380" y="54" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">PIC</text>
+        <text x="380" y="78" text-anchor="middle" font-size="12">每篇文档独立缓存</text>
+        <text x="380" y="98" text-anchor="middle" font-size="12" fill="#57534e">B 可接在任意前缀后</text>
+        <text x="380" y="118" text-anchor="middle" font-size="12" fill="#57534e">再选择性重算修交叉注意力</text>
+        <rect x="524" y="28" width="220" height="112" rx="6" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="634" y="54" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">并发长推理</text>
+        <text x="634" y="78" text-anchor="middle" font-size="12">解码被批处理摊薄</text>
+        <text x="634" y="98" text-anchor="middle" font-size="12" fill="#57534e">重复 prefill 变成主瓶颈</text>
+        <text x="634" y="118" text-anchor="middle" font-size="12" fill="#57534e">修复若整段跑会卡住解码</text>
+      </svg>
+      <p class="figcap">前缀缓存漏掉的是“文档还在、位置变了”。PIC 省下这段 prefill，但修复本身会占 GPU、占 KV 槽，必须和服务调度一起设计。</p>
+    </div>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 现有 PIC 服务为何在并发长推理里失效</h2>
+    <p>PIC 把每篇文档的 KV 独立编译，复用到任意前缀之后。B 编译时看不见 A，直接复用会丢掉 B 对 A 的交叉注意力。选择性重算挑出 B 的一部分 token，在 A 在场时重跑，用来补回这段注意力。已有服务器多半盯着短输出的首 token 延迟，并发长推理会同时暴露三件事：精度、解码停顿、KV 容量。</p>
+    <div class="grid-3">
+      <div class="tile"><h4>CacheBlend / LMCache</h4><p>Qwen3-8B、三论文 QA、16 路：相对本引擎完整 prefill 吞吐 1.94×，p90 停顿 1.81 s，F1 差 −0.104‡。</p></div>
+      <div class="tile"><h4>DARIC</h4><p>每段平均 32 token 时吞吐 3.25×、p90 0.22 s，但 F1 差 −0.201‡。预算提到平均 680 token，F1 差收到 −0.113‡，吞吐掉到 2.28×，p90 到 1.27 s。</p></div>
+      <div class="tile"><h4>单节点 Nebula</h4><p>Qwen3-30B-A3B、16 路会耗尽 KV 槽。加上并发上限后，CacheBlend 上限 4 的 p90 仍是 1.88 s，EPIC 上限 6 是 1.83 s，F1 差都超过 0.10。</p></div>
+    </div>
+    <p>表 3 里，除 DARIC 最轻预算外，已发布 PIC 服务器的 p90 停顿都超过 1 s；每一组相对本引擎完整 prefill 的 F1 损失都超过 0.10。同一任务上，SpliceServe 在 8B 上 p90 为 0.109 s、相对本引擎完整 prefill 吞吐 2.68×；在 30B-A3B 上 p90 为 0.208 s、吞吐 1.62×。质量数字来自表 2 的四样本汇总，无显著 F1 损失。</p>
+    <p>SpliceServe 默认采用前作的无训练修复规则（Xie et al., 2026a）：离线时把每个块放在提示模板 T 和固定占位填充之后编译，再丢掉填充的 KV；在线修复分四步。装配把 B 的缓存接到 A 后面，并把 RoPE 旋到新位置。选择改编 ProphetKV，让问题后缀在未修复上下文上走完全部层，按头和层平均注意力给 B 的 token 排序，取比例 φ。重算让这些 token 对 A 和 B 中更早的 token 做因果注意力。调整把受影响块里未选中的 KV，按选中项每层平均 KV 变化做平移，键只加一半权重，改编自 AgentKVShift。选择和稀疏重算都要扫几乎全部已缓存上下文，整段跑完会卡住正在解码的请求；选择又是在未修复上下文上做的，修完后问题后缀还要再 prefill 一次。</p>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 存储层：一份紧凑主机库，修复留在请求私有槽</h2>
+    <p>一篇文档这一次可能当开头，下一次可能跟在别的文档后面。存储层用同一份有界主机库同时服务这两种角色，单卡副本共享，修复写在 GPU 上的请求私有槽里。</p>
+    <h3>4.1 三类 KV 状态</h3>
+    <ul>
+      <li><strong>精确前缀项。</strong>由完全相同的前导 token 历史算出。SGLang 的 GPU radix 树只收这类项。主机库也缓存前导文档块，命中后可直接复用、不必修复。</li>
+      <li><strong>块基。</strong>B 若接在 A 后面编译，KV 就绑在 A 上。可复用块在编译时排除前面的检索文档，存未旋转的键（RoPE 之前）和值。装载时再旋到当前提示位置，交叉注意力留给选择性重算。</li>
+      <li><strong>私有修复项。</strong>token 选择和调整依赖前文和当前后缀，只属于这一条请求。写进 radix 树之外的 GPU 槽，请求结束后释放。</li>
+    </ul>
+    <h3>4.2 整篇预填，块数从 2k 收到 k+1</h3>
+    <p>文档按目标约 1,024 token 切块。若精确项和块基分开存，k 块文档要 2k 个对象。块基只需要排除其他检索文档，不必排除本文档更早的块。把整篇 B 放在模板 T 后面预填，B<sub>2</sub>…B<sub>k</sub> 就带着真实的篇内上下文，这些精确项同时可当整篇块基；只有 B<sub>1</sub> 还需要一份按填充条件编译的基，填充 KV 丢掉。同一主机对象挂两个查找键，淘汰时一起回收。Qwen3-8B QASPER 上，这样把主机存储收到分开存放的 0.59×，F1 无显著损失。</p>
+    <div class="fig">
+      <svg viewBox="0 0 760 150" role="img" aria-label="整篇预填共享后续块">
+        <rect x="20" y="36" width="140" height="78" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="90" y="68" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">B1 精确项</text>
+        <text x="90" y="90" text-anchor="middle" font-size="12" fill="#57534e">另存填充条件基</text>
+        <rect x="200" y="36" width="140" height="78" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="270" y="68" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">B2 … Bk</text>
+        <text x="270" y="90" text-anchor="middle" font-size="12" fill="#57534e">精确项兼作块基</text>
+        <rect x="400" y="36" width="160" height="78" rx="6" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="480" y="68" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">节点共享 INT4 库</text>
+        <text x="480" y="90" text-anchor="middle" font-size="12" fill="#57534e">页锁定固定预算</text>
+        <rect x="600" y="36" width="140" height="78" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="670" y="68" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">GPU FP8 池</text>
+        <text x="670" y="90" text-anchor="middle" font-size="12" fill="#57534e">radix + 私有修复槽</text>
+        <path d="M160 75 H200" stroke="#1c1917" stroke-width="1.6" marker-end="url(#a)"/>
+        <path d="M340 75 H400" stroke="#1c1917" stroke-width="1.6" marker-end="url(#a)"/>
+        <path d="M560 75 H600" stroke="#1c1917" stroke-width="1.6" marker-end="url(#a)"/>
+        <defs><marker id="a" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0 0 L6 3 L0 6 Z" fill="#1c1917"/></marker></defs>
+      </svg>
+      <p class="figcap">整篇预填让后续块同时服务精确前缀路径和 PIC 路径。主机侧用非对称 INT4：未旋转键按 32 token 的 per-channel 组量化，值按 token、按头量化，尺度和最小值保持全精度。</p>
+    </div>
+    <h3>4.3 节点共享与放置</h3>
+    <p>同一节点上的单卡副本共享一座主机库。主部署里，一个副本按上面的规则预编译语料，主机传输完成后原子发布索引；其他副本映射共享 slab，只读。张量并行时，每个 rank 在各自存储里保留自己的 KV 头。库从空开始时，精确前缀请求捕获前导文档；被选中缓存的非前导文档在没有前文的条件下编译，按整对象 LRU 淘汰。可写共享库里，新项要等主机拷贝提交后才可见；拿到就绪项会原子钉住，直到 GPU 传输结束。</p>
+    <p>插件把主机 INT4 块异步暂存到每请求临时 GPU 缓冲，新编译项写回主机。单副本库还可选本地 NVMe 溢出层，异步预取。GPU 上，共享 radix 页和在飞私有修复槽挤在同一座 SGLang FP8 KV 池里，每条在飞修复都会减少活跃解码可用的 KV 内存。INT4 相对 BF16 把 QuALITY 主机内存降到 1/3.04。</p>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 执行层：按层组切片，融合核直接改 FP8 池</h2>
+    <p>整段修复会卡住活跃解码；和逐步解码交错，又会让私有 KV 槽一直占着 FP8 池。执行层把修复切成短暂停顿，四步都在池内完成，效率接近不切片。</p>
+    <h3>5.1 为什么按层切，不按 token 切</h3>
+    <p>分块 prefill 把一段连续 token 推过全部层，用来限制解码停顿。PIC 里按 query token 切会浪费：每个后缀 token 都要看全部已缓存 token，B 末尾被选中的 token 要看全部 A 和几乎全部 B。每个 query 块都会重载层权重、重扫缓存 KV、放大张量并行集合通信、缩小 MoE 专家 batch。若沿上下文键切开选择，暂停之间还要检查点并合并部分 softmax 状态。</p>
+    <p>SpliceServe 沿 Transformer 层切：每个选择切片把全部后缀 token 推过一组连续层，每个重算切片对全部被选中 token 做同样的事。一层只访问一次，全部 query 一起走，和未切片一遍的每层工作量相同。Layered Prefill 按层分组是为了摊薄 MoE 专家权重重载；PIC 的层切片对稠密模型同样有用，因为这些权重读取和上下文扫描与专家无关。</p>
+    <div class="fig">
+      <svg viewBox="0 0 760 150" role="img" aria-label="层切片与解码交错">
+        <rect x="16" y="28" width="88" height="40" rx="4" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="60" y="53" text-anchor="middle" font-size="12">选择 s1</text>
+        <rect x="112" y="28" width="56" height="40" rx="4" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="140" y="53" text-anchor="middle" font-size="12">D</text>
+        <rect x="176" y="28" width="88" height="40" rx="4" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="220" y="53" text-anchor="middle" font-size="12">选择 s2</text>
+        <rect x="272" y="28" width="56" height="40" rx="4" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="300" y="53" text-anchor="middle" font-size="12">D*</text>
+        <rect x="336" y="28" width="88" height="40" rx="4" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="380" y="53" text-anchor="middle" font-size="12">重算 r1</text>
+        <rect x="432" y="28" width="56" height="40" rx="4" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="460" y="53" text-anchor="middle" font-size="12">D</text>
+        <rect x="496" y="28" width="88" height="40" rx="4" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="540" y="53" text-anchor="middle" font-size="12">重算 r2</text>
+        <rect x="592" y="28" width="72" height="40" rx="4" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="628" y="53" text-anchor="middle" font-size="12">后缀</text>
+        <rect x="672" y="28" width="72" height="40" rx="4" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="708" y="53" text-anchor="middle" font-size="12">解码</text>
+        <text x="380" y="108" text-anchor="middle" font-size="13" fill="#57534e">装配和调整各占一轮；选择与重算按层组让出解码步。D* 表示解码前可夹一段普通 prefill。</text>
+      </svg>
+      <p class="figcap">每轮调度最多跑一个修复切片，再把控制权交回 SGLang。暂停中的修复把 KV 槽、层间激活和累计选择分数留在 GPU 上，下一组层接着跑。</p>
+    </div>
+    <h3>5.2 切片大小、内存保护和整段修复</h3>
+    <p>控制层给出修复时间估计后，插件按层数去除，选出能装进可配置停顿目标（评测里 100 ms）的最大重算切片，至少一层。选择的固定每层开销——后缀投影、核启动、MoE 或张量并行同步——占主导，所以插件在 GPU 上给第一层选择计时，再决定后续选择切片装几层，使时长接近一个重算切片。每个切片至少一层，还可能在解码前夹一段普通 prefill，因此这个目标是调度指引，不是每一拍停顿的硬上限。</p>
+    <p>暂停中的修复会一直占着完整缓存上下文。插件在活跃分块 prefill 期间推迟新修复；只有在淘汰未锁定前缀页之后，空闲 KV 仍能覆盖该上下文、SGLang 的解码增长预留和安全余量时，才启动修复。没有本地活跃解码时——分离式 prefill 服务器，或空闲的共置服务器——修复整段跑完，不让出、也不预留解码内存。</p>
+    <h3>5.3 池内融合核</h3>
+    <p>四步都在 SGLang 的 FP8 KV 池上跑，用融合 Triton 核、FlashAttention-3 和 PyTorch FlexAttention。单层暂存避免把多层 KV 拷出池；排序后的块稀疏注意力避免物化完整分数矩阵。</p>
+    <ul>
+      <li>装配：融合核按层把暂存的 INT4 文档块反量化进暂存缓冲，原地旋转键，把 FP8 项写入分配好的池槽。</li>
+      <li>选择：每层收集一次装配后的上下文。FlashAttention-3 做因果后缀注意力并返回每个 query 的 log-sum-exp 归一化量；融合核按 tile 复用这些量，在收集到的键上累加注意力分数。这段未修复的后缀 KV 随后丢掉。</li>
+      <li>重算：每层为选中 token 投影新 KV。默认规则用融合核按块、按头计算相对旧池项的平均 KV 差（键先反旋转 RoPE，差值才能对齐平均），再在注意力之前原地覆盖选中槽，让后面的位置看到前面的更新。选中下标排序后切成固定大小块：块起点为 b 时，FlashAttention-3 对 b 之前的共享前缀做稠密注意力，FlexAttention 对 b 到每个 query j 做因果注意力，融合核用各自的 log-sum-exp 把两路输出合并。</li>
+      <li>调整：最后一段重算之后，默认规则对受影响文档块里未选中的 FP8 槽做一遍融合原地更新：加上该层平均 value 差，并把半权重的平均 key 差旋到每个位置。随后 SGLang 在修复后的私有槽上 prefill 问题后缀，再进入正常解码。</li>
+    </ul>
+    <p>实现大约 7,000 行 Python 和 Triton，做成 SGLang 插件，外加轻量前端和共享内存协调器。插件挂上 radix cache 和调度器，修复切片与 SGLang 的 CUDA forward 流在解码步之间同步；修复和 SGLang 的 NVIDIA XQA 解码后端共用未改动的 FP8 KV 池。分离部署时，只有 prefill 服务器加载插件和主机库，decode 服务器保持原样。张量并行下，插件依赖 SGLang 各 rank 一致的队列、batch 状态和 KV 分配器，对空闲 KV、修复开始时的比例、重算切片边界达成一致；选择分数和第一层选择时间在需要时做 all-reduce 平均，保证各 rank 选中同一批位置和切片边界。</p>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 控制层：到达时决定走不走 PIC，修复开始时决定修多少</h2>
+    <p>即便按层切开，修复仍占 GPU 时间，让该请求在解码步之间等待，还可能拉长推理输出。SpliceServe 用每套服务配置一份计时画像，在两个点做决定：到达时前端判断 PIC 是否划算，并给出最低重算比例 φ<sub>0</sub>；修复开始时插件按实时负载选出最终比例 φ ≥ φ<sub>0</sub>。</p>
+    <h3>6.1 计时画像</h3>
+    <p>部署前，用合成文档对每套配置拟合四个最小二乘模型：解码、prefill、修复、主机库写入。一批里活跃 KV token 总数为 K 时，</p>
+    <p><code>T_dec(K) = d0 + d1 K</code></p>
+    <p>把固定权重读取 d0 和随 KV 线性增长的 d1 K 分开。运行时插件采样没有修复和存储活动的纯解码轮，前端定期重拟合 d0、d1。另外三项估计单请求 prefill 时间 T_pre、主机写入时间，以及修复 GPU 时间 T_rep(φ)，并带经验相对误差余量 ε_rep。共置服务器默认在启动时用 T_pre 和 d0 给普通 prefill 块定大小，使 T_pre + d0 ≤ τ（评测里 100 ms）。修复对平均输出长度的影响，在留出的 MuSiQue 上按 20%、30%、40% 修复相对完整 prefill 的 token 差取平均，收成与比例无关的常数 Δ_out。</p>
+    <h3>6.2 到达路由</h3>
+    <p>没有非前导文档，或这些文档一半以上 token 落在不足 256 token 的段落里，前端跳过 PIC。φ<sub>0</sub> 从 20% 起；若中段摘录超过这些 token 的一半，升到 40%；RoPE 扩展上下文再强制画像里的更高下限（最高 40%）。</p>
+    <p>到达时把 R 条在飞请求当成并发解码者：省下的解码前时间算到全部 R+1 条请求上，并假定这 R 条在切片之间继续解码，只有新到请求在等。提示长度为 L、R 条请求上跟踪到的提示 token 数为 K̂ 时，在 φ<sub>0</sub> 下全部 R+1 条请求节省的总延迟（尚未计入在线准入项）是</p>
+    <p><code>G = (R+1)(S − T_rep(φ0)) − W_sl − C_out</code></p>
+    <p>S 是按 T_pre 估出的免做 prefill 时间：精确前缀之后的普通 prefill，减去修复后对后缀以及任何未修复文档的 prefill。R &gt; 0 时，交错解码只推迟新到请求，W_sl = m_sl · T_dec(K̂)，m_sl 是由画像修复时间和 τ 估出的中位切片数（R = 0 时为 0）。Δ_out 带来的解码延迟变化是 C_out = Δ_out (T_dec(K̂+L) + R d1 L)。为吸收修复时间误差，PIC 要求 G &gt; θ = ε_rep (R+1) T_rep(φ<sub>0</sub>)。</p>
+    <p>库从空开始时，修复一篇未缓存的非前导文档要先编译并写入，用当前节省换未来复用。前端只在该文档没有正在进行的编译、且当前加预期未来复用能覆盖编译和写入成本时，才临时准入；开始淘汰后，近因过滤还要求最近重复出现，避免一次性文档把库冲掉。工作负载允许重排检索文档时，前端再评估一种缓存感知的精确前缀顺序，在回退到普通路径、或重排严格更便宜时采用。</p>
+    <h3>6.3 修复开始时的比例，以及闭环吞吐模型</h3>
+    <p>排队期间负载会变。共置服务器在空闲（没有活跃解码、没有排队修复、没有主机库前缀装载）时用 40%，有争用时保持 φ = φ<sub>0</sub>；分离式 prefill 服务器持续喂远程解码，同样保持 φ<sub>0</sub>。执行层再用 T_rep(φ) 给重算切片定大小。</p>
+    <p>同一套成本项解释闭环、共置、N 路并发下的稳态吞吐。每条请求在精确前缀复用下把解码前 GPU 时间花在未缓存 prefill 上，或在预编译 PIC 下花在估计修复加剩余 prefill 上。首 token 之后，解码跑 g_i − 1 步，中点长度约 h_i = L_i + g_i/2；固定权重读取 d0 摊到解码 batch B 上，摊销解码 GPU 时间为 D_i(B) = (g_i − 1)(d0/B + d1 h_i)，吞吐是每请求平均 GPU 时间的倒数：</p>
+    <p><code>X(B) = 1 / (w̄ + D̄(B))</code></p>
+    <p>切片修复让出解码时不占 GPU 时间，但该请求不在 B 里。朝目标 τ 切片时，每条请求大约交错 w̄_rep / τ 个解码步。忽略解码前排队，Little 定律把 X(B) 与平均在服务、未解码时间相乘，从 N 里减掉（至少留 1），得到近似不动点：</p>
+    <p><code>B = max(1, N − X(B) (w̄ + w̄_rep · T_dec(B h̄) / τ))</code></p>
+    <p>并发升高会扩大 B、缩小每请求权重读取 d0/B，抬高基线 prefill 占比；砍掉解码前工作还能进一步扩大 B。并发低、前缀覆盖高、或解码前节省变小，吞吐增益都会收窄；输出变长也能把增益吃掉。用各模型合成画像、在观测长度、缓存命中和修复比例上离线评估，该模型在 36 次未见过的 H20 运行上中位绝对相对误差 5.0%（最大 16.2%），126 次校准运行上中位误差 3.7%。</p>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 实验怎么做的</h2>
+    <p>主平台是每节点八张 96 GB H20，跑 SGLang 0.5.11 分支；另用四张 141 GB H200 跑公开 SGLang 0.5.21。H20 上 8B 三论文和 70B 五论文 QASPER，独立基线吞吐在两个版本之间相差约 2%。五个推理模型：Qwen3-8B、Qwen3-32B、Qwen3-30B-A3B、Qwen3-235B-A22B-FP8、DeepSeek-R1-Distill-Llama-70B。张量并行度见表 2：8B 与 30B-A3B 为 1，32B 为 2，70B 为 4，235B 为 8。</p>
+    <p>主 QA 轨迹每条 400 道推理题，温度 0.6、top-p 0.95、top-k 20、输出上限 6,144 token。QASPER 与 QuALITY 的 BM25 查询含源标题，QuALITY 还含选项，因此源文档通常排第一。主闭环运行保持 16 路在飞，走预编译 INT4 库。一次性建库不计入计时服务，17 组 H20 设定耗时 75.5–1723.7 s，是预热预加载的 1.30–2.27 倍。主 H20 格子在同一会话、同一套 SpliceServe 配置下比较：默认修复规则、100 ms 停顿目标、20%–40% 修复比例、每模型一份计时画像并在线重拟合解码。H200 拟合本地画像。</p>
+    <table>
+      <thead><tr><th>工作负载</th><th>输入</th><th>角色</th><th>指标</th></tr></thead>
+      <tbody>
+        <tr><td>QASPER</td><td>2–12 篇论文</td><td>主任务（标题+问题）</td><td>Token F1</td></tr>
+        <tr><td>MultiHop-RAG</td><td>6 篇文章</td><td>主任务（查询）</td><td>EM / 是否题</td></tr>
+        <tr><td>QuALITY</td><td>3 篇文章</td><td>主任务（标题+问题+选项）</td><td>选择题准确率</td></tr>
+        <tr><td>QASPER 段落</td><td>16 段</td><td>质量控制</td><td>Token F1</td></tr>
+        <tr><td>混合流</td><td>1–32 篇文档</td><td>四类任务（含 HotpotQA）</td><td>F1 / 任务分</td></tr>
+        <tr><td>MuSiQue</td><td>留出 QA</td><td>校准 Δ_out</td><td>token 差</td></tr>
+        <tr><td>AgentX</td><td>编码轮次</td><td>开销</td><td>TTFT / ITL</td></tr>
+      </tbody>
+    </table>
+    <p>基线分三族。SGLang 侧：完整 prefill、按检索顺序预加载的 warm HiCache、从空库开始并做 CacheWeaver 式贪心重排的 cache-aware HiCache，以及把停顿调到接近 SpliceServe 的分块 prefill、以及分离部署。已发布系统在各自引擎里跑：LMCache、DARIC、单节点 Nebula、ContextPilot。同一运行时上还替换 ProphetKV、EPIC、CacheBlend 风格的修复规则。除非另注，吞吐除以两种 HiCache 里更快的那一种，质量相对完整 prefill。</p>
+    <p>吞吐是去掉轨迹首尾各 20 次完成后的每秒完成请求数。响应性看 TTFT 和 p90 解码停顿。主 H20 质量把每题四个 SpliceServe 样本与多样本完整 prefill 汇总；H200 每系统一个样本。‡ 表示按问题做的配对 95% 百分位 bootstrap 区间不含 0。未标记的差异不显著，也不等于已经证明等价。</p>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 结果怎么读</h2>
+    <h3>吞吐</h3>
+    <p>17 组 H20 设定全部超过两种 HiCache。稠密模型 1.60–3.00×，MoE 1.19–1.43×。两种前缀策略没有一方通吃：warm HiCache 在五个三论文 QASPER 格子上领先，cache-aware 重排在其余 12 格里的 11 格领先。吞吐模型把更小的 MoE 增益归到两点：MoE 去掉的解码前工作比例更小；30B-A3B 估计基线 GPU 时间里 prefill 只占 44.3%–61.2%。</p>
+    <table>
+      <thead><tr><th>模型 / TP</th><th>任务</th><th>更快 HiCache（req/s）</th><th>SpliceServe</th><th>增益</th><th>Δ 分数</th></tr></thead>
+      <tbody>
+        <tr><td>8B / 1</td><td>QASPER 3</td><td>0.493（warm）</td><td>0.984</td><td>2.00×</td><td>−0.011</td></tr>
+        <tr><td>8B / 1</td><td>QASPER 5</td><td>0.291（aware）</td><td>0.673</td><td>2.31×</td><td>−0.004</td></tr>
+        <tr><td>8B / 1</td><td>MultiHop 6</td><td>0.520（aware）</td><td>0.862</td><td>1.66×</td><td>−0.002</td></tr>
+        <tr><td>8B / 1</td><td>QuALITY 3</td><td>0.477（aware）</td><td>0.763</td><td>1.60×</td><td>+0.003</td></tr>
+        <tr><td>32B / 2</td><td>QASPER 3</td><td>0.246（warm）</td><td>0.568</td><td>2.31×</td><td>−0.012</td></tr>
+        <tr><td>70B / 4</td><td>QASPER 5</td><td>0.146（aware）</td><td>0.437</td><td>3.00×</td><td>−0.005</td></tr>
+        <tr><td>70B / 4</td><td>QuALITY 3</td><td>0.266（aware）</td><td>0.625</td><td>2.35×</td><td>+0.005</td></tr>
+        <tr><td>30B-A3B / 1</td><td>QASPER 3</td><td>0.682（warm）</td><td>0.880</td><td>1.29×</td><td>−0.002</td></tr>
+        <tr><td>30B-A3B / 1</td><td>QuALITY 3</td><td>0.549（warm）</td><td>0.654</td><td>1.19×</td><td>+0.020‡</td></tr>
+        <tr><td>235B / 8</td><td>QASPER 3</td><td>0.798（warm）</td><td>1.143</td><td>1.43×</td><td>+0.007</td></tr>
+        <tr><td>235B / 8</td><td>MultiHop 6</td><td>0.878（aware）</td><td>1.084</td><td>1.23×</td><td>−0.015</td></tr>
+      </tbody>
+    </table>
+    <p>上表只摘录部分格子，完整 17 组见原文表 2。增益随并发和检索论文数上升，因为批处理摊薄解码权重读取，更长提示放大重复 prefill。六组对齐的 H200 设定上，相对最好前缀缓存是 1.32–2.89×。每一对里，相对倍数都比 H20 上的 2.03–3.28× 收窄，因为作者这套 H200 栈上更快的 prefill 计算，把前缀基线加速得比 SpliceServe 更多。</p>
+    <h3>停顿、TTFT 与 SLO</h3>
+    <p>主 H20 网格上，全轨迹 p90 停顿保持 0.109–0.223 s。H200 稳态窗口、16 路在飞时，p90 停顿 0.10–0.14 s。把 warm HiCache 的块缩小到接近 SpliceServe 的停顿，只能靠放弃吞吐，稠密模型还要放弃 TTFT。八组同会话配对、覆盖五个模型、100 ms 与 150 ms 目标下，吞吐领先从默认块的 1.29–2.58× 扩大到 1.33–2.83×。停顿匹配到 20 ms 以内的五组，领先 1.33–2.52×。稠密模型上，不足 1K 的块把未缓存论文拆到几十轮，warm 缓存平均 TTFT 升到 3.94–41.08 s，SpliceServe 是 0.80–2.79 s。只有 30B-A3B 的轻量 MoE prefill 扛得住千 token 级块，warm HiCache 的 TTFT 略低。</p>
+    <p>开放泊松到达下，基线（以及 H200 服务器）用 2,048 token prefill 块。一条速率在某个种子上通过，要求至少 90% 的请求同时满足 5 s TTFT 和停顿上限。H20 8B、1 s 停顿上限：SpliceServe 通过到测试的最高 0.90 req/s，两种前缀基线最高 0.20 req/s。停顿上限收到 0.2 s，SpliceServe 仍通过到 0.90 req/s，两种前缀基线在任何测试速率上都不通过。H200、1 s 上限：8B 上 SpliceServe 通过到 2.2 req/s，两种前缀缓存 1.2 req/s；70B 上跨种子维持 1.4–1.7 req/s，warm HiCache 为 0.55 req/s。</p>
+    <p>闭环饱和、上下文很长时，串行化的切片修复用首 token 排队换吞吐。另一次 160 题、H20 70B、八论文扫描：吞吐 3.23× 前缀缓存，平均 TTFT 升到 50.39 s，cache-aware HiCache 为 17.20 s。12 篇论文、86K token 上限时吞吐 3.36×，两种设定的四次运行 F1 差都不显著。</p>
+    <h3>质量与规则替换</h3>
+    <p>17 组主 H20 设定上，默认规则的分数变化落在 −0.015 到 +0.020‡，没有显著损失。六组 H200 相对完整 prefill 也没有显著 F1 差。与前作一致，17 组里有 4 组输出长度显著变长，235B QuALITY 上最多 +87‡ token。到达路由把这段额外解码算进成本，报告的加速已经吸收它。</p>
+    <p>在同一运行时上替换规则：四种规则都把 8B 三论文 QA 的同节点完整 prefill 吞吐做到两倍以上。EPIC 风格最快，F1 掉得最多。默认规则在固定 20% 修复、每题 18 个样本时，变化为 −0.011‡。ProphetKV 风格 −0.160‡，CacheBlend 风格 −0.210‡，EPIC 风格每块 32 token 为 −0.244‡。把证据只放在被修复文档里、交换 QASPER 前两篇论文后，351 道只依赖修复文档的题在 20% 修复下相对交换后的完整 prefill 没有显著 F1 差；五个模型在 85 道只依赖修复文档的 MultiHop-RAG 题上同样如此。原始顺序下，被修复的干扰项会让只依赖前导论文的 QASPER 题偏移 −0.013‡。</p>
+    <h3>各层贡献与八卡共享</h3>
+    <p>层切片把 8B 的 p90 停顿从 1.105 s 降到 0.109 s，吞吐代价约 3%。关掉融合核后，8B 和 70B 吞吐降到切片版 SpliceServe 的 0.72–0.78×；关掉精确前缀复用，两者都降到 0.84×。从空库开始，40 GiB 主机内存背后加 160 GiB NVMe，第二遍轨迹吞吐升到 1.59×；200 GiB 下关掉近因过滤，一次性文档把池冲到 0.76×。负载弹性只在空闲时把修复从 20% 提到 40%：8B 上 40% 的使用次数从 0.05 req/s 的 92/100 单调降到饱和时的 1/400。饱和时弹性控制与固定 20% 的吞吐比为 0.999×，比固定 40% 高 1.307×，F1 无显著差。</p>
+    <p>混合 1,600 条请求、从空库开始：在线准入加可选前缀重排后，吞吐是 cache-aware HiCache 的 0.96–1.03×，分数无显著损失，p90 停顿从 2.514–4.094 s 降到 0.258–0.273 s。一律修复会让两个模型都变慢，HotpotQA 相对完整 prefill 的 F1 在 8B 上 −0.049‡、30B-A3B 上 −0.052‡。没有文档边界的 AgentX 编码轮次上，121 条匹配轮次全部路由到 HiCache、0 次修复，TTFT 无显著代价，并发分箱 1–3 的中位 token 间隔差在 1 ms 以内。</p>
+    <p>八张共置 H20、共享一座预编译主机库、128 路 Qwen3-8B 在飞、每条轨迹连续两遍：相对 SGLang cache-aware 路由器后面的 cache-aware HiCache，吞吐 1.30–1.66×。共享库在 QASPER 和 MultiHop-RAG 上的 330 GiB 与 120 GiB 容量上限，大致对应 SGLang 每副本 8×41 GB 与 8×15 GB 的 HiCache 设置。共置 SpliceServe 的 p90 停顿最高 0.12 s，HiCache 超过 9 s，分数无显著差。QASPER 上，共置还优于分离：HiCache 6:2 压住停顿但不提高吞吐；六个 prefill GPU 上做整段修复，吞吐到分离 HiCache 的 1.17–1.32×，平均 TTFT 大约减半。避开静态切分和跨卡 KV 传输后，共置 SpliceServe 比 6:2 HiCache 高 1.65–1.71×，速率和 TTFT 也都好于分离式 SpliceServe。</p>
+  </section>
+
+  <section class="card" id="s9">
+    <h2>9. 落地可行性与局限</h2>
+    <p>论文实现是 SGLang 插件，约 7,000 行 Python 和 Triton，外加前端和共享内存协调器。它挂 radix cache 与调度器，修复走未改动的 FP8 KV 池，解码后端是 NVIDIA XQA。分离部署时 decode 服务器可以保持原样，只有 prefill 侧加载插件。论文正文和参考文献没有给出代码仓库链接；截至阅读时，公开检索也没有找到与这篇论文对应的官方实现。接入生产 SGLang 需要维护与 0.5.11 分支相当的调度、分配器和 XQA 路径，升级 SGLang 主线时这些钩子都要重做。</p>
+    <div class="grid-2">
+      <div class="tile"><h4>适合落地的条件</h4><p>检索文档反复出现、组合和顺序会变；输出足够长，解码能被批处理摊薄；节点上有主机内存做 INT4 文档库；可以接受每套模型–GPU 配置先做一次计时画像。文档边界清楚的多文档 QA、多跳检索最贴近评测。</p></div>
+      <div class="tile"><h4>改造面</h4><p>前端要做到达路由和 φ<sub>0</sub>；调度器要在解码步之间插入层组切片；KV 分配器要同时管 radix 页和私有修复槽；主机侧要页锁定 INT4 arena、节点共享和可选 NVMe。vLLM 不在本文实现范围内，LMCache 上的 CacheBlend 是对照系统，不是接入目标。</p></div>
+    </div>
+    <ul>
+      <li><strong>收益依赖重复 prefill 占比。</strong>低并发、高前缀覆盖、短输出，都会按式 (2)(4) 收窄增益。MoE 上 prefill 占比更低，H20 上只有 1.19–1.43×。</li>
+      <li><strong>H200 上相对倍数收窄。</strong>更快的 prefill 计算更利于前缀基线。六组 H200 仍是 1.32–2.89×，但每一对都低于对应的 H20 倍数。</li>
+      <li><strong>很长上下文会抬高 TTFT。</strong>70B 八论文闭环饱和时，平均 TTFT 50.39 s，cache-aware HiCache 为 17.20 s。吞吐换来的是排队。</li>
+      <li><strong>修复会拉长部分输出。</strong>4/17 组 H20 设定输出显著变长。路由把 Δ_out 算进成本，线上仍要监控生成长度。</li>
+      <li><strong>质量依赖默认修复规则。</strong>同一运行时换成 ProphetKV / CacheBlend / EPIC 风格，F1 损失超过 0.10。规则可替换，替换后要重新做质量门禁。</li>
+      <li><strong>私有修复槽挤占解码 KV。</strong>在飞修复减少活跃解码可用内存；切片把停顿做短，槽占用时间反而拉长。准入必须等空闲 KV 覆盖上下文、解码增长预留和安全余量。</li>
+      <li><strong>主机库要防一次性文档。</strong>关掉近因过滤，吞吐掉到 0.76×。空库冷启动还要付编译和写入。</li>
+      <li><strong>没有文档边界的流量应走前缀路径。</strong>AgentX 编码轮次上系统把请求全部交给 HiCache。若前端误判文档边界，会做无收益的修复。</li>
+      <li><strong>评测主设定是预编译库、16 路闭环。</strong>在线空库、混合流量、分离部署都有单独数字，生产流量形态若更接近混合流，应看 0.96–1.03× 和停顿下降，而不是主表的 2× 以上。</li>
+    </ul>
+    <div class="callout teal">和只做文档重排的 ContextPilot 比：后者吞吐与 cache-aware HiCache 持平（0.99×），重排后的完整 prefill F1 相对检索顺序偏移 −0.018‡。SpliceServe 先吃精确前缀命中，再修复第一个不匹配之后反复出现的文档，重排是可选加速，不是前提。</div>
+  </section>
+
+  <section class="card" id="s10">
+    <h2>10. 数字速查</h2>
+    <table>
+      <thead><tr><th>项目</th><th>数字</th><th>对照对象</th></tr></thead>
+      <tbody>
+        <tr><td>H20 稠密吞吐</td><td>1.60–3.00×</td><td>两种 HiCache 中更快者；16 路在飞，预编译 INT4 库</td></tr>
+        <tr><td>H20 MoE 吞吐</td><td>1.19–1.43×</td><td>同上。30B-A3B 基线 prefill 占比 44.3%–61.2%</td></tr>
+        <tr><td>H200 吞吐</td><td>1.32–2.89×</td><td>六组对齐设定，相对最好前缀缓存</td></tr>
+        <tr><td>p90 解码停顿</td><td>0.109–0.223 s（H20 17 组）；H200 稳态 0.10–0.14 s</td><td>Qwen3-8B 默认分块 prefill 为 4.394 s</td></tr>
+        <tr><td>层切片消融</td><td>p90 1.105 s → 0.109 s，吞吐约 −3%</td><td>Qwen3-8B，三论文 QA，H20，16 路</td></tr>
+        <tr><td>融合核</td><td>关掉后 8B/70B 吞吐 0.72–0.78×</td><td>相对切片版 SpliceServe</td></tr>
+        <tr><td>质量</td><td>H20 Δ 分数 −0.015 到 +0.020‡，无显著损失</td><td>相对完整 prefill；H200 六组亦无显著 F1 差</td></tr>
+        <tr><td>已发布 PIC</td><td>F1 损失均 &gt; 0.10；除 DARIC 32 token 外 p90 &gt; 1 s</td><td>表 3，三论文 QA，16 路，单卡 H20</td></tr>
+        <tr><td>主机存储</td><td>QASPER 0.59×；QuALITY INT4 相对 BF16 为 1/3.04</td><td>后续块在精确路径与 PIC 路径间共享</td></tr>
+        <tr><td>八卡共置</td><td>1.30–1.66× HiCache；p90 ≤ 0.12 s</td><td>8×H20，8B，128 路；HiCache p90 &gt; 9 s</td></tr>
+        <tr><td>共置 vs 分离</td><td>共置 SpliceServe 为 6:2 HiCache 的 1.65–1.71×</td><td>QASPER 两遍轨迹</td></tr>
+        <tr><td>建库</td><td>75.5–1723.7 s，为预热预加载的 1.30–2.27×</td><td>17 组 H20，不计入计时服务</td></tr>
+        <tr><td>停顿目标 / 修复比例</td><td>τ = 100 ms；φ 在 20%–40%</td><td>空闲共置用 40%，有争用保持 φ<sub>0</sub></td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>
+    阅读笔记依据 arXiv:2612.45125v1（2026-12-28）。吞吐、停顿、F1 与消融数字来自论文摘要、第 8 节及表 2–5。论文未给出代码仓库。
+  </footer>
+</div>
+</body>
+</html>

@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DSparse 论文分析 | 长上下文并行投机解码的 KV 跨度检索</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.CL · 2026-12-28</span>
+      <span class="badge">arXiv:2612.45354v1</span>
+      <span class="badge">LLM 推理 · 并行投机解码</span>
+      <span class="badge ok">ByteDance × Virginia Tech × CMU</span>
+      <span class="badge warn">论文未给出代码仓库</span>
+    </div>
+    <h1>DSparse：用目标模型的稀疏注意力头，给并行草稿补上窗外 KV</h1>
+    <p class="subtitle">DSparse: Long-Context KV Retrieval for Parallel Speculative Decoding</p>
+    <p class="meta">
+      <strong>作者：</strong>Jiakun Fan、Min Xiao（共同一作）、Jiahao Liu、Zhichao Liu、Neiwen Ling、Zhihao Jia、Dimitrios S. Nikolopoulos、Zijun Wei；ByteDance、Virginia Tech、CMU<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2612.45354" target="_blank" rel="noopener">arXiv:2612.45354</a>
+      · <a href="https://arxiv.org/pdf/2612.45354" target="_blank" rel="noopener">PDF</a><br />
+      本文是阅读笔记，不是译文。图是根据论文结构重画的示意，不是原文插图。同名仓库 ParCIS/DSparse 是另一篇主机侧稀疏注意力服务系统，与本文无关。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：局部窗口漏掉复现段落</a></li>
+      <li><a href="#s3">目标头能否在起草前定位续写</a></li>
+      <li><a href="#s4">方法：检索、RoPE 对齐、联合注意力</a></li>
+      <li><a href="#s5">训练、推理与检索成本</a></li>
+      <li><a href="#s6">实验怎么做的</a></li>
+      <li><a href="#s7">结果怎么读</a></li>
+      <li><a href="#s8">机制：检索到底帮了哪类预测</a></li>
+      <li><a href="#s9">落地可行性与局限</a></li>
+      <li><a href="#s10">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">并行投机草稿器根据目标模型的隐状态，一次前向提出多个 token。序列变长后，缓存并注意全部历史隐状态越来越贵；把草稿器限制在局部窗口能卡住这两项成本，但会丢掉稍后再次出现的更早段落。DSparse 在 DFlash 2 的局部隐状态条件之外，用离线选出的四个目标注意力头，从目标模型已有的 KV cache 里取出连续跨度，并把检索到的 Key 的旋转位置对齐到即将到来的草稿槽。每个草稿层每轮最多再看 32 条检索项。三个目标模型、六个长上下文与智能体基准上，贪心平均接受长度相对 DFlash 2 提高 14.9%–21.2%，单请求解码加速相对自回归的提升幅度比 DFlash 2 高 11.5%–19.2%。</p>
+    <div class="kpi">
+      <div><div class="n">14.9%–21.2%</div><div class="k">贪心平均接受长度相对 DFlash 2（三模型、六基准几何平均）</div></div>
+      <div><div class="n">11.5%–19.2%</div><div class="k">单请求解码加速相对 DFlash 2 的提升幅度</div></div>
+      <div><div class="n">≤ 32</div><div class="k">每草稿层每轮检索的 KV 条数（K=4 头 × P=8）</div></div>
+      <div><div class="n">+35.41 pp</div><div class="k">Qwen3.5-9B 上仅窗外匹配的槽，预测准确率相对 DFlash 2</div></div>
+    </div>
+    <div class="callout warn">短提示上接受长度略升，解码反而更慢：Qwen 280 条短提示上 DSparse 455 tok/s，DFlash 2 为 461 tok/s。检索定位要对前缀做四头打分，成本随长度从 2K 的 11.44 µs 升到 128K 的 288.93 µs。长上下文、段落会复现的负载才是本文的主场。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：局部条件看不到窗外复现</h2>
+    <p>编码智能体可能在会话早期看过函数签名，几千 token 之后再调用。目标模型验证这次调用时仍能注意到原始签名。只根据近期隐状态的投机草稿器，必须在看不到签名的情况下预测参数。目标一旦拒绝第一个参数，整块提议都会被丢掉。</p>
+    <p>投机解码在保持目标分布的前提下，并行验证多个草稿 token。近期并行草稿器在一次前向里预测多个 token，条件是目标隐状态。一块 B 个槽（一个已知锚点、B−1 个预测）若注意全部 T 个前缀位置，注意力工作量是 O(BT)，缓存前缀表示的内存随 T 线性增长。滑窗把两项成本都卡住，代价是看不到更早的上下文。</p>
+    <p>对每个生成 token，作者在提示和此前输出里搜索包含该 token 的八 token 跨度的更早出现。若至少有一次匹配完全落在局部窗口之外、并且没有任何一次匹配完全落在窗口之内，就把该 token 标成仅远程匹配。Qwen3.5-9B 的输出全程固定。2,048 token 窗口下，AgentLongBench 上 28.3% 的生成 token、LongSWE-Bench 上 22.8% 只有远程匹配。窗口放大八倍到 16,384，AgentLongBench 降到 2.6%，LongSWE-Bench 只降到 20.3%。后者要把局部位置看八倍，才能多找回很少的匹配。</p>
+    <div class="grid-3">
+      <div class="tile"><h4>全历史条件</h4><p>草稿器缓存并注意全部前缀隐状态。长度上去之后，注意力和草稿侧 KV 都随 T 涨。</p></div>
+      <div class="tile"><h4>局部窗口</h4><p>成本有界。AgentLongBench 上超过四分之一的生成 token，其八 token 匹配只出现在 2,048 窗口之外。</p></div>
+      <div class="tile"><h4>精确后缀查找</h4><p>REST、SuffixDecoding 用检索到的 token 直接构造提议。DSparse 检索的是 KV 表示，用来条件化神经草稿器；精确匹配失败时仍可能受益。</p></div>
+    </div>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 少数目标头能在起草前定位匹配续写</h2>
+    <p>起草一轮开始时，目标已经吐出锚点 token x_a，但还没处理它。最新可用的 query 来自位置 a−1。作者问：每个 query 指向的位置，其后一个 token 有多经常等于即将起草的第一个 token x_{a+1}。</p>
+    <p>记头 h 在位置 a−1 对位置 t 的注意力分数为 s_h(a−1, t)。排除前三个 sink 位置和 query 自身，取峰值</p>
+    <p><code>j_h(a) = arg max_{3 ≤ t &lt; a−1} s_h(a−1, t)</code></p>
+    <p>若该峰值后一个 token 等于即将起草的第一个 token，记为一次命中。在有合格源和参考续写的锚点集合 A 上，续写命中率是峰值后 token 与 x_{a+1} 相等的比例。</p>
+    <p>命中集中在少数头上。23,781 个评测锚点上，Qwen3.5-9B 八个全注意力层里 128 个 query 头的命中率中位数为 5.34%，最好的头到 48.31%。检索头按校准数据上的命中率离线排序选出，之后跨轮、跨请求固定。</p>
+    <p>预算固定为四个源位置时：每个入选头取一个峰值，下一 token 命中 55.04% 的锚点；把 128 或 64 个头的注意力池化后再取前四个峰值，分别为 43.85% 和 51.22%。四个入选头还能在 23,319 个合格锚点的 27.67% 上定位到匹配的四 token 续写，128 头池化与 64 头池化分别为 21.10% 和 25.05%。四 token 命中要求单个峰值之后连续四个 token 全部匹配。这些测量同时包含局部源和远处源。四个头用少得多的 query–key 比较，定位续写比两种池化都更准。单个峰值能定位若干连续 token，所以从目标 KV cache 里取连续跨度。</p>
+    <div class="fig">
+      <svg viewBox="0 0 760 168" role="img" aria-label="四头定位跨度并对齐草稿槽">
+        <rect x="16" y="28" width="170" height="112" rx="6" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="101" y="58" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">目标 KV cache</text>
+        <text x="101" y="82" text-anchor="middle" font-size="12">前缀已处理到 a−1</text>
+        <text x="101" y="102" text-anchor="middle" font-size="12" fill="#57534e">四头 query 取峰值</text>
+        <rect x="214" y="28" width="170" height="112" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="299" y="58" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">四个跨度起点</text>
+        <text x="299" y="82" text-anchor="middle" font-size="12">j1 … j4，各最多 8 条</text>
+        <text x="299" y="102" text-anchor="middle" font-size="12" fill="#57534e">跨度留在已处理前缀内</text>
+        <rect x="412" y="28" width="160" height="112" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="492" y="58" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">RoPE 对齐</text>
+        <text x="492" y="82" text-anchor="middle" font-size="12">偏移 r 旋到 a+r</text>
+        <text x="492" y="102" text-anchor="middle" font-size="12" fill="#57534e">相对位置只取决于 r−s</text>
+        <rect x="600" y="28" width="144" height="112" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="672" y="58" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">联合注意力</text>
+        <text x="672" y="82" text-anchor="middle" font-size="12">检索 + 局部 + 草稿块</text>
+        <text x="672" y="102" text-anchor="middle" font-size="12" fill="#57534e">一次 softmax</text>
+        <path d="M186 84 H214" stroke="#1c1917" stroke-width="1.6" marker-end="url(#a)"/>
+        <path d="M384 84 H412" stroke="#1c1917" stroke-width="1.6" marker-end="url(#a)"/>
+        <path d="M572 84 H600" stroke="#1c1917" stroke-width="1.6" marker-end="url(#a)"/>
+        <defs><marker id="a" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0 0 L6 3 L0 6 Z" fill="#1c1917"/></marker></defs>
+      </svg>
+      <p class="figcap">峰值后第一条 Key（r=1）对齐到第一个预测槽（s=1）。相对偏移 (a+r)−(a+s)=r−s，与源距离 a−j_i 无关。</p>
+    </div>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 方法：局部隐状态骨干，加上稀疏 KV 检索</h2>
+    <p>DSparse 在 DFlash 2 上扩展。每轮开始前，固定的一组目标头在已处理前缀里定位跨度。草稿器把检索到的 Key 对齐到即将到来的草稿槽，同时用检索跨度和近期目标隐状态并行预测整块。</p>
+    <h3>4.1 局部隐状态骨干</h3>
+    <p>保留 DFlash 2 的起草骨干和轻量路径选择器。每块 B 个槽：槽 0 放已知锚点 x_a 的嵌入，其余 B−1 个槽放 mask 嵌入，并行预测 x_{a+1}…x_{a+B−1}。局部上下文取锚点之前紧挨着的 W 个位置。每个位置把选定目标层的隐状态拼接，再投影到草稿器隐维。每个草稿层用自己的 Key/Value 投影，从这些表示形成局部 KV。按基线草稿器配置：Qwen3.5-9B 与 Kimi-Linear-48B-A3B 取 W=2,048，DeepSeek-V4.1-Flash 取 W=128。</p>
+    <h3>4.2 稀疏检索</h3>
+    <p>每个冻结的目标模型离线选出 K=4 个注意力头。每轮用入选头 h_i 的最新 query 按峰值公式得到 j_i。局部窗口内的位置仍然合格。没有位置合格就跳过检索。每个峰值开启最多 P 条连续 KV。只保留偏移 r∈{0,…,P−1} 且 j_i+r &lt; a 的项，整段跨度留在已处理前缀内。</p>
+    <p>所有草稿层共享同一组源位置，但每层从配对的目标层读取对应 KV，绕过草稿器自己的局部 KV 投影。主实验 P=B=8，因此每层每轮最多 KP=32 条。入选头（层, 头，从 0 起）和配对目标层如下。</p>
+    <table>
+      <thead><tr><th>目标</th><th>四个检索头</th><th>草稿层数</th><th>配对目标层</th></tr></thead>
+      <tbody>
+        <tr><td>Qwen3.5-9B</td><td>(27, 13), (15, 13), (3, 13), (31, 2)</td><td>6</td><td>11, 15, 19, 23, 27, 31</td></tr>
+        <tr><td>Kimi-Linear-48B-A3B</td><td>(19, 14), (23, 17), (19, 23), (15, 29)</td><td>5</td><td>3, 7, 15, 19, 23</td></tr>
+        <tr><td>DeepSeek-V4.1-Flash</td><td>(22, 25), (21, 20), (20, 21), (22, 31)</td><td>3</td><td>20, 20, 20</td></tr>
+      </tbody>
+    </table>
+    <h3>4.3 槽对齐的 RoPE 与联合注意力</h3>
+    <p>检索让草稿器看到远处段落。若保留原始旋转位置，草稿器会碰到训练局部窗口之外的 query–key 偏移。作者把每段检索跨度与草稿块对齐，使相对位置只取决于跨度内偏移和块内偏移。对跨度 i 中偏移 r 的未旋转 Key k_{j_i+r}，施加草稿器在位置 a+r 的旋转变换 R_{a+r}。草稿槽 s 上的 query 位于 a+s，相对偏移为 r−s。</p>
+    <p>草稿层 ℓ 的 query 来自草稿块。Key 和 Value 沿序列维拼接检索、局部、块内三部分，一次 softmax 在三个来源上归一化。掩码 M 排除源位置 ≥ a 的历史项，并允许块内双向注意力。旋转对齐只改变计算注意力分数时用的位置。每个草稿槽都可以注意全部 K 段跨度里的每一条有效项。</p>
+    <p>目标 cache 格式分三种。GQA（Qwen3.5-9B）直接用缓存的 Key 和 Value，先在 Key 的旋转维上撤销源旋转，再施加对齐旋转。MLA 上，Kimi-Linear 用配对目标层的投影处理缓存的 512 维内容潜变量，并把 64 维位置分量旋到 a+r。DeepSeek-V4.1-Flash 把 512 维潜变量的最后 64 个坐标存在旋转之后；作者在这些坐标上逆转源旋转并施加草稿旋转，其余坐标保持不动。</p>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 训练、推理与检索成本</h2>
+    <p>从目标模型生成的轨迹里采样锚点，用后续 token 监督 B−1 个 mask 槽。训练和推理走同一套检索，query 和 KV 都只来自 a 之前的前缀。推理时目标按标准验证规则检查提议块，更新后的前缀为下一轮提供 query 和缓存状态。</p>
+    <p>前缀长度为 T、目标头维为 d_h 时，定位 K 个峰值每轮需要 O(K T d_h) 的 query–key 计算。所有草稿层共享这一次打分，不需要跨头聚合。每层最多取 KP 条 KV，每个草稿头最多增加 BKP 个注意力分数，与 T 无关。复用目标 KV cache，草稿器不必再维护一份完整前缀 cache。</p>
+    <p>三个目标模型的草稿器深度、隐维、注意力头数在三种草稿方法之间对齐。Qwen 目标/草稿层为 32/6，隐维 4,096，FFN 12,288，草稿 query 头 16，窗口 2,048。Kimi 为 27/5，隐维 2,304，FFN 9,216，头 32，窗口 2,048。DeepSeek 为 40/3，隐维 5,120，FFN 13,824，头 64，窗口 128。独立测速时 Qwen 用 1 张 GPU、Kimi 用 2 张、DeepSeek 用 8 张；并发扫描时 Qwen 与 Kimi 固定 4 张 H100，DeepSeek 固定 8 张。</p>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 实验怎么做的</h2>
+    <p>三个目标覆盖不同规模和 KV 结构：Qwen3.5-9B、Kimi-Linear-48B-A3B、DeepSeek-V4.1-Flash。主基线 DFlash 2 与 DSparse 共享起草骨干和训练目标，用来单独看稀疏检索的贡献。另一对照是半自回归的 DSpark；验证宽度在方法之间固定，并关掉 DSpark 的自适应调度。</p>
+    <p>每个目标从 Open-PerfectBlend 提示生成约 800,000 条离线 rollout，三种草稿器在同一批 rollout 上训练六个 epoch，优化设置相同。DSpark 使用自己的分布匹配损失和置信度损失。主实验每块八个槽（一个锚点、七个预测），DSparse 在训练和推理时每个入选头最多取八条连续 KV。所有草稿器贪心提议；目标贪心验证（τ=0）或采样（τ=1）。生成在 EOS 或 2,048 个输出 token 处停止。</p>
+    <table>
+      <thead><tr><th>类别</th><th>基准</th><th>名义长度</th><th>请求数</th></tr></thead>
+      <tbody>
+        <tr><td>长上下文</td><td>LongSpec</td><td>32K</td><td>32</td></tr>
+        <tr><td>长上下文</td><td>CodeSpan</td><td>64K</td><td>32</td></tr>
+        <tr><td>长上下文</td><td>LongSWE-Bench</td><td>128K</td><td>100</td></tr>
+        <tr><td>智能体</td><td>SWE-bench Verified</td><td>—</td><td>60</td></tr>
+        <tr><td>智能体</td><td>AgentLongBench</td><td>—</td><td>120</td></tr>
+        <tr><td>智能体</td><td>MemoryAgentBench</td><td>—</td><td>90</td></tr>
+      </tbody>
+    </table>
+    <p>每个目标合计 434 条请求。平均接受长度 MAT 用该基准上总输出 token 除以总验证轮数；表 1 报告跨基准的几何平均。并发为 1 时，在相同硬件上测相对自回归生成的解码加速和端到端加速。解码吞吐不含 prefill 和每条请求的第一个输出 token；端到端吞吐两者都含。并发扫描只统计指定并发下的完整解码轮。</p>
+    <p>训练：AdamW，β1=0.9，β2=0.999，无权重衰减，梯度裁剪 1.0，全局 batch 64，约每块 8 个槽；4% 线性 warmup 到 6×10⁻⁴，再余弦衰减到 0。序列长度上限 Qwen/Kimi 为 8,192，DeepSeek 为 8,191。头选择数据：Qwen 用 LongBench 与 RULER，199 条序列、7,133 个锚点；Kimi 用 LongBench 与 RULER 16K；DeepSeek 用 320 条 Open-PerfectBlend 序列，在第 20–39 层的 1,280 个 query 头上排序。</p>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 结果怎么读</h2>
+    <h3>接受长度</h3>
+    <p>18 个目标–基准对上，DSparse 的贪心 MAT 全部最高。六个基准的几何平均 MAT 相对 DFlash 2：Qwen 高 15.1%，Kimi 高 21.2%，DeepSeek 高 14.9%。目标采样（τ=1）时，对应增益为 9.1%–11.7%。打开目标原生思考模式后，DSparse 在六个基准上都提高了相对 DFlash 2 的贪心按请求 MAT，几何平均增益为 Qwen 8.8%、DeepSeek 10.9%。</p>
+    <p>三个目标上，贪心 MAT 的相对增益都在 AgentLongBench 最大（30.8%–59.3%），在 MemoryAgentBench 最小（4.2%–7.1%）。每个目标上，仅远程匹配在 AgentLongBench 也比 MemoryAgentBench 更常见。</p>
+    <table>
+      <thead><tr><th>目标</th><th>草稿器</th><th>ALB MAT（τ=0/τ=1）</th><th>六基准几何平均 MAT</th><th>几何平均解码/端到端加速</th></tr></thead>
+      <tbody>
+        <tr><td>Qwen3.5-9B</td><td>DFlash 2</td><td>4.03 / 3.57</td><td>3.98 / 3.00</td><td>2.73 / 1.82</td></tr>
+        <tr><td>Qwen3.5-9B</td><td>DSparse</td><td>5.71 / 4.21</td><td>4.58 / 3.28</td><td>3.08 / 1.90</td></tr>
+        <tr><td>Kimi-Linear-48B-A3B</td><td>DFlash 2</td><td>3.06 / 2.73</td><td>3.36 / 2.48</td><td>1.17 / 1.11</td></tr>
+        <tr><td>Kimi-Linear-48B-A3B</td><td>DSparse</td><td>4.88 / 3.53</td><td>4.08 / 2.77</td><td>1.40 / 1.23</td></tr>
+        <tr><td>DeepSeek-V4.1-Flash</td><td>DFlash 2</td><td>3.57 / 3.64</td><td>3.11 / 2.74</td><td>1.88 / 1.31</td></tr>
+        <tr><td>DeepSeek-V4.1-Flash</td><td>DSparse</td><td>4.67 / 4.19</td><td>3.57 / 2.99</td><td>2.10 / 1.37</td></tr>
+      </tbody>
+    </table>
+    <p>按请求等权的 MAT 几何平均，三个目标在两种温度下仍是 DSparse 最高：Qwen 4.77 / 3.72，Kimi 4.12 / 3.14，DeepSeek 3.60 / 3.18。DFlash 2 与 DSparse 在 Qwen 的 434 条请求里有 433 条贪心输出相同，Kimi 434 条全部相同，DeepSeek 433 条里 116 条相同。DeepSeek 的比较因此也反映生成文本的差异。</p>
+    <h3>单请求吞吐</h3>
+    <p>18 个目标–基准对上，DSparse 的解码吞吐全部高于 DFlash 2。并发为 1 时，相对自回归的平均解码加速比 DFlash 2 高 11.5%–19.2%。Kimi 的 AgentLongBench 上，贪心 MAT 从 3.06 升到 4.88，解码加速从 1.08× 升到 1.59×；计入 prefill 后优势收窄，端到端加速从 1.10× 升到 1.25×。</p>
+    <h3>并发扩展</h3>
+    <p>并发从 1 扫到 32，GPU 分配固定。负载为 AgentLongBench 32K，以及 CodeSpan、LongSWE-Bench 的 64K（表 1 和表 2 的 LongSWE-Bench 用 128K）。54 种目标、负载、并发组合上，DSparse 吞吐全部最高。32 路并发时，相对 DFlash 2 的增益从 Qwen+CodeSpan 的 2.2% 到 Kimi+AgentLongBench 的 62.6%。图 3 标出的 32 路增益：Qwen+ALB 为 +19.4%，Kimi+ALB 为 +62.6%，DeepSeek+ALB 为 +13.1%。三个目标在这一并发下，接受长度和吞吐的最大增益都出现在 AgentLongBench。</p>
+    <h3>消融</h3>
+    <p>Qwen3.5-9B、TP4、并发 1，每个变体用同一批 100,000 条样本训练六个 epoch，在六个基准共 434 条请求上评测。无检索的 DFlash 2 几何平均 MAT 为 3.766。64 头池化、Key 放到草稿槽，MAT 为 4.311。四个入选头、Key 放到窗口前端（并去掉重复检索位置），MAT 为 4.309。四个入选头、槽对齐，MAT 为 4.353。所有检索变体都高于只看窗口的基线。槽对齐下，按续写命中率选四个头，MAT 略高于 64 头池化（4.353 对 4.311），检索的 query–key 比较只有后者的十六分之一。槽对齐的 MAT 高于把 Key 放在局部窗口正前方（4.353 对 4.309）；窗口前端变体同时去掉了重复位置，这项比较包含放置和去重的共同作用。保留原始旋转位置并过滤源的变体，附录给出 MAT 4.201。</p>
+    <h3>检索成本随长度</h3>
+    <p>三条 LongSWE-Bench 提示截到五种长度，Qwen 单卡 H100、并发 1、贪心、输出上限 512。两种方法在全部 15 条输入上输出相同。上下文从 2K 到 128K，每轮打分时间从 11.44 µs 升到 288.93 µs，取数在每个长度上都低于 19 µs。这些核时间来自单独剖析，不能直接加到阶段时间上。128K 时 DFlash 2 / DSparse 的起草时间为 3.802 / 3.842 ms，验证 8.808 / 8.826 ms，后处理 1.243 / 1.501 ms。</p>
+    <h3>短提示与原生 indexer</h3>
+    <p>GSM8K、MATH-500、HumanEval、MBPP、LiveCodeBench、MT-Bench、Alpaca 各 40 条，贪心、输出上限 2,048。MAT 略升，三个目标上 DSparse 都比 DFlash 2 解码更慢：Qwen 5.27 / 455 对 5.25 / 461，Kimi 4.69 / 540 对 4.68 / 546，DeepSeek 4.75 / 414 对 4.68 / 424（每请求 MAT / 合计解码 tok/s）。平均每轮时间 Qwen 从 9.81 ms 升到 9.95 ms，Kimi 从 7.43 ms 升到 7.52 ms。</p>
+    <p>DeepSeek 上把预算固定为 32 条，DSparse 相对原生 indexer 的按请求 MAT 高 5.87%，解码吞吐高 6.11%。两种方法在源选择、Key 放置和过滤上都不相同，这项比较量的是合在一起的效果。全部 1,565 条提示上，DFlash 2 / 原生 indexer / DSparse 的 MAT 为 3.244 / 3.359 / 3.556，解码吞吐 304.22 / 297.66 / 315.85 tok/s。</p>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 机制：检索帮的是窗外匹配，也帮精确查找失败的槽</h2>
+    <p>过早纠正一个错误可以拉长被接受的前缀，却不一定改进后面的预测。作者因此在出错之后仍按贪心目标 token 给每个槽打分。另一次 Qwen3.5-9B 运行（每副本一张 H100）在 270 条智能体请求、13,804 个共享锚点、95,703 个槽上，于相同前缀比较 DFlash 2 与 DSparse。</p>
+    <table>
+      <thead><tr><th>八 token 匹配位置</th><th>槽占比</th><th>DFlash 2 准确率</th><th>DSparse</th><th>差值</th></tr></thead>
+      <tbody>
+        <tr><td>仅局部</td><td>13.2%</td><td>85.25%</td><td>86.72%</td><td>+1.47 pp</td></tr>
+        <tr><td>仅远程</td><td>15.3%</td><td>43.30%</td><td>78.71%</td><td>+35.41 pp</td></tr>
+        <tr><td>两者都有</td><td>5.2%</td><td>83.74%</td><td>86.82%</td><td>+3.08 pp</td></tr>
+        <tr><td>都没有</td><td>66.3%</td><td>40.78%</td><td>45.34%</td><td>+4.56 pp</td></tr>
+        <tr><td>合计</td><td>100%</td><td>49.27%</td><td>58.06%</td><td>+8.80 pp</td></tr>
+      </tbody>
+    </table>
+    <p>有局部匹配时，DFlash 2 的准确率已经超过 83%。只有远程匹配时，DSparse 把准确率从 43.30% 拉到 78.71%。这些槽只占预测的 15.3%，却贡献了净正确预测增量的大约 62%。</p>
+    <p>精确后缀查找是更简单的替代：在提示和已提交输出上建索引，最长匹配后缀至少 16 个 token 时，复制匹配之后最多七个 token，否则跑 DFlash 2。阈值在 LongSpec 上选定，与智能体评测分开。270 条请求上，查找把解码吞吐从 348.5 提到 396.3 tok/s；DSparse 到 430.8 tok/s，比该混合高 8.7%，比九个阈值里最快的混合高 8.3%。共享锚点上，84.9% 的预测槽没有合格后缀匹配。即便在这些混合方法退回 DFlash 2 的槽上，DSparse 仍把准确率从 45.49% 提到 51.96%。</p>
+    <p>参考 token 若出现在至少一段跨度的对应偏移上，槽准确率提高 18.44 个百分点；只出现在其他偏移上时提高 6.64 点。token 完全不出现时，估计增益不确定（+0.97 点，95% CI [−0.45, 2.75]）。即便如此，DSparse 在这一组仍多接受 894 条提议，因为更早的改进让验证能走到后面的槽。</p>
+    <p>干预实验固定 DSparse 权重和 4,270 个锚点，覆盖 36 条请求。把每段入选跨度内的 KV 对打乱并按新偏移重做 RoPE，准确率从 62.37% 降到 61.74%；在线运行里按请求平均 MAT 变化 −0.016（95% CI [−0.069, 0.035]）。把入选跨度换成可见长度和距离分箱匹配的随机跨度，准确率降到 53.91%，接近把检索 KV 全部遮住的 53.48%。跨度内打乱仍保住大部分准确率增益；换掉跨度则几乎去掉全部增益。作者写明：这些实验无法确定草稿器在多大程度上依赖目标模型已经编码进 KV 的顺序信息。</p>
+  </section>
+
+  <section class="card" id="s9">
+    <h2>9. 落地可行性与局限</h2>
+    <p>DSparse 是训练出来的并行草稿器，骨干来自 DFlash 2，外加每目标模型离线选出的四个检索头、跨度读取、RoPE 对齐和联合注意力。论文没有给出代码仓库，也没有写接入 vLLM 或 SGLang 的补丁。公开检索里名为 DSparse 的仓库对应另一篇主机侧稀疏注意力服务论文，不能当作本文实现。要接到生产投机解码栈，需要：按目标模型做头选择校准；在验证环里于每轮起草前用目标 query 扫前缀；从目标 KV（或 MLA 潜变量）按层 gather；草稿注意力改成三路拼接；训练数据用目标模型自己的 rollout。</p>
+    <div class="grid-2">
+      <div class="tile"><h4>适合落地的条件</h4><p>长上下文或智能体轨迹里，生成文本会复现窗外段落；已经在用或准备用 DFlash 2 一类并行草稿器；目标模型暴露全注意力层的 query 和 KV；可以为每个目标模型单独选头、单独训练草稿器。</p></div>
+      <div class="tile"><h4>改造面</h4><p>草稿器训练管线要在训练时走同一套检索。推理引擎要在每轮验证后提供 a−1 的目标 query，并允许草稿层直接读配对目标层的 KV。MLA 目标还要处理潜变量投影和位置分量的旋转。并发服务要保证检索打分与 gather 不破坏现有验证宽度。</p></div>
+    </div>
+    <ul>
+      <li><strong>短提示会减速。</strong>接受长度略升，打分成本盖过收益。GSM8K 一类短基准上不应默认打开检索。</li>
+      <li><strong>头和跨度长度在主实验里固定。</strong>跨域迁移是否仍然有效，论文写成未决问题。换目标模型必须重做头选择和草稿器训练。</li>
+      <li><strong>打分随前缀变长。</strong>128K 时每轮四头打分 288.93 µs。并发升高后，这笔 O(KT d_h) 成本会乘上活跃请求数。</li>
+      <li><strong>DeepSeek 上输出并不总与基线相同。</strong>433 条里只有 116 条贪心输出一致，加速数字里混有生成文本差异。相同输出子集上的对照见附录表 13。</li>
+      <li><strong>机制分析集中在 Qwen3.5-9B。</strong>干预只覆盖 36 条请求；跨度内打乱仍保留原始上下文信息。</li>
+      <li><strong>评测关闭了前缀复用。</strong>并发扫描禁用 prefix reuse。生产里若大量命中前缀 cache，端到端账要重算。</li>
+      <li><strong>思考模式增益小于非思考。</strong>打开原生思考后，按请求 MAT 的几何平均增益为 Qwen 8.8%、DeepSeek 10.9%，低于非思考主表。</li>
+      <li><strong>草稿器要为目标模型单独训练。</strong>每目标约 80 万条 rollout、六个 epoch。这是部署前置成本，论文没有给出训练墙钟时间。</li>
+    </ul>
+    <div class="callout teal">和精确后缀查找比：查找在匹配足够长时可以直接复制 token，270 条智能体请求上把 DFlash 2 从 348.5 提到 396.3 tok/s。DSparse 到 430.8 tok/s，并且在查找失败的槽上仍提高准确率。两者解决的不是同一件事：一个复制字符串，一个用 KV 条件化神经草稿。</div>
+  </section>
+
+  <section class="card" id="s10">
+    <h2>10. 数字速查</h2>
+    <table>
+      <thead><tr><th>项目</th><th>数字</th><th>对照对象</th></tr></thead>
+      <tbody>
+        <tr><td>贪心 MAT</td><td>相对 DFlash 2：Qwen +15.1%，Kimi +21.2%，DeepSeek +14.9%</td><td>六基准几何平均；摘要区间 14.9%–21.2%</td></tr>
+        <tr><td>单请求解码加速</td><td>相对 DFlash 2 的提升 11.5%–19.2%</td><td>相对自回归；计入 prefill 后端到端优势收窄</td></tr>
+        <tr><td>Qwen 几何平均</td><td>MAT 4.58 / 3.28；解码/端到端 3.08 / 1.90</td><td>DFlash 2 为 3.98 / 3.00 与 2.73 / 1.82（τ=0/τ=1 或解码/端到端）</td></tr>
+        <tr><td>Kimi ALB</td><td>MAT 3.06 → 4.88；解码 1.08× → 1.59×</td><td>端到端 1.10× → 1.25×</td></tr>
+        <tr><td>32 路并发</td><td>相对 DFlash 2：+2.2% 到 +62.6%</td><td>54 组全部最高；ALB 上 Qwen +19.4%、Kimi +62.6%、DeepSeek +13.1%</td></tr>
+        <tr><td>仅远程匹配槽</td><td>准确率 43.30% → 78.71%（+35.41 pp）</td><td>占 15.3% 的槽，贡献约 62% 的净正确增量</td></tr>
+        <tr><td>精确后缀查找</td><td>DFlash 2 348.5 → 混合 396.3 → DSparse 430.8 tok/s</td><td>270 条智能体请求，并发 1</td></tr>
+        <tr><td>检索预算</td><td>K=4，P=8，每层最多 32 条</td><td>打分 O(K T d_h)；注意力增量与 T 无关</td></tr>
+        <tr><td>打分时间</td><td>2K：11.44 µs；128K：288.93 µs</td><td>Qwen 单卡 H100；gather 全程 &lt; 19 µs</td></tr>
+        <tr><td>短提示</td><td>Qwen 455 vs 461 tok/s</td><td>280 条，DSparse 慢于 DFlash 2</td></tr>
+        <tr><td>头选择命中</td><td>四头下一 token 55.04%；四 token 续写 27.67%</td><td>128 头池化 43.85% / 21.10%</td></tr>
+        <tr><td>窗外复现</td><td>窗口 2,048：ALB 28.3%，LongSWE 22.8%</td><td>窗口 16,384：ALB 2.6%，LongSWE 20.3%</td></tr>
+        <tr><td>DeepSeek vs 原生 indexer</td><td>按请求 MAT +5.87%，解码吞吐 +6.11%</td><td>预算同为 32 条；源选择与放置不同</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>
+    阅读笔记依据 arXiv:2612.45354v1（2026-12-28）。接受长度、加速、并发与机制数字来自论文摘要、第 4–5 节及附录表 1–16。论文未给出代码仓库。
+  </footer>
+</div>
+</body>
+</html>
