@@ -1,0 +1,605 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LoopSlice-CIM 论文分析 | 面向循环大模型的跨循环增量数字存内计算</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    .badge.navy { background: #e0e7ff; color: #1e3a5f; border-color: #c7d2fe; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted); line-height: 1.7;
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      border-bottom: none; padding-bottom: 0;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; color: var(--navy); }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .kpi {
+      background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px;
+      border-top: 3px solid var(--teal);
+    }
+    .kpi.accent { border-top-color: var(--accent); }
+    .kpi.navy { border-top-color: var(--navy); }
+    .kpi .num {
+      font-family: "Segoe UI", "PingFang SC", sans-serif;
+      font-size: 24px; font-weight: 700; color: var(--ink); line-height: 1.25; margin-bottom: 4px;
+    }
+    .kpi .lbl { font-size: 13px; color: var(--muted); line-height: 1.45; }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    .formula {
+      font-family: "Cambria Math", "STIX Two Math", "Times New Roman", Georgia, serif;
+      background: #faf7f2; border: 1px solid var(--line); padding: 12px 18px;
+      margin: 14px 0; text-align: center; font-size: 16px; overflow-x: auto;
+    }
+    table {
+      width: 100%; border-collapse: collapse; margin: 16px 0 18px;
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; font-size: 13.5px;
+    }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; color: var(--ink); font-weight: 600; }
+    tr:nth-child(even) td { background: #fcfaf5; }
+    td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+    tr.highlight td { background: #f0fdfa; font-weight: 600; }
+    code {
+      font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+      font-size: 0.88em; background: #f3efe6; padding: 1px 5px; border-radius: 3px;
+    }
+    .diagram-box {
+      background: #fcfaf5; border: 1px solid var(--line); padding: 18px; margin: 18px 0;
+      overflow-x: auto;
+    }
+    .diagram-cap {
+      font-family: "Segoe UI", "PingFang SC", sans-serif;
+      font-size: 12.5px; color: var(--muted); margin-top: 8px; text-align: center;
+    }
+    footer {
+      text-align: center; color: var(--muted); font-size: 13px; margin-top: 32px;
+      font-family: "Segoe UI", "PingFang SC", sans-serif;
+    }
+    @media (max-width: 820px) {
+      .wrap { padding: 20px 14px 48px; }
+      header.hero, section.card { padding: 24px 20px; }
+      nav.toc ol { columns: 1; }
+      .grid-2, .grid-3, .grid-4 { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">数字 SRAM-CIM</span>
+      <span class="badge ok">权重流式加载（Weight-Streamed）</span>
+      <span class="badge navy">Looped LLM 跨循环增量</span>
+      <span class="badge warn">CIMFlow 仿真 + Nangate45 P&amp;R（非流片实测）</span>
+      <span class="badge">arXiv:2612.38614v1 · 2026-12-23</span>
+    </div>
+    <h1>LoopSlice-CIM：面向循环大模型的跨循环增量数字存内计算架构</h1>
+    <p class="subtitle">LoopSlice-CIM: Cross-Loop Incremental Compute-in-Memory for Looped LLMs</p>
+    <div class="meta">
+      <strong>作者 / 机构：</strong>Junyi Chen（IEIT SYSTEMS，北京）&nbsp;|&nbsp;
+      <strong>预印本：</strong><a href="https://arxiv.org/abs/2612.38614" target="_blank" rel="noopener">arXiv:2612.38614v1 [cs.AR]</a>（2026 年 12 月 23 日挂出，预印本未标注会议）<br />
+      <strong>验证口径：</strong>端到端性能与能耗基于原生 <strong>CIMFlow</strong> 数字 CIM 仿真器（含 1.19 W 背景功耗与后布线电路能耗）；面积、时序与门级功耗来自 <strong>Nangate45 @ 200 MHz</strong> 综合与布局布线（P&amp;R）门级仿真，<strong>非硅片实测</strong>。
+    </div>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话定位与核心数据速览</a></li>
+      <li><a href="#s2">研究背景与权重流式 CIM 瓶颈</a></li>
+      <li><a href="#s3">核心做法：预缩放整数递推与双模式切分</a></li>
+      <li><a href="#s4">微架构：统一 DDR4 布局与共享前端</a></li>
+      <li><a href="#s5">仿真与 P&amp;R 评估结果</a></li>
+      <li><a href="#s6">深层硬件瓶颈分析（写口展开、页边界与有界历史）</a></li>
+      <li><a href="#s7">落地可行性、适用边界与工程局限</a></li>
+    </ol>
+  </nav>
+
+  <section id="s1" class="card">
+    <h2>1. 一句话定位与核心数据速览</h2>
+    <p class="lead">
+      <strong>LoopSlice-CIM</strong> 瞄准端侧面积受限的<strong>权重流式数字 SRAM-CIM（weight-streamed digital CIM）</strong>在运行 <strong>Looped LLM</strong>（Ouro、ARLoop、Huginn 等跨 3–32 个 pass 复用单一共享块的推理大模型）时反复从片外 DDR4 搬运权重并重编程宏阵列的痛点。它在<strong>同一份 64 B 对齐的 DDR4 W8 权重布局</strong>与<strong>同一套共享前端</strong>上，通过预缩放整数递推统一了<strong>跨循环列激活增量（column activation deltas）</strong>与<strong>高/低 4-bit 响应复用（low-bit response reuse）</strong>两种机制：深循环收敛模型走联合模式大幅减搬运与写阵列，浅循环跳变模型自动无损回退到精确 W8 列切片。
+    </p>
+
+    <div class="grid-4">
+      <div class="kpi accent">
+        <div class="num">-35.65% / -40.11%</div>
+        <div class="lbl">32-loop Huginn-3.5B 请求 / Decode 延迟降幅（Joint vs 稠密 W8，CIMFlow 仿真）</div>
+      </div>
+      <div class="kpi">
+        <div class="num">-44.52%</div>
+        <div class="lbl">Huginn-3.5B Decode 片外权重读取量降幅（比仅 bit 复用再降 17.43%）</div>
+      </div>
+      <div class="kpi navy">
+        <div class="num">4.44%–15.31%</div>
+        <div class="lbl">浅循环模型（3–5L）精确模式请求加速（Decode 最高 23.83%，零量化误差）</div>
+      </div>
+      <div class="kpi">
+        <div class="num">87.31 mm²</div>
+        <div class="lbl">Nangate45 @ 200 MHz 布局布线后总面积（≤ 87.32 mm² 原预算，0 DRC）</div>
+      </div>
+    </div>
+
+    <div class="callout warn">
+      <strong>数据口径提示：</strong>本文所有端到端延迟、能耗、DDR4 流量数据均来自 <strong>CIMFlow 架构级仿真</strong>（模型内已计入 Nangate45 后布线门级能耗与 1.19 W 背景功耗），面积与电路功耗来自 <strong>Nangate45 开源工艺库 @ 200 MHz P&amp;R 门级仿真</strong>（通过 1,152 条门级测试向量与 2,193,408 条 SystemC 向量零失配验证），<strong>没有流片实测数据</strong>。
+    </div>
+  </section>
+
+  <section id="s2" class="card">
+    <h2>2. 研究背景与权重流式 CIM 瓶颈</h2>
+    <p>
+      端侧部署具备多步推理能力的大模型受限于片上面积与功耗，<strong>Looped LLM</strong>（如 Ouro、ARLoop、Huginn）把同一个共享 Transformer block 对每个 token 迭代执行 3–32 次（pass），用循环深度换取测试时推理能力而不增加参数量。直觉上，同一权重块反复作用于同一 token 逐步演化的隐状态，既有高权重复用又有跨 pass 激活相关性，天然契合数字 CIM。
+    </p>
+    <p>
+      但落到真实端侧 SRAM-CIM 芯片上存在一个硬约束：<strong>片上 SRAM 远小于 0.6B–3.5B 共享权重块</strong>（本文基准为 16 MiB 片上 SRAM、10 MiB decode 缓冲区上限）。在 batch-1 decode 阶段，同一 pass 内的各个线性投影会互相驱逐片上权重，导致常规权重流式 CIM <strong>每个 pass 都不得不从片外 DDR4 重新拉取全量 W8 权重并重编程 32×96 CIM 宏阵列</strong>。
+    </p>
+
+    <div class="grid-2">
+      <div class="tile">
+        <h4>瓶颈拆解（CIMFlow 仿真基线）</h4>
+        <p><strong>延迟瓶颈：</strong>96 B 写口的 CIM 宏阵列重编程占投影总周期的 <strong>84.5%</strong>（每 32-row page 需 48 个写周期 @ 200 MHz）。<br />
+        <strong>能耗瓶颈：</strong>片外 DDR4 权重读取占投影动态能耗的 <strong>91.6%</strong>。两者把带宽、写口和能耗锁死在同一条流式通路上。</p>
+      </div>
+      <div class="tile">
+        <h4>浅循环 vs 深循环的动力学分化</h4>
+        <p><strong>深循环（如 32-pass Huginn-3.5B）：</strong>隐状态跨 pass 逐步收敛、增量小，低 4-bit 权重响应可跨多轮复用并叠加高 4-bit 列增量。<br />
+        <strong>浅循环（3–5 pass：Ouro、ARLoop、Huginn-M）：</strong>跨 pass 状态跳变大，强行低 bit 复用会使 4-loop Ouro 困惑度暴涨 <strong>+206.19%</strong>，必须保持位精确 W8。</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="s3" class="card">
+    <h2>3. 核心做法：预缩放整数递推与双模式切分</h2>
+
+    <h3>3.1 预缩放整数递推（Pre-Scale Integer Recurrence）</h3>
+    <p>
+      将每个有符号 INT8 权重矩阵 <code>W</code> 拆成有符号高 4-bit 权重 <code>H ∈ [-8, 7]</code> 与无符号低 4-bit 权重 <code>L ∈ [0, 15]</code>，满足 <code>W = 16H + L</code>；并构造奇中心化的低位矩阵 <code>D = 2L - 15 ∈ [-15, 15]</code>。对于第 <code>r</code> 个 pass 的量化激活向量 <code>q_r</code>、保留权重分量 <code>P ∈ {W, H}</code> 和参考 pass <code>b ∈ {∅, r-1}</code>（约定 <code>A(P, ∅) = 0, q_∅ = 0</code>），所有运行模式统一归结为一条整数递推：
+    </p>
+    <div class="formula">
+      A(P, r) = A(P, b) + P · (q<sub>r</sub> − q<sub>b</sub>)
+    </div>
+    <ul>
+      <li><strong>为何在缩放前做整数递推：</strong>相邻 pass 的激活量化缩放因子 <code>s_r</code> 与 <code>s_{r-1}</code> 通常不相等；先在整数域累加 <code>A(P, r)</code> 再乘以各自 pass 的 <code>s_r</code>，可彻底避免缩放失配误差。</li>
+      <li><strong>INT8 差分溢出处理：</strong>由于 <code>q_r - q_{r-1} ∈ [-254, 254]</code> 可能超出有符号 8-bit 输入范围（<code>|Δq_r| &gt; 127</code>），前端内置 <strong>Exact Sub-Pass Splitter</strong> 将其拆分为精确的有符号子 pass，保证精确模式与稠密 W8A8 的 INT32 结果位级一致。</li>
+      <li><strong>低位响应重构与压缩：</strong>对通过收敛检查的深循环模型（<code>P = H</code>），在周期性 <strong>refresh pass</strong> 跑完整 W8 并以<strong>奇偶共享压缩格式（parity-shared compressed format）</strong>保存低位整数响应 <code>R_a = D · q_a</code>（使 <strong>92.89%</strong> 的 32-output 分组体积减半）；随后的 <strong>update pass</strong> 仅流式读取高 4-bit <code>H</code>，并按下式重构输出：</li>
+    </ul>
+    <div class="formula">
+      2 · ŷ<sub>r</sub> = 32 · A(H, r) + 15 · ∑q<sub>r</sub> + R<sub>a</sub>
+    </div>
+
+    <h3>3.2 四种运行模式与部署前准入检查</h3>
+    <table>
+      <thead>
+        <tr>
+          <th>模式</th>
+          <th>(P, b) 取值</th>
+          <th>片外读取权重</th>
+          <th>跳过机制</th>
+          <th>精度属性与适用场景</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><code>skip</code></td>
+          <td>(W, ∅)</td>
+          <td>全 W8（H + L）</td>
+          <td>仅跳过 <code>q_r = 0</code> 的输入列</td>
+          <td>位精确 INT32（零误差）</td>
+        </tr>
+        <tr>
+          <td><code>column</code>（Exact）</td>
+          <td>(W, r − 1)</td>
+          <td>全 W8（H + L）</td>
+          <td>跳过零值及跨循环未变化列（<code>Δq_r = 0</code>）</td>
+          <td>位精确 INT32（零误差）；用于浅循环 Ouro / ARLoop / Huginn-M</td>
+        </tr>
+        <tr>
+          <td><code>bit</code> / <code>joint_zero</code></td>
+          <td>(H, ∅)</td>
+          <td>Update pass 仅读 H</td>
+          <td>低 4-bit 复用 <code>R_a</code>（<code>joint_zero</code> 叠加零跳过）</td>
+          <td>近似低位复用；作为深循环消融基线</td>
+        </tr>
+        <tr class="highlight">
+          <td><code>joint</code>（Joint）</td>
+          <td>(H, r − 1)</td>
+          <td>Update pass 仅读 H</td>
+          <td>低 4-bit 响应复用 + 高 4-bit 跨循环列增量跳过</td>
+          <td>仅用于通过收敛准入的深循环模型（32-loop Huginn-3.5B）</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div class="callout teal">
+      <strong>部署前收敛准入判据（Quality &amp; Admission）：</strong>通过检验各投影类型与循环偏移上是否满足 <code>2⟨R_a, R_r⟩ &gt; ‖R_a‖²</code> 自动区分深/浅循环模型。
+      <ul style="margin:8px 0 0;">
+        <li><strong>Huginn-3.5B（32L）通过：</strong>均方误差比均值 <strong>0.117</strong>（最大 0.178）；pass 1–4 与 29–32 跑完整 W8，refresh 设在 pass 5、13、21（每次 refresh 后接 7 个 update pass）。在 16 篇文档上相对 PPL 仅偏移 <strong>+0.195%</strong>，KL 散度 <strong>0.00761</strong>（相比直接丢弃低位响应 KL 下降 44.68%），top-1 token 匹配率 <strong>94.78%</strong>。</li>
+        <li><strong>Ouro（4L）被拒绝：</strong>均方误差比 <strong>0.820–0.847</strong>（最大 1.033），强行复用导致 PPL 飙升 <strong>+206.19%</strong>，因此自动回退到精确 W8 <code>column</code> 模式。</li>
+      </ul>
+    </div>
+  </section>
+
+  <section id="s4" class="card">
+    <h2>4. 微架构：统一 DDR4 布局与共享前端</h2>
+    <p>
+      LoopSlice-CIM 没有为精确模式和低位模式分别存储两份权重或做两套硬连线流水线，而是围绕<strong>同一份 64 B 对齐 DDR4 W8 布局</strong>和<strong>一套共享增量前端</strong>组织数据通路：
+    </p>
+
+    <div class="diagram-box">
+      <svg viewBox="0 0 980 250" width="100%" height="auto" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="LoopSlice-CIM 硬件组织示意图">
+        <defs>
+          <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#57534e" />
+          </marker>
+        </defs>
+        <!-- DDR4 -->
+        <rect x="12" y="24" width="165" height="196" rx="6" fill="#fff7ed" stroke="#c2410c" stroke-width="1.5"/>
+        <text x="94" y="48" text-anchor="middle" font-size="13" font-weight="700" fill="#9a3412">片外双通道 DDR4</text>
+        <text x="94" y="66" text-anchor="middle" font-size="11" fill="#57534e">统一 64 B 对齐 W8 布局</text>
+        <rect x="26" y="80" width="62" height="28" rx="3" fill="#ffedd5" stroke="#fdba74"/>
+        <text x="57" y="98" text-anchor="middle" font-size="11" fill="#9a3412">H₀ (64B)</text>
+        <rect x="98" y="80" width="62" height="28" rx="3" fill="#f5f5f4" stroke="#d6d3d1"/>
+        <text x="129" y="98" text-anchor="middle" font-size="11" fill="#57534e">L₀ (64B)</text>
+        <rect x="26" y="116" width="62" height="28" rx="3" fill="#ffedd5" stroke="#fdba74"/>
+        <text x="57" y="134" text-anchor="middle" font-size="11" fill="#9a3412">H₁ (64B)</text>
+        <rect x="98" y="116" width="62" height="28" rx="3" fill="#f5f5f4" stroke="#d6d3d1"/>
+        <text x="129" y="134" text-anchor="middle" font-size="11" fill="#57534e">L₁ (64B)</text>
+        <text x="94" y="168" text-anchor="middle" font-size="10.5" fill="#57534e">Full-W8：读 H+L</text>
+        <text x="94" y="185" text-anchor="middle" font-size="10.5" fill="#0f766e">Update：仅读 H 块</text>
+        <text x="94" y="203" text-anchor="middle" font-size="10" fill="#78716c">仅物理连续块合并突发</text>
+
+        <!-- Shared Front End -->
+        <rect x="212" y="24" width="260" height="196" rx="6" fill="#f0f4f8" stroke="#1e3a5f" stroke-width="1.5"/>
+        <text x="342" y="48" text-anchor="middle" font-size="13" font-weight="700" fill="#1e3a5f">共享前端（综合面积 −43.67%）</text>
+        <rect x="228" y="60" width="228" height="32" rx="4" fill="#ffffff" stroke="#cbd5e1"/>
+        <text x="342" y="80" text-anchor="middle" font-size="11.5" fill="#1c1917">8-Input/Cycle Scanner（零跳过 &amp; Δqᵣ）</text>
+        <rect x="228" y="100" width="228" height="32" rx="4" fill="#ffffff" stroke="#cbd5e1"/>
+        <text x="342" y="120" text-anchor="middle" font-size="11.5" fill="#1c1917">Exact Sub-Pass Splitter（|Δqᵣ| &gt; 127 拆分）</text>
+        <rect x="228" y="140" width="228" height="32" rx="4" fill="#ffffff" stroke="#cbd5e1"/>
+        <text x="342" y="160" text-anchor="middle" font-size="11.5" fill="#1c1917">32-Row Page Packer + 突发合并器</text>
+        <text x="342" y="192" text-anchor="middle" font-size="10.5" fill="#57534e">P&amp;R 60,004 µm² · 49.16 pJ/cyc @ 200 MHz</text>
+        <text x="342" y="209" text-anchor="middle" font-size="10.5" fill="#57534e">64 B 历史接口 · 16-Way Recovery</text>
+
+        <!-- CIM Macro -->
+        <rect x="508" y="24" width="210" height="196" rx="6" fill="#f0fdfa" stroke="#0f766e" stroke-width="1.5"/>
+        <text x="613" y="48" text-anchor="middle" font-size="13" font-weight="700" fill="#115e59">32×96 数字 SRAM-CIM</text>
+        <text x="613" y="66" text-anchor="middle" font-size="11" fill="#57534e">96 B 写口 · 48 写周期/32行页</text>
+        <rect x="524" y="82" width="178" height="52" rx="4" fill="#ffffff" stroke="#99f6e4"/>
+        <text x="613" y="102" text-anchor="middle" font-size="11.5" font-weight="600" fill="#1c1917">Exact W8 模式</text>
+        <text x="613" y="120" text-anchor="middle" font-size="10.5" fill="#57534e">1 逻辑输出 / 物理列</text>
+        <rect x="524" y="144" width="178" height="52" rx="4" fill="#ccfbf1" stroke="#5eead4"/>
+        <text x="613" y="164" text-anchor="middle" font-size="11.5" font-weight="600" fill="#115e59">Dual-4b H 模式（Update）</text>
+        <text x="613" y="182" text-anchor="middle" font-size="10.5" fill="#115e59">2 逻辑输出 / 物理列（2× 吞吐）</text>
+
+        <!-- SRAM + Recovery -->
+        <rect x="752" y="24" width="216" height="196" rx="6" fill="#faf7f2" stroke="#a8a29e" stroke-width="1.5"/>
+        <text x="860" y="48" text-anchor="middle" font-size="13" font-weight="700" fill="#1c1917">16 MiB 片上 SRAM + 恢复</text>
+        <text x="860" y="66" text-anchor="middle" font-size="10.5" fill="#57534e">（10 MiB Decode 上限）</text>
+        <rect x="766" y="80" width="188" height="54" rx="4" fill="#ffffff" stroke="#e7e0d4"/>
+        <text x="860" y="100" text-anchor="middle" font-size="11" font-weight="600" fill="#1e3a5f">相邻 pass 历史（短周期）</text>
+        <text x="860" y="118" text-anchor="middle" font-size="10.5" fill="#57534e">qᵣ₋₁ 与 A(P, r−1) · 每 pass 更新</text>
+        <rect x="766" y="144" width="188" height="60" rx="4" fill="#ffffff" stroke="#e7e0d4"/>
+        <text x="860" y="164" text-anchor="middle" font-size="11" font-weight="600" fill="#9a3412">Refresh 状态（长周期）</text>
+        <text x="860" y="181" text-anchor="middle" font-size="10.5" fill="#57534e">奇偶压缩 Rₐ（独立生命周期）</text>
+        <text x="860" y="196" text-anchor="middle" font-size="10" fill="#57534e">预缩放累加 + 32A+15∑qᵣ+Rₐ</text>
+
+        <!-- Arrows -->
+        <line x1="177" y1="122" x2="208" y2="122" stroke="#57534e" stroke-width="1.6" marker-end="url(#arr)"/>
+        <line x1="472" y1="122" x2="504" y2="122" stroke="#57534e" stroke-width="1.6" marker-end="url(#arr)"/>
+        <line x1="718" y1="122" x2="748" y2="122" stroke="#57534e" stroke-width="1.6" marker-end="url(#arr)"/>
+      </svg>
+      <div class="diagram-cap">图 1：LoopSlice-CIM 数据通路与片上状态双生命周期管理（根据论文 Fig. 3 与 Section II-B 整理）。</div>
+    </div>
+
+    <ul>
+      <li><strong>DDR4 块对齐与突发代价建模：</strong>每个输入坐标的 <code>H</code> payload 与 <code>L</code> payload 各自按 64 B 对齐存放。仿真器如实计入突发断开（burst break）开销：只有物理地址连续的块才能合并突发，跳过 <code>L</code> 块或跳过未变化输入坐标都会引起访问碎片化。</li>
+      <li><strong>可重构 Dual-4b / W8 CIM 宏：</strong>32 行 × 96 物理列。Full-W8 时每物理列存 1 个逻辑输出的 8-bit 权重；Update pass 时将 2 个逻辑输出的有符号 4-bit <code>H</code> 打包进同一物理列，<strong>单页输出吞吐翻倍</strong>，同步砍半片外读流量与宏阵列重编程次数。</li>
+      <li><strong>双生命周期片上状态：</strong>由于 <code>R_a</code> 按 refresh 周期刷新（如每 8 个 pass 一次），而 <code>A(H, r-1)</code> 紧跟上一 pass 更新，两者在 16 MiB 片上 SRAM 内独立管理。对 Huginn-3.5B，联合模式比 <code>bit</code> 仅多占 <strong>1.08 MiB</strong> 历史空间，总历史 <strong>2.04 MiB</strong>，总 decode SRAM 占用 <strong>8.99 MiB</strong>，仍在 10 MiB 上限内。</li>
+    </ul>
+  </section>
+
+  <section id="s5" class="card">
+    <h2>5. 仿真与 P&amp;R 评估结果</h2>
+
+    <h3>5.1 评估平台与负载设置</h3>
+    <ul>
+      <li><strong>硬件基线（CIMFlow 原生集成）：</strong>200 MHz 单核 W8A8 / dual-4-bit 数字 CIM（32×96 宏阵列、96 B 写口、16 MiB 片上 SRAM / 10 MiB decode 上限、双通道 DDR4）；系统级仿真包含 Attention、KV-cache 流量、非循环层、LM head、量化、<strong>1.19 W</strong> 背景功耗及 Nangate45 后布线增量电路能耗。</li>
+      <li><strong>测试套件：</strong>① <strong>7-checkpoint 主套件</strong>（Ouro 1.4B / 1.4B-Thinking / 2.6B 4L、ARLoop 1.2B / 0.6B 3L、Huginn-M 5L、Huginn-3.5B 32L），负载为 Batch=1、512 prefill + 128 decode tokens（带 KV cache）；② <strong>16-book PG-19 精确研究</strong>（5 个 Ouro/ARLoop 模型 × 16 本书，每配置 80 条请求，共 2,716 万个位精确输出向量）。</li>
+    </ul>
+
+    <h3>5.2 七个模型相对同平台稠密 W8 CIM 的降幅（表 II，CIMFlow 仿真）</h3>
+    <table>
+      <thead>
+        <tr>
+          <th>Checkpoint</th>
+          <th class="num">循环数</th>
+          <th>模式</th>
+          <th class="num">请求延迟降幅</th>
+          <th class="num">请求能耗降幅</th>
+          <th class="num">Decode 延迟降幅</th>
+          <th class="num">Decode 能耗降幅</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Ouro-1.4B</td>
+          <td class="num">4</td>
+          <td>Exact (<code>column</code>)</td>
+          <td class="num">6.50%</td>
+          <td class="num">6.86%</td>
+          <td class="num">10.62%</td>
+          <td class="num">10.23%</td>
+        </tr>
+        <tr>
+          <td>Ouro-1.4B-Thinking</td>
+          <td class="num">4</td>
+          <td>Exact (<code>column</code>)</td>
+          <td class="num">6.17%</td>
+          <td class="num">6.48%</td>
+          <td class="num">10.07%</td>
+          <td class="num">9.70%</td>
+        </tr>
+        <tr>
+          <td>Ouro-2.6B</td>
+          <td class="num">4</td>
+          <td>Exact (<code>column</code>)</td>
+          <td class="num">5.92%</td>
+          <td class="num">6.21%</td>
+          <td class="num">9.71%</td>
+          <td class="num">9.36%</td>
+        </tr>
+        <tr>
+          <td>ARLoop-1.2B</td>
+          <td class="num">3</td>
+          <td>Exact (<code>column</code>)</td>
+          <td class="num">4.48%</td>
+          <td class="num">4.65%</td>
+          <td class="num">7.39%</td>
+          <td class="num">7.24%</td>
+        </tr>
+        <tr>
+          <td>ARLoop-0.6B</td>
+          <td class="num">3</td>
+          <td>Exact (<code>column</code>)</td>
+          <td class="num">4.44%</td>
+          <td class="num">4.70%</td>
+          <td class="num">7.32%</td>
+          <td class="num">7.26%</td>
+        </tr>
+        <tr>
+          <td>Huginn-M</td>
+          <td class="num">5</td>
+          <td>Exact (<code>column</code>)</td>
+          <td class="num">15.31%</td>
+          <td class="num">16.52%</td>
+          <td class="num">23.83%</td>
+          <td class="num">22.53%</td>
+        </tr>
+        <tr>
+          <td>Huginn-3.5B</td>
+          <td class="num">32</td>
+          <td>Exact (<code>column</code>)</td>
+          <td class="num">11.32%</td>
+          <td class="num">12.34%</td>
+          <td class="num">19.00%</td>
+          <td class="num">18.47%</td>
+        </tr>
+        <tr class="highlight">
+          <td>Huginn-3.5B</td>
+          <td class="num">32</td>
+          <td>Joint (<code>joint</code>)</td>
+          <td class="num">35.65%</td>
+          <td class="num">35.17%</td>
+          <td class="num">40.11%</td>
+          <td class="num">39.01%</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <p>
+      在 5-loop Huginn-M 上，精确模式中零值跳过先消除了 <strong>21.49%</strong> 的 decode 权重读取，跨循环列增量进一步消除了剩余读取中的 <strong>21.20%</strong>（合计 <strong>38.14%</strong>），在零值跳过之上额外贡献 <strong>7.38%</strong> 的请求加速；在 5 个 Ouro/ARLoop 浅循环模型上，共享前端相比专用 exact-only 前端仅增加 <strong>&lt; 0.6%</strong> 能耗开销。
+    </p>
+
+    <h3>5.3 Huginn-3.5B（32-Loop）深循环消融与移位 Token 证伪检查</h3>
+    <table>
+      <thead>
+        <tr>
+          <th>配置</th>
+          <th class="num">单请求总耗时 (s)</th>
+          <th class="num">单请求总能耗 (J)</th>
+          <th class="num">Decode 权重读 (GiB)</th>
+          <th>相对变化</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Dense W8 基线</td>
+          <td class="num">1,109.31</td>
+          <td class="num">2,151.69</td>
+          <td class="num">~6,069（反推基准）</td>
+          <td>基线（100%）</td>
+        </tr>
+        <tr>
+          <td>Exact (<code>column</code>)</td>
+          <td class="num">983.77</td>
+          <td class="num">1,886.22</td>
+          <td class="num">—</td>
+          <td>请求延迟 −11.32%，能耗 −12.34%</td>
+        </tr>
+        <tr>
+          <td><code>bit</code>（仅低 4b 复用）</td>
+          <td class="num">782.39</td>
+          <td class="num">1,551.43</td>
+          <td class="num">4,077.86</td>
+          <td>请求延迟 −29.47%，能耗 −27.90%</td>
+        </tr>
+        <tr>
+          <td><code>joint_zero</code>（bit + 零跳过）</td>
+          <td class="num">751.85</td>
+          <td class="num">1,481.35</td>
+          <td class="num">3,758（图 4b）</td>
+          <td>较 <code>bit</code> 延迟 −3.90%，能耗 −4.52%</td>
+        </tr>
+        <tr class="highlight">
+          <td><code>joint</code>（bit + 跨循环 H 增量）</td>
+          <td class="num">713.86</td>
+          <td class="num">1,394.85</td>
+          <td class="num">3,367.04</td>
+          <td>较 <code>bit</code> 读量 −17.43%、延迟 −8.76%（Dec −14.76%）、能耗 −10.09%（Dec −14.60%）；较 Dense 读量 −44.52%</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div class="callout navy">
+      <strong>移位 Token 对照实验（Shifted-Token Sanity Check）：</strong>在 Huginn-3.5B 全部 55,296 个符合条件的投影中，<code>joint</code> 走了 <strong>52,740</strong> 次跨循环 delta 路径，在零跳过之上额外砍掉 <strong>13.56%</strong> 的 decode 权重读取；将缓存的前一状态人为错位 1 个 token 后，这一额外读取降幅瞬间跌至 <strong>0.18%</strong>。这干净地证明收益来自<strong>同一 token 的跨循环状态相关性</strong>，而非普通激活稀疏。
+    </div>
+
+    <h3>5.4 Nangate45 @ 200 MHz 后布线 PPA 与门级验证</h3>
+    <div class="grid-3">
+      <div class="tile">
+        <h4>面积与时序（0 DRC / 0 Violation）</h4>
+        <p>5 ns 周期闭合时序，setup slack <strong>2.492 ns</strong>。前端综合面积从两套独立的 65,327 µm² 降至 <strong>36,796 µm²（−43.67%）</strong>；P&amp;R 后前端 <strong>60,004 µm²</strong>（漏电 1.33 mW），每 W8 列 3,174 µm²，dual-4b 列 4,072 µm²。按 1.2× 布局系数且不扣除被替换逻辑，总面积 <strong>87.3148 mm² ≤ 87.3213 mm²</strong> 预算，保住全部 96 物理列。</p>
+      </div>
+      <div class="tile">
+        <h4>门级功耗与灵敏度</h4>
+        <p>共享前端动态能耗 <strong>49.16 pJ/cycle</strong>，外加 0.986 pJ/W8 列或 1.077 pJ/dual-4b 列；增量漏电 <strong>3.55 mW</strong>（≤ 5 mW 预算）。即便将增量电路动态能耗人为翻倍，Huginn-3.5B <code>joint</code> 仍保留 <strong>34.84%</strong> 请求节能（vs <code>bit</code> 仍多省 10.06%），Ouro 仍保留 5.68–6.34%。</p>
+      </div>
+      <div class="tile">
+        <h4>功能正确性验证</h4>
+        <p>后布线门级仿真通过全部 <strong>1,152</strong> 条测试向量；7-checkpoint 套件中全部 <strong>65,536</strong> 个 Huginn-3.5B decode 投影与低位整数参考一致，全部 <strong>2,193,408</strong> 个 SystemC 输出向量零失配；16 书精确研究覆盖 <strong>2,716 万</strong>位精确输出向量。</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="s6" class="card">
+    <h2>6. 深层硬件瓶颈分析（论文最有工程价值的发现）</h2>
+    <p>
+      相比常规“只报加速比”的 CIM 论文，本文 Section V-B 基于 16 本 PG-19 书（5 个 Ouro/ARLoop 模型，直接 W8 平均降请求延迟 5.62%、降能耗 5.19–7.55%）揭示了三条非常扎实的权重流式 CIM 架构约束：
+    </p>
+
+    <ol>
+      <li>
+        <strong>无损权重编码反而“省字节不省周期”（写口展开效应）：</strong>对权重列做无损编码后，片外 DDR4 读流量降幅从直接 W8 的 <strong>9.04–12.77%</strong> 提升到 <strong>17.08–21.26%</strong>，但 decode 投影周期降幅反而全面落后（<strong>5.33–9.64%</strong> vs <strong>8.12–11.86%</strong>）。根因在于：解压后的权重送进 <strong>96 B CIM 宏写口</strong>时仍要展开回全宽，写口周期没有减少；在存在背景功耗 <code>P</code> 时，只要 <code>P &gt; P* = ΔE_dyn / ΔT</code>（5 个模型上 <code>P* ∈ [0.301 W, 0.954 W]</code>，均低于 1.191 W 基准背景功耗），执行更快的直接 W8 反而总能耗更低。
+      </li>
+      <li>
+        <strong>32-Row 分页阶跃边界效应（48 写周期/页）：</strong>宏阵列按 32-row page 打包重编程，只有跳过列数跨过 32 的整数倍边界时才减少整页写入（例如有效列从 64 降到 40 节省 <strong>0 周期</strong>，而 65 降到 64 直接省 <strong>48 周期</strong>）。这一阶跃效应使 ARLoop 虽然有 <strong>51.7–52.3%</strong> 的跨循环更新率，最终比零跳过仅多拿到 <strong>0.20%</strong> 延迟收益（Ouro 为 1.26–1.49%，Huginn-M 为 7.38%）。
+      </li>
+      <li>
+        <strong>512 KiB 有界历史缓冲区的高效性：</strong>片上不必为所有投影保存完整历史。在单书上校准、15 本留出书验证（75 条请求全部提速）表明，将历史缓冲上限压到 <strong>512 KiB</strong>、仅跟踪 <strong>16.7–40.3%</strong> 的投影，即可保留全历史 <strong>87.2–98.2%</strong> 的加速比（ARLoop-1.2B 98.2%、ARLoop-0.6B 95.8%、Ouro-1.4B 90.0%、Ouro-2.6B 87.5%、Ouro-1.4B-T 87.2%）。
+      </li>
+    </ol>
+  </section>
+
+  <section id="s7" class="card">
+    <h2>7. 落地可行性、适用边界与工程局限</h2>
+
+    <div class="grid-2">
+      <div class="tile">
+        <h4>工程亮点与可落地部分</h4>
+        <p>
+          ① <strong>单份 DDR4 W8 权重布局：</strong>无需为精确/近似模式维护多份权重拷贝，部署切换成本低。<br />
+          ② <strong>极小硬件增量：</strong>共享前端 P&amp;R 仅 60,004 µm²，不突破原芯片面积预算且时序余量充裕（2.492 ns）。<br />
+          ③ <strong>可审计的准入/回退机制：</strong>通过 <code>2⟨R_a, R_r⟩ &gt; ‖R_a‖²</code> 在部署前判别收敛性，不收敛模型自动走零误差精确模式。<br />
+          ④ <strong>512 KiB 有界历史：</strong>大幅降低片上 SRAM 占用，对端侧 SoC 非常友好。
+        </p>
+      </div>
+      <div class="tile">
+        <h4>核心局限与落地风险</h4>
+        <p>
+          ① <strong>强绑定深循环 Looped LLM：</strong>主要收益（−35.7% / −40.1%）几乎完全来自 32-loop Huginn-3.5B；浅循环模型仅 4.4–6.5% 请求提速，对主流非循环 LLM 无跨循环收益。<br />
+          ② <strong>单核绝对吞吐极低：</strong>32-loop Huginn-3.5B 优化后单请求（512+128 tokens）仍需 <strong>713.86 s</strong>（约 11.9 分钟），离实时交互端侧推理差距悬殊；多核扩展下的 DDR4 通道竞争、页冲突与跨核历史同步尚未评估。<br />
+          ③ <strong>推理任务端到端精度未测：</strong><code>joint</code> 模式虽然相对 PPL 仅 +0.195%，但 top-1 token 匹配率为 <strong>94.78%</strong>（约 5.2% 分歧）；对 Looped LLM 主打的多步数学/逻辑推理基准（如 GSM8K/MATH）是否会因误差累积导致最终答案翻转，论文未给出评测。<br />
+          ④ <strong>工艺与内存模型局限：</strong>仅在 Nangate45 @ 200 MHz 做 P&amp;R 与 CIMFlow 仿真，未覆盖先进工艺（28nm/12nm/7nm）下漏电/连线比例变化，也未涉及 LPDDR5X/HBM 等高带宽接口下的瓶颈迁移。
+        </p>
+      </div>
+    </div>
+
+    <div class="callout">
+      <strong>综合判断：</strong>LoopSlice-CIM 是一篇<strong>问题切口非常精准、硬件约束分析扎实</strong>的端侧数字 SRAM-CIM 微架构工作。它最值得借鉴的并非仅面向 Looped LLM 的单点加速比，而是三点通用工程洞见：<em>（1）在权重流式 CIM 中，减少片外字节数必须同时减少宏阵列写口编程页数，否则受限于写口展开与背景功耗反而得不偿失；（2）32-row 分页阶跃边界决定了稀疏/增量机制的真实周期收益；（3）单份对齐权重布局 + 共享前端 + 512 KiB 有界历史是在严苛面积预算内兼容精确/近似双模式的可行范式。</em>若未来深循环推理模型在端侧形成主流生态、且芯片升级为多核高主频 + LPDDR5X 配置，该架构具备较好的复用价值；但在当前标准 Transformer 主导与单核 200 MHz 仿真口径下，距离直接产品化仍有距离。
+    </div>
+  </section>
+
+  <footer>
+    整理自 arXiv:2612.38614v1（LoopSlice-CIM） · 仅用于技术跟踪与架构评审 · 所有性能/能耗数据均标注仿真与 P&amp;R 验证口径
+  </footer>
+
+</div>
+</body>
+</html>
