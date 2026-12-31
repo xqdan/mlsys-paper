@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ToolKV 论文分析 | 把程序化工具等待变成 KV 调度窗口</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.DC · 2026-12-17</span>
+      <span class="badge">arXiv:2612.27994v1</span>
+      <span class="badge">LLM 推理 · Agent KV</span>
+      <span class="badge ok">中国科学技术大学</span>
+      <span class="badge warn">11 页，主实验为回放负载</span>
+    </div>
+    <h1>ToolKV：用程序化工具调用的剩余计划调度 KV</h1>
+    <p class="subtitle">ToolKV: Turning Tool Waits into Scheduling Opportunities for Programmatic Tool-Calling Agents</p>
+    <p class="meta">
+      <strong>作者：</strong>Haojie Lei、Yu Zhao、Xingye Pan、Boyu Liu、Zaige Fei、Junxue Zhang；中国科学技术大学<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2612.27994" target="_blank" rel="noopener">arXiv:2612.27994</a>
+      · <a href="https://arxiv.org/html/2612.27994" target="_blank" rel="noopener">HTML</a>
+      · <a href="https://arxiv.org/pdf/2612.27994" target="_blank" rel="noopener">PDF</a><br />
+      本文是阅读笔记，不是译文。图是根据论文结构重画的示意，不是原文插图。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：工具等待期间 KV 闲置</a></li>
+      <li><a href="#s3">PTC 露出剩余执行计划</a></li>
+      <li><a href="#s4">系统：预测、放置、两阶段恢复</a></li>
+      <li><a href="#s5">SplitReload 怎么切</a></li>
+      <li><a href="#s6">实验设置</a></li>
+      <li><a href="#s7">结果怎么读</a></li>
+      <li><a href="#s8">落地可行性</a></li>
+      <li><a href="#s9">局限</a></li>
+      <li><a href="#s10">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">程序化工具调用（PTC）把多次工具操作写进一段可执行程序。程序跑到哪一步，剩下的依赖就决定 Agent 何时回到模型；已经写进下一轮 prompt 的工具输出，又决定回来之后有多少 suffix prefill 可以和 KV 回填重叠。ToolKV 用这两条信号在 CPU 与 GPU 之间放置前缀，并在工具执行期做部分 Bulk 预取、在 suffix prefill 期间按层回填。在 vLLM + LMCache、Qwen3-32B、H200 上，相对 Continuum，四个到达率的平均模型服务时间下降 34.06%–47.87%，平均任务完成时间下降 2.84%–10.54%。</p>
+    <div class="kpi">
+      <div><div class="n">34.1–47.9%</div><div class="k">相对 Continuum 的平均模型服务时间降幅，四个到达率</div></div>
+      <div><div class="n">0.608 s → 0.053 s</div><div class="k">第一次 PTC 运行时更新后，到达时间的中位绝对误差</div></div>
+      <div><div class="n">12.28%</div><div class="k">把同一预测器接到 TokenCake 后，窗口任务平均 JCT 降幅</div></div>
+      <div><div class="n">11.16–25.80%</div><div class="k">Hybrid 恢复相对整段 Bulk 的平均时延降幅，12 组形状</div></div>
+    </div>
+    <div class="callout warn">模型服务时间不含工具执行本身，只加总该任务各次模型请求的时延（含排队）。任务 JCT 还要加上工具时间和请求之间的切换，所以 JCT 降幅只有百分之几，服务时间降幅才到三成以上。读摘要时要把这两个口径分开。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：工具等待期间，可复用 KV 占着 HBM 却不被访问</h2>
+    <p>Agent 在模型推理和外部工具之间来回切换。一次模型请求留下的 KV，下一轮通常还能用，因为下一轮只是在对话后面接上工具结果。等待期间这份 KV 仍有价值，但不被该 Agent 访问，却占着 GPU HBM，挤掉其他已经就绪的请求。</p>
+    <p>服务系统要在“留在 HBM、回来时不用搬”和“卸到 CPU、腾出 HBM、回来再搬”之间做选择。论文轨迹里有 84 个完整任务、4,631 个工具窗口，时长中位数 0.325 秒，最长 603.1 秒。现有策略用工具元数据、历史时长或已经过去的时间估计剩余等待。这些工具级信号看不到一段 PTC 程序内部还剩哪些操作和依赖。低估等待，会把闲置 KV 留在稀缺的 HBM 里，让就绪请求排队等内存；高估等待，会在即将复用前把前缀卸走或驱逐，把传输或重算加到续写的关键路径上。</p>
+    <div class="grid-2">
+      <div class="tile"><h4>原生工具调用</h4><p>每一轮模型只发出一次工具调用，等结果回来再决定下一步。模型往返多，中间结果不断涨上下文。等待时长只能从这次外层调用的历史去猜。</p></div>
+      <div class="tile"><h4>程序化工具调用</h4><p>模型生成一段编排代码，运行时在本地执行依赖、并行和结果过滤，最后只把选中的结果交回模型。Claude 与 DeepSeek Harness 已支持这类接口。服务侧因此能看见程序还没跑完的那一截。</p></div>
+    </div>
+    <p>卸到 CPU 的 KV 可以分两段回来。工具还在跑时，Bulk 预取用剩余等待把传输藏起来。工具返回后，新追加的 prompt token 要做 prefill，这段计算可以和按层回填重叠。suffix 的计算窗口决定有多少 KV 可以留在 CPU 上等到返回。部分预取把这两段机会合在一起，同时减少提前占用的 HBM。</p>
+    <table>
+      <thead><tr><th>系统</th><th>剩余程序预测</th><th>恢复成本</th><th>排队成本</th><th>按 suffix 自适应切分</th></tr></thead>
+      <tbody>
+        <tr><td>InferCept</td><td>无</td><td>有</td><td>无</td><td>无</td></tr>
+        <tr><td>Continuum</td><td>无</td><td>有</td><td>有</td><td>无</td></tr>
+        <tr><td>CacheWise</td><td>无</td><td>无</td><td>无</td><td>无</td></tr>
+        <tr><td>TokenCake</td><td>无</td><td>有</td><td>无</td><td>无</td></tr>
+        <tr><td>ToolKV</td><td>有</td><td>有</td><td>有</td><td>有</td></tr>
+      </tbody>
+    </table>
+    <p>InferCept 与 CacheWise 用已经过去的时间更新估计；Continuum 把恢复成本和排队成本写进 TTL 与程序调度；TokenCake 用函数时长估计和工作流优先级做机会性卸载与预测上传。ToolKV 把一次 PTC 调用内部尚未完成的工作交给缓存控制器，并用不断变长的 suffix 下界，把缺失前缀拆到返回前的 Bulk 和返回后的 Layerwise。</p>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. PTC 露出剩余执行计划，也提前露出下一轮 suffix</h2>
+    <p>记 G<sub>t</sub> 为时刻 t 仍在运行的 PTC 程序的剩余执行图：未完成的子工具调用和本地处理、它们的依赖、已经选定的分支、并发约束。子工具完成会删掉对应节点，分支结果会选定剩下的路径。ToolKV 在这些程序事件上更新 G<sub>t</sub>，再重算下一请求的到达分布：</p>
+    <p><code>R<sub>t</sub> = T<sub>下一请求</sub> − t</code>，<code>F<sub>t</sub>(r) = Pr(R<sub>t</sub> ≤ r | G<sub>t</sub>)</code>。</p>
+    <p>预测器沿剩余依赖链、跨并行分支组合操作时长样本，并遵守 worker 上限。论文用程序 <code>A → (B ∥ C) → D</code> 说明：A 完成后，剩余时间是 <code>max(X<sub>B,t</sub>, X<sub>C,t</sub>) + X<sub>D</sub> + X<sub>组装</sub></code>；B 完成后再去掉 B。并行分支仍可能争用同一批 worker 而串行，所以不能把各节点的边际分位数直接相加，而要把时长样本按依赖和资源约束组合起来。历史样本提供节点时长，剩余图决定怎么加总。</p>
+    <div class="fig">
+      <svg viewBox="0 0 760 176" role="img" aria-label="剩余程序更新">
+        <rect x="20" y="36" width="100" height="52" rx="6" fill="#ffedd5" stroke="#c2410c"/>
+        <text x="70" y="68" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="16" font-weight="700">A</text>
+        <rect x="180" y="20" width="100" height="44" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="230" y="48" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="16" font-weight="700">B</text>
+        <rect x="180" y="76" width="100" height="44" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="230" y="104" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="16" font-weight="700">C</text>
+        <rect x="340" y="36" width="100" height="52" rx="6" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="390" y="68" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="16" font-weight="700">D</text>
+        <rect x="500" y="28" width="236" height="68" rx="6" fill="#fff7ed" stroke="#9a3412"/>
+        <text x="618" y="56" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">回到模型</text>
+        <text x="618" y="78" text-anchor="middle" font-size="12" fill="#57534e">组装结果，发出下一请求</text>
+        <path d="M120 62 H180" stroke="#1c1917" marker-end="url(#b)"/>
+        <path d="M280 42 H340" stroke="#1c1917" marker-end="url(#b)"/>
+        <path d="M280 98 H320 V62 H340" stroke="#1c1917" fill="none" marker-end="url(#b)"/>
+        <path d="M440 62 H500" stroke="#1c1917" marker-end="url(#b)"/>
+        <text x="380" y="156" text-anchor="middle" font-size="13" fill="#57534e">A 完成后剩余是 max(B, C) + D；B 的已选输出可以先进入 suffix 下界</text>
+        <defs><marker id="b" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0 0 L6 3 L0 6 Z" fill="#1c1917"/></marker></defs>
+      </svg>
+      <p class="figcap">剩余计划随完成事件收缩。并行的 B 先返回时，它被选中的输出已经能增加下一轮 suffix 的已知长度，即使 C 还在跑。</p>
+    </div>
+    <p>下一轮 prompt 也会提前露出一部分。工具调用文本在执行开始时已知；子工具可以在父程序尚未结束时产出结果。已经确定要写入下一轮 prompt 的未缓存工具调用 token 和子工具输出，构成 suffix 长度 S 的下界 <code>S̲<sub>t</sub> ≤ S</code>。这个下界按稳定渲染后的 token 序列计量，程序每提交一段 prompt 内容，下界就变长。对剩余未提交输出的估计再把它抬成 <code>Ŝ<sub>t</sub> ≥ S̲<sub>t</sub></code>。校准后的 prefill 成本把已知 suffix 映射成可重叠传输的计算窗口。程序返回时，渲染后的 prompt 给出真实的 S。</p>
+    <p>在 43 个任务、304 对窗口上，第一次运行时 PTC 更新把到达时间的中位绝对误差从 0.608 秒降到 0.053 秒。剩余图未知时，预测器返回不可用，消费者走原来的回退策略。</p>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 系统：预测、按成本选放置、两阶段恢复</h2>
+    <p>ToolKV 把剩余计划预测器、续写调度器和 SplitReload 接成一条环。运行时事件更新“下一请求何时到”；已经观察到的 prompt 内容给出 suffix 下界。这两个信号驱动放置，以及恢复的两个阶段。</p>
+    <div class="fig">
+      <svg viewBox="0 0 760 168" role="img" aria-label="ToolKV 两阶段环">
+        <rect x="16" y="24" width="168" height="72" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="100" y="52" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">PTC 观察器</text>
+        <text x="100" y="74" text-anchor="middle" font-size="12" fill="#57534e">启动 / 完成 / 进度</text>
+        <rect x="208" y="24" width="168" height="72" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="292" y="52" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">剩余计划预测</text>
+        <text x="292" y="74" text-anchor="middle" font-size="12" fill="#57534e">到达分布 + suffix 下界</text>
+        <rect x="400" y="24" width="168" height="72" rx="6" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="484" y="52" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">续写调度</text>
+        <text x="484" y="74" text-anchor="middle" font-size="12" fill="#57534e">保留 / 卸载 / 驱逐</text>
+        <rect x="592" y="24" width="152" height="72" rx="6" fill="#ffedd5" stroke="#9a3412"/>
+        <text x="668" y="52" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">SplitReload</text>
+        <text x="668" y="74" text-anchor="middle" font-size="12" fill="#57534e">Bulk 预取 + 按层回填</text>
+        <path d="M184 60 H208" stroke="#1c1917" marker-end="url(#c)"/>
+        <path d="M376 60 H400" stroke="#1c1917" marker-end="url(#c)"/>
+        <path d="M568 60 H592" stroke="#1c1917" marker-end="url(#c)"/>
+        <text x="380" y="136" text-anchor="middle" font-size="13" fill="#57534e">CPU 与 GPU 共用同一份 LMCache LocalCPU 对象；放置看何时复用，恢复看工具等待和 suffix 计算</text>
+        <defs><marker id="c" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0 0 L6 3 L0 6 Z" fill="#1c1917"/></marker></defs>
+      </svg>
+      <p class="figcap">工具执行期用更新后的到达预测给 CPU/GPU 放置计划排序；返回后用实际 prompt 和已经完成的传输，决定还要恢复哪一段。</p>
+    </div>
+
+    <h3>4.1 物理可行性先于放置意图</h3>
+    <p>控制器把“想放到哪”和“现在放不放得下”分开。它跟踪每条可复用前缀的所有权和未完成拷贝，传输前先预留容量，所有 rank 确认完成后才把恢复覆盖标成可见，最后一个引用消失后才释放源状态。放置以完整 owner 为粒度：可以丢掉一份 CPU 副本、把 HBM 副本降级、丢弃已缓存覆盖，或建立一份完整的 CPU 备份。丢弃意味着以后要重算。正在跑、已经准备好、正在传输的 owner 不进牺牲集合。</p>
+    <p>HBM 降到 CPU 时，先预留 CPU 空间，HBM 源一直有效，直到所有 rank 确认拷贝完成；然后 CPU 副本成为权威，再释放源引用。共享块只在最后一个引用释放后回收。返回的请求把实际 prompt 与物理覆盖对齐，缺失区间再恢复或重算。</p>
+
+    <h3>4.2 在可执行计划里选成本最低的</h3>
+    <p>规划是需求驱动的。到达的请求缺少完成空间时，控制器为它构造若干放置计划。一个计划可行，当且仅当每一步都装得进当前 GPU 与 CPU 的 KV 空间，并且序列能提供所需的前台空间。目标是最小化缓存延迟代理：</p>
+    <p><code>Ĉ(p) = C<sub>demand</sub>(p) + Σ<sub>i∈p</sub> [ΔR<sub>i</sub> + B<sub>i</sub>(M<sub>i</sub> + A<sub>i</sub>) + E<sub>i</sub>]</code>。</p>
+    <p>ΔR<sub>i</sub> 是下次使用时恢复成本的变化；M<sub>i</sub> + A<sub>i</sub> 是迁移与同步时间；B<sub>i</sub> 是为这次准备而被堵住的 READY 请求数；E<sub>i</sub> 估计被挤走的 owner 回来时给这些请求增加的排队延迟。同时向被挤走的 owner 和排队请求收费，避免一次局部看起来便宜的驱逐把系统成本藏起来。模型计算对所有候选计划相同。到达样本进入 E<sub>i</sub>，并带上测得的 prefill、decode、restore 和观察到的作业顺序成本。目标函数计入被丢弃前缀下一次使用时的完整恢复成本。</p>
+    <p>破坏性转换执行前，执行器重新核对决策时用过的所有权和容量。预测器本身可以单独接到现有服务系统：它吃进受支持的程序、历史工具时长和因果送达的执行事件，吐出带有效性信息的续写时间估计。宿主仍负责 KV 放置和数据搬运。论文把它接到了 ToolKV 和基于 TokenCake 的缓存消费者上。</p>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. SplitReload：按 suffix 窗口切开预取量</h2>
+    <p>只调预取时刻仍有两处浪费。预测回来得早，预取上来的 KV 会提前占住 HBM；预测回来得晚，Agent 已经返回，还要等剩下的传输。把整段缺失前缀都准备好，会同时放大提前占用和返回时必须完成的传输。</p>
+    <p>记 H 为已在 HBM 的可复用 token，M 为 CPU 上有、HBM 上没有的 token，x ∈ [0, M] 为留给 Layerwise 的 token。Bulk 量是 B = M − x。suffix 下界给出校准重叠模型能撑住的比例下界：对固定前缀 P = H + M，用保守计算窗口要求每一层的回填时间不超过上一层留下的计算窗口。S̲<sub>t</sub> 变长时，这个下界可以升高，于是更多 KV 可以留在 CPU 上做流水恢复。第一层启动和传输干扰进入完整时延模型。</p>
+    <p>设 L 为预取开始到预测返回之间的可用时间，返回后的估计时延是：prefill 时间，加上 Bulk 超出 L 的部分，加上 Layerwise 启动，再加上各层暴露出来的回填等待和校准后的干扰。所有时间项都按目标设备、模型和执行配置实测拟合。规划器在可行的、按 chunk 对齐的切分里先最小化预测时延，再在距离该最小值不超过容差 δ 的方案里选 Bulk 量最小的那个。δ 来自校准不确定性和有界的 HBM 压力额度。KV 容量和后台拷贝上限限制可行切分。</p>
+    <p>Bulk 的启动时刻由到达分布的某个分位数 R̂<sub>t</sub> 决定：<code>t<sub>s</sub> = t + max{0, R̂<sub>t</sub> − D<sub>bulk</sub>(B) − ε}</code>。PTC 更新会改尚未提交的计划。一旦准入，切分固定，目标容量预留，前台完成空间保持不动。带世代号的回调丢掉过期定时器，避免旧计划发出过期传输。</p>
+    <p>两个阶段读同一份 CPU 对象。Bulk 在计算前搬完自己的区间；Layerwise 在 load stream 上按层送剩余部分，每个注意力层只等自己的 KV，后面的层继续加载。若恢复从请求到达才开始，则 L = 0，并用真实 suffix 替换 Ŝ<sub>t</sub>。前台选择器比较纯 Bulk、纯 Layerwise 和内部切分；只有内部切分相对更快端点的预测收益超过校准误差护栏时才采用。实现上，Bulk 与 Layerwise 都读 LMCache LocalCPU store 里的 bulk-format 对象。</p>
+    <div class="callout navy">整段预取把“早到占内存”和“晚到干等”同时放大。SplitReload 让返回预测决定何时开始，让不断变长的 suffix 决定有多少传输可以推迟到返回之后。PTC 进度因此同时影响预取的时刻和数量。</div>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 实验设置</h2>
+    <table>
+      <thead><tr><th>项目</th><th>设定</th></tr></thead>
+      <tbody>
+        <tr><td>模型与精度</td><td>Qwen3-32B，BF16，eager 执行</td></tr>
+        <tr><td>GPU</td><td>H200 NVL，约 140 GiB 显存</td></tr>
+        <tr><td>CPU KV</td><td>32 GiB；TokenCake 确认集实验用 192 GiB CPU KV</td></tr>
+        <tr><td>调度与上下文</td><td>调度上限 2,048 token，最大上下文 40,960 token</td></tr>
+        <tr><td>实现</td><td>vLLM + LMCache；程序观察器、续写控制器、SplitReload 执行器</td></tr>
+        <tr><td>基线</td><td>vLLM、Continuum 官方 preview（二者用 Bulk 恢复）、TokenCake（原生卸载路径 + 外层历史预测器）、ToolKV</td></tr>
+        <tr><td>主负载</td><td>24 个多轮任务、120 次 PTC 调用；shell 与文件访问的多阶段程序，短操作与长等待混合。初始上下文约 20K–35K token</td></tr>
+        <tr><td>到达率</td><td>只改变初始到达率，四档覆盖 0.0167–0.5 jobs/s。所有策略回放同一套工具程序、时长和 token 序列</td></tr>
+        <tr><td>附加负载</td><td>TokenCake：120 个窗口的确认集，以及 7 个任务的保留策略消融</td></tr>
+      </tbody>
+    </table>
+    <p>指标口径如下。平均完整任务 JCT 从首次到达到最终响应。模型服务时间是该任务各次模型请求时延之和，含排队；JCT 另外包含工具执行和请求间切换。Resume TTFT 测续写时延。前缀缓存命中率是从 GPU 或 CPU 复用的续写前缀 token 比例，分母不含新 suffix token 和初始冷请求。重算 token 统计被再次计算的已缓存前缀位置；传输量统计完成的 KV 拷贝。</p>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 结果怎么读</h2>
+    <h3>端到端</h3>
+    <p>四个到达率上，ToolKV 的平均 JCT 都最低，相对 Continuum 改善 2.84%–10.54%。模型服务时间下降 34.06%–47.87%。在 0.5 jobs/s 上，75.01 秒的模型服务时间改善里，有 66.40 秒来自更低的引擎排队。论文把更高的前缀命中率和更低的 resume TTFT 放在一起：缓存前缀避免了重复计算。同一负载下，ToolKV 的 H2D 恢复多于 Continuum，D2H 传输明显少于 Continuum，说明 CPU 上的状态被更有效地复用。</p>
+    <p>图 7 在 0.5 jobs/s、24 个任务上标出了前缀命中率和平均 resume TTFT。按图例顺序 vLLM、Continuum、TokenCake、ToolKV 读取标注值：命中率约为 6.8%、16.9%、23.9%、47.0%；resume TTFT 约为 53.1 秒、41.2 秒、17.8 秒、14.8 秒。正文没有另给这些柱状图的精确表，这里只记录图上印出的数字。</p>
+    <p>工具窗口波动实验在 0.5 jobs/s 上，把每个任务的工具窗口时长升到 α 次幂，再归一化以保持该任务的总工具执行时间。α 越大，任务内波动越大。四个波动水平上，ToolKV 的平均 JCT 都最低，落在 725 到 756 秒；相对这些设置里最强的基线 Continuum，平均 JCT 下降 2.1%–11.8%。</p>
+
+    <h3>PTC 预测本身贡献多少</h3>
+    <p>在 ToolKV 内部，外层历史预测只用外层调用的历史时长和已经过去的时间；剩余 PTC 预测再加上子工具事件和剩余程序。两边共用同一套放置搜索和恢复规划，控制器能做的动作相同。JCT 收益随负载上升，在 0.5 jobs/s 达到 5.04%；更低负载上图中标注为 0.18%、1.31%、1.36%。</p>
+    <p>接到 TokenCake 时，论文用 PTC 预测器替换其“训练中位数 + EWMA”的外层历史预测器，保留 CPU 保留策略和原生 HBM 排序。120 个确认窗口里，每个窗口任务是一次冷请求、一段工具间隔和一次续写，到达间隔 8 秒。配置在开发窗口上选定，在分开的确认集上评估。</p>
+    <table>
+      <thead><tr><th>指标（TokenCake，192 GiB CPU KV）</th><th>外层历史预测</th><th>PTC 预测器</th></tr></thead>
+      <tbody>
+        <tr><td>平均窗口任务 JCT</td><td>250.48 秒</td><td>219.72 秒</td></tr>
+        <tr><td>Makespan</td><td>1,382.48 秒</td><td>1,364.65 秒</td></tr>
+        <tr><td>前缀缓存命中率</td><td>60.8%</td><td>70.8%</td></tr>
+      </tbody>
+    </table>
+    <p>PTC 把平均窗口任务 JCT 降低 12.28%。更新后的返回预测改善了 CPU 保存/保护的时机，以及经 TokenCake 原有策略接口看到的前缀复用。</p>
+    <p>保留策略对照用来区分“更新了返回预测”和“只是把 CPU 状态留得更久”。7 个排队的两轮任务里，1 个长等待、6 个短等待。training-max 用训练历史里最长的外层调用时长预测返回；加倍地平线对照用该值的两倍。运行时 PTC 在反向顺序、加倍地平线、新种子三组上，平均 JCT 分别为 27.513、27.543、29.483 秒，对应基线 32.272、32.298、31.997 秒。until-resume 对照里，一次性预测和运行时预测都把 CPU 状态保护到续写到达，保留不再依赖预测更新，JCT 为 32.185 对 32.226 秒，几乎一样。这说明运行时更新的收益来自它改变了的缓存决策，不是来自单纯延长保留。</p>
+
+    <h3>SplitReload 本身贡献多少</h3>
+    <p>三条恢复路径使用相同的 CPU 常驻前缀和输入 token。Bulk 用 LMCache 原生的整段前缀加载；Native Layerwise 用其按层存储和加载；Hybrid 用 bulk-format CPU 对象并在线选择切分。形状为 P ∈ {8192, 16384, 32768, 38912} 与 S ∈ {256, 1024, 1792} 的全部 12 种组合，在 4 个独立服务块上测量，每块对应一张 H200。每次请求恢复完整 CPU 前缀，关闭 GPU 前缀缓存。测的是单 token 请求的客户端时延，每个点是 1 次预热后 5 次请求的平均。</p>
+    <p>Hybrid 按 suffix 计算窗口调整切分：S = 256 时偏向 Bulk，两个更长的 suffix 上利用 Layerwise 重叠，相对 Bulk 平均时延下降 11.16%–25.80%。12 组形状的平均时延全部优于 Native Layerwise。在同一套 Hybrid 实现里比较 Bulk、Layerwise 和在线选择，覆盖 16 种形状，其中 4 种未参与拟合。选择器选出内部切分的 3 种形状上，时延相对更快端点最多改善 14.1%。固定切分和字节数的同拷贝串行对照里，流水线在 64K/1K 上把时延降低 32.0%。这些结果是 4 个块中位数的平均。</p>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 落地可行性：要有 PTC 运行时，也要有分层 KV</h2>
+    <p>ToolKV 已经接在 vLLM 和 LMCache 上，恢复路径复用 LMCache 的 LocalCPU store，工程上不是另起一套缓存格式。它真正依赖的是服务侧能看见 PTC 程序的内部事件。</p>
+    <ul>
+      <li><strong>适合已经改成程序化工具调用的 Agent。</strong> 预测器需要经过校验的调用计划，以及带调用身份的启动、完成、进度事件。只有外层“一次一个工具”的接口时，剩余图退化成单次调用，论文里的误差下降来自子工具事件，这条信号会变弱。</li>
+      <li><strong>预测器可以先单独上。</strong> TokenCake 实验说明，只替换返回时间估计、不动原有 CPU 保留和 HBM 排序，确认集上窗口任务 JCT 仍降 12.28%，命中率从 60.8% 升到 70.8%。宿主继续负责放置和搬运。</li>
+      <li><strong>CPU 内存要留够。</strong> 主实验 CPU KV 为 32 GiB；TokenCake 确认集用到 192 GiB。HBM 约 140 GiB 的 H200 上，初始上下文已经到 20K–35K，分层放置才有空间可腾。</li>
+      <li><strong>suffix 要足够长，Layerwise 才划算。</strong> 恢复微基准里，S = 256 时 Hybrid 偏向 Bulk；S = 1024 和 1792 才明显吃到按层重叠。工具返回后几乎不再追加 token 的工作负载，两阶段切分的空间更小。</li>
+      <li><strong>收益主要出现在模型侧排队，而不是工具本身变快。</strong> 0.5 jobs/s 上，服务时间改善的大部分来自排队下降。工具执行占 JCT 的大头时，端到端任务时间只会动百分之几到一成出头。</li>
+      <li><strong>需要在目标机器上校准传输和 prefill。</strong> SplitReload 的时间项按设备、模型和执行配置拟合。换 GPU、换并行度或换注意力实现后，切分点要重测。</li>
+    </ul>
+    <div class="callout teal">和 Continuum 比，ToolKV 多出来的不是又一个 TTL，而是 PTC 程序内部的剩余依赖，以及返回前就能看到的 suffix 下界。Continuum 已经建模恢复成本和排队成本；论文表 1 里它缺的是剩余程序预测和按 suffix 自适应切分。</div>
+  </section>
+
+  <section class="card" id="s9">
+    <h2>9. 局限：这些百分比依赖回放和单卡设置</h2>
+    <ul>
+      <li><strong>主实验是回放，不是在线生成。</strong> 所有策略重放同一套工具程序、时长和 token 序列，只改变初始到达率。模型不会因为缓存决策改变而走出不同的工具路径。</li>
+      <li><strong>规模是单卡 H200、Qwen3-32B、eager、BF16。</strong> 没有多卡张量并行下的跨 rank 恢复数字，也没有更大模型和更高到达率的扫描。调度上限 2,048 token、最大上下文 40,960 token，是这套实验的边界。</li>
+      <li><strong>正文大量结果在图里，没有完整数值表。</strong> 图 6 的各到达率绝对 JCT 和服务时间、图 8 各 α 下的基线绝对值，论文用百分比概括。本笔记只引用正文写出的百分比、表 2、表 3，以及图 7 上印出的标注。</li>
+      <li><strong>预测器要求程序可观察、可校验。</strong> 剩余图未知时返回不可用。动态生成、无法静态匹配调用点的工具程序，会退回宿主原策略。</li>
+      <li><strong>until-resume 对照说明：如果策略本来就把 CPU 状态留到续写到达，运行时更新几乎不再带来 JCT 收益。</strong> 预测的价值取决于缓存策略是否真的根据返回时间做决定。</li>
+      <li><strong>Hybrid 相对 Bulk 的 11.16%–25.80% 来自关闭 GPU 前缀缓存、整段从 CPU 恢复的微基准。</strong> 端到端系统里还有放置、排队和命中率，不能把这个区间直接当成任务 JCT 降幅。</li>
+      <li><strong>论文没有单独给出相对 vLLM 或 TokenCake 的端到端百分比。</strong> 摘要和结论的主对照是 Continuum。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s10">
+    <h2>10. 数字速查</h2>
+    <table>
+      <thead><tr><th>项目</th><th>数字</th><th>口径</th></tr></thead>
+      <tbody>
+        <tr><td>模型服务时间</td><td>相对 Continuum 下降 34.06%–47.87%</td><td>Qwen3-32B，H200，四档 0.0167–0.5 jobs/s，24 任务</td></tr>
+        <tr><td>任务 JCT</td><td>相对 Continuum 下降 2.84%–10.54%</td><td>含工具执行；0.5 jobs/s 时服务时间改善 75.01 秒中 66.40 秒来自排队</td></tr>
+        <tr><td>工具窗口</td><td>4,631 个，中位 0.325 秒，最长 603.1 秒</td><td>84 个完整任务的轨迹</td></tr>
+        <tr><td>预测误差</td><td>中位绝对误差 0.608 秒 → 0.053 秒</td><td>304 对窗口、43 个任务，第一次运行时 PTC 更新后</td></tr>
+        <tr><td>图 7 命中率 / TTFT</td><td>ToolKV 约 47.0% / 14.8 秒</td><td>0.5 jobs/s；图上 vLLM 约 6.8% / 53.1 秒，Continuum 约 16.9% / 41.2 秒，TokenCake 约 23.9% / 17.8 秒</td></tr>
+        <tr><td>窗口波动</td><td>JCT 725–756 秒；相对 Continuum 降 2.1%–11.8%</td><td>0.5 jobs/s，四个 α</td></tr>
+        <tr><td>ToolKV 内预测消融</td><td>0.5 jobs/s 时 JCT 再降 5.04%</td><td>剩余 PTC 相对外层历史；放置与 Hybrid 恢复固定</td></tr>
+        <tr><td>TokenCake + PTC</td><td>JCT 250.48 → 219.72 秒（−12.28%）；命中 60.8% → 70.8%</td><td>120 窗口确认集，192 GiB CPU KV，到达间隔 8 秒</td></tr>
+        <tr><td>Hybrid 恢复</td><td>相对 Bulk 降 11.16%–25.80%；12/12 优于 Native Layerwise</td><td>P 与 S 的 12 组形状，GPU 前缀缓存关闭</td></tr>
+        <tr><td>内部切分 / 流水线</td><td>最多再降 14.1% / 64K/1K 降 32.0%</td><td>相对更快端点；同拷贝串行对照</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>
+    阅读笔记依据 arXiv:2612.27994v1（2026-12-17）正文第 1–8 节、表 1–3 与图 6–11。端到端百分比、TokenCake 表和 SplitReload 区间均按原文口径；图 7 的柱状标注按图例顺序读取，正文未另列表。
+  </footer>
+</div>
+</body>
+</html>
