@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Premix 论文分析 | 混合模型的联合前缀缓存</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.DC · 2026-12-10</span>
+      <span class="badge">arXiv:2612.17776v1</span>
+      <span class="badge">LLM 推理 · 混合模型前缀缓存</span>
+      <span class="badge ok">库接到 vLLM 0.34</span>
+      <span class="badge warn">大倍数来自多副本；单副本是 1.3–2.0×</span>
+    </div>
+    <h1>Premix：把混合模型的 KV 和循环状态放进同一张 RadixGraph</h1>
+    <p class="subtitle">Towards Optimal Caching for Hybrid LLM Serving</p>
+    <p class="meta">
+      <strong>作者：</strong>Yi Pan、Yibo Wu、Kan Zhu、Ziming Mao、Shu Liu、Hanfei Yu、Yiyu Liu、William X. Zheng、Ziyun Chen、Xingyang Li、Hongtao Zhang、Yichuan Wang、Yibo Peng、Kunjun Li、Baris Kasikci、Ion Stoica。机构列为 UC Berkeley、华盛顿大学、哈佛大学、MIT、Perplexity AI。HTML 没有把每个人对到机构。<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2612.17776" target="_blank" rel="noopener">arXiv:2612.17776</a>
+      · <a href="https://arxiv.org/html/2612.17776" target="_blank" rel="noopener">HTML</a>
+      · <a href="https://arxiv.org/pdf/2612.17776" target="_blank" rel="noopener">PDF</a><br />
+      许可 CC BY 4.0。分类还有 cs.AI、cs.LG。本文是阅读笔记，不是译文。图是根据论文结构重画的示意，不是原文插图。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：分开驱逐留下用不成的缓存</a></li>
+      <li><a href="#s3">RadixGraph：requires 和 derives</a></li>
+      <li><a href="#s4">三层扩展：分层、调度、路由</a></li>
+      <li><a href="#s5">实验怎么做的</a></li>
+      <li><a href="#s6">结果怎么读</a></li>
+      <li><a href="#s7">落地可行性</a></li>
+      <li><a href="#s8">局限</a></li>
+      <li><a href="#s9">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">混合模型要复用一段前缀，全注意力的 KV、线性注意力的循环状态、滑窗的最后一窗必须同时在恢复点上。vLLM 和 SGLang 让它们共用内存池，却按各自的 LRU 驱逐，于是一边留着另一边已经用不成的数据。Premix 用 RadixGraph 把「缺了就不能用」和「重算要花多久」写成两种边，再用 Landlord 按恢复时间对字节定价。同一张图延伸到 GPU / 主机两级、排队请求的提示，以及数据并行副本之间的路由。实现是一个 Rust 库，用大约 3,000 行 Python 接到 vLLM 0.34。</p>
+    <div class="kpi">
+      <div><div class="n">2.8× / 7.1×</div><div class="k">平均吞吐：相对 vLLM 2.8×，相对 SGLang 7.1×，相对 Marconi 3.3×</div></div>
+      <div><div class="n">1.9–2.0×</div><div class="k">平均把 mean TTFT 降到这三个系统的这么多倍分之一</div></div>
+      <div><div class="n">59–99%</div><div class="k">仿真里，补上 vLLM 到离线最优的缓存未命中代价</div></div>
+      <div><div class="n">9/8</div><div class="k">理想单层、一次一条请求时，竞争比离最优确定性在线算法的差距</div></div>
+    </div>
+    <div class="callout warn">摘要的 2.8–7.1× 吞吐、1.9–2.0× mean TTFT、2.2–3.5× P99 TTFT，是第 6.2 节里相对 SGLang、vLLM、Marconi 三个平均倍数的区间，不是跨模型的范围，也不是峰值。峰值写的是「最高」：在 10 秒 P99 TTFT 下，吞吐最高到这三个系统的 25.6×、4.1×、4.7×。单副本的 Setup A 上，相对 vLLM 的吞吐是 1.3–2.0×，低负载时和基线打平。SGLang 每个负载取的是各配置里最好的那个，脚注写它的表现跨负载不稳定。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：复用依赖和价值依赖</h2>
+    <p>Qwen、Kimi、GLM、Muse Spark 这一类模型把许多全注意力层换成线性注意力（Gated DeltaNet、Kimi Delta Attention）或滑窗。全注意力的 KV 可以服务任意已缓存前缀。线性注意力的状态每次被覆盖，只能从恰好停在那个位置的检查点接着算。滑窗只需要恢复点之前最后 W 个 token 的 KV。缺任何一种，都得从更早的位置把整个模型重算一遍，所以同一段前缀的缓存只有凑齐才有用。</p>
+    <p>vLLM 和 SGLang 从统一内存池里分配 KV 和循环状态，匹配时两边都看，驱逐却分开做。检查点打在每个 prefill 分块末尾和每条提示末尾，每种块按 LRU 丢。请求只能复用到「所有层的缓存都还在」的最深位置。</p>
+    <h3>生产轨迹上，分开驱逐浪费的是决策，不是容量</h3>
+    <p>他们的计算机使用代理轨迹有 189K 次模型调用、8.9K 个会话，只记元数据，不收提示和输出。三条观察，TraceLab 和 AgentX 呈同样的形状（图 3）：</p>
+    <ul>
+      <li>复用占主导。一次调用的上下文中位数 59K token，新 token 只有 1K，96.4% 的提示 token 可以复用。</li>
+      <li>空闲很长。同一前缀两次使用的间隔中位数 14 秒，16.8% 超过一分钟。闲着的上下文占着 GPU 和主机内存。</li>
+      <li>恢复点很多。会话调用次数中位数 10、第 90 百分位 57，编辑和重试会从上下文内部恢复。只留每个上下文最新的一份状态，会重算 53% 的 prefill token。Qwen3.8-27B 的一份状态，和 2,350 个 token 的 KV 一样大。</li>
+    </ul>
+    <p>用第 6.1 节的三套机器回放，P99 TTFT 的 SLO 是 10 秒。在第一个违反 SLO 的速率上，SGLang 跑 Qwen3.8-27B 时，重算占 prefill token 的 79%，vLLM 趋势相同。加上后面请求等待的时间，重算占这一带 P99 TTFT 的 66–88%（图 4(a)）。同样的内存下，离线最优至少避开 54% 的重算和加载时间，并把 P99 TTFT 降到 1/2.5。生产轨迹上，SGLang 花在重算和重新加载上的时间是离线最优的 2.2 倍。</p>
+    <p>按种类各自做到离线最优、并且用最好的内存切分，在内存成为瓶颈时，P99 TTFT 仍比联合最优高 28–123%。图 4(b)：服务 GLM-5.3-Flash 时，SGLang 重算 52% 的可复用 token，其中 62% 是因为缺状态。图 4(c)：状态占 SGLang GPU 内存的 46%，其中 95% 再也不会被用到。</p>
+    <div class="fig">
+      <svg viewBox="0 0 920 210" role="img" aria-label="分开驱逐与按恢复点一起降级">
+        <rect x="16" y="16" width="430" height="178" rx="6" fill="#fff7ed" stroke="#fdba74"/>
+        <text x="231" y="40" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700" fill="#9a3412">分开驱逐：状态和 KV 各走 LRU</text>
+        <text x="40" y="72" font-family="Segoe UI, sans-serif" font-size="12">KV</text>
+        <rect x="80" y="54" width="48" height="28" rx="3" fill="#ffedd5" stroke="#c2410c"/><text x="104" y="73" text-anchor="middle" font-size="11" font-family="Segoe UI, sans-serif">1</text>
+        <rect x="134" y="54" width="48" height="28" rx="3" fill="#ffedd5" stroke="#c2410c"/><text x="158" y="73" text-anchor="middle" font-size="11" font-family="Segoe UI, sans-serif">2</text>
+        <rect x="188" y="54" width="48" height="28" rx="3" fill="#f5f5f4" stroke="#a8a29e" stroke-dasharray="3 2"/><text x="212" y="73" text-anchor="middle" font-size="11" font-family="Segoe UI, sans-serif" fill="#78716c">3</text>
+        <rect x="242" y="54" width="48" height="28" rx="3" fill="#f5f5f4" stroke="#a8a29e" stroke-dasharray="3 2"/><text x="266" y="73" text-anchor="middle" font-size="11" font-family="Segoe UI, sans-serif" fill="#78716c">4</text>
+        <rect x="296" y="54" width="48" height="28" rx="3" fill="#fee2e2" stroke="#dc2626"/><text x="320" y="73" text-anchor="middle" font-size="11" font-family="Segoe UI, sans-serif">5</text>
+        <rect x="350" y="54" width="48" height="28" rx="3" fill="#fee2e2" stroke="#dc2626"/><text x="374" y="73" text-anchor="middle" font-size="11" font-family="Segoe UI, sans-serif">6</text>
+        <text x="40" y="120" font-family="Segoe UI, sans-serif" font-size="12">状态</text>
+        <rect x="134" y="102" width="48" height="28" rx="3" fill="#ffedd5" stroke="#c2410c"/><text x="158" y="121" text-anchor="middle" font-size="11" font-family="Segoe UI, sans-serif">σ2</text>
+        <rect x="242" y="102" width="48" height="28" rx="3" fill="#fee2e2" stroke="#dc2626"/><text x="266" y="121" text-anchor="middle" font-size="11" font-family="Segoe UI, sans-serif">σ4 丢</text>
+        <rect x="350" y="102" width="48" height="28" rx="3" fill="#ffedd5" stroke="#c2410c"/><text x="374" y="121" text-anchor="middle" font-size="11" font-family="Segoe UI, sans-serif">σ6</text>
+        <text x="231" y="168" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="12" fill="#9a3412">能接着用的只剩前两块，后面四块重算</text>
+        <rect x="470" y="16" width="434" height="178" rx="6" fill="#f0fdfa" stroke="#5eead4"/>
+        <text x="687" y="40" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700" fill="#115e59">RadixGraph：恢复点整组降级</text>
+        <text x="490" y="78" font-family="Segoe UI, sans-serif" font-size="12">可用恢复点</text>
+        <rect x="590" y="58" width="120" height="32" rx="4" fill="#ccfbf1" stroke="#0f766e"/><text x="650" y="79" text-anchor="middle" font-size="12" font-family="Segoe UI, sans-serif">块 1–2 + σ2</text>
+        <rect x="730" y="58" width="140" height="32" rx="4" fill="#ccfbf1" stroke="#0f766e"/><text x="800" y="79" text-anchor="middle" font-size="12" font-family="Segoe UI, sans-serif">块 1–4 + σ4</text>
+        <text x="687" y="120" font-family="Segoe UI, sans-serif" font-size="12" fill="#115e59">最后两块和 σ6 一起降到主机</text>
+        <text x="687" y="150" font-family="Segoe UI, sans-serif" font-size="12" fill="#115e59">留下的每个恢复点仍然能用</text>
+        <text x="687" y="174" font-family="Segoe UI, sans-serif" font-size="12" fill="#57534e">对应图 2：六块 KV，状态在 2、4、6 之后</text>
+      </svg>
+    </div>
+    <p class="figcap">示意来自图 2。左边 σ4 被丢掉、末两块 KV 还在，请求只能从块 2 恢复。右边按恢复点整组降级。</p>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. RadixGraph：两种边，把混合缓存收成「取最新可用恢复点」</h2>
+    <p>requires 边表示复用依赖：没有指向的对象，这条边的起点就不能用。derives 边表示价值依赖：从更早的恢复点重算一个对象要花的时间，边权就是这份时间。恢复点是一个对象加上沿 requires 边能走到的全部对象，必须整组在缓存里才可用。定理 2 把混合缓存映射成没有 requires 边的问题：请求的重算代价等于从提示上最新可用恢复点出发的 derives 边权。规划因此可以沿 KV 块走一趟，停在第一块缺失的地方，取它前面最后一个有状态的位置。</p>
+    <p>价格把恢复点省下的时间，摊到它相对前一个恢复点新增的那些对象上。同一条路径上的段互不相交。不在任何可用恢复点里的对象价格为 0。命题 2：丢掉一个对象，只有当请求正从包含它的那个最新恢复点恢复时，代价才增加这段的边权；否则不变。图 7 的例子是丢掉 k3 要付 w<sub>2,4</sub>，而 σ2 在 π<sup>4</sup> 仍可用时不花钱。</p>
+    <p>驱逐用 Landlord。每个上下文记着最后一段的价格，信用耗尽就丢掉这一段，所以每次驱逐的代价正好等于价格。上下文还会保护下一次回退可能用到的少数恢复点。定理 3：在这种理想设定下，竞争比落在最优确定性在线算法的 9/8 以内。证明假设单层内存、一次服务一条请求、驱逐即丢失。正文第 3.3 节把真实系统相对这个假设的三处缺口写出来：主机层改变的是未命中的代价而不只是是否发生；队列让一部分未来已知；多副本让「打到哪张卡」决定能复用什么。</p>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 三层扩展</h2>
+    <h3>分层缓存</h3>
+    <p>GPU 上的对象按加载时间定价，因为降到主机之后恢复点仍然可用，所以一份检查点可以离开 GPU、它的 KV 留下，反过来也行（图 8(a)）。主机上的对象按第 3.2 节的重算价格定价，而且只有在所有依赖它的对象都已不在缓存里时才丢弃：上下文最后一段的状态先走，它的 KV 随后价格变成 0。信用在使用或写入时重置为当前价格。一层内存不够时，按信用除以大小，把未引用对象的信用成比例扣到有一个变成 0，再驱逐它。等价格每字节都一样时，这条规则退回 LRU。换成 vLLM 的 LRU 加主机卸载，吞吐下降 27–47%（第 6.3 节）。</p>
+    <p>检查点的位置被当成「提议恢复点」，而不是承诺内存。引擎每个分块只能写少数几个检查点，Premix 把这些名额给已知或很可能被恢复的位置。放错了，代价最多是从前一个恢复点重算到这里。另外有主动维护：价格为 0 的对象先回收；排队请求即将用到的对象，按服务顺序从主机预取，和前面的批重叠。</p>
+    <h3>和调度器交换提示</h3>
+    <p>队列里每条请求的计划给涉及的对象加引用。有未引用候选时，被引用的对象不进 Landlord。引用对象之间，按 Belady 丢掉下一次使用最晚的那个。反过来，调度器按计划组批（附录算法 3）。分块边界上，正在重算被驱逐上下文的请求，可以让给计划是完全命中的排队请求。暂停的 prefill 在分块边界留下循环状态，恢复时不必重算。让出的条件是：任何排队请求的预测最大 TTFT 不超过 FCFS 下的值，所以不会饿死。</p>
+    <h3>按恢复点路由，而不是按匹配到的前缀长度</h3>
+    <p>每个 rank 有自己的 GPU 内存，同一节点的 rank 共享主机内存，并用 NVLink 相连。从某个 rank 看：本卡 GPU 上的对象代价为 0，共享主机上的对象付 PCIe，别的卡的 GPU 付 NVLink，缺失的对象付重算。亲和度是这份计划相对从头算省下的时间，减去该 rank 的积压。请求交给亲和度最高的 rank。同一会话的后续请求各自路由，所以前缀还在、那张卡又跟得上时，会话会留在原卡。若前缀在一张拥挤的卡上、另一张卡亲和度更高，就迁移选中恢复点的对象，而不是整个上下文，并按目的卡的服务顺序发出，和前面的批重叠。只有当 NVLink 搬运比从主机加载或重算更便宜时才迁移。</p>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 实验怎么做的</h2>
+    <p>三张混合模型，都在 NVIDIA B200 上，并且按 PD 分离来测：TTFT 量在 prefill 节点上。每张 GPU 按比例分到 190 GB 主机内存，八卡一共 1.5 TB。</p>
+    <table>
+      <thead>
+        <tr><th>设置</th><th>模型</th><th>缓存种类</th><th>并行</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>A</td><td>Qwen3.8-27B，稠密</td><td>48 层 Gated DeltaNet + 16 层全注意力</td><td>2 卡，TP=2</td></tr>
+        <tr><td>B</td><td>GLM-5.3-Flash，MoE，320B 里 18B 激活</td><td>34 层 KDA 的循环状态 + 11 层稀疏注意力的潜变量 KV</td><td>4 卡，DEP=4</td></tr>
+        <tr><td>C</td><td>Muse Spark Open，MoE，816B 里 42B 激活</td><td>46 层滑窗（W=2048）+ 16 层全注意力，没有循环状态</td><td>8 卡，DP=4、TP=2、EP=8</td></tr>
+      </tbody>
+    </table>
+    <p>三条轨迹都回放：生产轨迹、TraceLab、AgentX。轨迹只记长度，token 是按前缀关系合成的。负载靠缩放会话到达间隔来变，会话内部的间隔不动。</p>
+    <p>基线版本全程固定，硬件、并行、精度、块大小、GPU 内存划分和主机内存都相同。（1）SGLang v0.5.23，开前缀缓存、HiCache 和统一内存。脚注：评测中它的表现跨负载不稳定，所以每个负载报告各配置里最好的那个。（2）vLLM v0.34.0，自动前缀缓存、混合模型支持和 CPU 卸载。（3）Marconi 接在 vLLM 上，取带 FLOP-aware 驱逐的最佳配置。</p>
+    <p>实现上，RadixGraph 是大约 4,300 行 Rust 加 Python 绑定的独立库。模型只声明对象种类和 requires 边。接到 vLLM 0.34 大约 3,000 行 Python：vLLM 仍管物理分配，块池没页时问库该降级还是丢弃；库选择恢复点、排等待队列、发出 GPU 与主机之间的传输，由 vLLM 的 offloading connector 执行。离线最优和按种类最优在扩展过的 ServingStudio 里算，仿真器和 vLLM 跑同一份库，并用每套机器上测到的时延标定。附录 F 写它和 SGLang 真实运行对齐。开发用了 Claude Code，作者写有人工审查和 CI/CD。论文没有给出 Premix 或这个库的仓库地址。ServingStudio 本身的链接在参考文献里，那是仿真器，不是 Premix。</p>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 结果怎么读</h2>
+    <h3>端到端倍数要拆成平均和最高</h3>
+    <p>图 10 画 P99 和 mean TTFT 随吞吐（已完成请求的提示 token/s）升高，直到每个系统饱和。10 秒 P99 TTFT 之下，Premix 撑住的吞吐最高是 SGLang、vLLM、Marconi 的 25.6×、4.1×、4.7×。这个负载以下，mean TTFT 最高降到 1/5.2、1/4.1、1/4.1，P99 最高降到 1/7.5、1/3.8、1/4.3。平均则是吞吐 7.1×、2.8×、3.3×，mean TTFT 1.9×、1.9×、2.0×，P99 3.5×、2.2×、2.3×。摘要的区间就是这三组平均数的最小到最大。图 10 的逐点绝对 TTFT，正文没有列表。</p>
+    <p>Marconi 略差于 vLLM：FLOP-aware 驱逐偏向长序列而不是最近用过的，SLO 附近可用命中率低 1.4–8.3 个百分点。Setup A 低请求率时大家都能把大部分上下文留在缓存里，Premix 和基线打平。Setup B 和 C 从最低负载就领先，因为请求被送到 RadixGraph 认为前缀最新可用恢复点所在的副本。Setup A 只有一个副本，Premix 仍是 vLLM 吞吐的 1.3–2.0×。</p>
+    <h3>离线最优比的是未命中代价，不是墙上吞吐</h3>
+    <p>仿真器在同样的到达序列上、事先知道全部未来请求，最小化重算加加载的总时间。Premix 补上的比例是 (cost<sub>vLLM</sub> − cost<sub>Premix</sub>) / (cost<sub>vLLM</sub> − cost<sub>opt</sub>)。图 11(a)：跨设置和轨迹，这个比例是 59–99%。剩下的差距主要来自还没到达的请求：图 11(b) 只在 Setup A 加生产轨迹上，让 Premix 看见接下来 H 条请求，H=256 补上它自己到最优的差距的 80%，H=1,024 补上 95%。</p>
+    <h3>拆掉一层扩展</h3>
+    <p>图 12 每次拿掉一个扩展。没有分层缓存，吞吐是完整 Premix 的 0.53–0.73 倍；没有协同调度是 0.64–0.98 倍；没有缓存感知路由是 0.32–0.74 倍。SLO 附近，重算加上等别人重算的时间，占 vLLM 的 P99 TTFT 的 68–79%，占 Premix 的 33–36%。没有循环状态的模型用同一套算法、只改对象声明；拿掉分层缓存仍让它的吞吐降 46%。</p>
+    <p>分项消融的图注是图 13（每根柱是去掉一个组件后的吞吐，归一到 Premix），显存扫描的图注是图 14（归一到默认资源下的 vLLM）。正文把分项写成 “Figure 14(a)–(c)”，和这两条图注对不上。下面按正文给出的百分比，并标明图注编号：</p>
+    <ul>
+      <li>没有精确价格，吞吐降 22%。检查点只写在分块末尾，降 4%。没有预取，在一半 GPU 内存上降 6%。主机仍像 vLLM 那样保留 GPU 对象的副本、不做回收，降 29%，因为副本占掉 64% 的主机内存。</li>
+      <li>调度提示在 SLO 之下几乎不改变吞吐。一半 GPU 内存、负载比 SLO 高 13% 时，去掉提示让 mean TTFT 升到 4.9 倍、P99 升到 3.1 倍。改成 FCFS，吞吐降 41%。</li>
+      <li>按会话钉在持有前缀的 rank 上，长会话把 rank 打满，吞吐降 20%。轮询把大多数请求送离前缀所在的卡；迁移把可用命中率保持在 1 个百分点以内，但迁移流量变成三倍，吞吐仍降 34%。Premix 的可用命中率是 95%。没有迁移降 36%，没有共享主机池降 48%。换成 vLLM 的均衡器，重算的 token 变成 5.9 倍。</li>
+    </ul>
+    <p>图 14 的资源扫描：相对 vLLM 的增益随 GPU 内存从一半时的 1.22× 升到 1.15 倍内存时的 1.50×。主机内存更关键。vLLM 从零主机内存到一半没有任何收益，因为写穿的主机层比 GPU 还小时只是 GPU 内容的副本。Premix 用一半主机内存，已经超过 vLLM 用全部主机内存。主机内存加倍时，Premix 是 vLLM 的 1.53×。图 15：调度一步（规划、驱逐、排序）在最多 953 个存活请求时，中位数低于 0.42 ms，P99 低于 1.4 ms。</p>
+    <h3>三条不建图的规则，留住一部分收益</h3>
+    <p>第 7 节把决策收成三条规则，在 vLLM 里实现，只在 Setup A 上和 Premix 比（图 16）。状态可以积极换到更低一层而且高层不留副本，因为它的大小固定、取回时间有上界，而它要求的 KV 随上下文增长。高层检查点按稀疏保留：位置 p 只在 p − q ≥ (T − p) / 2 时留下，q 是前一个检查点、T 是上下文最新位置，除非 p 之后有分叉；于是一份上下文在高层只有 O(log T) 个检查点。驱逐改成对「最新检查点加上回到前一个检查点的 KV」整组做 Landlord。这些规则是 vLLM 吞吐的 1.12–1.22×，在 Premix 的 SLO 附近保留 Premix 对 mean TTFT 降幅的 70–83%。同一张图上 Premix 自己是 vLLM 的 1.32–2.04×。和第 6.2 节 Setup A 的 1.3–2.0× 不是同一句，笔记两处都保留。</p>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 落地可行性</h2>
+    <p>库和引擎之间是一层薄适配：引擎在块池耗尽时问该降级还是丢弃，并执行库发出的传输。作者写，换到另一个服务系统只需要这层适配。评测接的是 vLLM 0.34，不是 SGLang。SGLang v0.5.23 是基线，而且每个负载取了最好的配置。论文没有仓库，不能从文中确认这 4,300 行 Rust 和 3,000 行 Python 是否公开。调度开销的上界是中位 0.42 ms、P99 1.4 ms，这是他们机器上最多 953 个存活请求的数。</p>
+    <div class="grid-2">
+      <div class="tile">
+        <h4>收益集中在多副本、长上下文复用</h4>
+        <p>Setup B / C 从低负载就靠「送到最新可用恢复点所在的副本」领先。拿掉路由，吞吐掉到完整系统的 0.32–0.74 倍。单副本的 Setup A 低负载打平，全程相对 vLLM 是 1.3–2.0×。指标是 prefill 节点的 TTFT，不是解码 TPOT。</p>
+      </div>
+      <div class="tile">
+        <h4>不想换缓存管理器时</h4>
+        <p>第 7 节的三条规则留住一部分：Setup A 上 1.12–1.22× vLLM，mean TTFT 降幅留下 70–83%。它们没有实时价格，所以到不了 Premix 的 1.32–2.04×。规则只在 Setup A 上测过。</p>
+      </div>
+    </div>
+    <ul>
+      <li><strong>模型要能声明对象种类和 requires 边。</strong> 文中覆盖 Gated DeltaNet、KDA 加潜变量 KV、以及没有循环状态的滑窗（W=2048）。纯全注意力的 radix 树不在主实验里。定理 3 的 9/8 不是这三套 B200 上测出来的竞争比。</li>
+      <li><strong>主机层的语义和 vLLM 写穿副本不同。</strong> GPU 对象降级后主机持有的是唯一副本，恢复点仍然可用。若主机继续为 GPU 内容留副本，消融里吞吐降 29%，副本占 64% 主机内存。vLLM 在主机内存只有 GPU 一半时没有收益，Premix 有。</li>
+      <li><strong>路由依赖节点内共享主机和 NVLink。</strong> 别的卡上的对象按测到的 NVLink 带宽计价，只有比 PCIe 加载或重算更便宜才迁移。跨节点、没有共享主机池时，消融是吞吐降 48%。PD 分离下解码节点的缓存行为，论文未给出。</li>
+      <li><strong>轨迹没有原文。</strong> token 按前缀关系合成。生产轨迹不收用户内容。绝对 TTFT 和每条曲线的请求率，正文没有列表，能核对的是倍数和上面的消融百分比。</li>
+    </ul>
+    <div class="callout navy">和同目录笔记的分工。<code>StateTier_论文分析.html</code> 也服务混合模型的前缀缓存，做在 SGLang 0.5.23 上：正在解码的循环状态保持 fp32，休眠检查点写成 int8，和 KV 共用一个弹性池。它不决定 KV 块和状态谁先被驱逐。Premix 做在 vLLM 0.34 上，管的是恢复点必须整组可用，以及 GPU / 主机 / 多副本上的定价。两边都提到 Marconi：StateTier 把它当作「混合模型必须存状态检查点」的前作，Premix 把它当作 FLOP-aware 驱逐基线，并测到它略差于 vLLM。<code>TideCache_论文分析.html</code> 用虚地址重分把全局 KV 和有界状态放进同一块 HBM。Premix 不改页的虚实映射，它改的是驱逐、预取和路由按哪一种代价计算。</div>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 局限</h2>
+    <ul>
+      <li><strong>摘要区间是三个基线的平均数，峰值另计。</strong> 25.6× 相对的是「每个负载取最佳配置」的 SGLang，而且是 10 秒 P99 下的最高吞吐，不是平均。单副本不要引用 7.1×。</li>
+      <li><strong>59–99% 是仿真里的未命中代价，不是墙上 TTFT。</strong> 代价定义为重算加加载的总时间。前瞻实验只在 Setup A 加生产轨迹。仿真器与 SGLang 的对齐在附录 F，正文没有把误差百分比写进第 6 节。</li>
+      <li><strong>9/8 是理想在线算法的竞争比。</strong> 单层内存、一次一条请求。真实系统的收益来自分层、调度和路由，这三层各自拿掉都会掉吞吐。</li>
+      <li><strong>图号不一致。</strong> 分项消融的图注是图 13，显存扫描是图 14，正文把分项写成 Figure 14(a)–(c)。百分比以正文为准，图的逐柱高度正文没有列表。</li>
+      <li><strong>TTFT 只在 prefill 节点。</strong> 没有解码 TPOT，没有把 prefill 和 decode 放回同一张卡的对照。最大的一套是 8×B200 上的 Muse Spark Open。</li>
+      <li><strong>代码仓库论文未给出。</strong> 能核对的是行数、vLLM 版本，以及调度一步的 0.42 / 1.4 ms。规则蒸馏只测了 Setup A。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s9">
+    <h2>9. 数字速查</h2>
+    <table>
+      <thead><tr><th>项目</th><th>数字</th><th>口径</th></tr></thead>
+      <tbody>
+        <tr><td>平均吞吐</td><td>相对 SGLang / vLLM / Marconi 为 7.1× / 2.8× / 3.3×</td><td>第 6.2 节。摘要的 2.8–7.1× 是这三个数的区间。SGLang 每个负载取最佳配置</td></tr>
+        <tr><td>最高吞吐</td><td>25.6× / 4.1× / 4.7×</td><td>10 秒 P99 TTFT 之下能撑住的吞吐。mean TTFT 最高 5.2× / 4.1× / 4.1×，P99 最高 7.5× / 3.8× / 4.3×</td></tr>
+        <tr><td>平均时延</td><td>mean TTFT 1.9× / 1.9× / 2.0×；P99 3.5× / 2.2× / 2.3×</td><td>同一顺序。图 10 逐点绝对值正文未给出</td></tr>
+        <tr><td>单副本</td><td>Setup A 相对 vLLM 吞吐 1.3–2.0×；低负载打平</td><td>图 16 的另一句是 1.32–2.04×，只在 Setup A、和蒸馏规则同图</td></tr>
+        <tr><td>未命中代价</td><td>补上 vLLM 到离线最优差距的 59–99%</td><td>仿真，重算+加载时间。H=256 / 1,024 再补上 Premix 自己差距的 80% / 95%，仅 Setup A + Prod</td></tr>
+        <tr><td>动机</td><td>SGLang 重算占 prefill 的 79%；重算+等待占 P99 的 66–88%；状态占 GPU 内存 46%，95% 不再使用</td><td>第一个违反 10 秒 SLO 的速率。79% 和 66–88% 是 Qwen3.8-27B；46% / 95% 和 52% 重算、其中 62% 因缺状态，是 GLM-5.3-Flash</td></tr>
+        <tr><td>轨迹</td><td>189K 调用、8.9K 会话；中位上下文 59K、新 token 1K；96.4% 提示可复用</td><td>生产轨迹只记元数据。复用间隔中位 14 秒，16.8% 超过 1 分钟。一份 Qwen3.8-27B 状态 ≈ 2,350 token 的 KV</td></tr>
+        <tr><td>消融</td><td>去掉分层 / 调度 / 路由后吞吐为 0.53–0.73× / 0.64–0.98× / 0.32–0.74×</td><td>相对完整 Premix。SLO 附近重算+等待占 P99：vLLM 68–79%，Premix 33–36%</td></tr>
+        <tr><td>调度开销</td><td>中位 &lt;0.42 ms，P99 &lt;1.4 ms</td><td>最多 953 个存活请求，含规划、驱逐、排序</td></tr>
+        <tr><td>竞争比</td><td>9/8</td><td>定理 3，理想单层、一次一条请求。不是 B200 实测</td></tr>
+        <tr><td>代码</td><td>论文未给出仓库</td><td>约 4.3K 行 Rust + 3.0K 行 Python，vLLM 0.34。SGLang 只做基线</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>
+    阅读笔记依据 arXiv:2612.17776v1（2026-12-10 提交，cs.DC；同时列在 cs.AI、cs.LG）的 HTML 全文。倍数来自第 6.2 节和图 10–16 的正文；轨迹统计来自第 2.2 节；竞争比来自定理 3。图 10 的逐点绝对 TTFT、图 13 的逐柱高度，正文没有列表。代码仓库保持为「论文未给出」。
+  </footer>
+</div>
+</body>
+</html>
