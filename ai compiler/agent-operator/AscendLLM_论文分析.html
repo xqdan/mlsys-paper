@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AscendLLM 论文分析 | 用经验驱动后训练做昇腾算子生成与优化</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.AI · 2026-12-06</span>
+      <span class="badge">arXiv:2612.09625v1</span>
+      <span class="badge">昇腾算子 · 智能体后训练</span>
+      <span class="badge ok">华为 Code Model / CANNBot · 哈工深 · 中大</span>
+      <span class="badge warn">代码与数据声明将发布；模型仅学术用途</span>
+      <span class="badge warn">评测子集是 CANNBench 1.1.0 的 16 个 Micro 任务，不是第二季全量</span>
+    </div>
+    <h1>AscendLLM：把长程昇腾算子开发轨迹吃进模型参数</h1>
+    <p class="subtitle">World sandbox 采轨迹 → RSI 递归自改进沉淀技能 → 轨迹掩码后做 SFT/RFT。在 Ascend A3 上，16 个 CANNBench 任务、320 个用例的通过率从 55.31% 拉到 100%，平均加速从 0.55× 到 1.30×。</p>
+    <p class="meta">
+      <strong>论文</strong>：Huawei Code Model Team（与华为 CANNBot 项目组、哈尔滨工业大学（深圳）、中山大学合作）. <em>AscendLLM: Agentic Post-Training for Ascend Kernel Generation and Optimization</em>.
+      <a href="https://arxiv.org/abs/2612.09625">arXiv:2612.09625v1</a> · <a href="https://arxiv.org/pdf/2612.09625">PDF</a>（31 页）。作者按名字母序列出（Bin Wang、Bin Yu、Bing Wang 等共 33 人）。<br />
+      代码与数据声明发布于 <a href="https://gitcode.com/HuaweiCodeModelTeam/AscendLLM">gitcode.com/HuaweiCodeModelTeam/AscendLLM</a>。脚注写明 AscendLLM <strong>仅学术用途，不可商用</strong>。本文是阅读笔记，不是译文；数字均取自论文原文，未另行复现。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#takeaway">一句话结论</a></li>
+      <li><a href="#problem">问题：长程经验采得到、用不进模型</a></li>
+      <li><a href="#sandbox">World sandbox：并行搜索 + CPU 筛 + NPU 定分</a></li>
+      <li><a href="#rsi">RSI：kernel skill 与 meta-skill 双层自改进</a></li>
+      <li><a href="#train">轨迹掩码 + SFT / RFT</a></li>
+      <li><a href="#results">主结果与消融</a></li>
+      <li><a href="#related">与 AscendGYM / AscendInfraBench / CANNBench2 的关系</a></li>
+      <li><a href="#deploy">落地可行性</a></li>
+      <li><a href="#numbers">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="takeaway">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">这篇不是又一份昇腾算子基准，而是一条<strong>经验驱动的后训练流水线</strong>：先用 world sandbox 在真机协议下采长程开发轨迹，再用 RSI 把轨迹炼成可复用的 kernel skill / meta-skill，最后用执行反馈掩掉错误或冗余的 assistant 轮次，经 SFT 与 RFT 把经验内化成 AscendLLM。相对基座 GLM-5.3，在 CANNBench 1.1.0 的 16 个 Micro 官方任务（共 320 用例）上，通过率 55.31%→100%、平均加速 0.55×→1.30×、综合分 642.50→1218.95；同时 Multi-SWE-bench C++ 解析率 55.81%→58.91%，C 为 47.66%→48.44%。</p>
+    <div class="kpi">
+      <div><div class="n">16 / 320</div><div class="k">CANNBench 1.1.0 Micro 任务数 / 用例数（L1–L4 = 2/6/6/2）</div></div>
+      <div><div class="n">100%</div><div class="k">AscendLLM + harness 的用例通过率（基座 55.31%）</div></div>
+      <div><div class="n">1.30×</div><div class="k">相对官方参考的平均加速（基座 0.55×；综合分 1218.95）</div></div>
+      <div><div class="n">58.91%</div><div class="k">Multi-SWE-bench C++ 解析率（基座 55.81%；C 升至 48.44%）</div></div>
+    </div>
+    <div class="callout warn">主表里的“AscendLLM”默认配了与搜索/评测一体的 harness。无 harness 时 AscendLLM 通过率是 81.25%、加速 0.57×、分数 865.60——后训练本身有收益，但完整数字要 harness 一起读。</div>
+  </section>
+
+  <section class="card" id="problem">
+    <h2>2. 问题：长程经验采得到、用不进模型</h2>
+    <p>昇腾上高效训练与推理依赖底层 Ascend C：tiling、数据搬移、片上缓冲和流水同步都要显式控制。编译能否过、数值准不准、跑得快不快，都和形状、dtype、硬件上限绑在一起；双缓冲能重叠搬运与计算，却可能因片上占用撑破 tiling。作者因此把算子开发写成<strong>长程智能体任务</strong>：要和编译器、仿真器、数值校验、硬件 profiler 多轮假设—改码—回滚。</p>
+    <p>已有路线大致两类：模型侧后训练（AscendKernelGen、Kevin、CUDA Agent、Kernel-Smith 等）和记忆引导的智能体搜索（AscendEvolve、EvoKernel、ForgeKernel 等）。作者的批评是：前者多盯单步或短交互，长程轨迹里的经验挖得不够；后者在搜索时会复用历史，却很少把经验<strong>写进模型参数</strong>。目标于是很明确——系统地把长程开发经验采集、复用，并内化。</p>
+    <div class="callout navy">形式化上，每个任务有固定合约 <code>C<sub>x</sub></code>（语义、形状、dtype、布局、容差、评测协议、参考实现、用例集与基线延迟）。候选核只有在目标架构上编译成功、通过全部数值检查、且每个用例都能在 Ascend NPU 上测到合法延迟时才算有效；有效时回报是各用例 <code>log(t<sub>ref</sub>/t)</code> 的均值（指数即几何平均加速），无效则给固定失败惩罚。</div>
+  </section>
+
+  <section class="card" id="sandbox">
+    <h2>3. World sandbox：并行搜索 + CPU 筛 + NPU 定分</h2>
+    <p>World sandbox 是可执行的昇腾算子开发环境：智能体按固定合约实现、测试、优化候选核，沙箱记录动作、结构化反馈和最终算子，产出经过校验的核与长程轨迹，供 RSI 与后训练使用。</p>
+    <h3>3.1 CoEvoSearch</h3>
+    <p>给定任务与参考，CoEvoSearch 用并行树搜索探索实现。编排智能体在 PUCT 选择上加了“在途预约惩罚”：某分支已派工人去等 NPU 结果时，选择分会减掉 <code>λ·I(s,a)</code>，让别的分支先吃搜索预算。新候选有两条路：</p>
+    <ul>
+      <li><strong>跨分支合并</strong>：把兼容的编辑迁到同一算子上（例如一支消冗余全局读、另一支改归约调度），前提是布局、依赖、缓冲寿命和同步都兼容；合并核仍上真机评测。</li>
+      <li><strong>分层算子融合</strong>：从 L1–L4 算子库取与目标语义/形状/dtype/布局匹配的实现，合成单核并联合选 tile、共享缓冲与调度；未融合实现仍保留作对照，同一套正确性与计时协议比较。</li>
+    </ul>
+    <h3>3.2 反馈通道：严格分开</h3>
+    <p>CPU 延迟仿真只做快速诊断与粗排序（完成状态、输出检查、模拟核延迟、指令轨迹），<strong>从不替代硬件计时</strong>。官方正确性与延迟只来自 Ascend NPU。论文在 Ascend A3 上对 58 对匹配的核–用例报告：模拟与实测 Spearman ρ=0.74、Pearson r=0.84、中位绝对百分比误差 MdAPE=21.9%——够粗排，不够定分。</p>
+    <p>NPU 侧用 evaluation bridge 隔离参考测试并冻结候选源码；编译/执行失败走代码修复，环境失败与无效测量走环境修复。计时协议与 CANNBench 1.1.0 对齐：默认相对误差（MERE/MARE）按 dtype 给阈值，参考在 CPU FP64 上算；性能阶段默认升频并清 L2，3 次预热、5 次采样取中位数；权重为编译执行 0.2、精度 0.3、性能 0.5。单算子满分路径下，全用例对齐基线约 75 分、对齐硬件下界约 100 分。</p>
+    <h3>3.3 防评测作弊与资源隔离</h3>
+    <p>表 2 列出三类风险：改测试/容差、CPU 回退或不执行提交核、对公开形状硬编码。对应手段包括隔离官方测试、独立 profiling 核实核执行、用留出形状与边界输入验收。环境上还有四道控制：评测时每卡最多一个 profiling 进程；整棵内置 CANN kernel 目录挪走，阻止 ACLNN 把计算甩给内置核；单算子验证限时 1800 s、同用例失败 ≥2 次停；每任务独立沙箱与日志。性能测量还会轮换输入地址，降低按地址缓存输出的空间。</p>
+    <div class="callout teal">任务合成按 CANNBench 接口约定扩语义与负载（逐元素、转换、归约、归一化、排序、矩阵、融合等），只在规格、测试与参考一致时才入库；入库只说明任务可评，候选核仍要单独过正确性与性能。</div>
+  </section>
+
+  <section class="card" id="rsi">
+    <h2>4. RSI：kernel skill 与 meta-skill 双层自改进</h2>
+    <p>Recursive Self-Improvement 从历史轨迹和执行证据里共进化两层技能。Kernel skill 指导实现、修错与加速；meta-skill 指导如何根据历史诊断并改写 kernel skill。两层更新都走同一套任务合约、容差与基准协议。</p>
+    <div class="grid-2">
+      <div class="tile">
+        <h4>Kernel skill = (c, s, e)</h4>
+        <p>条件、策略、证据。例：长 FP16 归约时用 FP32 中间累加再回 FP16，证据来自同输入上 FP16/FP32 累加的成对误差对比。流程是成对证据 → 文本蒸馏成条目 → 按编译/通过率/加速验收；修错技能要抬通过率，优化技能要超过测量噪声。通过的进活跃库，失败或被替换的进档案供 meta-skill 用。</p>
+      </div>
+      <div class="tile">
+        <h4>Meta-skill</h4>
+        <p>检查档案技能、日志与历史结果，找系统性失败（用例失败、归因错误、近极限 OOM 等），再提议改写入库规则（强制反例检查、可重复收益、边界测试）。候选 meta-skill 与现行版在同等任务与预算下对照生成技能，按下游 kernel skill 的编译/通过率/延迟择优。</p>
+      </div>
+    </div>
+    <p><strong>Inner evolution</strong>在当前算子内用执行反馈迭代；编排智能体按分支累计 token 与官方分数，若窗口内 token 花费 ≥ <code>B<sub>stall</sub></code> 且分数增益 ≤ ε，则标为停滞。<strong>Cross-task evolution（Broken Guidance）</strong>在停滞区域外，用跨任务检索到的策略生成指导 <code>g<sub>t</sub></code>，再条件化下一步动作；成功迁移会回写技能，失败则作反例收紧适用范围。</p>
+  </section>
+
+  <section class="card" id="train">
+    <h2>5. 轨迹掩码 + SFT / RFT</h2>
+    <p>沙箱轨迹里混着成功与失败。后训练先定位算子相关会话，再做结构归一化与选择性掩码，最后分两阶段监督。</p>
+    <h3>5.1 会话筛选</h3>
+    <p>经统一网关归档交互，建会话级索引。三道筛：P0 领域关键词 / CANN 路径 / Skills 白名单；P1 是否写出源码文件或匹配改码模式；P2 用 LLM 分类是否在改核心算子代码。主会话与子会话整树检索，保留跨会话的需求、决策与测试反馈。</p>
+    <h3>5.2 两种掩码</h3>
+    <ul>
+      <li><strong>RSM（Retrospective-Span Masking）</strong>：识别框架压缩上下文时插入的“回顾摘要”区间，掩掉其间 assistant 总结；占位 user 消息可删，任务续写保留。锚点对不上的整条轨迹丢弃。</li>
+      <li><strong>PEC-TSM（Posterior-Evidence Constrained Two-Stage Masking）</strong>：用后续证据判每条 assistant——先找被后文直接证伪的错误（MASK），再在 KEEP 上分 KEY / NOTKEY。证据不足默认不因错误掩掉；不确定价值默认 KEY。掩掉的消息仍留在条件上下文，但不进损失。</li>
+    </ul>
+    <h3>5.3 SFT 再 RFT</h3>
+    <p>SFT 吃闭源教师在同一沙箱、合约、工具与评测协议下的轨迹（含编排层与子智能体层），目标是蒸馏过程而非终局答案。RFT 仍用同一掩码目标，但数据换成 SFT 模型自己的 rollout：终端核必须通过硬件校验且搜索回报 ≥ ρ<sub>acc</sub>，每任务最多留 m 条按回报排序的轨迹。CPU 筛仍可在 rollout 内用，但不进接受判定。</p>
+    <p>训练设置（附录 Table 11）：基座 GLM-5.3 全参更新；AdamW；峰值学习率 5×10<sup>−6</sup>（余弦衰减，前 5 步线性 warmup）；全局 batch 64；3 epoch；MindSpeed-LLM；512 张 Ascend A3；并行配置含 TP2 / PP8 / CP32 / EP64 等。</p>
+  </section>
+
+  <section class="card" id="results">
+    <h2>6. 主结果与消融</h2>
+    <p>评测走 OpenCode，CANNBench 侧模型经 vLLM-Ascend 服务，候选核在隔离环境里于 Ascend A3 上编译、对照参考、计时。指标：CSR（编译成功率）、PR（320 用例精度通过率）、FCO（全用例通过的算子数）、Spd.（先按算子均用例加速再对 16 算子平均；未全过的算子记 0）、Score（式 (6) 的 16 算子综合分之和）。</p>
+    <table>
+      <thead>
+        <tr><th>配置</th><th>PR (%)</th><th>Spd. (×)</th><th>Score</th><th>备注</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>GLM-5.3 无 harness</td><td>55.31</td><td>0.55</td><td>642.50</td><td>CSR 均为 100%</td></tr>
+        <tr><td>GLM-5.3 + harness</td><td>83.75</td><td>0.86</td><td>1001.82</td><td>FCO 7→12；L2/L3 大涨，L4 仍约 52.5%</td></tr>
+        <tr><td>AscendLLM + harness</td><td>100.00</td><td>1.30</td><td>1218.95</td><td>L1–L4 加速 2.13 / 1.11 / 1.17 / 1.40×</td></tr>
+        <tr><td>GLM-5.3 + SFT（无 harness）</td><td>63.13</td><td>0.71</td><td>729.13</td><td>相对基座抬正确性与加速</td></tr>
+        <tr><td>AscendLLM = SFT+RFT（无 harness）</td><td>81.25</td><td>0.57</td><td>865.60</td><td>PR/分数最高；加速因部分无性能分被拉低</td></tr>
+      </tbody>
+    </table>
+    <ul>
+      <li><strong>Harness 的贡献</strong>：固定 GLM-5.3 时 PR +28.44 个百分点、加速 0.55→0.86×、分数 +359.32。五个算子从 0% 拉到 100%，但 <code>apply_rotary_pos_emb</code>（35%）与 <code>dequant_swiglu_quant</code>（15%）回退，说明只靠搜索仍留正确性空洞。</li>
+      <li><strong>后训练的贡献</strong>：同 harness 下换 AscendLLM，PR 83.75%→100%，加速 0.86→1.30×，分数 +217.13。L4 从 52.50% / 0.55× 到 100% / 1.40×；新增解出的 52 个用例来自 <code>mla</code>（+19）、<code>dequant_swiglu_quant</code>（+17，达 1.45×）、<code>apply_rotary_pos_emb</code>（+13）、<code>transpose</code>（+3）。</li>
+      <li><strong>RSI</strong>：GLM-5.3 harness 上开 RSI，综合分 809.60→1001.82（+192.22），16 算子里 15 个升、1 个小回退；最大单项是 <code>mla_prolog</code>（+68.36，通过率 0/20→20/20），约占总分增益的 35.6%。</li>
+      <li><strong>掩码</strong>：有掩码 vs 无掩码（均无 harness）FCO 6→13，PR 47.19%→81.25%，分数 580.75→865.60；首次编辑更早（FES 47.50%→34.30%），编辑类工具占比升高。</li>
+      <li><strong>泛化</strong>：Multi-SWE-bench C++ 72/129→76/129（55.81%→58.91%），C 61/128→62/128（47.66%→48.44%）。作者归因于与 C/C++ 共享的控制流、指针、布局与边界推理，以及长程诊断–修复–验证工作流。</li>
+    </ul>
+    <h3>案例（仿真流水线，非主表口径）</h3>
+    <p><code>QuantMatMul</code>（int8，M=1024,N=2048,K=2048，tile 128）：把按 N panel 驻留的 B 拷进片上并按 panel 重排核归属，单核示意跨度 65.08→46.14 µs（省 18.94 µs）；全核最大模拟时间约降 29.2%。<code>SwiGLU</code>（FP16，3003×1012）：补全 ping-pong，每槽独立 multiplier 缓冲并预取下一 tile，示意跨度 14.57→12.92 µs。这两例说明模型在改调度结构，而不只是调参。</p>
+  </section>
+
+  <section class="card" id="related">
+    <h2>7. 与 AscendGYM / AscendInfraBench / CANNBench2 的关系</h2>
+    <table>
+      <thead>
+        <tr><th>维度</th><th><a href="AscendGYM_论文分析.html">AscendGYM</a></th><th><a href="AscendInfraBench_论文分析.html">AscendInfraBench</a></th><th><a href="CANNBench2_论文分析.html">CANN Bench 2</a></th><th>AscendLLM（本文）</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>角色</td><td>已有昇腾 C 的再优化基准</td><td>全生命周期 LLM 基础设施工程基准</td><td>比赛式、硬件锚定的算子生成基准（赛季报告）</td><td>经验驱动的<strong>方法/模型</strong>，在 CANNBench 子集上验收</td></tr>
+        <tr><td>对象粒度</td><td>单核再优化（真实负载形状）</td><td>预训练 / RL / Serving 系统交付</td><td>合约化算子 + 多用例族</td><td>生成 + 优化 Ascend C；轨迹级后训练</td></tr>
+        <tr><td>硬件</td><td>910C</td><td>910B（1/2/4 卡）</td><td>910C / 950PR / 950DT（第二季）</td><td>Ascend A3（主实验）</td></tr>
+        <tr><td>任务规模</td><td>48 核套件，报告评了 Batch 1 的 17 题</td><td>24 个系统任务</td><td>第二季 60 算子 / 6,000 用例；第一季 53 / 1,060 公开</td><td>CANNBench 1.1.0 Micro：16 算子 / 320 用例</td></tr>
+        <tr><td>开源状态</td><td>代码已公开</td><td>评测代码声明审核中</td><td>评测栈与排行榜公开</td><td>声明将发布代码与数据；模型仅学术用途</td></tr>
+      </tbody>
+    </table>
+    <p>读法上可以叠成四层：CANNBench（含第二季报告）定“生成算子离硬件极限多远”的公开赛场；AscendGYM 问“已有正确实现还能不能再快、花多少 token”；AscendInfraBench 问“系统工程能不能交付”；AscendLLM 则是在 CANNBench 风格合约上，把长程搜索经验炼进专用模型。它引用的计分权重（0.2/0.3/0.5）与第一季 CANN Bench 一致，任务集也明确是 1.1.0 的 Micro-official-tasks，<strong>不是</strong> CANN Bench 2 的 60 算子第二季全集。和 AscendGYM 的交叉是：两边都关心昇腾 C 与真机反馈，但 GYM 固定给初始源码做再优化并强调 STS 成本，本文从生成/搜索轨迹做后训练，主表也不报 token 预算。</p>
+  </section>
+
+  <section class="card" id="deploy">
+    <h2>8. 落地可行性</h2>
+    <h3>值得肯定</h3>
+    <ul>
+      <li>问题切得准：明确区分“搜索时复用经验”和“把经验写进参数”，并用 sandbox → RSI → 掩码后训练闭环把它做完。</li>
+      <li>评测纪律较强：CPU 仿真与 NPU 定分分离、内置 ACLNN 整树禁用、地址轮换、隔离沙箱——和 CANN Bench 2 报告里的反作弊清单同方向。</li>
+      <li>消融完整：harness、SFT、RFT、RSI、掩码各自有数字；L4 与 <code>mla_prolog</code> 上的跃迁说明难算子确实受益。</li>
+      <li>泛化有正向信号：Multi-SWE C/C++ 没有掉点，C++ 还多解了 4 题。</li>
+    </ul>
+    <h3>需要打折扣</h3>
+    <ul>
+      <li><strong>任务面窄。</strong>主结论建立在 16 个 Micro 任务、每任务 20 用例上。不能外推到 CANN Bench 2 的 60 算子 / 隐藏用例，也不能当成 AscendGYM 那类真实负载再优化榜上的成绩。</li>
+      <li><strong>主表强依赖 harness。</strong>无 harness 时 AscendLLM 通过率 81.25%、加速只有 0.57×。若你的部署只有裸模型、没有对等搜索与评测栈，应期待接近无 harness 那一行，而不是 100% / 1.30×。</li>
+      <li><strong>可复现门槛高。</strong>后训练写明 512 张 Ascend A3、MindSpeed-LLM、全参更新；轨迹来自教师模型 + 真机评测农场。没有同代 NPU 集群与 CANN 镜像，很难复现训练，也难严格复现分数。</li>
+      <li><strong>开源与许可仍有缺口。</strong>论文写“code and data will be released”，并限制学术用途、不可商用。仓库链接可打开，但截至本笔记撰写时，仍应按“声明将发布 + 非商用”理解，不能默认已有可 pip 安装的生产模型或完整训练数据。</li>
+      <li><strong>教师与评判器不透明。</strong>SFT 依赖闭源教师轨迹；PEC-TSM 用 LLM judge。外部无法核对教师上限、评判偏差，以及掩码规则对模板的敏感性（RSM 明确依赖压缩模板锚点）。</li>
+      <li><strong>案例里的 µs 数字来自 CPU 仿真流水线</strong>，用来解释机制；主表加速仍以 NPU 实测为准，不要把 29.2% 仿真降时直接写成产品加速。</li>
+    </ul>
+    <div class="callout">对仓库读者的建议：把 AscendLLM 读成“昇腾算子长程智能体的后训练配方 + 在 CANNBench 1.1.0 子集上的成绩单”，而不是可直接替换 CANN 官方库的通用 codegen，也不是 AscendGYM / AscendInfraBench 的替代基准。若要做内部对标，优先复用其评测隔离与轨迹掩码思路；若要追 1.30× 那一行，先确认能否搭起对等 harness 与 A3 评测池。</div>
+  </section>
+
+  <section class="card" id="numbers">
+    <h2>9. 数字速查</h2>
+    <table>
+      <thead>
+        <tr><th>条目</th><th>数字</th><th>口径</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>主评测集</td><td>16 算子、320 用例；L1–L4 = 2/6/6/2</td><td>CANNBench 1.1.0 Micro-official-tasks；每算子 20 用例</td></tr>
+        <tr><td>硬件 / 服务</td><td>Ascend A3；vLLM-Ascend + OpenCode</td><td>CPU 仿真仅预筛</td></tr>
+        <tr><td>GLM-5.3 → AscendLLM（+harness）</td><td>PR 55.31%→100%；Spd. 0.55→1.30×；Score 642.50→1218.95</td><td>CSR 均为 100%</td></tr>
+        <tr><td>仅加 harness（GLM 固定）</td><td>PR 83.75%；Spd. 0.86×；Score 1001.82；FCO 12</td><td>相对无 harness 的 7 个 FCO</td></tr>
+        <tr><td>分层加速（AscendLLM+harness）</td><td>L1 2.13× / L2 1.11× / L3 1.17× / L4 1.40×</td><td>各层算子平均</td></tr>
+        <tr><td>无 harness 训练阶段</td><td>SFT：63.13% / 0.71× / 729.13；SFT+RFT：81.25% / 0.57× / 865.60</td><td>OpenCode 无 harness</td></tr>
+        <tr><td>RSI</td><td>809.60→1001.82（+192.22）；mla_prolog +68.36</td><td>GLM-5.3 harness ±RSI</td></tr>
+        <tr><td>掩码</td><td>FCO 6→13；PR 47.19%→81.25%；Score 580.75→865.60</td><td>有/无掩码，无 harness</td></tr>
+        <tr><td>Multi-SWE</td><td>C++ 55.81%→58.91%（72→76/129）；C 47.66%→48.44%（61→62/128）</td><td>issue resolution rate</td></tr>
+        <tr><td>CPU↔NPU 延迟相关</td><td>ρ=0.74，r=0.84，MdAPE=21.9%</td><td>58 对匹配核–用例，Ascend A3</td></tr>
+        <tr><td>计分权重 / 计时</td><td>0.2 / 0.3 / 0.5；3 预热 + 5 采样中位数</td><td>CANNBench 1.1.0 默认协议</td></tr>
+        <tr><td>训练算力</td><td>512×Ascend A3；batch 64；3 epoch；lr 5×10<sup>−6</sup></td><td>MindSpeed-LLM，全参</td></tr>
+        <tr><td>验证超时</td><td>每算子 1800 s；同用例失败 ≥2 次停</td><td>评测资源管理</td></tr>
+      </tbody>
+    </table>
+    <p>本笔记根据 <a href="https://arxiv.org/abs/2612.09625">arXiv:2612.09625v1</a> 原文整理，数字均来自论文，未另行复现实验。只提交分析 HTML，不提交论文 PDF。</p>
+  </section>
+
+  <footer>AI 编译器跟踪笔记 · AscendLLM · 2026-12-09 · 原文：arXiv:2612.09625v1</footer>
+</div>
+</body>
+</html>
