@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PallasBench 论文分析 | Agent 能否打败专家手写 TPU Pallas 算子</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.DC · 2026-11-02</span>
+      <span class="badge">arXiv:2612.31396v1</span>
+      <span class="badge">Agent 算子生成 · TPU Pallas 专家基线</span>
+      <span class="badge ok">Google · 代码已开源</span>
+      <span class="badge warn">仅评 Antigravity+Gemini Argon；每 workload 单次</span>
+      <span class="badge warn">单卡 TPU v6e；相对专家加速常接近 1× 才是诚实结果</span>
+    </div>
+    <h1>PallasBench：把基线从 XLA 抬到生产专家 Pallas，问 Agent 能不能更快</h1>
+    <p class="subtitle">Can Agents Beat Expert TPU Kernels? —— 23 个 workload、84 个输入配置、42,325 行专家 Pallas；裸 agent 正确 22/23、只赢 10 个（floored geomean 1.23×），套上 MaxKernel 环则 23/23 正确、赢 19 个、达到 1.67×。</p>
+    <p class="meta">
+      <strong>论文</strong>：Cathy Gao、Nina Cai（共同一作）、Shangkun Wang、Yuxuan Chen、George Vanica、Deepak Patil、Andi Gavrilescu、Sethu Sankaran.
+      <em>PallasBench: Can Agents Beat Expert TPU Kernels?</em>.
+      <a href="https://arxiv.org/abs/2612.31396">arXiv:2612.31396</a> ·
+      <a href="https://arxiv.org/html/2612.31396">HTML</a> ·
+      <a href="https://arxiv.org/pdf/2612.31396">PDF</a>。<br />
+      <strong>单位</strong>：Google（全体作者）。代码：
+      <a href="https://github.com/AI-Hypercomputer/accelerator-agents/tree/main/JAXBench">AI-Hypercomputer/accelerator-agents（JAXBench / MaxKernel）</a>。<br />
+      v1 标注 2026-11-02。本文是阅读笔记，不是译文；数字均取自论文原文，未另行复现。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#takeaway">一句话结论</a></li>
+      <li><a href="#problem">从 JAXBench 到 PallasBench</a></li>
+      <li><a href="#suite">基准构造：23 个专家 workload</a></li>
+      <li><a href="#maxkernel">MaxKernel 优化环</a></li>
+      <li><a href="#eval">评测协议</a></li>
+      <li><a href="#results">主结果怎么读</a></li>
+      <li><a href="#deploy">落地可行性</a></li>
+      <li><a href="#numbers">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="takeaway">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">KernelBench / JAXBench 问的是“能不能打败编译器”；PallasBench 把分母换成<strong>生产在跑的专家手写 Pallas</strong>。在 TPU v6e 上，通用编码 agent（Antigravity + Gemini Argon）单独编辑即可在 22/23 个任务上复现专家正确性，但只有 10 个超过专家 5% 以上（floored geomean <strong>1.23×</strong>）；同一 agent 装上 MaxKernel 的 plan–implement–compile–test–autotune–profile 环后，23/23 正确、19/23 获胜、geomean <strong>1.67×</strong>，最大单任务加速 <strong>10.16×</strong>。最大增益出现在作者事先标出“有算法/包装层松弛”的专家代码上。</p>
+    <div class="kpi">
+      <div><div class="n">23 / 84</div><div class="k">workload / 输入配置；基线共 42,325 行 Pallas</div></div>
+      <div><div class="n">22→23</div><div class="k">正确数：裸 agent → +MaxKernel</div></div>
+      <div><div class="n">10→19</div><div class="k">相对专家 ≥1.05× 的获胜数</div></div>
+      <div><div class="n">1.23× → 1.67×</div><div class="k">floored / 实际 geomean（device-side）</div></div>
+    </div>
+    <p>和同目录 AscendInfraBench / AscendGYM 的对照：那些评昇腾上的系统工程或已有 C kernel 再榨；PallasBench 评的是“专家已写好的 TPU Pallas 还能不能被 agent 改快”，且正确性必须跨全部 serving 配置。</p>
+  </section>
+
+  <section class="card" id="problem">
+    <h2>2. 从 JAXBench 到 PallasBench</h2>
+    <p>JAXBench：50 个 workload，基线是 idiomatic JAX + XLA；8 个手调 Tokamax/Pallas 只当上界。结果：有 TPU 文档时 agent 可在 48/50 上超 XLA，但相对那 8 个专家只收回约 77% 的 geomean，paged / ragged attention 甚至交不出正确 Pallas。</p>
+    <p>PallasBench 保留 JAXBench 的 harness、计时、接口与 TPU 目标，改四件事（论文 Table 1）：</p>
+    <table>
+      <thead><tr><th></th><th>JAXBench</th><th>PallasBench</th></tr></thead>
+      <tbody>
+        <tr><td>问题</td><td>能不能打过 XLA？</td><td>能不能打过专家 kernel？</td></tr>
+        <tr><td>基线</td><td>XLA 编译的 JAX</td><td>生产 Pallas（22/23）；65p 为从零 FP8 splash</td></tr>
+        <tr><td>配置</td><td>每任务 1 个</td><td>1–8 个，共 84；全过才算正确</td></tr>
+        <tr><td>硬件/特性</td><td>仅 TensorCore、bf16</td><td>+SparseCore、FP8/FP4、就地 KV/状态、多 kernel 发射</td></tr>
+        <tr><td>基线规模</td><td>数十–数百行 JAX</td><td>152–8,903 行；合计 42,325</td></tr>
+      </tbody>
+    </table>
+    <div class="callout warn">作者强调：很多任务上接近 1.0× 才是诚实结果——基线已贴近 roofline（如大 GEMM）时，能复现专家就是成功；有明确松弛的任务才应用来衡量“找 headroom”的能力。</div>
+  </section>
+
+  <section class="card" id="suite">
+    <h2>3. 基准构造：23 个专家 workload</h2>
+    <p>设计原则：基线必须是有人真正上线的 kernel（从 JAX Pallas ops、Tokamax、vLLM TPU 后端 tpu-inference 内联进 <code>baseline.py</code>）；形状来自命名模型与真实 continuous-batching 混合；正确性定义以专家输出为准（含无 softmax scale、未归一累加器、精确量化路径等）；headroom 不保证但按任务文档化。</p>
+    <div class="grid-2">
+      <div class="tile"><h4>A. 承接 JAXBench 专家核（8）</h4><p>flash / splash / paged / ragged paged v2、MLA paged decode、tiled GEMM、Megablox GMM。六者带 JAXBench 穷举 autotune 的 block size（共评 203 配置）。</p></div>
+      <div class="tile"><h4>B. DeepSeek-V4 长上下文栈等（新）</h4><p>压缩稀疏注意力 + SparseCore top-k、HCA、masked-dense MLA、sliding-window MLA（核内 cache 插入）、KV compressor、mHC 等。</p></div>
+      <div class="tile"><h4>C. Serving / MoE / SparseCore</h4><p>ragged paged attention v3 与 batched 变体、FP4×FP8 grouped matmul、SparseCore ragged gather。</p></div>
+      <div class="tile"><h4>D. 线性注意力 / loss / FP8</h4><p>Gated DeltaNet prefill/decode、词表分块 fused linear–cross-entropy、FP8 splash（唯一从零任务）。</p></div>
+    </div>
+    <p>编程模型特征（Figure 4）：18 个用 scalar prefetch 进 SMEM；15 个自管异步 DMA + semaphore；9 个基于 <code>emit_pipeline</code>；7 个就地更新 caller 状态；7 个每次调用发射 &gt;1 个 kernel；4 个跑 SparseCore；8 个处理 packed / 亚 16-bit 存储。这些在 JAXBench 的 XLA 基线上都不存在。</p>
+  </section>
+
+  <section class="card" id="maxkernel">
+    <h2>4. MaxKernel 优化环</h2>
+    <p>MaxKernel 不是新模型，而是装进 Claude Code / Antigravity 的 skill + 子代理提示 + 确定性小程序，把通用 agent 收成闭环：<strong>plan → implement → compile → test → autotune → profile</strong>，默认 5 轮，保留通过正确性且最慢延时最低的 kernel。每轮后一计划基于上一轮的 XProf 轨迹，而非模型空想。编译、正确性/计时、autotune、profile 都提交到 TPU VM 队列。</p>
+    <ul>
+      <li>最佳更新规则：编译失败或正确性失败永不能当 best；否则仅当配对延迟严格更低才替换。用绝对延迟排序（因基线每轮重测，比值会漂）。</li>
+      <li>五轮预算：最多 5 个计划候选，每个最多 6 次编译尝试，外加有界 autotune 扫描——这是 §6 报告的单位。</li>
+      <li>内部 harness 只用于搜索；对外公布的数字一律由独立 PallasBench harness 重评。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="eval">
+    <h2>5. 评测协议</h2>
+    <p>正确性：对每个声明配置跑专家得参考输出，再跑候选；输出叶转 f32 后 <code>np.allclose</code>（必要时末轴排序；top-k 当集合比；含 alias cache 的元组逐元检查）。任一配置失败则整个 workload 不正确。计时：与 JAXBench 相同，5 warm-up + 50 次，取 <code>jit_*</code> device 事件中位数；workload 加速为各配置 <code>t_expert / t_candidate</code> 的几何平均。</p>
+    <p>汇总指标：</p>
+    <ul>
+      <li><code>GM<sup>≥1</sup></code>：每任务下限 1×，不正确记 1×（可比 JAXBench）。</li>
+      <li><code>GM</code>：仅在正确任务上、不封底，暴露回归。</li>
+      <li><strong>parity</strong>：正确且 <code>s<sub>w</sub> ≥ 0.95</code>；<strong>win</strong>：<code>s<sub>w</sub> ≥ 1.05</code>。</li>
+    </ul>
+    <p>实验：单卡 TPU v6e；两配置各跑一遍——(1) 裸 Antigravity+Gemini Argon；(2) 同模型 + MaxKernel 五轮。JAX 0.11.0；正式指标为 device-side，host-timed 作对照。</p>
+  </section>
+
+  <section class="card" id="results">
+    <h2>6. 主结果怎么读</h2>
+    <table>
+      <thead><tr><th>配置（device-side）</th><th>正确</th><th>GM<sup>≥1</sup></th><th>GM</th><th>Parity</th><th>Win</th><th>Best single</th></tr></thead>
+      <tbody>
+        <tr><td>Antigravity baseline</td><td>22/23</td><td>1.23×</td><td>1.23×</td><td>22/23</td><td>10/23</td><td>6.94×（FP8 splash；host 对照 7.01×）</td></tr>
+        <tr><td>Antigravity + MaxKernel</td><td>23/23</td><td>1.67×</td><td>1.67×</td><td>23/23</td><td>19/23</td><td>10.16×（host 对照 10.24×）</td></tr>
+      </tbody>
+    </table>
+    <p>裸 agent 从不慢于专家超过 5%；12 个未获胜任务中 5 个（3p、59p、61p、62p、63p）各配置都在 1% 内，几乎照抄专家。唯一失败是 7p（ragged paged attention v2）返回文件无法评估。MaxKernel 在该任务上正确且 1.82×。两者都完成的 22 个任务上，MaxKernel 相对裸 agent 再快 geomean <strong>1.35×</strong>（16 个快 &gt;2%，5 个差 ≤2%，54p 慢 3%）。</p>
+    <h3>代表性 per-workload（Table 5，device-side）</h3>
+    <table>
+      <thead><tr><th>Workload</th><th>裸 agent</th><th>+MaxKernel</th><th>+MK / base</th></tr></thead>
+      <tbody>
+        <tr><td>1p Flash Attn</td><td>1.24×</td><td>2.69×</td><td>2.17</td></tr>
+        <tr><td>6p Paged Attn</td><td>3.45×</td><td>3.91×</td><td>1.13</td></tr>
+        <tr><td>7p Ragged Paged Attn</td><td>fail</td><td>1.82×</td><td>—</td></tr>
+        <tr><td>8p GEMM</td><td>1.14×</td><td>1.15×</td><td>1.00</td></tr>
+        <tr><td>52p HCA</td><td>0.99×</td><td>1.93×</td><td>1.94</td></tr>
+        <tr><td>55p StreamIndex Top-k</td><td>1.01×</td><td>1.58×</td><td>1.56</td></tr>
+        <tr><td>57p SC Ragged Gather</td><td>1.06×</td><td>1.85×</td><td>1.75</td></tr>
+        <tr><td>59p GMM v2 (FP4/FP8)</td><td>1.00×</td><td>1.01×</td><td>1.01</td></tr>
+      </tbody>
+    </table>
+    <p>按家族/特征（Table 6）：裸 agent 的加速几乎全来自承接 JAXBench 家族（1.34×，8 中赢 6）与线性注意力/loss/FP8 家族（1.68×，其中从零 FP8 splash 贡献 6.94×）；DeepSeek-V4 与 serving 家族几乎 parity（各约 1.02×、各赢 1）。MaxKernel 抬高每一子集：就地状态 1.01×→1.34×（7 中赢 5），多发射 1.02×→1.37×，SparseCore 1.04×→1.40×，多配置 1.17×→1.56×。</p>
+    <div class="callout teal">作者在 §7 按任务列出专家源码中仍可见的松弛（含 TODO）：例如 splash wrapper 物化约 512 MiB 的 K/V 重复、grouped matmul 输出 tile 约 1/3 padding、recurrent GDN 未用 chunked 算法。MaxKernel 最大赢面正落在这些事先标出的 slack 上——说明“文档化 headroom”对解释 agent 结果至关重要。</div>
+  </section>
+
+  <section class="card" id="deploy">
+    <h2>7. 落地可行性</h2>
+    <p><strong>优势</strong>：问题设定对准生产（专家基线 + 多配置 serving 形状）；代码与 MaxKernel 开源，可直接挂 TPU CI；协议强制跨配置正确性，抑制单 shape 过拟合；对“复现专家”与“榨剩余 headroom”给了可分指标（parity / win）。</p>
+    <p><strong>局限与门槛</strong>：</p>
+    <ul>
+      <li><strong>评测面窄</strong>：只测了一种 agent+模型、每任务一次；不能当排行榜外推到其他模型。</li>
+      <li><strong>硬件绑定</strong>：单卡 v6e；多芯片、其他 TPU 代际、非 Pallas 栈不能直接外推。</li>
+      <li><strong>专家基线不保证可超</strong>：近 roofline 任务上 1.0× 是常态；用绝对 geomean 宣传会误导。</li>
+      <li><strong>依赖 TPU 与文档</strong>：MaxKernel 需要真机编译/profile 与 curated TPU guides；没有等价闭环时，裸 agent 更易停在“正确但不快”。</li>
+      <li><strong>语义以专家为准</strong>：匹配的是 shipped kernel 行为，不是教科书公式——移植到其他框架时要对齐同一语义契约。</li>
+    </ul>
+    <div class="callout">适用场景：维护 JAX/Pallas/vLLM-TPU 推理栈、想用 agent 做专家核二次优化或回归测试的团队。优先把 MaxKernel 式“轨迹驱动的多轮 + 真机正确性闸门”搬到内部，而不是只换更大的聊天模型。与 Racer2 类验证器可形成上下游：agent 改核 → 多配置数值门 →（若有跨后端移植）符号等价门。</div>
+  </section>
+
+  <section class="card" id="numbers">
+    <h2>8. 数字速查</h2>
+    <table>
+      <thead><tr><th>条目</th><th>数字</th><th>口径</th></tr></thead>
+      <tbody>
+        <tr><td>arXiv</td><td>2612.31396v1</td><td>cs.DC，2026-11-02</td></tr>
+        <tr><td>Workload / 配置</td><td>23 / 84</td><td>8 承接 + 15 新</td></tr>
+        <tr><td>基线代码</td><td>42,325 行</td><td>152–8,903；均值约 1,840</td></tr>
+        <tr><td>JAXBench 背景</td><td>48/50 超 XLA；专家 8 核收回 ~77%</td><td>paged/ragged 曾零正确</td></tr>
+        <tr><td>裸 agent</td><td>正确 22/23；win 10；GM 1.23×</td><td>Antigravity + Gemini Argon</td></tr>
+        <tr><td>+MaxKernel</td><td>正确 23/23；win 19；GM 1.67×</td><td>默认 5 轮；best single 10.16×</td></tr>
+        <tr><td>相对提升</td><td>1.35× geomean</td><td>同 22 任务上 +MK vs 裸 agent</td></tr>
+        <tr><td>Host 对照</td><td>1.21× / 1.63×</td><td>与 device 排序一致</td></tr>
+        <tr><td>FP8 splash（裸）</td><td>6.94×</td><td>唯一从零任务，拉高 D 家族</td></tr>
+        <tr><td>计时</td><td>5 warm-up + 50 iter 中位</td><td>jax.profiler device 事件</td></tr>
+        <tr><td>硬件 / 软件</td><td>TPU v6e 单卡；JAX 0.11.0</td><td>1 TensorCore pair + 2 SparseCore</td></tr>
+      </tbody>
+    </table>
+    <p>本笔记根据 <a href="https://arxiv.org/abs/2612.31396">arXiv:2612.31396v1</a> 原文整理，数字均来自论文，未另行复现实验。</p>
+  </section>
+
+  <footer>AI 编译器 / Agent 算子跟踪笔记 · PallasBench · 2026-12-23 · 原文：arXiv:2612.31396v1</footer>
+</div>
+</body>
+</html>
