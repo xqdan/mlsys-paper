@@ -1,0 +1,460 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>REFORGE 论文分析 | 重新思考 KV 管理，面向高效生成式推荐服务（ASPLOS '27）</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="hero">
+      <div class="badge-row">
+        <span class="badge hot">ASPLOS '27 录用（arXiv comment: accepted by ASPLOS'27）</span>
+        <span class="badge">生成式推荐 GR · HSTU · 昇腾 NPU / Meta MTIA 2i · KV 分层存储</span>
+        <span class="badge warn">未提供开源代码链接</span>
+        <span class="badge warn">系统与架构结果来自自研 C++ 仿真器；精度（AUC）来自模型训练评估</span>
+      </div>
+      <h1>REFORGE：重新思考 KV 管理，面向高效生成式推荐服务</h1>
+      <p class="subtitle">生成式推荐（GR）把 LLM 式注意力用于排序阶段，用户历史由「物品 token + 行为 token」交错构成，长度通常达 4K–8K。全量重算在线计算过重，全量 KV 缓存又带来巨大存储与远端访问开销（10⁵ 用户 × 8K 历史 ≈ 38.4 TB）。上海交大与华为团队提出 REFORGE：针对 GR 历史 KV 的异构结构，对行为 KV（action-KV）做用户内局部窗口复用（AKR），对物品 KV（item-KV）做「用户活跃度感知放置 + 代价模型驱动的选择性重算」，并在面积/功耗预算不变的前提下重新配置 NPU 的 Cube/Vector 资源。仿真评估中，REFORGE 相对全量 KV 缓存平均提升服务吞吐 3.035×，精度损失可忽略。</p>
+      <p class="meta">
+        <strong>论文：</strong>REFORGE: Rethinking KV Management for Efficient Generative Recommendation Serving（arXiv:2612.40988v1 [cs.OS]，2026-12-24 提交）<br />
+        <strong>作者：</strong>Ruiyang Chen, Pingyi Huo, Zhuoran Song（通讯作者）, Yihan Lu, Xiaolong Lin, Haozhe Jiang, Baolong Cui, Tingkai Wang, Xiaoyao Liang, Yunfei Du, Haibing Guan<br />
+        <strong>机构：</strong>上海交通大学（Shanghai Jiao Tong University）；华为技术有限公司（Huawei Technologies Co., Ltd., Shanghai）<br />
+        <strong>录用状态与代码：</strong>arXiv 备注 “accepted by ASPLOS'27”；论文正文与 arXiv 页面均未给出代码仓库链接<br />
+        <strong>分析日期：</strong>2026-12-25
+      </p>
+    </header>
+
+    <nav class="toc">
+      <h2>目录</h2>
+      <ol>
+        <li><a href="#s1">一句话结论</a></li>
+        <li><a href="#s2">背景与问题：GR 排序为何卡在历史 KV 上？</a></li>
+        <li><a href="#s3">三个挑战与三个观察</a></li>
+        <li><a href="#s4">算法：行为 KV 复用（AKR）</a></li>
+        <li><a href="#s5">系统：自适应 item-KV 管理与存储层次</a></li>
+        <li><a href="#s6">架构：面积/功耗约束下的 Cube/Vector 重配置</a></li>
+        <li><a href="#s7">评测方法与数据口径</a></li>
+        <li><a href="#s8">评测结果与消融</a></li>
+        <li><a href="#s9">落地可行性与工程权衡</a></li>
+        <li><a href="#s10">局限与边界条件</a></li>
+        <li><a href="#s11">与相关工作及仓库已有笔记的关系</a></li>
+        <li><a href="#s12">数字速查</a></li>
+      </ol>
+    </nav>
+
+    <section class="card" id="s1">
+      <h2>1. 一句话结论</h2>
+      <p class="lead">REFORGE 的核心洞察是：<strong>GR 的历史 KV 并不像 LLM 提示词 KV 那样“同质”</strong>。历史序列由物品 token 与行为 token 交错组成，物品空间巨大（KuaiRand-1K 有约 437 万个物品），跨用户几乎没有共享前缀；但行为空间极小（KuaiRand-1K 仅 8 种行为），同一用户历史内相同行为的 KV 高度相似。于是论文把 KV 管理拆成两条路线：<strong>action-KV 用“用户内复用”压缩，item-KV 用“缓存 + 重算”混合</strong>，再把节省下来的访存压力与 GR 偏 Vector 的计算特征结合起来，重新分配 NPU 的 Cube/Vector 面积。在自研仿真器上，三项优化逐级叠加，相对全量 KV 缓存的几何平均吞吐从 1.929×（AKR）提升到 2.659×（+自适应 item-KV 管理），再到 <strong>3.035×</strong>（+GR 专用 NPU 配置）。</p>
+      <div class="kpi">
+        <div>
+          <div class="n">3.035×</div>
+          <div class="k">Ascend NPU1 上 27 组负载相对全量 KV 缓存（CA）的几何平均吞吐提升</div>
+        </div>
+        <div>
+          <div class="n">39.2%–48.0%</div>
+          <div class="k">AKR 减少的历史 KV 访问量；平均 AUC 绝对下降仅 0.0029 / 0.0041</div>
+        </div>
+        <div>
+          <div class="n">342 vs 82 QPS</div>
+          <div class="k">Ascend NPU3 上 200 ms P99 SLO 下可持续请求率：REFORGE vs CA</div>
+        </div>
+        <div>
+          <div class="n">−1.82% 面积 / −13.63% 功耗</div>
+          <div class="k">Ascend NPU1 重配置后计算单元面积与功耗相对基线的变化</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="card" id="s2">
+      <h2>2. 背景与问题：GR 排序为何卡在历史 KV 上？</h2>
+      <h3>2.1 GR 推理流程</h3>
+      <p>工业推荐通常分为召回与排序两阶段，本文聚焦<strong>排序阶段的 GR 推理</strong>。以 HSTU 为代表的 GR 模型已在 Meta、美团等大规模部署。一个请求包含历史 token 序列 <code>H = [i₀, a₀, i₁, a₁, …]</code>（物品与行为交错）和候选 token 序列 <code>C</code>（通常几百个）。每层包含点式投影、空间聚合（带位置/时间偏置 RAB 的注意力）和点式变换；为满足时延要求，GR 去掉了 LLM 中 GEMM 密集的 FFN，改用轻量点式变换。论文把每层为历史物品/行为 token 生成的 K、V 分别称为 <strong>item-KV</strong> 与 <strong>action-KV</strong>。</p>
+      <h3>2.2 两种现有范式</h3>
+      <div class="grid-2">
+        <div class="tile">
+          <h4>全量重算（Full Recompute, RE）</h4>
+          <p>代表：Meta HSTU、快手 OneRec。每次请求读取历史与候选的 embedding，在线跑完整模型，类似 LLM prefill。不需要存储每用户 KV，但在线计算随历史长度增长，难以满足严格时延。</p>
+        </div>
+        <div class="tile">
+          <h4>全量 KV 缓存（Full KV Cache, CA）</h4>
+          <p>代表：阿里 BAT、字节 OneTrans、美团 MTServe。离线预计算用户历史 KV，在线只算候选并读取缓存 KV。省计算，但每用户一份历史 KV，规模化后存储成为瓶颈。</p>
+        </div>
+      </div>
+      <h3>2.3 为什么 LLM 的 KV 优化搬不过来</h3>
+      <ul>
+        <li><strong>前缀复用：</strong>GR 历史高度个性化。BAT 把候选放到序列前面以复用候选 KV，但候选只占输入约 3.0%（128 候选 + 4K 历史），收益 &lt;5%，历史 KV 开销不变。</li>
+        <li><strong>KV 近似（如 CacheBlend）：</strong>依赖不同请求检索到相同文档/片段，而 GR 历史在物品、行为和顺序上都因人而异，跨请求重叠极少。</li>
+        <li><strong>存储规模：</strong>12 层 GR、8K 历史时，每用户 KV 约 384 MB；10⁵ 用户即 38.4 TB，超出 HBM 与 DRAM 容量，大部分只能放在远端 SSD。</li>
+      </ul>
+      <div class="callout navy">
+        <strong>关键差异：</strong>LLM KV 优化依赖“跨请求共享或相似内容”；GR 的可利用冗余在<strong>同一用户历史内部</strong>，且只存在于行为 token 一侧。
+      </div>
+    </section>
+
+    <section class="card" id="s3">
+      <h2>3. 三个挑战与三个观察</h2>
+      <table>
+        <thead>
+          <tr><th>层次</th><th>挑战</th><th>关键数据</th><th>观察与对应设计</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>算法</td>
+            <td>LLM 式跨用户 KV 复用在 GR 中收益有限，每用户需独立历史 KV</td>
+            <td>384 MB/用户；10⁵ 用户 38.4 TB</td>
+            <td><strong>观察 1：</strong>行为空间小，同一行为的 action-KV 相似度高。MovieLens-20M 上距离 64 的同行为 action-K/V CKSim 为 0.9908/0.9928，距离 512 时降到 0.8180/0.7990；不同行为对仅 0.33–0.59。→ <strong>AKR（§4）</strong></td>
+          </tr>
+          <tr>
+            <td>系统</td>
+            <td>全量缓存与全量重算都不是最优</td>
+            <td>全量缓存下归一化 NPU 利用率仅 57.4%；全量重算下归一化内存带宽利用率仅 10.0%</td>
+            <td><strong>观察 2：</strong>缓存与重算使用互补资源。HSTU-middle、4K 历史下，时延从无重算的 10.93 ms 降到重算 614 个 token 时的最低 8.06 ms，全量重算又升到 12.39 ms。→ <strong>自适应 item-KV 管理（§5.2）</strong></td>
+          </tr>
+          <tr>
+            <td>架构</td>
+            <td>现有 NPU 面向 GEMM 主导的 LLM，Cube 占比过高</td>
+            <td>面积归一化周期比 R = 0.08×–0.31×（越接近 1 越匹配）</td>
+            <td><strong>观察 3：</strong>Vector 单元面积远小于 Cube，挪出少量 Cube 面积即可显著提升 Vector 吞吐。→ <strong>Cube/Vector 重配置（§5.3）</strong></td>
+          </tr>
+        </tbody>
+      </table>
+      <h3>面积归一化周期比 R</h3>
+      <p>论文定义 <code>R = (Cube Cycle / Cube Area) / (Vector Cycle / Vector Area)</code>，用于衡量计算资源分配与执行需求的匹配程度。HSTU-small、4K 历史下的测量结果如下：</p>
+      <table>
+        <thead>
+          <tr><th>NPU</th><th>Cube 周期</th><th>Vector 周期</th><th>周期比 C/V</th><th>Cube 面积 (mm²)</th><th>Vector 面积 (mm²)</th><th>面积比 C/V</th><th>R</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Ascend NPU1</td><td>6.82e4</td><td>2.38e5</td><td>0.29×</td><td>82.24</td><td>22.40</td><td>3.67×</td><td>0.08×</td></tr>
+          <tr><td>Ascend NPU2</td><td>9.09e4</td><td>1.57e5</td><td>0.58×</td><td>61.68</td><td>33.60</td><td>1.84×</td><td>0.31×</td></tr>
+          <tr><td>Ascend NPU3</td><td>4.55e4</td><td>7.87e4</td><td>0.58×</td><td>123.36</td><td>67.20</td><td>1.84×</td><td>0.31×</td></tr>
+          <tr><td>MTIA 2i</td><td>1.36e5</td><td>4.75e5</td><td>0.29×</td><td>41.12</td><td>11.20</td><td>3.67×</td><td>0.08×</td></tr>
+        </tbody>
+      </table>
+      <p>Vector 周期远多于 Cube，而 Vector 面积只占小头，说明 GR 推理中 Vector 单元是单位面积上负担更重的瓶颈。</p>
+    </section>
+
+    <section class="card" id="s4">
+      <h2>4. 算法：行为 KV 复用（AKR）</h2>
+      <p>AKR 不再存储所有相似的 action-KV，而是保留代表性的 <strong>anchor</strong>，其余用轻量元数据（指向 anchor 的索引）表示，在线推理时按元数据重建完整 action-KV 序列。</p>
+      <h3>4.1 三步设计</h3>
+      <ol>
+        <li><strong>局部窗口约束：</strong>同行为 action-KV 的相似度随序列距离增大而下降，因此把每个用户历史切成大小为 <code>W</code> 的不重叠窗口，只在窗口内复用。默认 <code>W = 64</code>。</li>
+        <li><strong>按频率选择行为：</strong>行为频率高度倾斜，KuaiRand-1K 上最频繁的 3 种行为占全部行为位置的 95% 以上。每个窗口内选 Top-<code>M</code> 个最频繁行为，每种保留一个 anchor，其余同行为 action-KV 替换为索引；未被选中的低频行为完整存储。默认 <code>M = 4</code>。</li>
+        <li><strong>在线重建：</strong>用“地址列表 + 位置映射”恢复逻辑序列。论文示例（W=8, M=2）中，8 个逻辑 action-KV 位置只需 4 次物理读取。</li>
+      </ol>
+      <h3>4.2 理论收益</h3>
+      <p>一个窗口含 W 个物品 KV 与 W 个行为 KV，共 2W 条物理历史 KV。若 AKR 消除 D 条冗余 action-KV，则剩 2W − D 条。取 <code>W = 64, D = 56</code>，KV 减少 <strong>43.75%</strong>，理想 KV 访问加速约 <strong>1.78×</strong>。</p>
+      <div class="callout warn">
+        <strong>精度代价：</strong>AKR 是有损近似。W 越大、M 越大，复用机会越多，但也可能让不够相似的 action-KV 共享 anchor。论文在 MovieLens-20M 上扫描 <code>W ∈ {64,128,256,512}</code>、<code>M ∈ {1..5}</code>，默认点 (64, 4) 的 NKV 为 0.6170，AUC 绝对下降 0.004303。
+      </div>
+    </section>
+
+    <section class="card" id="s5">
+      <h2>5. 系统：自适应 item-KV 管理与存储层次</h2>
+      <h3>5.1 存储层次</h3>
+      <p>REFORGE 参照既有 DLRM 系统的异构存储做法，把 NPU 与 HBM、DRAM、SSD 组合：<strong>GR 权重</strong>小且跨请求共享，放 HBM；<strong>embedding 表</strong>含百万到十亿级条目，放 SSD；<strong>action-KV 与 item-KV</strong> 随用户数增长会超出 HBM 与 DRAM，又会被反复访问，因此按用户活跃度分布在 DRAM 与 SSD 之间。</p>
+      <h3>5.2 用户活跃度感知的 KV 放置（UP）</h3>
+      <ul>
+        <li>推荐请求具有强时间局部性：近期频繁被请求的用户，后续更可能再次被请求。</li>
+        <li>离线按近期请求频率对用户降序排序，优先放入 DRAM，直到容量耗尽，其余放 SSD。</li>
+        <li>在线按 user ID 查询轻量索引，得到所在存储层与数据地址。</li>
+        <li>放置与重算耦合：被选中在线重算的 item-KV 无需存储，释放的 DRAM 可容纳更多原本在 SSD 的用户；这些用户存储层变化后，重新运行代价模型更新其重算数量 k。</li>
+      </ul>
+      <h3>5.3 存储层感知的 item-KV 选择性重算</h3>
+      <p>对给定存储层的用户，枚举重算的 item-KV 数量 <code>k</code>：前 k 个 item-KV 在 NPU 上重新生成，其余 item-KV 与全部 action-KV 从存储层读取。重算比例与存储层有关，论文举例 DDR 上约 30%、SSD 上约 60%。</p>
+      <table>
+        <thead><tr><th>代价项</th><th>表达式（论文式 5–9）</th><th>含义</th></tr></thead>
+        <tbody>
+          <tr><td>数据访问 <code>T_mem(k)</code></td><td><code>2L[S_a + (S_i − k)]Hs / B_kv + kHs / B_emb</code></td><td>各层 KV 流量 + 一次性 embedding 读取</td></tr>
+          <tr><td>Cube <code>T_cube(k)</code></td><td><code>L[8CH² + 4CSH + 8kH² + 4k²H] / F_cube</code></td><td>候选投影与候选-历史注意力 + 重算物品的投影与因果注意力（k² 项）</td></tr>
+          <tr><td>Vector <code>T_vec(k)</code></td><td><code>L[2(CS + k²) + 2(C + k)H] / F_vec</code></td><td>分数级操作（RAB 加、SiLU）与 token 级点式变换</td></tr>
+          <tr><td>HBM→核 <code>T_core(k)</code></td><td><code>Ls[(C + k)H + 2S_h H + 4kH] / B_core</code></td><td>片上搬运</td></tr>
+          <tr><td>NPU 执行</td><td><code>T_npu(k) = T_cube + T_vec + T_core</code></td><td>同一层内 Cube 与 Vector 数据相关，不能重叠</td></tr>
+          <tr><td>关键路径</td><td><code>T(k) = max(T_mem(k), T_npu(k))</code></td><td>跨层远端访存与 NPU 执行可流水</td></tr>
+        </tbody>
+      </table>
+      <p>由于 <code>T_mem(k)</code> 线性下降、<code>T_npu(k)</code> 二次上升，最优 k 由 <code>T_mem(k) = T_npu(k)</code> 求得，<strong>离线按用户计算</strong>并取最近整数。NPU 调度器为每个用户保存一条记录：历史 token 数、所在存储层、重算 token 数 k。</p>
+      <h3>5.4 Embedding 访问优化</h3>
+      <p>重算 item-KV 需要读取对应 embedding，而全局 embedding 表在 SSD 上且 ID 分散，会产生大量小而随机的 SSD 读。REFORGE 在离线确定 k 后，把该用户重算所需的 embedding <strong>复制到连续物理地址</strong>，在线顺序读取。一个复制 embedding 占 <code>Hs</code> 字节，而其 K、V 跨 L 层需 <code>2LHs</code> 字节，因此额外存储仅为对应 item-KV 的 <code>1/(2L)</code>，L=12 时为 1/24。</p>
+    </section>
+
+    <section class="card" id="s6">
+      <h2>6. 架构：面积/功耗约束下的 Cube/Vector 重配置</h2>
+      <p>降低 KV 开销后，GR 特有的 Vector 操作成为主要剩余瓶颈。REFORGE 调整三个架构参数，<strong>片上缓冲与存储层次保持不变</strong>：由于 Cube 核比 Vector 核需要更多缓冲，而重配置是用 Vector 替换部分 Cube，缓冲需求不会超过基线。</p>
+      <table>
+        <thead><tr><th>参数</th><th>变量</th><th>搜索范围</th></tr></thead>
+        <tbody>
+          <tr><td>Cube 核数</td><td><code>N_c</code></td><td>{1, 2, …, 64}</td></tr>
+          <tr><td>Vector 核数</td><td><code>N_v</code></td><td>{1, 2, …, 128}</td></tr>
+          <tr><td>Vector 位宽</td><td><code>W_v</code></td><td>{1024, 2048, …, 16384} bit</td></tr>
+        </tbody>
+      </table>
+      <p>优化目标为 <code>min |R(N_c, N_v, W_v) − 1|</code>，约束为计算单元面积与功耗均不超过基线预算。搜索采用穷举，对每个可行配置用 §5.3 的代价模型确定重算策略并估计 Cube/Vector 周期，再对完整 trace 取几何平均计算 R。论文称该离线搜索只涉及轻量算术，开销可忽略。</p>
+      <h3>搜索得到的配置（论文表 7）</h3>
+      <table>
+        <thead>
+          <tr><th>平台</th><th>带宽 / 频率</th><th>Cube 核 基线→REFORGE</th><th>Vector 核 基线→REFORGE</th><th>Vector 位宽</th><th>Cube TFLOPS</th><th>Vector TFLOPS</th><th>面积</th><th>功耗</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Ascend NPU1</td><td>1,228.8 GB/s / 1.0 GHz</td><td>32 → 22</td><td>32 → 22</td><td>2,048 → 6,144</td><td>256.0 → 176.0（−31.25%）</td><td>8.19 → 16.89（+106.25%）</td><td>−1.82%</td><td>−13.63%</td></tr>
+          <tr><td>Ascend NPU2</td><td>1,600 GB/s / 1.8 GHz</td><td>24 → 14</td><td>48 → 28</td><td>2,048 → 6,144</td><td>353.9 → 206.4（−41.67%）</td><td>22.12 → 38.71（+75.00%）</td><td>−0.52%</td><td>−15.16%</td></tr>
+          <tr><td>Ascend NPU3</td><td>3,200 GB/s / 1.8 GHz</td><td>48 → 26</td><td>96 → 39</td><td>2,048 → 9,216</td><td>707.8 → 383.4（−45.83%）</td><td>44.24 → 80.88（+82.81%）</td><td>−0.47%</td><td>−16.61%</td></tr>
+          <tr><td>MTIA 2i</td><td>204.8 GB/s / 1.35 GHz</td><td>16 → 9</td><td>16 → 9</td><td>2,048 → 8,192</td><td>177.0 → 99.6（−43.75%）</td><td>5.50 → 12.38（+125.00%）</td><td>−7.63%</td><td>−22.13%</td></tr>
+        </tbody>
+      </table>
+      <div class="callout">
+        <strong>注意：</strong>表中面积与功耗<strong>只统计 Cube 与 Vector 单元</strong>，不是整芯片。重配置的共同趋势是：Cube 算力下降 31%–46%，Vector 算力提升 75%–125%，Vector 位宽从 2,048 bit 加宽到 6,144–9,216 bit。
+      </div>
+    </section>
+
+    <section class="card" id="s7">
+      <h2>7. 评测方法与数据口径</h2>
+      <h3>7.1 模型与数据集</h3>
+      <table>
+        <thead><tr><th>模型</th><th>层数</th><th>隐藏维度</th><th>参数量（不含 embedding）</th><th>每 1K token 的 KV</th></tr></thead>
+        <tbody>
+          <tr><td>HSTU-small</td><td>4</td><td>256</td><td>1.32M</td><td>4 MB</td></tr>
+          <tr><td>HSTU-middle</td><td>8</td><td>512</td><td>10.51M</td><td>16 MB</td></tr>
+          <tr><td>HSTU-large</td><td>12</td><td>1024</td><td>62.98M</td><td>48 MB</td></tr>
+        </tbody>
+      </table>
+      <table>
+        <thead><tr><th>数据集</th><th>用户数</th><th>物品数</th><th>行为种类</th><th>交互数</th></tr></thead>
+        <tbody>
+          <tr><td>KuaiRand-1K</td><td>1,000</td><td>4,369,953</td><td>8</td><td>11,713,045</td></tr>
+          <tr><td>MovieLens-20M</td><td>138,493</td><td>27,278</td><td>11</td><td>20,000,263</td></tr>
+        </tbody>
+      </table>
+      <h3>7.2 平台：仿真器，而非真机</h3>
+      <div class="callout warn">
+        <strong>数据口径：</strong>吞吐、时延、P99 等系统性能结果来自作者<strong>自研的 C++ 仿真器</strong>，它把 NPU 模型与多级存储联合建模：NPU 采用 ONNXim 中基于 TPUv4 的模型，HBM/DRAM 用 Ramulator2，SSD 用 FEMU。Cube/Vector 的面积与功耗依据一款商用 <strong>7 nm NPU</strong> 的公开数据估算。四个“Ascend NPU1/2/3、MTIA 2i”平台是按这些数据构造的<strong>建模配置</strong>，论文没有报告在真实昇腾或 MTIA 芯片上的实测。AUC 精度结果来自 HSTU 模型训练与评估（训练 1,000 epoch，参考 NVIDIA RecSys examples 设置）。
+      </div>
+      <ul>
+        <li>DRAM 容量 128 GB，SSD 容量假设足够；DRAM 带宽 51.2 GB/s，SSD 带宽 14 GB/s。</li>
+        <li>主实验在 Ascend NPU1 上覆盖 27 组负载：3 种模型 × 历史长度 4K/6K/8K × batch 1/2/4；每请求排序 128 个候选。</li>
+        <li>用户历史从 KuaiRand-1K 采样，用户规模扩展到 100K，并保持原有活跃度分布。</li>
+        <li><strong>基线：</strong>CA（全量 KV 缓存，代表 OneTrans/MTServe；采用改编自 MTServe 的 LRU，初始全部放 SSD，DRAM 缓存最近访问的 KV）；RE（全量重算，代表 HSTU/OneRec）。</li>
+        <li><strong>增量变体：</strong>O1 = CA + AKR；O1+O2 = O1 + 自适应 item-KV 管理；REFORGE = O1+O2 + GR 专用 NPU 配置。CA 与 RE 使用基线 Cube/Vector 配置，REFORGE 同时在基线配置与重配置上评估，以区分 KV 管理与硬件重配置的贡献。</li>
+      </ul>
+    </section>
+
+    <section class="card" id="s8">
+      <h2>8. 评测结果与消融</h2>
+      <h3>8.1 AKR 的精度与 KV 访问（论文表 6）</h3>
+      <table>
+        <thead><tr><th>数据集</th><th>模型</th><th>AUC（AKR 关）</th><th>AUC（AKR 开）</th><th>归一化 KV 访问 NKV</th></tr></thead>
+        <tbody>
+          <tr><td>KuaiRand-1K</td><td>HSTU-small</td><td>0.659579</td><td>0.657711</td><td>0.516213</td></tr>
+          <tr><td>KuaiRand-1K</td><td>HSTU-middle</td><td>0.673809</td><td>0.673416</td><td>0.516460</td></tr>
+          <tr><td>KuaiRand-1K</td><td>HSTU-large</td><td>0.698022</td><td>0.691697</td><td>0.526677</td></tr>
+          <tr><td>MovieLens-20M</td><td>HSTU-small</td><td>0.782854</td><td>0.778551</td><td>0.617011</td></tr>
+          <tr><td>MovieLens-20M</td><td>HSTU-middle</td><td>0.782328</td><td>0.774358</td><td>0.603561</td></tr>
+          <tr><td>MovieLens-20M</td><td>HSTU-large</td><td>0.751251</td><td>0.751083</td><td>0.603960</td></tr>
+        </tbody>
+      </table>
+      <p>KuaiRand-1K 上平均 NKV 为 0.5198（访问减少 48.02%），平均 AUC 绝对下降 0.002862；MovieLens-20M 上平均 NKV 为 0.6082（减少 39.18%），平均 AUC 绝对下降 0.004147。最大单项下降出现在 MovieLens-20M 的 HSTU-middle（约 0.0080）。</p>
+      <h3>8.2 端到端吞吐（Ascend NPU1，27 组负载）</h3>
+      <table>
+        <thead><tr><th>方案</th><th>相对 CA 的几何平均吞吐</th><th>说明</th></tr></thead>
+        <tbody>
+          <tr><td>RE（全量重算）</td><td>0.460×</td><td>在线重建完整历史 KV；部分 HSTU-large 负载上 CA 反而慢于 RE</td></tr>
+          <tr><td>CA（全量 KV 缓存）</td><td>1.000×</td><td>基线</td></tr>
+          <tr><td>O1（+AKR）</td><td>1.929×</td><td>减少冗余 action-KV 存储与访问</td></tr>
+          <tr><td>O1+O2（+自适应 item-KV 管理）</td><td>2.659×</td><td>平衡 item-KV 传输与重算</td></tr>
+          <tr><td>REFORGE（+GR 专用 NPU 配置）</td><td><strong>3.035×</strong></td><td>计算单元面积 −1.82%、功耗 −13.63%</td></tr>
+        </tbody>
+      </table>
+      <p>在时延敏感的 HSTU-large、8K 历史、batch 1 负载上，REFORGE 把吞吐从 26.33 QPS 提升到 69.11 QPS（2.625×）。</p>
+      <h3>8.3 跨 NPU 扩展与尾时延</h3>
+      <div class="grid-2">
+        <div class="tile">
+          <h4>HSTU-large，batch 1，4K/6K/8K</h4>
+          <p>相对 CA 的几何平均加速：Ascend NPU1 2.604×、Ascend NPU2 3.351×、Ascend NPU3 3.656×、MTIA 2i 2.252×。CA 受历史 KV 传输限制，从更强 NPU 获益有限。</p>
+        </div>
+        <div class="tile">
+          <h4>P99 200 ms SLO（Ascend NPU3，HSTU-middle，6K）</h4>
+          <p>可持续请求率：RE 约 45、CA 约 82、O1 182、O1+O2 306、REFORGE 342 queries/s。</p>
+        </div>
+      </div>
+      <h3>8.4 O2 细节分析（HSTU-middle，6K，batch 1，Ascend NPU3）</h3>
+      <ul>
+        <li><strong>放置策略：</strong>100K 用户时，UP 把 DRAM 命中率从 5.22% 提升到 17.23%，吞吐从 256.97 提升到 373.99 QPS。两种 REFORGE 变体（LRU 与 UP）在所有用户规模上都优于 RE 与 CA。</li>
+        <li><strong>重算比例：</strong>仅针对 item-KV 位于 SSD 的用户，代价模型选择比例 0.233，配合 embedding 访问优化达到 301.8 QPS，比最佳固定比例 0.2 的 277.6 QPS 高 8.70%。</li>
+        <li><strong>Embedding 访问优化：</strong>同一比例下，吞吐从 288.7 提升到 301.8 QPS（+4.52%）。</li>
+      </ul>
+    </section>
+
+    <section class="card" id="s9">
+      <h2>9. 落地可行性与工程权衡</h2>
+      <div class="grid-3">
+        <div class="tile">
+          <h4>软件侧可先行</h4>
+          <p>AKR、UP 放置、代价模型选择 k、embedding 连续复制都属于存储与调度层改动，原则上可在现有 NPU 上实现，对应 O1+O2 的 2.659×，不依赖新硬件。</p>
+        </div>
+        <div class="tile">
+          <h4>硬件重配置是长期选项</h4>
+          <p>Cube/Vector 重配置需要改芯片，只能在下一代 NPU 设计中落地；其增量收益是从 2.659× 到 3.035×。</p>
+        </div>
+        <div class="tile">
+          <h4>离线准备成本</h4>
+          <p>放置优先级、每用户 k、embedding 复制都依赖离线处理；用户历史更新后需要重新计算与搬运，论文未量化这部分维护开销。</p>
+        </div>
+      </div>
+      <ul>
+        <li><strong>对国产 NPU 的启示：</strong>论文以昇腾风格的 Cube/Vector 组织为主要建模对象，指出推荐类 GR 负载的 Vector 占比高，GEMM 导向的资源配置偏离最优点。对同时服务 LLM 与推荐的通用 NPU，需要权衡 Cube 削减对 LLM 负载的影响。</li>
+        <li><strong>与 LLM KV 分层的共性：</strong>“按访问热度分层放置 + 用计算换访存”的思路与 LLM 的 KV 卸载/重算类似，但 GR 的冗余结构不同，不能直接套用前缀缓存。</li>
+        <li><strong>精度与收益的折中：</strong>AKR 的 AUC 下降在千分位量级，但推荐业务对 AUC 微小变化敏感，上线前需要业务指标（如线上 CTR）验证。</li>
+      </ul>
+    </section>
+
+    <section class="card" id="s10">
+      <h2>10. 局限与边界条件</h2>
+      <ul>
+        <li><strong>仿真评估：</strong>系统性能全部来自自研仿真器（ONNXim/TPUv4 模型 + Ramulator2 + FEMU），没有真机 NPU 实测；NPU 重配置也只是建模结果，未流片验证。</li>
+        <li><strong>模型规模偏小：</strong>评测的 HSTU 参数量仅 1.32M–62.98M（不含 embedding），与工业级大参数 GR 模型的差距未讨论。</li>
+        <li><strong>用户规模构造：</strong>KuaiRand-1K 只有 1,000 个用户，主实验把用户规模扩展到 100K 并保持活跃度分布，属于合成扩展。</li>
+        <li><strong>静态离线决策：</strong>放置与 k 基于近期请求历史离线确定；用户活跃度漂移、历史增量更新、KV 失效与重算的在线维护成本未给出。</li>
+        <li><strong>面积/功耗口径：</strong>只统计 Cube 与 Vector 单元，未包含片上网络、缓冲、HBM 控制器等。</li>
+        <li><strong>论文没有单独的局限性章节</strong>，上述边界由本文根据实验设置归纳。</li>
+        <li><strong>代码：</strong>论文与 arXiv 页面均未提供代码链接，无法验证可复现性。</li>
+      </ul>
+    </section>
+
+    <section class="card" id="s11">
+      <h2>11. 与相关工作及仓库已有笔记的关系</h2>
+      <table>
+        <thead><tr><th>对比维度</th><th>REFORGE（ASPLOS '27，本篇）</th><th>全量重算（HSTU、OneRec）</th><th>全量 KV 缓存（BAT、OneTrans、MTServe）</th><th>LLM KV 优化（Prompt Cache、CacheBlend）</th></tr></thead>
+        <tbody>
+          <tr><td>历史 KV 处理</td><td>action-KV 用户内复用；item-KV 按存储层选择性重算</td><td>每请求在线重算全部历史 KV</td><td>离线预计算并存储全部历史 KV</td><td>跨请求共享前缀或近似复用片段</td></tr>
+          <tr><td>主要瓶颈</td><td>在缓存、重算与 Vector 计算之间折中</td><td>在线计算重，带宽利用率低（10.0%）</td><td>存储 38.4 TB 级，远端访问重，NPU 利用率 57.4%</td><td>依赖跨请求内容重叠，GR 中收益 &lt;5%</td></tr>
+          <tr><td>硬件协同</td><td>面积/功耗不变下重配 Cube/Vector</td><td>无</td><td>无</td><td>无</td></tr>
+          <tr><td>评估方式</td><td>自研仿真器 + 模型 AUC 评估</td><td>—</td><td>—</td><td>—</td></tr>
+        </tbody>
+      </table>
+      <p>仓库 <code>llm inference/</code> 下已有 KVSeal、RoCoKV、LoomKV、Gossamer 等 KV 缓存压缩/管理笔记，以及 MoRI_UMBP_NVMe_KV 分析；它们面向 LLM 推理的 KV，REFORGE 则针对推荐 GR 的异构历史 KV，可作为“KV 管理跨负载差异”的对照阅读。仓库 <code>arch/</code> 中的 STEP 笔记同样涉及昇腾类多引擎 NPU 的 Cube/Vector 资源利用。</p>
+    </section>
+
+    <section class="card" id="s12">
+      <h2>12. 数字速查</h2>
+      <ul>
+        <li><strong>存储规模：</strong>12 层 GR、8K 历史，约 384 MB/用户；10⁵ 用户 38.4 TB。</li>
+        <li><strong>相似度：</strong>MovieLens-20M 同行为 action-K/V CKSim，距离 64 为 0.9908/0.9928，距离 512 为 0.8180/0.7990。</li>
+        <li><strong>资源利用：</strong>全量缓存 NPU 利用率 57.4%；全量重算内存带宽利用率 10.0%；混合重算最低时延 8.06 ms（614 token），无重算 10.93 ms，全量重算 12.39 ms。</li>
+        <li><strong>AKR：</strong>默认 W=64、M=4；理论 KV 减少 43.75%、理想访问加速 1.78×；实测访问减少 39.18%–48.02%。</li>
+        <li><strong>吞吐：</strong>RE 0.460×、O1 1.929×、O1+O2 2.659×、REFORGE 3.035×（相对 CA）；HSTU-large 8K batch 1：26.33 → 69.11 QPS。</li>
+        <li><strong>跨平台：</strong>2.604× / 3.351× / 3.656× / 2.252×（Ascend NPU1 / NPU2 / NPU3 / MTIA 2i）。</li>
+        <li><strong>SLO：</strong>200 ms P99 下 RE 45、CA 82、O1 182、O1+O2 306、REFORGE 342 queries/s。</li>
+        <li><strong>放置与重算：</strong>100K 用户 DRAM 命中率 5.22% → 17.23%，QPS 256.97 → 373.99；模型选择比例 0.233，301.8 QPS，比固定 0.2 高 8.70%；embedding 优化 +4.52%。</li>
+        <li><strong>硬件：</strong>Cube 算力 −31.25% 至 −45.83%，Vector 算力 +75.00% 至 +125.00%；计算单元面积 −0.47% 至 −7.63%，功耗 −13.63% 至 −22.13%。</li>
+      </ul>
+    </section>
+
+    <footer>
+      基于 arXiv:2612.40988v1（ASPLOS '27 录用）HTML 全文整理 · 仅上传分析文档，不含论文 PDF · 2026-12-25
+    </footer>
+  </div>
+</body>
+</html>
