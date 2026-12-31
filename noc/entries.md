@@ -1,6 +1,6 @@
 # AI 芯片 / GPU 片上网络（NoC）条目清单
 
-截至 2026-12-14（Asia/Shanghai）。用于持续追加，不必先改综述页。本清单只收与**片上网络**直接相关的材料；片间 / 机柜级互联（NVLink、NVSwitch、UALink、TPU ICI、NeuronLink、Cerebras SwarmX、Dojo 的 Tile 间与 Z-plane 等）仅在条目里作界限说明，不作为主体。
+截至 2026-12-21（Asia/Shanghai）。用于持续追加，不必先改综述页。本清单只收与**片上网络**直接相关的材料；片间 / 机柜级互联（NVLink、NVSwitch、UALink、TPU ICI、NeuronLink、Cerebras SwarmX、Dojo 的 Tile 间与 Z-plane 等）仅在条目里作界限说明，不作为主体。
 
 摘要中的事实与数字均来自已打开的公开源（论文摘要或正文、官方文档、Hot Chips 报道、公司技术文），并标明出处。未核实的数字不写。
 
@@ -153,3 +153,11 @@
 - **2026-09-01** · 论文 · 加速器 / 网内计算 · LLM Inference on IMC-NoC Architecture with Balanced Dataflow and Fine-Grained Parallelism（arXiv:2609.00857，NUS，Yimin Wang、Yue Jiet Chong、Xuanyao Fong）
   提出 LEAP：2D mesh NoC，每个 PE+router 称为 macro；router 同时含 NMC（scratchpad+矩阵乘逻辑）与 INC（in-router 互联与归约逻辑）。IMC PE 存静态权重、NMC 处理动态数据、INC 做部分和归约；软件侧做分区/映射/调度，并用 prefill-decode 解耦动态重配 PE 组织。摘要称相对商用 GPU 平台吞吐 ≥1.52×、能效 24.91×（正文对照 H100 的 LEAP-D）。对比表与 FRED、CINOC 等 in-router computing 并列，可作为「网内计算」脉络（与已收录的 Collective-Capable NoC 对照）的新增例子。macro 级分解中 router 占功耗 56.32%、面积仅 17.51%，因承担数据搬运与网内处理。
   https://arxiv.org/abs/2609.00857
+
+- **2026-03-24** · 论文 · 晶圆级 / 3D 混合键合互联 · Network Design for Wafer-Scale Systems with Wafer-on-Wafer Hybrid Bonding（arXiv:2603.05266，ETH Zurich，Patrick Iff、Tommaso Bonato、Maciej Besta、Luca Benini、Torsten Hoefler）
+  针对 WoW 面对面混合键合（如 TSMC SoIC-WoW）晶圆级 GPU 系统（26×33 mm reticle，含 8-GPC GPU 与本地 SRAM，考察 200/300 mm 晶圆、矩形与最大化利用率），指出同层相邻 reticle 无法直连，拓扑完全由上下晶圆 reticle 交叠布局决定。探索 Logic-on-Interconnect（LoI）与 Logic-on-Logic（LoL），采用虫孔交换 + credit 流控 + Dijkstra 最短路径 + SCB 无死锁路由。相对近似 2D mesh 的 radix-4 交错基线，在 LoI 下提出 Aligned（旋转 90° 对齐、互联连最多 6 个计算 reticle，交叠面积 45.5 mm²，10 µm pitch 下 2 TB/s 双向链路仅需 3.2 mm²）、Interleaved 与 Rotated（互联 reticle 22.98×32.53 mm 旋转 45°，实现计算与互联双向 radix-7，支持最高 6 TB/s 链路）；在 LoL 下提出 Contoured（H 形与十字形 reticle，2 TB/s 链路保留 98.5% reticle 面积，达 radix-5）。合成流量下吞吐最高提升 250%、延迟最高降 36%、每字节传输能耗最高降 38%（300 mm 饱和网络功耗约 4 kW，对比 15 kW 晶圆预算约占 1/4）；Llama-7B 训练 trace 平均网络延迟降至基线 60%（最佳 37%）。开源于 https://github.com/spcl/nw-design-for-wsi 。
+  https://arxiv.org/abs/2603.05266
+
+- **2026-12-15** · 论文 · 晶圆级 / MoE 解码互联 · Where the Interconnect Time Goes in MoE Decode — from System-on-Wafer to Scale-Out Clusters（arXiv:2612.24012，Huawei，Renzo Andri、Ahmet Caner Yüzügüler、Donato Francesco Falcone、Lukas Cavigelli）
+  Memory-on-Logic 面对面键合 SoW：64 节点 8×8（reticle 尺寸 NPU，参考 Dojo InFO_SoW），等对剖代价下 2 TB/s folded torus / 4 TB/s mesh、15 ns/hop。用 boundness 把每 token 时间拆成本地 / 传输 / 延迟 / 同步三杠杆：共享专家每 8 节点复制 1 份使利用率 29%→64%；batch 1→2048 吞吐 2.0→167 ktoken/s（小 batch 访存主导，链路加宽收益极弱）；路由器级组播使 64 节点注入 MoE 字节降 1.7×，batch 4096 时与点对点 all-to-all 吞吐接近而 all-gather 落后 21%；folded torus 与 mesh 前沿几乎重合；batch-1 投机（τ₁=1.8）在 15–300 ns/hop 提速 1.49×–1.60×。附中文分析笔记 `noc/MoE_Decode_Interconnect_Boundness_论文分析.html`。
+  https://arxiv.org/abs/2612.24012
