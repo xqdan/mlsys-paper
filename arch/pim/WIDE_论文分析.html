@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>WIDE 论文分析 | LLC 内解压喂给 LLM 解码矩阵引擎</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.AR · 2026-12-27</span>
+      <span class="badge">arXiv:2612.43237v1</span>
+      <span class="badge">In-Cache 解压 · LLM 解码</span>
+      <span class="badge ok">作者仅提供 Outlook 邮箱，未标注机构</span>
+      <span class="badge warn">Verilator RTL + 行为级 SRAM + 周期仿真，无版图/FPGA/硅片</span>
+    </div>
+    <h1>WIDE：在 LLC 里解压 AQLM，把权重带宽直接喂给矩阵引擎</h1>
+    <p class="subtitle">In-Cache Decompression for High-Bandwidth Weight Delivery in LLM Decoding</p>
+    <p class="meta">
+      <strong>作者：</strong>Yufei Liu（仅提供 Outlook 邮箱，原文未标注机构）<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2612.43237" target="_blank" rel="noopener">arXiv:2612.43237</a>
+      · <a href="https://arxiv.org/pdf/2612.43237" target="_blank" rel="noopener">PDF</a>（笔记依据 v1，12 页；提交 2026-12-27 12:47 UTC+8）
+      · <strong>未标注发表会议</strong>；无公开代码仓库<br />
+      本文是阅读笔记，不是译文。图是根据论文结构重画的示意，不是原文插图。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：压缩了 DRAM，却卡在解压与分发</a></li>
+      <li><a href="#s3">做法：分布式 LLC 内 DCIM 解压</a></li>
+      <li><a href="#s4">离线编译器</a></li>
+      <li><a href="#s5">实验怎么做的</a></li>
+      <li><a href="#s6">结果怎么读</a></li>
+      <li><a href="#s7">局限与落地可行性</a></li>
+      <li><a href="#s8">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">双码本 AQLM 能压 DRAM 流量，但 128-bit 索引展开成 1,024-bit FP16 权重时，集中式解码器与片上分发会变成矩阵引擎的瓶颈；batch 16 下 Vortex 的 32×32 阵列按原调度还有一半行闲置。WIDE 把解压拆进 LLC：4 个 bank 组共 8 条 lane，只在 SRAM 读出端重建 FP16，点积仍由独立的 1,024 FP16 MAC 矩阵引擎完成（拆成两个共享激活的 16×32 半阵列）。Verilator 回放 Llama 2 7B / Mistral 7B 权重包零错误；基于 Vortex 的周期仿真里，batch 16、1,024 prompt 下 Llama 加速 1.70×、Mistral 1.80×。全程是 RTL / 周期仿真与综合缩放，没有物理版图、FPGA 或硅片实测。</p>
+    <div class="kpi">
+      <div><div class="n">1.70× / 1.80×</div><div class="k">batch 16、1,024 prompt：Llama 2 7B / Mistral 7B</div></div>
+      <div><div class="n">64 FP16/周期</div><div class="k">持续输出；单列 Vortex LUF 的 2×；500 MHz 下 64 GB/s</div></div>
+      <div><div class="n">2.35%</div><div class="k">新增逻辑占 Vortex 逻辑面积（28 nm 等效，不含已有 SRAM）</div></div>
+      <div><div class="n">无硅片</div><div class="k">Verilator + 行为级 SRAM + 周期仿真；无版图/FPGA</div></div>
+    </div>
+    <div class="callout warn">小 batch 全面落后：batch 1–7 全部慢于 Vortex 自动调度；Llama batch 1、1,024 prompt 仅 0.273×。吞吐从 batch 8 起领先，能耗到 batch 10 才更低。读 1.70× 时必须带上 batch 条件。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：压缩了 DRAM，却卡在解压与分发</h2>
+    <p>LLM 解码阶段权重流量大，双码本 AQLM 把权重压成索引，能明显减轻 DRAM。但索引要在片上展开：128-bit 索引对应 1,024-bit FP16 权重。集中式解码器一旦跟不上，或者解压后的宽带权重在片上分发不过来，矩阵引擎就会饿死。作者观察到，在 batch 16 下，Vortex 的 32×32 阵列按原调度有一半行闲置——带宽和调度问题叠在一起，不是“再压一点 DRAM”就能解决的。</p>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 做法：分布式 LLC 内 DCIM 解压</h2>
+    <div class="grid-3">
+      <div class="tile">
+        <h4>分布式读出端解压</h4>
+        <p>4 个 LLC bank 组共 8 条 lane；FP16 权重只在 SRAM sense 接口重建，MAC 仍在独立矩阵引擎。</p>
+      </div>
+      <div class="tile">
+        <h4>码本副本布局</h4>
+        <p>每条 lane 保存两本码本完整副本（共 8 份）。每侧 4 个 256×64 单端口宏，共 64 宏预留 128 KiB。</p>
+      </div>
+      <div class="tile">
+        <h4>双半阵列 MAC</h4>
+        <p>1,024 FP16 MAC 拆成两个 16×32 半阵列，共享激活，同时算两行输出。</p>
+      </div>
+    </div>
+
+    <h3>电路与流水</h3>
+    <p>码字存成 24-bit 有符号整数：通过偏移对消保证求和与 FP16 精确一致，再就近偶数舍入。联合读出电路在 SRAM sense 接口生成 <code>G=u∧v</code>、<code>Z=¬(u∨v)</code>，本地完成进位。8 个 24-bit 分量打包进 3 个 64-bit 字，每包宏读取次数从 64 降到 48。三级流水：联合读出与加法 → 转符号-幅值 → 归一化舍入；任一消费端停顿即全局冻结。</p>
+    <p>存储账：原始 FP16 码本 8 KiB；转为 24-bit 并复制 8 份后有效数据 96 KiB，落在预留的 128 KiB 里。</p>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 离线编译器</h2>
+    <p>每组对应固定归约位置、固定连线供给两个半阵列。每 8 行配对偶 / 奇数行，从 576 候选排列筛出 216 种无冲突方案，目标是最小化 <code>H+8D</code>（H 为相邻索引位翻转数，D 为需读两次部分和的逻辑对数）。码本地址置换编码进索引流。仅最终输出通过两个 256×512-bit 单端口部分和 bank（每对 4-bit 元数据 + 半字选择器）恢复逻辑顺序。每次投影前等待排空并装码本需 1,024 周期。</p>
+    <div class="callout navy">编译器重排对索引翻转的削减很有限：Llama 仅 -0.92%，Mistral -0.88%。作者坦言这不足以证明节能；主收益仍来自解压带宽与阵列利用率。</div>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 实验怎么做的</h2>
+    <p>验证层级需要逐项说清，避免被读成“流片结果”：</p>
+    <ul>
+      <li><strong>功能正确性：</strong>Verilator 回放 Llama 2 7B / Mistral 7B 权重包，行为级 SRAM 模型；85,024 包 / 5,441,536 个 FP16 字段零错误，并用 Yosys 做等价性证明。</li>
+      <li><strong>面积与能耗建模：</strong>Yosys/ABC 综合到 Nangate45（OpenSTA 2 ns 约束），再缩放到标称 28 nm；SRAM 用 CACTI 7 + NeuroSim，Accelergy 汇总。<strong>无物理版图、无 FPGA、无硅片。</strong></li>
+      <li><strong>性能：</strong>基于 Vortex 模拟器的 160 组周期仿真（1,024 FP16 MAC，500 MHz）。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 结果怎么读</h2>
+
+    <h3>吞吐与端到端</h3>
+    <p>持续输出 64 FP16/周期（单列 Vortex LUF 的 2×），500 MHz 下 64 GB/s，流水延迟 3 周期。batch 16、1,024 prompt：</p>
+    <table>
+      <thead><tr><th>模型</th><th>延迟</th><th>吞吐</th><th>加速</th><th>备注</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>Llama 2 7B</td>
+          <td>483.08 → 284.14 ms</td>
+          <td>33.12 → 56.31 tok/s</td>
+          <td>1.70×</td>
+          <td>投影加速 1.86×</td>
+        </tr>
+        <tr>
+          <td>Mistral 7B</td>
+          <td>—</td>
+          <td>—</td>
+          <td>1.80×</td>
+          <td>同设定</td>
+        </tr>
+      </tbody>
+    </table>
+    <p>跨 5 种 prompt 长度、batch 16：Llama 加速比 1.455–1.832×，Mistral 1.670–1.852×。batch 15 峰值 1.873×，部分来自基线仍用 MUF；强制基线用 LUF 后为 1.700×。</p>
+
+    <h3>面积与能耗</h3>
+    <ul>
+      <li>新增逻辑约 0.03086 mm²（28 nm 等效），占 Vortex 逻辑 1.31125 mm² 的 2.35%（不含已有 SRAM）。</li>
+      <li>Llama 每步能耗 3.244 → 2.788 J（-14.04%）；平均功耗 6.715 → 9.813 W（跑得更快，瞬时功耗升高）。</li>
+      <li>每 8 权重重建能耗 11.405 pJ，对比两级 Vortex 解码器的 12.112 pJ。</li>
+    </ul>
+    <div class="callout warn">节能归因很脆：87.6% 节能量来自运行变短而减少的 DRAM 后台能耗。若基线片上留部分和且 DRAM 后台时间相同，节能降至 1.26%；仅计 WIDE 取 scale 流量后只剩 0.03%；换用 4:1 列复用 SRAM 读模型后，WIDE 重建能耗反高 8.66%。</div>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 局限与落地可行性</h2>
+    <ul>
+      <li><strong>无版图 / FPGA / 硅片。</strong>时序在布线与时钟树插入后尚未收敛；面积是 Nangate45→28 nm 缩放。</li>
+      <li><strong>只适合中等 batch。</strong>batch 1–7 全面落后（小 batch 下 Vortex 用先乘后查 MUF）；适合约 batch 8–16 的边缘 / 专用解码。</li>
+      <li><strong>仅双码本 AQLM。</strong>若找不到可行 24-bit 偏移，需要更宽存储。</li>
+      <li><strong>编译器重排节能证据弱</strong>（翻转仅减约 0.9%）；主故事应放在带宽与阵列利用率，而不是索引重排。</li>
+    </ul>
+    <div class="callout teal">落地视角：WIDE 是“把 AQLM 解压从集中瓶颈拆进 LLC 读出通路”的微结构提案。若产品场景稳定在 batch≥8 的边缘解码，且愿意改 LLC / 矩阵引擎连线，方向成立；若主负载是 batch=1 聊天，这篇数字会反过来打脸。</div>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 数字速查</h2>
+    <table>
+      <thead><tr><th>项目</th><th>数字</th><th>对照与条件</th></tr></thead>
+      <tbody>
+        <tr><td>验证层级</td><td>Verilator RTL + 行为级 SRAM + 周期仿真</td><td>综合到 Nangate45 再缩放到 28 nm；无版图/FPGA/硅片</td></tr>
+        <tr><td>功能正确性</td><td>85,024 包 / 5,441,536 FP16 字段零错误</td><td>Yosys 等价性证明</td></tr>
+        <tr><td>持续带宽</td><td>64 FP16/周期；64 GB/s @ 500 MHz</td><td>延迟 3 周期；单列 Vortex LUF 的 2×</td></tr>
+        <tr><td>Llama 2 7B @ b=16</td><td>1.70×；483.08→284.14 ms；33.12→56.31 tok/s</td><td>1,024 prompt；投影 1.86×</td></tr>
+        <tr><td>Mistral 7B @ b=16</td><td>1.80×</td><td>1,024 prompt</td></tr>
+        <tr><td>跨 prompt 长度加速</td><td>Llama 1.455–1.832×；Mistral 1.670–1.852×</td><td>batch 16</td></tr>
+        <tr><td>batch 1 劣势</td><td>Llama 仅 0.273×</td><td>1,024 prompt；batch 1–7 全部落后</td></tr>
+        <tr><td>面积开销</td><td>0.03086 mm²；占 Vortex 逻辑 2.35%</td><td>28 nm 等效；不含已有 SRAM</td></tr>
+        <tr><td>Llama 每步能耗</td><td>3.244→2.788 J（-14.04%）</td><td>平均功耗 6.715→9.813 W</td></tr>
+        <tr><td>重建能耗</td><td>11.405 pJ / 8 权重</td><td>两级 Vortex 解码器 12.112 pJ</td></tr>
+        <tr><td>节能归因</td><td>87.6% 来自 DRAM 后台缩短</td><td>对齐后台后仅 1.26%；scale-only 0.03%</td></tr>
+        <tr><td>编译器翻转削减</td><td>Llama -0.92%；Mistral -0.88%</td><td>作者称不足以证明节能</td></tr>
+        <tr><td>码本装载</td><td>每次投影前 1,024 周期</td><td>排空 + 装码本</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>
+    阅读笔记依据 arXiv:2612.43237v1（2026-12-27）。所有性能、面积与能耗数字均来自 Verilator / 周期仿真与 Nangate45→28 nm 综合缩放，非硅片实测。原文未标注发表会议与机构，无公开代码。
+  </footer>
+</div>
+</body>
+</html>
