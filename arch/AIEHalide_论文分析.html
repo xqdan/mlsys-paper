@@ -1,0 +1,634 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AIEHalide 论文分析 | 用 Halide 与约束优先自动调度打通空间数据流 NPU 跨代编译（PACT '26）</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="hero">
+      <div class="badge-row">
+        <span class="badge hot">PACT '26（ACM ISBN 979-8-4007-2915-7）</span>
+        <span class="badge">空间数据流 NPU · AMD XDNA / XDNA 2 · 软硬件协同编译</span>
+        <span class="badge ok">两代 Ryzen AI 商用硅片真机实测（零源码改动）</span>
+        <span class="badge warn">GEMM 峰值仍依赖手写 AIE-API 微内核；深度融合 Attention/FFN 待支持</span>
+      </div>
+      <h1>AIEHalide：用 Halide 与约束优先自动调度打通空间数据流 NPU 跨代编译</h1>
+      <p class="subtitle">AMD XDNA / XDNA 2 等空间数据流 NPU 没有硬件缓存，全部数据搬运须在三级软件管理 Scratchpad（64 KB L1 / 512 KB L2 / L3 DDR）与多维 DMA 通道间显式编排，稍越硬容量边界即直接编译失败。AIEHalide 首次将 Halide 的「算法-调度分离」映射到空间 NPU：在 Bounds Inference 之后、Storage Flattening 之前截获 Lowered IR，自动恢复数据流 DAG、ObjectFIFO 通道与 4D DMA 描述符，并用「硬约束优先剪枝（C1–C6）+ 解析代价模型」在 150 ms 内完成 12 万级调度空间搜索。同一份 Halide 源码零改动即可在 XDNA（AIE2）跑出 5.42 TOPS int8 GEMM（峰值 53%）、在 XDNA 2（AIE2P）跑出 25.46 TOPS int8 GEMM（峰值 62%），代码量较手写 IRON 平均减少 2.8×。</p>
+      <p class="meta">
+        <strong>论文：</strong>AIEHalide: Compiling Halide to Spatial NPU Dataflow with Constrained Autoscheduling（arXiv:2612.30896v1，2026-12-18）<br />
+        <strong>作者：</strong>Abnikant Singh（IIIT Hyderabad &amp; AMD Inc.）, Suresh Purini（IIIT Hyderabad）<br />
+        <strong>会议与 DOI：</strong>Published in PACT '26（October 19–22, 2026, Chicago, IL, USA），DOI：<code>10.1145/3838684.3846838</code><br />
+        <strong>分析日期：</strong>2026-12-21
+      </p>
+    </header>
+
+    <nav class="toc">
+      <h2>目录</h2>
+      <ol>
+        <li><a href="#s1">一句话结论</a></li>
+        <li><a href="#s2">问题：空间数据流 NPU 为何难编、难移植、难自动调度？</a></li>
+        <li><a href="#s3">核心做法：从 Lowered IR 恢复数据流图与三路并发编译</a></li>
+        <li><a href="#s4">硬件参数解耦、4D DMA 零算力重排与跨代移植</a></li>
+        <li><a href="#s5">约束优先自动调度器（C1–C6 硬剪枝 + 解析代价模型）</a></li>
+        <li><a href="#s6">评测设置与两代 XDNA 真机结果</a></li>
+        <li><a href="#s7">落地可行性与对国产空间数据流 AI 芯片的启示</a></li>
+        <li><a href="#s8">局限与需要核实的地方</a></li>
+        <li><a href="#s9">与相关工作及仓库已有笔记的关系</a></li>
+        <li><a href="#s10">数字速查</a></li>
+      </ol>
+    </nav>
+
+    <section class="card" id="s1">
+      <h2>1. 一句话结论</h2>
+      <p class="lead">空间数据流 NPU（以 AMD XDNA / XDNA 2 为代表）与传统 CPU/GPU 的本质分歧在于<strong>「无硬件缓存 + 编译即生死（compile-or-fail）的硬片上资源约束」</strong>：L1 超过 64 KB、向量未对齐或 MemTile DMA 通道超 6 路不是性能变慢，而是根本无法通过编译。AIEHalide 证明了<strong>Halide 算法-调度分离 + 窄窗口 IR 截获 + 硬约束优先解析搜索</strong>这条路线在商用两代 NPU 上行得通——不仅把 GEMM 源码从 IRON 的约 250 行压到 7 行，还能自动发现非对称分块（如 <code>144×96×192</code>）与代际相关的最佳布局（XDNA 用 <code>bcol</code>，XDNA 2 切到 <code>brow</code>）；但当前自动生成微内核仍落后手写 AIE-API 约 15–30%，且尚未支持 Attention / FFN 等深度融合大模型流水线。</p>
+      <div class="kpi">
+        <div>
+          <div class="n">25.46 TOPS (62%)</div>
+          <div class="k">XDNA 2（32 核 AIE2P）int8 GEMM 吞吐（4032×4320×4608，非对称 144×96×192 分块，σ=2）</div>
+        </div>
+        <div>
+          <div class="n">5.42 TOPS (53%)</div>
+          <div class="k">XDNA（16 核 AIE2）int8 GEMM 吞吐，与 XDNA 2 共用同一份 Halide 源码、零改动编译</div>
+        </div>
+        <div>
+          <div class="n">150 ms / 120,960</div>
+          <div class="k">GEMM 调度空间经 C1–C6 硬剪枝筛去 51%，剩余 59,694 候选纯解析打分仅耗时 150 ms</div>
+        </div>
+        <div>
+          <div class="n">2.8× 降代码量</div>
+          <div class="k">7 个代表性算子相对手写 IRON 的平均 SLOC 缩减；共 43 个视觉/ML 算子两代双通验证</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="card" id="s2">
+      <h2>2. 问题：空间数据流 NPU 为何难编、难移植、难自动调度？</h2>
+      <p>AMD Ryzen AI 集成的 XDNA（AIE2）与 XDNA 2（AIE2P）是典型的二维空间数据流阵列：每个计算 Tile 包含一个 VLIW + 512-bit SIMD 向量核、64 KB 私有 L1 Scratchpad 与 DMA 引擎；每列底部配 1 个 512 KB 的共享 MemTile（L2）和 1 个直连片外 DDR（L3）的 Shim DMA Tile。与 GPU 靠硬件缓存自动吸收局部性不同，空间 NPU 上所有数据流必须由软件显式编排，带来三道核心障碍：</p>
+      <div class="grid-3">
+        <div class="tile">
+          <h4>障碍 ①：显式管道工程量爆炸</h4>
+          <p>近底层编程模型 IRON（基于 <code>mlir-aie</code>）暴露完整硬件控制权，但开发者须手写每一条 <code>aie.objectfifo</code>、L3↔L2↔L1 三级分期、acquire/release 硬件锁同步与多维 DMA 描述符；单个 GEMM 往往需要约 250 行 Python 管道代码外加独立的 XRT 主机端代码。</p>
+        </div>
+        <div class="tile">
+          <h4>障碍 ②：跨代硬件演进导致重写</h4>
+          <p>从 XDNA 演进到 XDNA 2，阵列从 4×5 扩到 4×8，单核 int8 吞吐从 256 扩到 512 MACs/cycle，累加器从 512-bit 扩到 2048-bit，<code>mmul</code> 微内核形状也全部变化。不仅内联原语要重写，连最优数据布局都会翻转（8 列 DMA 步长在大 K 下撑爆 <code>bcol</code> 限制）。</p>
+        </div>
+        <div class="tile">
+          <h4>障碍 ③：传统自动调度器水土不服</h4>
+          <p>TVM/Ansor 或 CPU/GPU 版 Halide 自动调度器假设「超片上容量只是降速（cache spill）」，依赖软代价模型或上机实测。但在空间 NPU 上，L1 超 64 KB、MemTile DMA 超 6 通道或 L2 超 384 KB 会直接编译失败，盲搜与实测都代价过高。</p>
+        </div>
+      </div>
+
+      <div class="callout navy">
+        <strong>架构视角的关键观察：</strong>空间数据流 NPU 的调度问题不是「找一个尽量少 cache miss 的循环顺序」，而是<strong>在刚性容量（L1/L2）与刚性物理通道（每 MemTile 6 进 6 出 DMA）围成的可行域内，联合优化分块形状、多级缓冲深度、L2 预取分期因子与 DMA 硬件重排</strong>。
+      </div>
+    </section>
+
+    <section class="card" id="s3">
+      <h2>3. 核心做法：从 Lowered IR 恢复数据流图与三路并发编译</h2>
+      <p>AIEHalide 的设计核心非常克制：<strong>不发明新的前端 DSL</strong>，直接复用标准 Halide 算法与调度原语（仅补 3 个可选的专家调优指令），通过截获 Halide 下降过程中的一个精确窗口，将隐式的数据流图还原为面向空间阵列的 MLIR + 微内核 + 主机代码三路产物。</p>
+
+      <h3>3.1 为什么截获「Bounds Inference 之后、Storage Flattening 之前」的 Lowered IR？</h3>
+      <p>Halide 的标准下降流程会把多阶段 <code>Func</code> 拍平为嵌套循环与一维缓冲访问，导致空间映射所需的阶段边界与多维索引丢失。AIEHalide 选择在 <strong>Bounds Inference 之后、Storage Flattening 之前</strong>的窄窗口切入（Algorithm 1：<code>RecoverFromLoweredIR</code>）：</p>
+      <ul>
+        <li><strong>已具备硬约束所需尺寸：</strong>Bounds Inference 已经推导出每个 Tile 的精确边界、stencil halo（如 ±1 邻域）以及 L1/L2 工作集字节数，可直接喂给后续硬约束校验。</li>
+        <li><strong>保留多维索引结构：</strong>Storage Flattening 尚未把张量压平为一维偏移，因此仍保留生成 3D/4D DMA 描述符与行列布局选择所需的多维步长信息。</li>
+        <li><strong>两阶段恢复：</strong>Phase 1（<code>InferSchedule</code>）从循环嵌套提取分块、规约轴、并行度与核数；Phase 2（<code>ReconstructDAG</code>）把实体化的 <code>Func</code> 还原为计算节点 <code>V</code>，依据生产者-消费者读写关系建立有向边 <code>E</code> 及 halo 窗口，并将每条边自动归类为 <code>p2p / broadcast / split / join / stencil</code> 五种 ObjectFIFO 模式。</li>
+      </ul>
+
+      <h3>3.2 标准 Halide 原语到空间 NPU 参数的映射（Table 1）</h3>
+      <table>
+        <thead>
+          <tr>
+            <th>Halide 调度指令</th>
+            <th>派生出的 AMD AIE 硬件/数据流参数</th>
+            <th>典型用途</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>.tile(i, j, Tm, Tn)</code></td>
+            <td>L1 分块尺寸与 ObjectFIFO 槽位缓冲大小</td>
+            <td>所有算子的核内分块</td>
+          </tr>
+          <tr>
+            <td><code>.split(r, ro, ri, Tk)</code></td>
+            <td>规约维分块；缩并类算子（GEMM）自动映射为 <code>mmul</code> 寄存器分块</td>
+            <td>GEMM / Conv2D 规约轴</td>
+          </tr>
+          <tr>
+            <td><code>.parallel(loop)</code></td>
+            <td>计算核数 <code>Cmax</code> 与二维阵列 Tile 分布</td>
+            <td>4×4 / 4×8 多核展开</td>
+          </tr>
+          <tr>
+            <td><code>.vectorize(loop)</code></td>
+            <td>经 <code>AIEVec</code> 方言下降（缩并走 <code>aievec.matmul</code>，其余走向量指令）</td>
+            <td>核内 512-bit SIMD 利用</td>
+          </tr>
+          <tr>
+            <td><code>.reorder()</code></td>
+            <td>循环嵌套顺序与 DMA 访存步长模式</td>
+            <td>决定数据流访问序</td>
+          </tr>
+          <tr>
+            <td><code>.compute_root()</code> / <code>.compute_at()</code></td>
+            <td>阶段边界：独立计算 Tile（流通道互联）vs 嵌套进消费者（同核执行）</td>
+            <td>多阶段视觉/ML 流水线</td>
+          </tr>
+          <tr>
+            <td><code>aie_dataflow()</code>（可选）</td>
+            <td>每通道缓冲深度 <code>δ ∈ {1,2}</code>、L2 分期因子 <code>σ</code>、输入布局（row/col-major）</td>
+            <td>专家级或自动调度器注入</td>
+          </tr>
+          <tr>
+            <td><code>aie_fuse_with(f)</code>（可选）</td>
+            <td>强制生产者-消费者共置同一 AIE Tile，消除 Tile 间 DMA 流量</td>
+            <td>多阶段算子核内融合</td>
+          </tr>
+          <tr>
+            <td><code>aie_kernel(path)</code>（可选）</td>
+            <td>挂载外部手写 C++ 微内核对象（如 AIE-API <code>aie::mmul</code>）</td>
+            <td>追求峰值吞吐的 GEMM</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h3>3.3 三路并发编译流与四种多核分发模板</h3>
+      <p>编译器在 <code>aiecc.py</code> 处汇合三条并发路径最终装配出 <code>final.xclbin</code>：<strong>(a) Dataflow 路径</strong>发射 <code>AIE/AIEX</code> MLIR（含 <code>aie.tile</code>、<code>aie.core</code>、级联 L3↔L2↔L1 的 <code>aie.objectfifo</code> 及 <code>aiex.npu.dma_memcpy_nd</code>）；<strong>(b) Kernel 路径</strong>通过 <code>aie-opt + Peano</code> 自动生成各核 ELF，或编译 <code>aie_kernel</code> 指定的外部 C++ 微内核；<strong>(c) Host 路径</strong>仅根据 I/O 缓冲声明自动生成 C++ XRT 主机应用（加载 xclbin、分配 DDR、下发 shim 运行时序列、回收输出），用户无需手写主机代码。</p>
+      <p>在多核映射上，编译器由恢复出的 DAG 自动套用四类分布模板：<strong>逐元素类</strong>（按输出维轮询分片，无核间通信）、<strong>多阶段流水线</strong>（每 Func 映射至一个或多个核，MemTile 支持单输入一次读取多消费者广播）、<strong>带并行输出维的规约类</strong>（如 Softmax/LayerNorm，各核独立做三趟规约并通过 DMA 写回各自偏移，无需显式合并阶段）、<strong>分块缩并类</strong>（GEMM 采用二维输出驻留，A 按行切分、B 按列广播）。</p>
+    </section>
+
+    <section class="card" id="s4">
+      <h2>4. 硬件参数解耦、4D DMA 零算力重排与跨代移植</h2>
+      <p>AIEHalide 实现「一份源码、零改动跨两代 NPU」依赖三个干净的架构抽象：<strong>集中式设备模型（<code>AIEDeviceModel</code>）</strong>、<strong>DMA 硬件在途重排</strong>，以及<strong>调度决策的局部性隔离</strong>。</p>
+
+      <h3>4.1 两代硬件参数差异与 <code>O(1)</code> 移植成本（Table 2 &amp; Table 4）</h3>
+      <table>
+        <thead>
+          <tr>
+            <th>硬件参数</th>
+            <th>XDNA（AIE2）</th>
+            <th>XDNA 2（AIE2P）</th>
+            <th>架构影响</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>可用计算阵列（论文实测）</td>
+            <td>4×5（物理 20 核，1 列 Shim 不可用，实测 4×4 = 16 核）</td>
+            <td>4×8（32 核全开）</td>
+            <td>并发核数与 MemTile 列数翻倍（4→8 列）</td>
+          </tr>
+          <tr>
+            <td>单核 int8 吞吐 / 累加器宽度</td>
+            <td>256 MACs/cyc · 512-bit</td>
+            <td>512 MACs/cyc · 2048-bit</td>
+            <td>单核峰值翻倍，累加器位宽 4×，允许更大分块</td>
+          </tr>
+          <tr>
+            <td>微内核 <code>mmul</code> 形状（i8 / i16 / bf16）</td>
+            <td><code>⟨4,8,8⟩</code> / <code>⟨4,4,4⟩</code> / <code>⟨4,8,4⟩</code></td>
+            <td><code>⟨8,8,8⟩</code> / <code>⟨4,4,8⟩</code> / <code>⟨4,8,8⟩</code></td>
+            <td>向量对齐约束与寄存器分块随之改变</td>
+          </tr>
+          <tr>
+            <td>峰值吞吐（i8 / i16 / bf16，实测阵列）</td>
+            <td>10.24 / 2.56 / 5.12 TOPS（1.25 GHz）</td>
+            <td>40.96 / 10.24 / 20.48 TOPS</td>
+            <td>XDNA 2 算力 4×，对 L2/DRAM 供数压力倍增</td>
+          </tr>
+          <tr>
+            <td>L1 / L2 / 每 MemTile DMA 通道</td>
+            <td>64 KB / 512 KB（384 KB 可用）/ 6 MM2S + 6 S2MM</td>
+            <td>64 KB / 512 KB（384 KB 可用）/ 6 MM2S + 6 S2MM</td>
+            <td>L1 仍是 64 KB 硬红线，共 96 路 DMA 通道（XDNA 2）</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h3>4.2 4D DMA 零算力布局重排与调度决策局部性（Table 3）</h3>
+      <div class="grid-2">
+        <div class="tile">
+          <h4>数据在 DMA 搬运途中完成重排</h4>
+          <p>AIE 的 MemTile 支持 4D 步长 DMA 描述符（计算核与 Shim 支持 3D）。AIEHalide 利用各维独立 size/stride 在 L2→L1 流式传输途中直接完成操作数 B 的列主序重排（column-major reformat），<strong>计算微内核完全布局无关且零额外算力开销</strong>。</p>
+        </div>
+        <div class="tile">
+          <h4>调度变更高度局限于 Dataflow 路径</h4>
+          <p>如 Table 3 所示，缓冲深度（<code>δA, δB, δC</code>）、L2 分期因子 <code>σ</code>、核数 <code>C</code>、Tile 映射和常规输入布局全部只影响 Dataflow MLIR，不触碰 Kernel 与 Host 路径；Kernel 仅依赖 <code>(Tm, Tn, Tk)</code> 与 <code>mmul</code> 形状，Host 仅依赖 I/O 维度。因此适配新一代 NPU 只需修改约 20 行设备模型（<code>O(1)</code>），而非为 K 个算子逐一重写（<code>O(K)</code>）；自动调度器扫描上百个候选时也能复用同一份 Host 与 Kernel 二进制。</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="card" id="s5">
+      <h2>5. 约束优先自动调度器（C1–C6 硬剪枝 + 解析代价模型）</h2>
+      <p>自动调度器将所有 Halide 流水线统一抽象为与算子无关的循环嵌套描述符（标注并行/规约/批维与张量位宽），联合搜索 6 类参数：<strong>分块尺寸、核数与网格形状 <code>R×S</code>、每通道缓冲深度 <code>δ ∈ {1,2}</code>、L2 规约预取分期因子 <code>σ ∈ {1,2,4,8}</code>、查表微内核形状 <code>⟨r,s,t⟩</code>、以及行列布局与核分配策略</strong>。</p>
+
+      <h3>5.1 六条硬约束（C1–C6）前置剪枝（零下降开销）</h3>
+      <table>
+        <thead>
+          <tr>
+            <th>约束编号</th>
+            <th>硬硬件红线</th>
+            <th>数学/工程条件（以 GEMM / Softmax 为例）</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>C1 · L1 容量</strong></td>
+            <td>计算核私有 Scratchpad ≤ 64 KB（扣栈与对齐预留）</td>
+            <td>GEMM：<code>δA·Tm·Tk·d + δB·Tk·Tn·d + δC·Tm·Tn·a ≤ BL1</code>；Softmax：<code>10T + 1024 ≤ 65536 ⇒ T ≤ 4096</code></td>
+          </tr>
+          <tr>
+            <td><strong>C2 · 向量对齐</strong></td>
+            <td>分块必须是 <code>mmul</code> 或 SIMD 宽度整数倍</td>
+            <td>XDNA 2 i8 <code>8×8×8</code> 要求 <code>Tm, Tk, Tn</code> 为 8 的倍数；Softmax bf16 丢弃小于向量宽（32/64）的候选</td>
+          </tr>
+          <tr>
+            <td><strong>C3 · 整除性</strong></td>
+            <td>问题尺寸可被对应分块整除</td>
+            <td><code>Tm | M, Tk | K, Tn | N</code>（GEMM）；<code>T | N</code>（Softmax）</td>
+          </tr>
+          <tr>
+            <td><strong>C4 · 足够并行度</strong></td>
+            <td>并行分块数 ≥ 活跃核数 <code>R·S</code></td>
+            <td><code>(M/Tm)·(N/Tn) ≥ R·S</code>（避免空核）</td>
+          </tr>
+          <tr>
+            <td><strong>C5 · DMA 通道上限</strong></td>
+            <td>每 MemTile 最多 6 路 MM2S + 6 路 S2MM</td>
+            <td>GEMM 满载 6/6 通道（4 路 A 拆分 + 1 路 B 广播 + 1 路 C 输出），8 列共占满 96/96 通道；Softmax 占 5/6（80/96 通道）</td>
+          </tr>
+          <tr>
+            <td><strong>C6 · L2 容量</strong></td>
+            <td>MemTile 可用缓冲 ≤ 384,000 B（双缓冲）</td>
+            <td><code>2d · (σ·Tk) · (r·Tm + Tn) ≤ 384,000</code>（<code>σ=1</code> 非分期时自然满足）</td>
+          </tr>
+        </tbody>
+      </table>
+      <p>此外，搜索还会过滤超出核内指令存储器（IMEM）的候选。仅凭微内核目录约束即可先裁掉 3–5× 无效组合；对 <code>4032×4320×4608</code> int8 GEMM，C1–C6 直接淘汰 120,960 原始候选中的 <strong>51%</strong>，剩余 59,694 个可行解在单线程 EPYC 9684X 主机上仅耗时 <strong>150 ms</strong> 完成纯解析排序，全程无需触发 MLIR 下降。</p>
+
+      <h3>5.2 解析代价模型与两大代表性算子走查</h3>
+      <p>每个可行候选的预测延迟为四项瓶颈取最大值再加固定调度开销：<code>T = max(T_compute, T_L2→L1, T_DRAM, T_shim) + T_overhead</code>。其中 XDNA 2 校准参数为：L2→L1 持续带宽 48 GB/s（XDNA 为 32 GB/s）、DRAM 带宽约 40 GB/s、SHIM 超过 2 列后每增加 1 列计 3% 内存控制器争用惩罚（8 列约 18%）、单 Tile 迭代开销约 3 μs。</p>
+      <div class="callout teal">
+        <strong>解析模型打分准度与洞察：</strong>
+        <ul style="margin-top:6px; margin-bottom:0;">
+          <li><strong>GEMM（计算受限，大尺寸）：</strong>Top-5 候选（Table 5）全部选出 4×8 满核、非对称 <code>Tm=144, Tn=192</code> 与<strong>单缓冲输出（δC=1）</strong>——省出的 L1 空间全部让给更大的 <code>Tk=96</code> 以摊薄每次迭代开销。Rank 1（<code>Tk=96, σ=2, δA=1</code>）即实测最优（6.30 ms，25.46 TOPS）；排序保留了实测前三名（Spearman <code>ρ=0.9</code>，Kendall <code>τ=0.8</code>），全量几何平均预测误差为 1.4×（若去掉 L2 分期因子 <code>σ</code> 建模，误差会飙升至 2.3×）。</li>
+          <li><strong>Softmax（DMA 受限，262,144 bf16）：</strong>168 个候选全部通过 C1–C6；512 元素三趟向量计算仅需约 1.3 μs，而 L2→L1 搬运需 4.2 μs。穷举实测最优为 99 μs（32 核，tile=4096），自动调度器选出 103 μs（32 核，tile=512，差距仅 4% 且 L1 占用更小）；同一调度映射到 XDNA（16 核）实测 338 μs，与两代约 3.4× DRAM 带宽差吻合。</li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="card" id="s6">
+      <h2>6. 评测设置与两代 XDNA 真机结果</h2>
+      <p>实验在两代商用 Ryzen AI NPU 真机上完成：<strong>XDNA（AIE2，4×4 = 16 核，1.25 GHz）</strong>与<strong>XDNA 2（AIE2P，4×8 = 32 核）</strong>；工具链为 <code>mlir-aie + Peano / xchesscc + XRT 2.17</code>，吞吐取 5 次预热后 10 次均值。为隔离数据流编译器本身贡献，GEMM headline 数据通过 <code>aie_kernel</code> 挂载与 IRON / StB 相同的 AIE-API <code>aie::mmul</code> 微内核（纯自动生成 GEMM 微内核目前落后约 15–30%）。</p>
+
+      <h3>6.1 两代 NPU 上的 GEMM 真机吞吐（Table 7 &amp; Table 8）</h3>
+      <table>
+        <thead>
+          <tr>
+            <th>平台（实测核数）</th>
+            <th>精度与尺寸</th>
+            <th>分块 <code>Tm×Tk×Tn</code></th>
+            <th>数据流配置</th>
+            <th>实测吞吐</th>
+            <th>峰值利用率</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td rowspan="4"><strong>XDNA (AIE2, 16 核)</strong></td>
+            <td><code>i8→i8</code> (4032³)</td>
+            <td>112×112×112</td>
+            <td>brow</td>
+            <td><strong>5.42 TOPS</strong></td>
+            <td><strong>53%</strong>（峰值 10.24）</td>
+          </tr>
+          <tr>
+            <td><code>i8→i32</code> (4096³)</td>
+            <td>64×128×128†</td>
+            <td>brow</td>
+            <td>3.07 TOPS</td>
+            <td>30%</td>
+          </tr>
+          <tr>
+            <td><code>i16→i32</code> (4096³)</td>
+            <td>64×64×64†</td>
+            <td>brow</td>
+            <td>1.36 TOPS</td>
+            <td>53%（峰值 2.56）</td>
+          </tr>
+          <tr>
+            <td><code>bf16→bf16</code> (4096³)</td>
+            <td>64×64×64</td>
+            <td>brow</td>
+            <td>1.98 TOPS</td>
+            <td>39%（峰值 5.12）</td>
+          </tr>
+          <tr>
+            <td rowspan="5"><strong>XDNA 2 (AIE2P, 32 核)</strong><br /><em>（同一份 Halide 源码零改动）</em></td>
+            <td><code>i8→i8</code> (4032×4320×4608)</td>
+            <td><strong>144×96×192†</strong></td>
+            <td><strong>brow, σ=2</strong></td>
+            <td><strong>25.46 TOPS</strong></td>
+            <td><strong>62%</strong>（峰值 40.96）</td>
+          </tr>
+          <tr>
+            <td><code>i8→i8</code> (4096³)</td>
+            <td>128×128×128†</td>
+            <td>brow</td>
+            <td>22.13 TOPS</td>
+            <td>54%</td>
+          </tr>
+          <tr>
+            <td><code>i8→i32</code> (4096³)</td>
+            <td>128×128×64†</td>
+            <td>brow</td>
+            <td>10.31 TOPS</td>
+            <td>25%</td>
+          </tr>
+          <tr>
+            <td><code>i16→i16</code> (4096³)</td>
+            <td><strong>128×32×128†</strong></td>
+            <td>brow</td>
+            <td><strong>6.18 TOPS</strong></td>
+            <td><strong>60%</strong>（峰值 10.24）</td>
+          </tr>
+          <tr>
+            <td><code>i16→i32</code> (2048³)</td>
+            <td>64×64×64†</td>
+            <td>brow</td>
+            <td>5.41 TOPS</td>
+            <td>53%</td>
+          </tr>
+        </tbody>
+      </table>
+      <p style="font-size:13.5px; color:var(--muted);">注：† 表示自动调度器直接选出的分块；自动调度器发现在更宽累加器类型（<code>i8→i32</code>, <code>i16→i32</code>）上非对称分块比方形分块快 19–68%，且在 XDNA 2 上因 8 列 DMA 步长在大 K 下超出 <code>bcol</code> 限制而自动切至 <code>brow</code>。</p>
+
+      <h3>6.2 与手写极限 StB / 编译器 MLIR-AIR 的对比（Table 9）</h3>
+      <table>
+        <thead>
+          <tr>
+            <th>方案</th>
+            <th>XDNA i8 峰值占比</th>
+            <th>XDNA 2 i8 峰值占比</th>
+            <th>工程代价与跨代特性</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>StB [18]（手写 IRON）</strong></td>
+            <td>66%（6.76 TOPS）</td>
+            <td>93%（38.05 TOPS）</td>
+            <td>需按每代硬件与每算子手工精调微内核与数据流，无单源移植</td>
+          </tr>
+          <tr>
+            <td><strong>MLIR-AIR [20]</strong></td>
+            <td>59.1% i8 / 78.7% i16 / 48.6% bf16</td>
+            <td>—</td>
+            <td>自动生成数据流 + 手写 MLIR-AIE 核，无约束解析自动调度器</td>
+          </tr>
+          <tr>
+            <td><strong>AIEHalide（本文）</strong></td>
+            <td><strong>53%（5.42 TOPS）</strong></td>
+            <td><strong>62%（25.46 TOPS）</strong></td>
+            <td><strong>单源零改动跨两代；SLOC 较 IRON 降 2.8×；与 StB 的差距源于微内核路径而非数据流调度</strong></td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h3>6.3 43 个视觉/ML 算子跨代双通覆盖（Table 10 节选）</h3>
+      <p>除 GEMM 外，共 <strong>43 个算子（19 个多阶段视觉流水线 + 24 个 ML 算子）</strong>在不改一行源码的前提下在 XDNA 与 XDNA 2 上全部通过编译与功能验证。在 XDNA 2 上，65,536 元素 bf16 激活与逐元素算子均进入百微秒级（<code>relu 81 μs</code>、<code>eltwise add 83 μs</code>、<code>silu 103 μs</code>、<code>sigmoid 104 μs</code>、<code>gelu 116 μs</code>），<code>conv2d 1×1 i8</code> 为 <code>217 μs</code>，<code>conv3d 3×3×3 i8</code> 为 <code>1,451 μs</code>，1080p RGBA 多阶段视觉流水线（threshold / unsharp mask）从 XDNA 的 2.5–2.9 ms 降至 XDNA 2 的 ~0.7 ms。</p>
+    </section>
+
+    <section class="card" id="s7">
+      <h2>7. 落地可行性与对国产空间数据流 AI 芯片的启示</h2>
+      <div class="callout">
+        <strong>综合落地判断：中高可行性（单算子与规则多阶段流水线已达工程可用，但离完整 LLM 端到端编译器还差两块拼图）。</strong>AIEHalide 建立在开源 <code>mlir-aie + Peano + XRT</code> 之上，且已由 AMD 研究者在两代量产 Ryzen AI 硅片上跑通 43 个算子；其「窄窗口 IR 截获 + C1–C6 硬约束剪枝 + 设备模型解耦」设计非常扎实，几乎没有黑盒魔法。但要真正承接大模型推理，还需补齐「深度融合图（Attention/FFN）」与「自动微内核代码生成」。
+      </div>
+      <ul>
+        <li><strong>启示 ①（给国产空间数据流 / CGRA / 类 NPU 芯片团队）：「硬约束前置 + 解析代价模型」是无缓存芯片自动调度的正确答案。</strong>国产 NPU（如多核 Scratchpad + DMA 阵列架构）普遍面临类似痛点：直接套 TVM/Ansor 会把大量编译时间浪费在编译失败或上板测速上。把 L1/L2 容量、对齐、DMA 通道数做成毫秒级硬剪枝器，再用带内存争用惩罚的解析 Roofline 排前几名（必要时只对 Top-K 做实测反馈），投入产出比极高。</li>
+        <li><strong>启示 ②（微架构与编译器协同）：把多维步长 DMA 当作「零算力重排引擎」。</strong>AIEHalide 把 B 矩阵的布局重排彻底卸载到 MemTile 4D DMA 描述符，让计算微内核与数据布局解耦。芯片架构设计时，为片上共享缓冲（L2/Global Buffer）的 DMA 引擎提供至少 3D–4D 独立步长寻址能力，能大幅降低编译器与算子库的组合爆炸。</li>
+        <li><strong>启示 ③（代际演进）：把设备参数收口到 <code>O(1)</code> 的 DeviceModel，并隔离 Dataflow / Kernel / Host 三条编译路径。</strong>很多国产芯片从一代升到二代时，因为微内核尺寸、累加器位宽、阵列规模变化导致整套算子库被迫重写。AIEHalide 证明只要将调度参数局限于数据流层，跨代迁移成本可以从 <code>O(K 算子数)</code> 压到 <code>O(1)</code>。</li>
+        <li><strong>启示 ④（工程短板警示）：「62% vs 93%」提醒我们数据流自动化不能替代高质量微内核指令调度。</strong>即便数据流和分块已经找到最优，若 VLIW 核内软件流水与双发射槽位填不满，依然会丢掉近三成峰值算力。现实落地策略应是本文采用的混合路线：数据流全自动生成 + 核心缩并算子保留外部 <code>aie_kernel</code> 挂载口，逐步用编译器追平手写微内核。</li>
+      </ul>
+    </section>
+
+    <section class="card" id="s8">
+      <h2>8. 局限与需要核实的地方</h2>
+      <div class="callout warn">
+        <strong>论文明确承认的局限与风险点：</strong>
+        <ul style="margin-top:6px; margin-bottom:0;">
+          <li><strong>深度融合大模型算子尚未支持：</strong>当前仅覆盖单算子（GEMM、Conv、Softmax、激活）与中短视觉流水线，FlashAttention、Gated FFN 等跨多阶段、带复杂重算/在线归一化的深度融合 ML 流水线仍属未来工作。</li>
+          <li><strong>自动生成 GEMM 微内核仍有 15–30% 差距：</strong>论文 headline 的 53%/62% 吞吐使用了手写 AIE-API <code>aie::mmul</code> 微内核；而对比 StB 手写 IRON（XDNA 2 达 93% 峰值）仍有 31 个百分点差距，作者指出主要源于微内核路径与编译器后端差异（Peano vs 闭源 Chess 等）。</li>
+          <li><strong>未建模动态 NoC 拥塞与后端编译失败反馈：</strong>C5 只按每列 6 路 DMA 做静态上限检查，未对多路活跃路由的动态 NoC 仲裁建模；若下游布局布线或 L1 碎片化导致 Top-1 编译失败，目前只能人工/顺序回退到排序列表的下一个候选，缺乏自动后端反馈闭环。</li>
+          <li><strong>代码开源状态待核实：</strong>论文正文与参考文献列出了 <code>mlir-aie</code>、<code>Peano</code> 等上游开源工具链，但 arXiv:2612.30896v1 正文未给出 AIEHalide 本身的公开 GitHub 仓库链接，需后续跟进 ACM PACT '26 制品（Artifact）或作者主页是否释出源码。</li>
+          <li><strong>整除性假设（C3）：</strong>当前硬约束要求问题尺寸被分块整除（如 <code>4032×4320×4608</code>），实际推理中常见非整除动态形状（如变长序列、非对齐词表维）仍需 padding 或尾块（tail tile）支持。</li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="card" id="s9">
+      <h2>9. 与相关工作及仓库已有笔记的关系</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>相关工作 / 仓库笔记</th>
+            <th>目标架构与定位</th>
+            <th>与 AIEHalide 的核心差异</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>IRON [9] &amp; StB [18]</strong></td>
+            <td>AMD XDNA / XDNA 2 近底层 Python 数据流 API</td>
+            <td>手写可达 93% 峰值，但单算子 ~250 行且每代重写；AIEHalide 用 7 行 Halide 自动推导全部管道与 DMA，代码降 2.8×</td>
+          </tr>
+          <tr>
+            <td><strong>MLIR-AIR [20] &amp; Triton-AIR [14]</strong></td>
+            <td>AMD NPU 的 MLIR / Triton 编译栈</td>
+            <td>Triton-AIR 算法与调度耦合且依赖手写 Transform 脚本、无解析自动调度器；AIEHalide 基于 Halide 调度分离 + 硬约束自动搜索</td>
+          </tr>
+          <tr>
+            <td><strong>TileLoom [12] / ARIES [24]</strong></td>
+            <td>空间数据流自动布局布线 / Versal AIE 编译</td>
+            <td>TileLoom 聚焦块级语言的数据流规划与布局布线；AIEHalide 侧重 Halide IR 恢复、DeviceModel 跨代解耦与 150 ms 硬剪枝搜索</td>
+          </tr>
+          <tr>
+            <td><strong>仓库 <code>arch/dataflow/</code>（Tangram, T10, Kitsune）</strong></td>
+            <td>数据流加速器调度与 GPU 数据流执行</td>
+            <td>Tangram/T10 偏学术加速器建模或图级调度，Kitsune 面向 GPU；AIEHalide 补齐了<strong>商用量产空间 NPU（AMD XDNA 1/2）端到端 MLIR 编译与真机实测</strong>空白</td>
+          </tr>
+          <tr>
+            <td><strong>仓库 <code>arch/FlowShard_论文分析.html</code>（HPCA 2027）</strong></td>
+            <td>GPU SIMT 图检索软硬件协同</td>
+            <td>FlowShard 聚焦 GPU 无改硬件的 Warp 分片与原子争用消除；AIEHalide 聚焦无缓存空间 NPU 的显式数据流编译与跨代移植</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section class="card" id="s10">
+      <h2>10. 数字速查</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>指标 / 参数</th>
+            <th>数值</th>
+            <th>来源 / 条件</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>XDNA 2 int8 GEMM 最高吞吐</td>
+            <td><strong>25.46 TOPS（峰值 62%，6.30 ms）</strong></td>
+            <td>4032×4320×4608，4×8（32 核），非对称分块 144×96×192，brow，σ=2</td>
+          </tr>
+          <tr>
+            <td>XDNA 2 int16 GEMM 吞吐</td>
+            <td><strong>6.18 TOPS（峰值 60%）</strong></td>
+            <td>4096³，32 核，分块 128×32×128，brow</td>
+          </tr>
+          <tr>
+            <td>XDNA int8 GEMM 最高吞吐</td>
+            <td><strong>5.42 TOPS（峰值 53%）</strong></td>
+            <td>4032³，4×4（16 核），分块 112×112×112，brow，与 XDNA 2 零改动同源</td>
+          </tr>
+          <tr>
+            <td>手写上限对比（StB IRON）</td>
+            <td>66%（XDNA，6.76 TOPS）/ 93%（XDNA 2，38.05 TOPS）</td>
+            <td>差距源于微内核路径（自动生成 GEMM 微内核另落后手写 ~15–30%）</td>
+          </tr>
+          <tr>
+            <td>自动调度剪枝与搜索耗时</td>
+            <td><strong>120,960 → 59,694（裁去 51%），耗时 150 ms</strong></td>
+            <td>EPYC 9684X 单线程 C++ -O3；Spearman ρ=0.9，Kendall τ=0.8，几何平均误差 1.4×</td>
+          </tr>
+          <tr>
+            <td>Softmax（262,144 bf16）实测</td>
+            <td><strong>103 μs（XDNA 2，32 核，80/96 DMA）</strong> / 338 μs（XDNA，16 核）</td>
+            <td>距穷举最优 99 μs 仅差 4%；相对 f32 最大相对误差 3%</td>
+          </tr>
+          <tr>
+            <td>源码缩减与算子覆盖</td>
+            <td><strong>平均降 2.8× SLOC</strong>（GEMM：~250 行 IRON → 7 行 Halide）；<strong>43 个算子</strong></td>
+            <td>19 个视觉流水线 + 24 个 ML 算子在两代 NPU 零源码改动双通验证</td>
+          </tr>
+          <tr>
+            <td>跨代适配成本</td>
+            <td><strong>约 20 行 <code>AIEDeviceModel</code> 更新（O(1)）</strong></td>
+            <td>对比传统算子库每算子重写 50–200 行（O(K)）</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <footer>
+      分析整理：AI芯片跟踪 &nbsp;|&nbsp; 仓库规范参考：<code>llm inference/FLINT_论文分析.html</code> &nbsp;|&nbsp; 日期：2026-12-21
+    </footer>
+  </div>
+</body>
+</html>
