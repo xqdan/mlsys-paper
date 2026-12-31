@@ -1,0 +1,427 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Rivus 论文分析 | 把远程 CPU KV Cache 做到接近本地 GPU 速度</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.DC · 2026-12-24</span>
+      <span class="badge">arXiv:2612.40458v1</span>
+      <span class="badge">LLM 推理 · 分布式 KV Cache</span>
+      <span class="badge ok">清华 × 无问芯穹 × 中关村学院 × 上交</span>
+      <span class="badge warn">依赖 RDMA / GPUDirect，代码尚未随文公开</span>
+    </div>
+    <h1>Rivus：远程 CPU 上的 KV Cache，也能按本地 GPU 的速度来用</h1>
+    <p class="subtitle">Rivus: Out of HBM? Serving Infinite Remote CPU KV Cache at Local GPU Speed</p>
+    <p class="meta">
+      <strong>作者：</strong>Zhuoran Zhu、Hao Lin、Yida Wang、Yiming Zhou、Quanlu Zhang、Xiuhong Li、Zhenhua Li、Kangdi Chen、Jinming Ma、Chenghao Zhou、Xu Fu、Jialing Zhang、Ke Hong、Chao Yu、Boxun Li、Guohao Dai、Yu Wang<br />
+      <strong>机构：</strong>清华大学、无问芯穹（Infinigence AI）、中关村学院、上海交通大学<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2612.40458" target="_blank" rel="noopener">arXiv:2612.40458</a>
+      · <a href="https://arxiv.org/pdf/2612.40458" target="_blank" rel="noopener">PDF</a><br />
+      本文是阅读笔记，不是译文。图是根据论文结构重画的示意，不是原文插图。论文写明代码与制品将在发表后开源。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：远程命中把 prefill 拖慢</a></li>
+      <li><a href="#s3">现有路径为什么过不去</a></li>
+      <li><a href="#s4">三个子系统</a></li>
+      <li><a href="#s5">合并直通流</a></li>
+      <li><a href="#s6">按层限速调度</a></li>
+      <li><a href="#s7">全局缓存控制面</a></li>
+      <li><a href="#s8">实验怎么做的</a></li>
+      <li><a href="#s9">结果怎么读</a></li>
+      <li><a href="#s10">开销、Ascend 移植与落地</a></li>
+      <li><a href="#s11">局限</a></li>
+      <li><a href="#s12">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">Agent 会话把 KV Cache 撑出 HBM 之后，生产系统把远端节点的主机 DRAM 做成第三层（L3）。现有方案要么把 PagedAttention 的碎页直接打成海量小 RDMA，要么先拉到本机 DRAM 再按层装 GPU，于是远程命中把 prefill 拖到本地 GPU 命中的 1.7–2.8 倍。Rivus 把源节点从被动内存改成主动推送：源 CPU 把碎页拼成连续块，经 GPUDirect RDMA 直接写入目标 GPU 的小型环形缓冲，再在前向里在线 scatter。整份 KV 都在远程 CPU 时，Rivus 在 16K–128K 前缀、2K–8K 新算后缀上达到本地 GPU 性能的 95.4–99.7%。</p>
+    <div class="kpi">
+      <div><div class="n">95.4–99.7%</div><div class="k">远程 CPU KV 相对本地 GPU 的 prefill 性能（摘要；2K–8K extend）</div></div>
+      <div><div class="n">最高 19.9×</div><div class="k">相对 Mooncake / LMCache / FlexKV 的 TTFT 降低（GLM-5.3 RAG）</div></div>
+      <div><div class="n">最高 3.13×</div><div class="k">匹配 TTFT 下的 prefill 重负载吞吐提升（DeepSeek-V4-Pro RAG）</div></div>
+      <div><div class="n">90.7–92.5%</div><div class="k">0.25–256 KiB 碎页传输相对连续 RDMA 上界的带宽占比</div></div>
+    </div>
+    <div class="callout warn">摘要里的 95.4–99.7% 对应 16K–128K 前缀、2K–8K 新算后缀、缓存命中率 66.7–98.5%。短 extend（128–256）时，78 层的控制与 scatter 固定开销会把远程相对本地的额外延迟抬到 40.5–52.2%。读倍数时要把 extend 长度分开。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：远程命中把 prefill 拖慢</h2>
+    <p>Agent 工作负载把一次任务拆成几十到几百次工具调用。论文引用的编码 Agent 会话里，平均上下文在第 320 次调用时超过 200K token；到第 15 次调用，超过 95% 的输入 token 已经是上一轮留下的前缀。不复用这些 KV，每一轮都要把几十万重复 token 的 Transformer 状态重算一遍，TTFT 和 GPU 成本一起涨。</p>
+    <p>GPU HBM 放不下跨会话的 TB 级 KV。生产系统因此把缓存做成三层：本机 GPU HBM（L1）、本机主机 DRAM（L2）、跨节点主机 DRAM 池（L3）。即便是混合注意力的 Qwen3.5-397B，权重也要 794 GB，BF16 KV 每 token 31 KB，单条 1M 上下文就是 31 GB。L3 能提高命中率，但远程命中并不便宜。</p>
+    <p>论文在 GLM-5.3 + SGLang + Mooncake、H200、400 Gb/s InfiniBand 的生产部署上测到：约 95% 命中率、匹配上下文长度时，prefill 延迟仍大幅散开，128K token 处 P95/P5 达到 2.05×。把命中分别钉在 L1、L2、L3 后：</p>
+    <ul>
+      <li>本地 L2 命中只比 L1 慢 1.9–8.8%。引擎要把 KV 拷进 HBM，但 GPU 辅助 I/O 能把这次拷贝藏进计算。</li>
+      <li>远程 L3 命中是 L1 的 1.7–2.8 倍、L2 的 1.7–2.7 倍。128K token 时，L1 / L2 / L3 的 prefill 分别是 500.2 ms、516.7 ms、1,408.5 ms。</li>
+    </ul>
+    <p>瓶颈不在“KV 放在 DRAM 里”，而在“跨节点把它们取回来”。集群若按缓存亲和把请求打到持有前缀的节点，忙节点排队、闲 GPU 空转；若做负载均衡，远程 L3 命中变多，GPU 又在等传输。两条路都在浪费 GPU。</p>
+    <div class="fig">
+      <svg viewBox="0 0 760 168" role="img" aria-label="三层 KV 层次">
+        <rect x="16" y="28" width="220" height="112" rx="6" fill="#ffedd5" stroke="#c2410c"/>
+        <text x="126" y="58" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="15" font-weight="700">L1 · GPU HBM</text>
+        <text x="126" y="82" text-anchor="middle" font-size="12" fill="#57534e">活跃 KV，注意力直接读</text>
+        <text x="126" y="104" text-anchor="middle" font-size="12" fill="#57534e">权重占掉大部分容量</text>
+        <rect x="270" y="28" width="220" height="112" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="380" y="58" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="15" font-weight="700">L2 · 本机 DRAM</text>
+        <text x="380" y="82" text-anchor="middle" font-size="12" fill="#57534e">冷前缀溢出，按需回载</text>
+        <text x="380" y="104" text-anchor="middle" font-size="12" fill="#57534e">相对 L1 只慢 1.9–8.8%</text>
+        <rect x="524" y="28" width="220" height="112" rx="6" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="634" y="58" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="15" font-weight="700">L3 · 远程 DRAM 池</text>
+        <text x="634" y="82" text-anchor="middle" font-size="12" fill="#57534e">跨副本共享前缀</text>
+        <text x="634" y="104" text-anchor="middle" font-size="12" fill="#57534e">现有方案慢到 1.7–2.8×</text>
+        <path d="M236 84 H270" stroke="#1c1917" stroke-width="1.6" marker-end="url(#a)"/>
+        <path d="M490 84 H524" stroke="#1c1917" stroke-width="1.6" marker-end="url(#a)"/>
+        <defs><marker id="a" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0 0 L6 3 L0 6 Z" fill="#1c1917"/></marker></defs>
+      </svg>
+      <p class="figcap">生产三层 KV。L2 已经接近本地速度；Rivus 要关掉的是 L3 相对 L1 的那一截。</p>
+    </div>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 现有路径为什么过不去</h2>
+    <p>PagedAttention 把 KV 切成 16–64 token 的页，页在内存里是散的。前向又按层走，每一层只依赖本层 KV，引擎因此按层加载，好把下一层的传输叠进上一层的计算。按层取数会把一次传输再切成单层切片。一条高效路径必须同时做到：碎传输仍能打满带宽，并且赶在该层计算开始前到达。</p>
+    <div class="grid-2">
+      <div class="tile"><h4>GPU 发起的远程读</h4><p>IBGDA 一类机制能让 GPU 直接对远程 DRAM 发 RDMA READ。本地路径靠海量线程把小读摊到 PCIe 上；远程路径里，每一片碎页都变成一次独立 RDMA。128K 前缀可以变成超过 10 万次散乱操作。400 Gb/s NIC 在 KB 粒度下要每秒百万到千万次操作，QP 上未完成 READ 的上限通常只有 16，带宽还没打满，消息率和队列先见底。</p></div>
+      <div class="tile"><h4>两段式主机中转</h4><p>Mooncake、LMCache、FlexKV 先用单边 RDMA READ 把匹配块整份拉进本机 DRAM，再走本地按层 GPU 加载。远程传输必须先结束，本请求自己的按层加载才能开始。它们只能靠请求排队时的跨请求预取来藏这段时间。负载均衡把请求打到轻载节点时，队列短，预取窗口不够，远程传输直接落到推理关键路径上。</p></div>
+    </div>
+    <p>论文的判断是：这条缝不是硬件极限。现代 RDMA 链路带宽接近单卡 PCIe，GPUDirect RDMA 允许 NIC 直接写 GPU HBM，prefill 无论前缀在哪，都是按层顺序消费。缝来自把源节点当成被动内存、由接收方去拉。要在接近线速下把按层碎块直接送进 GPU HBM，源节点必须主动参与。</p>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 三个子系统</h2>
+    <p>Rivus 夹在推理引擎和集群 CPU KV 池之间。引擎继续做请求调度和 GPU KV 分配，跨层 KV 搬运和分布式 CPU 缓存管理交给 Rivus。请求还在排队时，全局控制面查出匹配前缀，并在关键路径外准备源侧传输会话。prefill 一开始，合并直通流按层把本地或远程 DRAM 里的 KV 送进 GPU，同时按层限速调度给并发的前缀加载、P-D 传输和后台 offload 分配刚好够用的带宽。prefill 结束后，新算出的 KV 异步写回统一 CPU 池。</p>
+    <div class="fig">
+      <svg viewBox="0 0 760 210" role="img" aria-label="Rivus 三子系统">
+        <rect x="20" y="18" width="720" height="36" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="380" y="41" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">SGLang 引擎：调度、GPU KV 分配、前向</text>
+        <rect x="20" y="78" width="220" height="108" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="130" y="108" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">合并直通流</text>
+        <text x="130" y="132" text-anchor="middle" font-size="12" fill="#57534e">源 CPU 拼页 → GPU 环</text>
+        <text x="130" y="152" text-anchor="middle" font-size="12" fill="#57534e">按层 scatter，本地远程同一路径</text>
+        <rect x="270" y="78" width="220" height="108" rx="6" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="380" y="108" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">按层限速调度</text>
+        <text x="380" y="132" text-anchor="middle" font-size="12" fill="#57534e">用层执行时间算最低带宽</text>
+        <text x="380" y="152" text-anchor="middle" font-size="12" fill="#57534e">发送端仲裁 PCIe / NIC</text>
+        <rect x="520" y="78" width="220" height="108" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="630" y="108" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">全局缓存控制面</text>
+        <text x="630" y="132" text-anchor="middle" font-size="12" fill="#57534e">排队时准备会话</text>
+        <text x="630" y="152" text-anchor="middle" font-size="12" fill="#57534e">集群级只淘汰叶子</text>
+        <path d="M130 54 V78" stroke="#1c1917" marker-end="url(#b)"/>
+        <path d="M380 54 V78" stroke="#1c1917" marker-end="url(#b)"/>
+        <path d="M630 54 V78" stroke="#1c1917" marker-end="url(#b)"/>
+        <defs><marker id="b" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0 0 L6 3 L0 6 Z" fill="#1c1917"/></marker></defs>
+      </svg>
+      <p class="figcap">数据面、链路调度、缓存管理三件事拆开。引擎几乎不用改调度器。</p>
+    </div>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 合并直通流：Coalesced Direct Streaming</h2>
+    <p>这一层要同时满足三件互相打架的事：CPU 缓存按散页存放以便细粒度共享前缀；RDMA NIC 要大块连续传输才能打满网络；GPU 按层消费 KV，HBM 和算力都紧。Rivus 把存储布局、传输粒度和 GPU 按层消费拆开：源 CPU 把散页拼成连续块，NIC 经 GPUDirect RDMA 把块写进目标 GPU 的紧凑环形缓冲，目标 GPU 在前向里把该层 KV scatter 进分页显存。</p>
+
+    <h3>5.1 流抽象</h3>
+    <p>一条 <code>StreamSession</code> 对应一个源节点上、某请求从第 0 层到第 L−1 层的有序 KV 传输。四个原语：</p>
+    <ul>
+      <li><code>OpenStream</code>：在每个源节点上，把匹配到的 CPU 页解析成各层的 gather 描述符。</li>
+      <li><code>StreamKVLayers</code>：prefill 启动时每条流只发一次异步 RPC，把 L 层推进目标环的指定切片，并带上带宽上限 <code>bw_limit</code>。</li>
+      <li><code>RestoreKVLayer</code>：每一层在 GPU 上就地 scatter。</li>
+      <li><code>CloseStream</code>：prefill 结束后释放会话。</li>
+    </ul>
+
+    <h3>5.2 源 CPU 合并，并把暂存放进 LLC</h3>
+    <p>源节点要把 page-major 的散块变成 layer-major 的连续块。GPU 忙着 prefill 时主机 CPU 大多空闲，Rivus 把 gather worker 钉在存放源 KV 页的 NUMA 域上。若把拼好的块先写进主机 DRAM，传体积 V 会变成 1V 读源页 + 1V 写暂存 + 1V NIC DMA 读，主机 DRAM 带宽先被吃光。</p>
+    <p>因此每条 NIC rail 配一个生产者–消费者暂存环，把每个 NUMA 域的流水工作集压进 CPU 末级缓存（LLC），RDMA 完成后立刻回收槽位。Intel DDIO 或 AMD Data Fabric 一致性 DMA 让 NIC 直接从 LLC 取数，DRAM 流量回到不可避免的 1V 源读。论文在 Ascend 裸金属节点上用内存控制器计数器验证了这一点：暂存环落在 LLC 内时，DRAM 流量是 1.03–1.17V。</p>
+
+    <h3>5.3 直接 RDMA，本地也走 loopback</h3>
+    <p>块拼好后，走一条由 NIC 驱动的 GPUDirect RDMA WRITE。源 CPU 和目标 GPU 在同一节点时，也用本地 NIC 做 RDMA loopback 写入 GPU HBM。这样本地传输不占 SM，也不走 CUDA runtime，避开频繁 <code>cudaMemcpyAsync</code> 或 GPU 发起的 PCIe 读对前向的干扰。</p>
+    <p>单边 WRITE 不会通知接收方。每个源写入 <code>dst_ring</code> 里互不相交的切片，并在目标 GPU 上用就绪标志和槽空闲标志同步。同一源上的并行 QP 可能乱序，worker 要等该层全部 chunk 的 CQE 到齐，再发一次 RDMA WRITE doorbell 置就绪。GPU 用完该层并标槽空闲后，源侧用 RDMA READ 检查空闲标志，才能复用该槽。</p>
+
+    <h3>5.4 目标 GPU 在线 scatter</h3>
+    <p>若为全部 L 层预分配接收缓冲，HBM 会到 GB 级；单独或常驻 I/O kernel 又会和 prefill 抢 SM。Rivus 只准备 K 个层槽的环（K=3 或 4），让后面几层提前到达。scatter 不另起 kernel，而是融进 QKV 投影之后写新 KV 的现有 kernel：GPU 用 acquire 语义轮询各源的就绪标志，把环里的块拷进分页 KV，再用 release 语义标槽空闲。</p>
+    <div class="fig">
+      <svg viewBox="0 0 760 188" role="img" aria-label="合并直通流流水">
+        <rect x="12" y="24" width="170" height="88" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="97" y="52" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">源 CPU</text>
+        <text x="97" y="74" text-anchor="middle" font-size="12">散页 gather</text>
+        <text x="97" y="94" text-anchor="middle" font-size="12" fill="#57534e">LLC 暂存环</text>
+        <rect x="214" y="24" width="170" height="88" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="299" y="52" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">NIC</text>
+        <text x="299" y="74" text-anchor="middle" font-size="12">GPUDirect WRITE</text>
+        <text x="299" y="94" text-anchor="middle" font-size="12" fill="#57534e">本地也走 loopback</text>
+        <rect x="416" y="24" width="150" height="88" rx="6" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="491" y="52" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">GPU 环</text>
+        <text x="491" y="74" text-anchor="middle" font-size="12">K=3 或 4 槽</text>
+        <text x="491" y="94" text-anchor="middle" font-size="12" fill="#57534e">各源切片隔离</text>
+        <rect x="598" y="24" width="150" height="88" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="673" y="52" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">前向 kernel</text>
+        <text x="673" y="74" text-anchor="middle" font-size="12">等就绪 → scatter</text>
+        <text x="673" y="94" text-anchor="middle" font-size="12" fill="#57534e">写入分页 KV</text>
+        <path d="M182 68 H214" stroke="#1c1917" marker-end="url(#c)"/>
+        <path d="M384 68 H416" stroke="#1c1917" marker-end="url(#c)"/>
+        <path d="M566 68 H598" stroke="#1c1917" marker-end="url(#c)"/>
+        <text x="380" y="148" text-anchor="middle" font-size="12" fill="#57534e">目标主机 DRAM 不再中转。环大小不随源节点数增长。</text>
+        <defs><marker id="c" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0 0 L6 3 L0 6 Z" fill="#1c1917"/></marker></defs>
+      </svg>
+      <p class="figcap">源侧合并、NIC 直写 GPU 环、前向里就地 scatter。这是相对两段式主机中转的核心差别。</p>
+    </div>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 按层限速调度：Layer-Paced I/O Scheduling</h2>
+    <p>分布式服务里，前缀 KV 加载、prefill 到 decode 的 P-D 传输、后台 KV offload 会抢同一条 PCIe 和 NIC。把每条传输都打满，会制造 I/O 热点，卡住延迟敏感的推理。Rivus 的判断是：并发传输不必占满链路。即便是延迟敏感的传输，也只需要该层 KV 在该层计算开始前到达。</p>
+
+    <h3>6.1 发送端仲裁，接收端规划</h3>
+    <p>发送端上，服务不同目标的流会撞上共享出站链路。论文用 Prefill 1 同时服务自己的本地加载、Prefill 0 的远程加载、以及发往 Decode 0 的 P-D 传输说明：CPU 侧 PCIe 出站和 NIC 都会成为瓶颈，因为本地加载也走 RDMA loopback。没有任何一个接收方能看见某个发送方的全部出站流，所以出站链路必须在发送端仲裁。</p>
+    <p>prefill 接收端上，进来的流服务的是同一个活跃 batch，不必再做接收端仲裁。本地和远程加载共享 NIC 到 GPU 的 PCIe 入站，按该 batch 的层执行节奏给一个总预算。P-D 分离部署里，KV 加载和 P-D 传输不会撞上 GPU 入站，因为 prefill 和 decode 在不同节点；共置部署则没有 P-D 传输。</p>
+    <p>于是规划和下发拆开：KV 加载由 prefill 接收端算出 batch 总预算，按各源匹配到的 KV 块数切开，经 <code>StreamKVLayers</code> 把每源的 <code>bw_limit</code> 发下去。P-D 传输由执行该 batch 的 prefill 发送端本地计算速率。</p>
+
+    <h3>6.2 按层时间模型</h3>
+    <p>只估总 prefill 时间不够，因为层间执行时间和 KV 体积差得很大。稀疏或混合注意力（DSA、CSA/HCA）里，同一 batch 最快层和最慢层可以差到 10 倍。Rivus 为每一层单独拟合：</p>
+    <div class="callout navy">
+      \(\widehat{t}_{\ell}=\alpha_{\ell}+\beta_{\ell}Q+\gamma_{\ell}H+\delta_{\ell}Q^{2}\)，其中 \(Q=\sum_i q_i\)，\(H=\sum_i p_i q_i\)。\(p_i\) 是缓存前缀长度，\(q_i\) 是新算后缀长度。四项分别对应固定 kernel 开销、线性的投影与 FFN、对缓存前缀的注意力，以及由总 extend token 数带来的 batch 级非线性。启动时用合成 batch 做最小二乘，每层只存四个标量。
+    </div>
+    <p>在未见过的混合 batch 上，按层 MAPE 为 5.0–6.0%，总前向时间为 3.4–5.8%，落在 1.3× 的带宽安全系数之内。</p>
+
+    <h3>6.3 算法：一条恒定带宽盖住所有层截止期</h3>
+    <p>给定预测层时间 \(\{\widehat{t}_{\ell}\}\) 和每层传输量 \(\{b_{\ell}\}\)，算法扫一遍层，找出最紧的累计带宽瓶颈，全程用同一条恒定带宽，避免按层改速率。前缀加载从第 0 层扫到第 L−1 层：缓存块在 batch 开始时就就绪，必须在该层执行前到达。P-D 传输从第 L−1 层倒扫到第 0 层：第 ℓ 层的 KV 要等该层算完才就绪，截止期是 prefill 结束；传输本身仍按层向前发。</p>
+    <p>每一步把 \(b_{\ell}\) 累加进累计字节，除以已累计的计算窗口加上延迟容忍 \(\Delta&gt;0\)，用各层比值的最大值更新 <code>required_bw</code>。层 ℓ 的加载必须在层 ℓ 开始前完成，而层 ℓ 的 P-D 传输要等层 ℓ 结束后才开始，所以 \(\widehat{t}_{\ell}\) 加在评估完该层之后。实践中 \(\Delta=10\) ms，安全系数 \(\eta=1.3\)。规划复杂度是 \(O(L)\)。后台 offload 没有截止期，只用剩余容量。</p>
+
+    <h3>6.4 动态仲裁与两级令牌桶</h3>
+    <p>延迟敏感的 KV 加载和 P-D 传输按规划需求拿严格优先级，后台 offload 只用剩余链路。若延迟敏感需求本身超过链路容量，该链路上的 offload 暂停，延迟敏感分配按比例缩进容量内。论文测到这种超订只出现在短暂突发里。</p>
+    <p>每个发送端用两级令牌桶按 chunk 执行：链路级桶对应每条上行 CPU 侧 PCIe 出站、每 GPU PCIe 出站、每 rail NIC 带宽；传输级桶按该传输分到的带宽补充。发一个 chunk 之前，必须从私有桶和路径上每个共享桶都拿到字节额度。本地和远程 KV 加载扣 CPU 侧 PCIe 出站和 NIC；本地 offload 扣 GPU 侧 PCIe 出站；P-D 传输和远程 offload 扣 GPU 侧 PCIe 出站和 NIC。</p>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 全局缓存控制面</h2>
+    <p>源侧合并和限速要求源节点主动参与，不能再靠单边 RDMA READ。绕过目标主机暂存之后，一条前缀的 KV 会拆在多个节点上，本地淘汰可能把别的节点上的后缀变成孤儿。Rivus 用两件事处理：把推送协调拆出关键路径，以及跨节点的前缀感知淘汰。</p>
+
+    <h3>7.1 解耦的推送协调</h3>
+    <p>请求还在调度队列里时，请求节点查询中心化元数据 master。master 维护集群级全局前缀索引，匹配最长缓存前缀，钉住匹配块防止并发淘汰，返回块位置和源节点 ID。请求方随即在每个源节点上调用 <code>OpenStream</code>，在执行开始前准备好按层 gather 描述符。请求进入 batch 并分到 GPU 环切片后，执行阶段每个源只发一次异步 <code>StreamKVLayers</code>，绑定 <code>dst_ring</code> 和 <code>slot_off</code> 并开始按层推流。完成、取消或超时后，请求方对每个源调用 <code>CloseStream</code>，并通知 master 解除钉住。</p>
+    <p>元数据查找本身要 9.4–23.2 ms（16K–128K 前缀），主要是客户端哈希和序列化。请求在排队时这段查找可以和调度重叠；端到端 TTFT 结果里包含它。第 5.3 节隔离数据面开销时把它排除在外。</p>
+
+    <h3>7.2 跨节点只淘汰叶子</h3>
+    <p>假设节点 A 在 CPU 里缓存了前缀块 \(x\)–\(y\)，节点 B 服务提示 \(x\)–\(y\)–\(z\)。两段式路径下，B 会先把 \(x\)–\(y\) 拷进自己的 CPU，再把新算的 \(z\) 卸载到本地，B 上有完整的 \(x\)–\(y\)–\(z\)，A 可以淘汰 \(x\)–\(y\)。Rivus 把 \(x\)–\(y\) 直接流进 B 的 GPU，B 再把 \(z\) 卸载到本地 CPU 后，逻辑链 \(x\)–\(y\)–\(z\) 拆在 A 和 B 上。从 A 的本地视角，\(y\) 看起来是没有孩子的叶子，其实后代 \(z\) 在 B 上。淘汰 \(y\) 会让 \(z\) 无法复用。</p>
+    <p>master 的全局前缀索引强制：一个块只有在集群范围内没有缓存后代、且没有被活跃 <code>StreamSession</code> 钉住时，才可淘汰。卸载放置也走这个索引：先用本地空闲 CPU 内存，再溢出到未使用的远程内存，集群空闲耗尽后才淘汰。需要淘汰时，在全局合格的叶子里按 LRU 选，并优先本地受害者，好让卸载尽量留在本地。</p>
+    <div class="callout teal">消融里关掉控制面后，本地 LRU 会让跨节点后缀变孤儿，浪费 22.4% 缓存容量，命中率从 93.55% 降到 90.93%，prefill 重算增加 40.6%。这不是边角优化。</div>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 实验怎么做的</h2>
+    <p>实现建在 Mooncake 上，大约 1 万行：4.5K 行 Python 做引擎接口、时间估计和编排，5.5K 行 C++ 做控制面和数据面。接入 SGLang 走外部 cache linker，大约 500 行 Python。论文写明用 OpenAI Codex 协助实现、重构和调试，作者审阅并验证了全部 AI 生成代码。</p>
+    <table>
+      <thead><tr><th>项目</th><th>设定</th></tr></thead>
+      <tbody>
+        <tr><td>集群</td><td>4 节点。每节点 8× NVIDIA H200（各 141 GB HBM3e）、2× 48 核 Intel Xeon Platinum 8468、1.8 TiB 可用主机 DRAM。每 CPU 一个 NUMA 域，LLC 105 MiB。GPU 经 NVLink 互连，经 4 条 PCIe 5.0 ×16 上行连主机，每条上行由 2 张 GPU 及其 NIC 共享。节点间 InfiniBand NDR，每节点 8 张 400 Gb/s NIC。</td></tr>
+        <tr><td>引擎与基线</td><td>SGLang v0.5.22。对照 Mooncake、LMCache、FlexKV。三个基线都打开跨请求远程预取、SGLang 的 <code>wait_complete</code>（远程取完再调度），以及按硬件调过的 Strata GPU 辅助 I/O。Rivus 不需要这两项，本地（RDMA loopback）和远程缓存都直接流进 GPU。</td></tr>
+        <tr><td>模型</td><td>GLM-5.3（744B，DSA 稀疏注意力，KV 52.7 KiB/token）、DeepSeek-V4-Pro（1.6T，CSA/HCA 压缩 KV，4.9 KiB/token）、Llama 4 Maverick（400B，GQA，96 KiB/token）。全部 FP8 KV，TP=8。Llama 把 KV head 切到各 rank；GLM 和 DeepSeek 在 CPU 里只留一份，再经 NVLink 复制到各 GPU rank。</td></tr>
+        <tr><td>负载</td><td>Agent：NVIDIA Open-SWE-Traces，2,819 会话、185,312 请求，平均输入 34,697、输出 38.7。Conversation：ShareGPT，10,000 会话、91,776 请求，平均输入 6,354、输出 280。RAG：LooGLE + NarrativeQA，906 文档、26,024 请求，平均输入 61,965、输出 7.9。先把活跃会话或文档预填进 CPU 缓存，再按泊松到达扫负载。</td></tr>
+        <tr><td>部署</td><td>Agent 和 RAG 用 2P+2D；Conversation 用 1P+3D。两 prefill 节点上，基线用 SGLang 缓存感知路由、平衡阈值 1.5；Rivus 用 1.0（负载均衡），因为它不依赖缓存亲和。</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="card" id="s9">
+    <h2>9. 结果怎么读</h2>
+    <h3>端到端：分离式服务</h3>
+    <p>九组模型–负载组合里，Rivus 在匹配吞吐下 TTFT 更低，在匹配 TTFT 下吞吐更高。</p>
+    <ul>
+      <li><strong>Agent / GLM：</strong>在相同 TTFT（1.0–1.2 s）下，相对 Mooncake、LMCache、FlexKV 吞吐分别高到 1.46×、2.08×、2.47×；匹配吞吐下 TTFT 降 1.4–5.1×。DeepSeek 的压缩 KV 让轻载时跨节点体积变小，负载升高后 Rivus 在 2.5–3.6 s TTFT 下仍高 1.12–1.37× 吞吐。Llama 参数更小，HBM 留给 L1 的更多，本地命中率更高，低载差距收窄；高载时相对 Mooncake 和 FlexKV 的 TTFT 最多降 21–30%，相对 LMCache 在 1.5 s TTFT 下吞吐高 2.10×。</li>
+      <li><strong>RAG：</strong>查询共享很长文档、输出很短，服务几乎是纯 prefill，命中率接近 99%。GLM 上 Rivus 把 TTFT 压在 0.16–0.28 s，低于每个基线的最低 TTFT，匹配吞吐下 TTFT 降 3.0–19.9×。DeepSeek 在 0.4–0.6 s TTFT 下相对三个基线吞吐高 1.22–3.13×。Llama 相对 Mooncake 和 FlexKV 在 0.40–0.46 s TTFT 下吞吐高 1.85× 和 2.12×，相对 LMCache 的最低 TTFT 仍更低，匹配吞吐下延迟低 2.7–3.9×。</li>
+      <li><strong>Conversation：</strong>提示短、回复长，瓶颈在 decode。即便 decode 容量卡住总吞吐，去掉远程加载延迟仍能降 TTFT。GLM 上相对 Mooncake 降 11–23%，相对 LMCache 和 FlexKV 降 1.6–2.4×。高载下 DeepSeek 最多降 1.57–2.28×，Llama 降 10–19%。</li>
+    </ul>
+
+    <h3>共置服务与路由</h3>
+    <p>GLM Agent、峰值到达率、共置 prefill–decode：相对三个基线，P50 TTFT 降 4.0–13.1×，P99 TTFT 降 2.2–5.1×。基线的两段式远程取数拉长 prefill 迭代，卡住同一批 GPU 上交错的 decode。Rivus 把远程 KV 层直接叠进前向，P50 TPOT 降 2.3–3.0×，P99 TPOT 降 1.8–2.4×。</p>
+    <p>路由阈值从 1.0（负载均衡）扫到 3.0（缓存亲和），对照最强基线 Mooncake，GLM、中等负载 Agent、共置四节点。Mooncake 的 P99 TTFT 呈 U 形：1.0 时远程命中把 P99 抬到 1.85 s，3.0 时忙节点排队把 P99 抬到 2.12 s。Rivus 在 1.0 达到最低 P99（0.62 s），比 Mooncake 负载均衡低 3.0×，比 Mooncake 的最优点低 2.1×。阈值升到亲和后，Rivus 的 P99 升到 1.20 s，仍比 Mooncake 快 1.8×。远程加载接近本地速度后，把请求溢到空闲节点几乎没有惩罚，负载均衡路由不必再调阈值。</p>
+
+    <h3>传输带宽与远程 vs 本地</h3>
+    <p>八 NIC、两节点 1→1：连续 RDMA 上界 216.3 GB/s，受四条共享 PCIe 上行限制。Rivus 在 0.25–256 KiB 碎页扫描里保持 196.3–200.0 GB/s，达到上界的 90.7–92.5%，与碎片大小无关。逐片 RDMA（Fragmented）在 0.25–16 KiB 掉到 0.7–42.4 GB/s。先 gather 再发送（Gather-First）停在 74.2–82.2 GB/s。Rivus 比 Gather-First 高 2.4–2.7×。1→4 扇出时，1–256 KiB 仍有 190.3–196.9 GB/s，保留 1→1 吞吐的 95% 以上，四个目标各约 50 GB/s。只有亚 KB 碎片（0.25–0.5 KiB）掉到 148.2–185.6 GB/s，瓶颈转到 CPU gather。</p>
+    <p>GLM 上把前缀整份放在本地 GPU 或远程 CPU：2,048–8,192 extend 时，远程加载只多 0.3–4.8% 延迟（8,192 时 0.3–0.9%）；512–1,024 时仍在 2.6–11%。同一区间 Mooncake 多 10–629%，128K 前缀时到 96–629%。摘要的 95.4–99.7% 本地 GPU 性能，对应的就是 2K–8K extend 这一段。</p>
+
+    <h3>调度、扩展与消融</h3>
+    <p>GLM Agent、峰值分离负载、单源节点 30 分钟稳态：出站需求平均 50.7 GB/s，P99 为 171.1 GB/s，只有 0.21% 的 200 ms 间隔超过节点 200 GB/s 有效出站。等后续 KV 层只占 prefill 总时间的 1.81%（每 batch 平均 4.8 ms）。</p>
+    <p>把四节点轨迹喂进模拟器扩到 4–64 节点：Agent 下最热节点 P99 出站在 64 节点内保持 174–185 GB/s，因为会话前缀很少跨用户共享。RAG 按 Zipf（α=1.0）共享文档，64 节点最热 P99 到 388 GB/s，21.7% 的间隔超订。把最热 5% 文档复制到 prefill 节点本地 DRAM 后，64 节点 P99 出站降 37% 到 246 GB/s，超订降低 8.5× 到 2.6%。64 节点 Agent 负载（226 req/s）产生 600–700 次元数据 RPC/s，单台内存 master 装得下；更大时可按根前缀哈希分片。纯负载均衡下，每请求源扇入从 4 节点平均 3.8（P99 为 4）涨到 64 节点平均 21.3（P99 为 46）。环的 HBM 占用不随源数增长，但高扇入会增加会话建立 RPC，并让 <code>RestoreKVLayer</code> 等最慢的源。</p>
+    <p>消融（GLM Agent 峰值）：去掉 Streaming，中位 TTFT 从 1.12 s 升到 1.78 s（+59.4%），P99 到 5.26 s（+26.7%）。去掉控制面，中位 TTFT 升 41.4% 到 1.58 s，P99 到 4.80 s。去掉调度，中位 TTFT 升 20.3% 到 1.34 s，P99 到 4.67 s。</p>
+  </section>
+
+  <section class="card" id="s10">
+    <h2>10. 开销、Ascend 移植与落地可行性</h2>
+    <h3>资源占用与干扰</h3>
+    <p>主机侧每 rail 钉 6 个 gather worker 和 1 个 RDMA worker，八 rail 共 56 线程，与推理引擎错开核。无传输时这些线程空闲。每 rail 12 MiB 暂存环，每节点 96 MiB，每 NUMA 域 48 MiB，落在 Xeon 8468 的 105 MiB LLC 的一半以内，约占主机 DRAM 的不到 0.01%。按 batch 估需求只要 0.2 ms，限速做在 RDMA worker 内部，调度本身不另开线程。</p>
+    <p>GPU 侧四槽环每槽装一个 batch 的一层缓存前缀，上界是 GPU KV 池的 \(4/L\)。1M token 的 L1 池上，环占每 GPU 0.33–2.7 GiB，最多是 H200 141 GB 的 2%。满速率向远程对端推流时，decode TPOT 最多增加 0.4%，prefill 延迟增加 3.8–7.7%。decode 走 CUDA Graph，CPU 参与少；prefill 的动态 batch 元数据和 kernel 启动会和主机内存、PCIe 流量抢一点。</p>
+
+    <h3>ARM64–Ascend 950DT</h3>
+    <p>数据面移植到华为 Atlas 850E：两颗 96 核 Kunpeng 950、八颗 Ascend 950DT，UnifiedBus 上的用户态 URMA。连续 URMA 写到 402.6 GB/s。Rivus 在 1–256 KiB 碎片上保持 383.9–393.9 GB/s（连续 URMA 的 95.4–97.8%），比 Gather-First（171.0–226.9 GB/s）高 1.64–1.87×，比 Fragmented（0.25–16 KiB 时 6.6–154.2 GB/s）高 2.5–42.7×。NPU 辅助路径在 0.25–4 KiB 只有 22.5–240.4 GB/s；空闲 NPU、16–256 KiB 时直接 UB 读可达 446.6–487.0 GB/s，但会占用 NPU 向量核。</p>
+    <p>单节点共置 Agent、Qwen3-235B-A22B（BF16，TP=8）：相对 SGLang 原生 HiCache + NPU 辅助 I/O，Rivus 在 65–110 K token/s 区间把平均 TTFT 降 7.5–24.0%。94 K token/s 时从 1.23 s 降到 0.94 s，接近饱和时从 3.41 s 降到 2.76 s。单节点上主机命中都是本地 L2，差距小于多节点 L3。</p>
+
+    <h3>落地可行性</h3>
+    <ul>
+      <li><strong>对引擎的侵入：</strong>论文给出的 SGLang 接入约 500 行 Python，走外部 cache linker；启动时导出 GPU KV 池地址、步长和各注意力类型的层映射，前向 hook 触发按层同步。主体约 1 万行建在 Mooncake 上。对 vLLM 没有给出对等接入数字。</li>
+      <li><strong>硬件前提：</strong>主实验依赖 GPUDirect RDMA、多 NIC、足够大的 LLC 以及 cache-coherent I/O（DDIO 或 AMD Data Fabric）。本地路径也走 NIC loopback，没有 RDMA 的机器不能按论文路径落地。Ascend 路径换成 URMA，说明数据面不绑死 NVIDIA，但仍要用户态远程内存访问。</li>
+      <li><strong>网络与放置：</strong>Agent 类负载前缀很少跨会话共享，64 节点模拟里出站仍低于容量。RAG 热点文档会把单节点打满，需要和热前缀复制一起用。高扇入时可用适度缓存亲和或按会话放置来限制源数量。</li>
+      <li><strong>生产边界：</strong>收益集中在 prefill 重、远程命中多、extend 足够长、能把固定 scatter 开销藏进计算的场景。decode 重的 Conversation 仍能降 TTFT，但总吞吐被 decode 容量卡住。代码尚未随 arXiv v1 公开。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s11">
+    <h2>11. 局限</h2>
+    <ul>
+      <li><strong>短 extend 藏不住固定开销。</strong>16K 前缀、128–256 extend 时，本地 prefill 只要 64–93 ms，78 层控制和 scatter 最多 33.3 ms，远程相对本地多 40.5–52.2%。前缀拉到 128K 后这项摊到 2.6–19.0%。</li>
+      <li><strong>主结果是 4 节点 H200 集群。</strong>4–64 节点的出站数字来自模拟器，隔离的是数据面带宽，不是端到端 TTFT。中心化 master 在更大集群上要分片。</li>
+      <li><strong>RAG 热点会打满单节点。</strong>没有热前缀复制时，64 节点最热 P99 出站 388 GB/s。Rivus 本身不负责放置。</li>
+      <li><strong>高扇入让 scatter 等最慢源。</strong>纯负载均衡下 64 节点每请求平均要碰 21.3 个源。环不涨，控制面和尾延迟会涨。</li>
+      <li><strong>发送端满速率推流仍会轻微干扰本机 prefill。</strong>3.8–7.7% 的 prefill 延迟增加是最坏 I/O 负载下的数字。</li>
+      <li><strong>依赖源 CPU 主动参与。</strong>传统单边 READ 的 KV 池不能直接换成 Rivus 的数据面；控制面必须改成推送会话。</li>
+      <li><strong>绕过目标主机暂存后，淘汰必须全局化。</strong>若只换数据面、仍用本地 LRU，跨节点后缀会被孤儿化。</li>
+      <li><strong>代码未公开。</strong>论文写明发表后开源。当前无法在仓库外复现 500 行 SGLang 接入。</li>
+    </ul>
+    <div class="callout teal">和 Mooncake / LMCache / FlexKV 比，Rivus 争的是“远程命中几乎不比本地 GPU 命中慢”，从而让负载均衡路由变得合理。它建立在 Mooncake 的传输和 RPC 之上，是数据面和控制面的重做，不是另起一套存储格式。</div>
+  </section>
+
+  <section class="card" id="s12">
+    <h2>12. 数字速查</h2>
+    <table>
+      <thead><tr><th>项目</th><th>数字</th><th>对照与条件</th></tr></thead>
+      <tbody>
+        <tr><td>远程 vs 本地 GPU</td><td>95.4–99.7%</td><td>摘要。16K–128K 前缀，2K–8K extend，命中率 66.7–98.5%</td></tr>
+        <tr><td>生产 L3 惩罚</td><td>1.7–2.8× L1；128K 时 1,408.5 vs 500.2 ms</td><td>GLM-5.3，SGLang + Mooncake，H200，约 95% 命中</td></tr>
+        <tr><td>TTFT</td><td>最高降 19.9×</td><td>GLM RAG，匹配吞吐，相对三个基线</td></tr>
+        <tr><td>吞吐</td><td>最高 3.13×</td><td>DeepSeek-V4-Pro RAG，0.4–0.6 s TTFT</td></tr>
+        <tr><td>碎页带宽</td><td>196.3–200.0 GB/s，上界的 90.7–92.5%</td><td>八 NIC，连续上界 216.3 GB/s</td></tr>
+        <tr><td>路由</td><td>P99 TTFT 0.62 s（阈值 1.0）</td><td>Mooncake 负载均衡 1.85 s，其最优点仍高 2.1×</td></tr>
+        <tr><td>共置 Agent</td><td>P50 TTFT 降 4.0–13.1×；P50 TPOT 降 2.3–3.0×</td><td>GLM，峰值到达率</td></tr>
+        <tr><td>消融</td><td>去 Streaming 中位 TTFT +59.4%；去控制面 +41.4%；去调度 +20.3%</td><td>基线中位 1.12 s</td></tr>
+        <tr><td>GPU 环</td><td>0.33–2.7 GiB/GPU，≤2% HBM</td><td>K=4，1M token L1</td></tr>
+        <tr><td>Ascend 数据面</td><td>383.9–393.9 GB/s，连续 URMA 的 95.4–97.8%</td><td>1–256 KiB；单节点 TTFT 降 7.5–24.0%</td></tr>
+        <tr><td>调度参数</td><td>Δ=10 ms，η=1.3；层时间 MAPE 5.0–6.0%</td><td>规划 O(L)</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>
+    阅读笔记依据 arXiv:2612.40458v1（2026-12-24）。数字均来自论文摘要、第 2–5 节与表 1。短 extend、模拟扩展和代码未公开等例外在第 9–11 节单独写出。
+  </footer>
+</div>
+</body>
+</html>

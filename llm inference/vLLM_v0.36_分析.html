@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>vLLM v0.36.0 分析 | Attention、KV Cache、量化、投机解码与 Rust 前端</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">vLLM 官方 Release · 2026-12-25</span>
+      <span class="badge">v0.36.0 · 对照 v0.35.0</span>
+      <span class="badge">LLM 推理 · 服务引擎</span>
+      <span class="badge ok">1,055 commits · 427 contributors</span>
+      <span class="badge warn">含破坏性变更；Hopper FP8 KV 首次 prefill 可能 JIT</span>
+    </div>
+    <h1>vLLM v0.36.0：把 KV 精度、量化线性层和投机解码再往生产推一档</h1>
+    <p class="subtitle">vllm-project/vllm v0.36.0 Release Notes（2026-12-25）</p>
+    <p class="meta">
+      <strong>发布：</strong>标签 v0.36.0，发布时间 2026-12-25T10:21:27Z，发布者 khluu。本版 1,055 个 commit，427 位贡献者，其中 107 位首次贡献。<br />
+      <strong>原文：</strong><a href="https://github.com/vllm-project/vllm/releases/tag/v0.36.0" target="_blank" rel="noopener">GitHub Release v0.36.0</a>
+      · <a href="https://github.com/vllm-project/vllm/compare/v0.35.0...v0.36.0" target="_blank" rel="noopener">v0.35.0…v0.36.0</a><br />
+      本文是阅读笔记，不是译文。图是根据 Release Notes 的系统层次重画的示意。笔记聚焦大模型推理与加速，不展开编译器底层或芯片微架构。Release Notes 只给出部分端到端倍数，未给出的项只记录功能与 PR 编号，不补造数字。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">这一版在解决什么</a></li>
+      <li><a href="#s3">Attention 与 KV Cache</a></li>
+      <li><a href="#s4">量化与推理性能</a></li>
+      <li><a href="#s5">投机解码与新模型</a></li>
+      <li><a href="#s6">Rust 前端与 P/D 分离</a></li>
+      <li><a href="#s7">大规模服务与硬件侧</a></li>
+      <li><a href="#s8">破坏性变更</a></li>
+      <li><a href="#s9">生产升级评估</a></li>
+      <li><a href="#s10">数字与 PR 速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">v0.36.0 是一次大体量推理引擎发布：Hopper SM90 上 FlashAttention 4 原生支持 FP8 KV Cache；全注意力层可用 NVFP4 KV、滑动窗口层仍用 FP8；Humming WNA16 线性层取代每次前向反量化，Release 写明端到端吞吐 1.1–3.4×；精确 Triton top-k/top-p 采样器约 3× 加速；GLM-5.3-Flash 在 Hopper 上的专用 decode 带来 +11.8–12.0% 端到端吞吐。投机解码补上 ZAYA1.5 自投机、独立 Cohere DSpark 草稿模型和层级 LM Head。Rust 前端补齐 Anthropic <code>/v1/messages</code> 与 P/D 分离转发。升级前必须核对 Humming 替换旧 GPTQ/Exllama 路径、gRPC Render 服务移除，以及若干启动期校验变严。</p>
+    <div class="kpi">
+      <div><div class="n">1,055 / 427</div><div class="k">本版 commit 数 / 贡献者数（107 位首次贡献）</div></div>
+      <div><div class="n">1.1–3.4×</div><div class="k">Humming WNA16 取代每次前向反量化后的端到端吞吐（#69020）</div></div>
+      <div><div class="n">~3×</div><div class="k">精确 Triton top-k/top-p 采样器（#66792）</div></div>
+      <div><div class="n">+11.8–12.0%</div><div class="k">GLM-5.3-Flash 在 Hopper 上的专用 decode 端到端吞吐（#70003）</div></div>
+    </div>
+    <div class="callout warn">Release 给出的倍数都绑定具体模型或路径。Humming 的 1.1–3.4× 不能外推到未量化稠密模型；GLM-5.3-Flash 的 +11.8–12.0% 是 Hopper 专用 decode，不是所有模型的默认收益。Kimi K3 的 TP8×DCP8/DCP16 低延迟 decode（#69998）在 Notes 里没有给出百分比。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 这一版在解决什么</h2>
+    <p>生产推理引擎每个小版本都要同时回答四件事：注意力和 KV 还能不能再省显存、量化权重能不能少做无用功、投机解码能不能接上更多草稿形态、前端能不能接住 Anthropic 协议和 P/D 分离。v0.35.0 之后，这四条线上都有会改变默认路径或启动行为的改动。</p>
+    <div class="grid-2">
+      <div class="tile"><h4>KV 容量与精度</h4><p>长上下文和多副本把 KV 顶到 HBM 墙上。只把权重做成 FP8 不够，KV 本身也要能走 FP8 或 NVFP4，并且全注意力和滑动窗口层可以混用不同精度。</p></div>
+      <div class="tile"><h4>量化线性层的每次前向成本</h4><p>旧路径在每次前向里反量化，或继续走 <code>gptq_gemm</code> / <code>ExllamaLinearKernel</code>。权重只读的推理场景里，这笔开销会反复出现在每个 decode 步。</p></div>
+      <div class="tile"><h4>投机解码的草稿形态变多</h4><p>除了常见 MTP / EAGLE，还出现扩散式自投机、独立 DSpark 草稿、层级 LM Head。引擎要能接住这些形态，并继续融合 QK-norm / RoPE / KV 写入。</p></div>
+      <div class="tile"><h4>前端与分离式部署</h4><p>Claude Code 一类客户端走 Anthropic Messages API；P/D 分离要把请求转到 decode 侧。Python 前端之外，Rust 前端需要自己接住这些路径，并暴露 KV Cache 事件。</p></div>
+    </div>
+    <div class="fig">
+      <svg viewBox="0 0 760 200" role="img" aria-label="v0.36 推理栈层次">
+        <rect x="20" y="16" width="720" height="36" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="380" y="39" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">Rust / OpenAI / Anthropic 前端 · P/D 转发 · gRPC KV 事件</text>
+        <rect x="20" y="62" width="720" height="36" rx="6" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="380" y="85" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">调度 · 投机解码 · KV connector（NIXL / Mooncake / LMCache / FlexKV）</text>
+        <rect x="20" y="108" width="350" height="72" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="195" y="136" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">Attention 与 KV Cache</text>
+        <text x="195" y="158" text-anchor="middle" font-size="12" fill="#57534e">FA4 FP8 KV · NVFP4+SWA FP8 · CAKE</text>
+        <rect x="390" y="108" width="350" height="72" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="565" y="136" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">量化与专用 decode</text>
+        <text x="565" y="158" text-anchor="middle" font-size="12" fill="#57534e">Humming WNA16 · 采样器 · GLM / Kimi</text>
+      </svg>
+      <p class="figcap">按推理系统层次读 v0.36.0。下面各节按这个顺序展开，编译与打包只在升级评估里点到。</p>
+    </div>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. Attention 与 KV Cache</h2>
+    <h3>3.1 Hopper 上 FlashAttention 4 原生 FP8 KV</h3>
+    <p>PR #63139 让 Hopper SM90 通过 FlashAttention 4 走原生 FP8 KV 注意力。Release 的已知事项写明：在 Hopper SM90、FP8 KV Cache、head_dim 属于 {64, 96, 128, 192, 256} 时，第一次带 prefix cache 的 prefill 可能触发一次性 CuTeDSL JIT 编译。生产上要把这次编译算进冷启动，不要把它误判成稳态 TTFT 回退。</p>
+
+    <h3>3.2 全注意力 NVFP4 + 滑动窗口 FP8</h3>
+    <p>PR #69031 为全注意力层提供 NVFP4 KV Cache，滑动窗口层继续用 FP8。这是混合精度 KV，不是整网统一降到 NVFP4。Qwen4Exp 的 NVFP4 KV Cache 另外覆盖 SM80–SM12x 和 XPU（#72087、#73459、#71939）。</p>
+
+    <h3>3.3 CAKE 后端与其他注意力入口</h3>
+    <p><code>--attention-backend CAKE</code> 接入 FlashInfer Cake FMHA（#71023）。Intel XPU 增加 <code>XPU_ATTN</code> 后端和 Extensible KV Cache（#69588、#65280）。KV Cache 容量探测的 warmup 改为写入 null block（#72725、#75342），避免探测阶段污染真实块。MiniMax-M3 的视觉塔改为有界 chunk 的 eager 前向（#77106）。</p>
+
+    <h3>3.4 KV connector 与 P/D 分离校验</h3>
+    <p>分离式部署里，prefill 和 decode 之间的 KV 搬运继续走 connector。本版的变化集中在正确性和切片，而不是新发明一条传输协议：</p>
+    <ul>
+      <li><strong>与 connector 无关的 KV checksum</strong>，覆盖 P/D 分离，并支持 Mamba、PCP、DCP（#72296、#72933、#72934、#73434）。这是跨实现核对 KV 是否传对的共同校验。</li>
+      <li><strong>NIXL：</strong>按 spec 做 TP 切片（#67559）、checkpoint/restore 钩子（#64371）、PP 与 DCP 下的 Mamba/SSM push 模式（#69369）、紧凑 EC 传输 ACK（#71317、#71498）。Intel XPU 上 NIXL 增加 UCX <code>ze_ipc</code>（#60025）。</li>
+      <li><strong>Mooncake：</strong>不同 PP 大小 / 层划分之间复用 KV（#67532）；Mamba prefix-cache 截断（#70941）。</li>
+      <li><strong>LMCache：</strong>MP connector 同步到 v0.5.8（#68540），并支持 Step5 Preview（#72808）。</li>
+      <li><strong>FlexKV：</strong>FlexKVConnectorV1 API 更新（#70788）。</li>
+    </ul>
+    <p>卸载与分层方面：文件系统层改为惰性 CPU 块分配（#60128）；二级层后台初始化（#69997）；SimpleCPUOffload 支持细粒度 CPU 命中（#71032）；可选的抢占时存储触发（#74021）；P2P 层可用 Grace CPU 钉住的主机内存（#73113）；本地 decoder 命中时释放未使用的 prefiller 存储（#70052）；合并相邻命中源区间并避免不必要的 store fence（#68845、#68860）。Qwen3.8-Flash-Next 增加 UMBP KV 卸载（#70114），请求 ID 查找改为 O(1)（#74171）。CPU cache 增加 resident / retained / hint / drop 指标（#71179、#73369、#73589、#73835）。</p>
+    <div class="fig">
+      <svg viewBox="0 0 760 168" role="img" aria-label="KV 精度与 connector">
+        <rect x="16" y="24" width="170" height="112" rx="6" fill="#ffedd5" stroke="#c2410c"/>
+        <text x="101" y="54" text-anchor="middle" font-size="13" font-weight="700">全注意力</text>
+        <text x="101" y="78" text-anchor="middle" font-size="12">NVFP4 KV</text>
+        <text x="101" y="100" text-anchor="middle" font-size="12" fill="#57534e">#69031</text>
+        <rect x="206" y="24" width="170" height="112" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="291" y="54" text-anchor="middle" font-size="13" font-weight="700">滑动窗口</text>
+        <text x="291" y="78" text-anchor="middle" font-size="12">FP8 KV</text>
+        <text x="291" y="100" text-anchor="middle" font-size="12" fill="#57534e">与全注意力混用</text>
+        <rect x="396" y="24" width="170" height="112" rx="6" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="481" y="54" text-anchor="middle" font-size="13" font-weight="700">Hopper SM90</text>
+        <text x="481" y="78" text-anchor="middle" font-size="12">FA4 原生 FP8 KV</text>
+        <text x="481" y="100" text-anchor="middle" font-size="12" fill="#57534e">#63139</text>
+        <rect x="586" y="24" width="158" height="112" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="665" y="54" text-anchor="middle" font-size="13" font-weight="700">P/D connector</text>
+        <text x="665" y="78" text-anchor="middle" font-size="12">NIXL Mooncake</text>
+        <text x="665" y="100" text-anchor="middle" font-size="12" fill="#57534e">LMCache FlexKV</text>
+      </svg>
+      <p class="figcap">KV 精度按层类型拆开；跨节点搬运继续走既有 connector，本版补的是 checksum、切片和 API 对齐。</p>
+    </div>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 量化与推理性能</h2>
+    <h3>4.1 Humming WNA16 取代每次前向反量化</h3>
+    <p>PR #69020 引入 Humming WNA16 线性层，替换每次前向的反量化，Release 写明端到端吞吐 1.1–3.4×。PR #73517 进一步用 Humming 替换旧的 <code>gptq_gemm</code> 和 <code>ExllamaLinearKernel</code>。对仍依赖这两条旧路径的 GPTQ / Exllama 部署，这是升级时必须回归的破坏性替换，不只是可选加速。</p>
+    <p>量化格式继续铺开：compressed-tensors MXFP6 MoE 专家走 Humming（#73950）；ModelOpt <code>W8A16_FP8</code>（#71875）；预处理后的 AutoRound MXFP8 权重（#71237）；FP8 W8A16 反量化线性 kernel，以及 ROCm 与 CPU 上的 compressed-tensors MXFP4A16 仅权重路径（#72164、#72165、#72418）。打包 MXFP4 方法和 compressed-tensors MXFP4 W4A16 MoE 完成迁到 MXFP4 oracle（#56523、#71570、#73179）。<code>--quantization-config</code> 现在可以作用到未量化 checkpoint（#72763），目标匹配不到任何层时给出警告（#72753）。</p>
+
+    <h3>4.2 采样器与专用 decode</h3>
+    <ul>
+      <li>精确 Triton top-k/top-p 采样器约 3× 加速（#66792）。CPU 侧另有精确的 x86 C++ top-k/top-p 采样器（#70150）。</li>
+      <li>GLM-5.3-Flash 在 Hopper 上做完整专用 decode，端到端吞吐 +11.8–12.0%（#70003）；分组 CuTeDSL MoE 再加 +4.2% 端到端吞吐（#73101）。</li>
+      <li>Kimi K3 低延迟 decode 覆盖 TP8×DCP8 / DCP16（#69998）。Notes 未给出该路径的百分比。</li>
+      <li>Qwen4Exp 的 skinny GEMM 与 hyperconnection kernel 覆盖 SM80–SM121（#71869、#71876、#72187、#73057 等）。</li>
+      <li>Nemotron Shortcut 的 NVFP4 加速与非本地专家跳过（#72056、#73933）。</li>
+      <li>Amazon-FMR Ergo 在 Hopper 上走 Humming MXFP4×BlockFP8，并有融合 QK-norm / RoPE / KV 写入和专用 decode（#71117、#71232、#72370、#72928、#72980、#73069）。</li>
+      <li>Qwen3.5 融合 RMSNorm + FP8/INT8 输入量化，以及 attention-gating + FP8 量化（#70028、#72853、#72990）。</li>
+      <li>FlashInfer GDN 原地 prefill 与 batch-invariant prefill（#72950、#74065）；GDN decode 状态的向量化加载/存储（#72290）。</li>
+      <li>MoE 融合 top-k 扩到最多 512 专家（#68801）。PP 下用 copy engine 广播采样 token（#70919）。</li>
+    </ul>
+
+    <h3>4.3 AMD / Intel / CPU 上和推理直接相关的项</h3>
+    <p>ROCm 10.1 镜像升到 PyTorch 2.14（#62530），AITER v0.1.31.post1（#72322）。HiSparse 在 ROCm 上启用（#60358）。DeepSeek-V4.1-Flash 的 mono decode 加上 FP8 KV、TP4 下合并 K2+K1、DSpark 草稿融合（#67560、#71677、#72023）。Qwen4-35B-A3B 增加持久 FlyDSL <code>--monokernel</code> decode/MTP 和融合 GDN prefill（#71973、#71992、#72099）。MiniMax-M3.1-Flash 在 MI350/MI355 上支持原生 <code>nvfp4_per_token</code> 以及 NVFP4 KV/index mono decode（#70882、#69734）。DeepEP 节点内 combine 死锁修复（#76844）。</p>
+    <p>XPU 侧除注意力后端外，还有稠密 BF16 与 block FP8 的 Sequence Parallel 融合 AG+GEMM / GEMM-RS（#61644、#70557），以及 Qwen4 MoE 与 NVFP4 KV（#71866、#71939）。CPU 侧包括 AMD Zen 经 <code>zentorch</code> 做 MXFP4 服务（#64429）、compressed-tensors W8A16 FP8 与 MXFP4 W4A16（#72418）、Gated DeltaNet BF16 prefill checkpointing（#70714）。</p>
+    <div class="callout teal">读性能数字时只采用 Release 写明的倍数：Humming 1.1–3.4×、采样器约 3×、GLM-5.3-Flash decode +11.8–12.0%、grouped CuTeDSL MoE +4.2%。其余条目标成“有专用 kernel / 融合路径”，不补百分比。</div>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 投机解码与新模型支持</h2>
+    <h3>5.1 投机解码</h3>
+    <ul>
+      <li><strong>ZAYA1.5-8B-Diffusion 自投机解码</strong>（#73426），支持单次前向和两次前向两种自投机。</li>
+      <li><strong>独立 Cohere DSpark 草稿模型</strong>（#73757）。草稿不再必须绑在目标模型内部。</li>
+      <li><strong>层级 LM Head</strong>（#67300），给起草器一条分层的输出头路径。</li>
+      <li>草稿温度缩放（#72219）。</li>
+      <li>Nemotron-3.5-Transcribe 的 ReplaySSM（#65520），以及 fp32 状态的 GDN ReplaySSM（#71166）。</li>
+      <li>HY4 Flash DFly 的自适应验证（#71287）。</li>
+      <li>Nemotron Shortcut 在 MTP 草稿之间复用 SDSA index（#72213）。</li>
+      <li>Qwen3 DFlash/DSpark 融合 QK-norm / RoPE / KV 写入（#72349）。</li>
+    </ul>
+    <p>这些条目说明 v0.36.0 把投机解码从“少数内置方法”扩成可插草稿模型、可换验证策略的一组接口。Release 没有给出这些新方法相对无投机或相对旧 MTP 的端到端倍数。</p>
+
+    <h3>5.2 新模型与多模态（只列和推理栈相关的入口）</h3>
+    <p>Qwen4 MoE 覆盖 NVIDIA、AMD ROCm 和 Intel XPU，并带 RedHat NVFP4 与 DGX Spark 配方（#71659、#71866、#60650、#74366），另有 SlimQuant W8A8（#73519）。Amazon-FMR Ergo 覆盖 NVIDIA 与 AMD MI350X/MI355X。Molmo3 多模态（#73788）；Cohere Transcribe 2.0 与 Sirocco-ASR-v1（#73094、#71707）；SigLIP2 NaFlex 嵌入（#72034、#74548）；Alpamayo 2 Edge（#67585）；OmniEVIE-4B（#71616）；Kanana-2-v-decide（#68878）与 NemotronForDecision（#69723）；Inkling 2 Small 在 ROCm 上（#67685）；Nemotron 3 Nano Omni 在 CPU 上（#74172）。</p>
+    <p>LoRA 方面：MoE LoRA 支持数据并行（#73030）；EP 下跳过非本地专家以加快 MoE LoRA 对齐（#73712）；按 bucket 设定 kernel 大小（#73980）；吸收后的 MLA <code>kv_b_proj</code> 改走 Punica（#69435）；Kimi K2.5/K2.6、Reflection Beam、PaddleOCR-VL 塔/连接器获得 LoRA；<code>--enable-tower-connector-lora</code> 可自动打开 LoRA（#73075）；EPLB 与 LoRA 同时开启时改为启动即失败（#72374）。</p>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. Rust 前端与服务化能力</h2>
+    <p>Rust 前端在这一版补上几条生产接口，而不只是 OpenAI 兼容层的修补：</p>
+    <ul>
+      <li>Anthropic <code>/v1/messages</code> 与 <code>/v1/messages/render</code>，带分离式 P/D 参数转发和 <code>tool_addition</code>（#64998、#71279、#71286、#73833），并剥离 Claude Code 计费头（#71828）。</li>
+      <li><code>/v1/responses/render</code>、流式输出日志、客户端执行的 tool search（#72236、#73590、#73782）。</li>
+      <li>原生 gpt-oss Harmony renderer 与统一 parser，去掉 <code>oss-harmony</code> 依赖（#71094、#71095）。</li>
+      <li>beam search（<code>use_beam_search</code>、<code>length_penalty</code>）（#64862）。</li>
+      <li>压缩请求体解码（#73009）。</li>
+      <li><code>vllm-rs frontend --dry-run</code>（#72400），便于在不拉起完整服务的情况下检查前端配置。</li>
+      <li>gRPC KV Cache 事件流 <code>SubscribeKvEvents</code>，以及 <code>extra_args</code>、logprobs、stop strings、重复检测、prompt cache 计数转发（#69539、#74864、#71961、#71527、#71599、#71631、#71663）。</li>
+      <li>统一 <code>ModelRegistry</code>、<code>RendererRegistry</code>、<code>MultimodalRegistry</code>（#72173、#72174、#72202）。</li>
+    </ul>
+    <p>Python 侧 Responses API 增加 <code>min_tokens</code>、<code>agent_message</code> 输入，以及基于语法 / 带命名空间的自定义工具（#71191、#73441、#74338）。不可达媒体 URL 在重试后返回 HTTP 422（#63916）。越界的 <code>top_k</code> / <code>stream_interval</code> 返回 HTTP 400（#71061）。</p>
+    <div class="fig">
+      <svg viewBox="0 0 760 156" role="img" aria-label="Rust 前端 P/D 转发">
+        <rect x="16" y="28" width="180" height="96" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="106" y="62" text-anchor="middle" font-size="13" font-weight="700">客户端</text>
+        <text x="106" y="86" text-anchor="middle" font-size="12">/v1/messages</text>
+        <text x="106" y="106" text-anchor="middle" font-size="12" fill="#57534e">Claude Code 等</text>
+        <rect x="230" y="28" width="220" height="96" rx="6" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="340" y="62" text-anchor="middle" font-size="13" font-weight="700">Rust 前端</text>
+        <text x="340" y="86" text-anchor="middle" font-size="12">P/D 参数转发</text>
+        <text x="340" y="106" text-anchor="middle" font-size="12" fill="#57534e">dry-run · KV 事件流</text>
+        <rect x="484" y="28" width="120" height="96" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="544" y="70" text-anchor="middle" font-size="13" font-weight="700">Prefill</text>
+        <text x="544" y="94" text-anchor="middle" font-size="12" fill="#57534e">写 KV</text>
+        <rect x="624" y="28" width="120" height="96" rx="6" fill="#ffedd5" stroke="#c2410c"/>
+        <text x="684" y="70" text-anchor="middle" font-size="13" font-weight="700">Decode</text>
+        <text x="684" y="94" text-anchor="middle" font-size="12" fill="#57534e">读 KV</text>
+        <path d="M196 76 H230" stroke="#1c1917" marker-end="url(#e)"/>
+        <path d="M450 76 H484" stroke="#1c1917" marker-end="url(#e)"/>
+        <path d="M604 76 H624" stroke="#1c1917" marker-end="url(#e)"/>
+        <defs><marker id="e" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0 0 L6 3 L0 6 Z" fill="#1c1917"/></marker></defs>
+      </svg>
+      <p class="figcap">Anthropic Messages 请求可以经 Rust 前端把 P/D 分离参数转到后续引擎。KV 是否传对，由 connector 无关的 checksum 核对。</p>
+    </div>
+    <p>安全相关：<code>orjson</code> 换成 <code>meteorjson</code>（#73410）；校验解码后的 scale-out 多模态特征（#66237）；限制嵌套 checkpoint 名称匹配（#72188）；Rust 前端把 DeepSeek-V4 客户端文本里的字面特殊 token 拼写编码成普通文本（#71019）；用 <code>--renderer-num-workers</code> 限制并发多模态准备（#74458）。</p>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 大规模服务、调度与启动</h2>
+    <p>HiSparse 在 AMD ROCm 上启用（#60358）。TP 下的 token 分片 sparse-MLA prefill（#67510）。模型可以声明跨 KV head 的 DCP 组（#72222）。DeepSeek-V3.2 / 共享 indexer 层的 DCP ShardQ 修复（#69465）。DeepSeek-V3.2/V4/V4.1、MiniMax-M3、Step5 在 PP 阶段之间做 sequence-parallel 分片传输（#72131）。</p>
+    <p>调度与内存：<code>--enable-return-routed-experts</code> 的 <code>compact_layers</code> 只返回 MoE 层（#74255）；Mamba decode 状态保留在公共 cache-block 边界（#70838）；ReplaySSM ring tracker 存进 Mamba page（#65510）；MRV2 里用 UVA 读 grammar bitmask（#71717）。启动路径上，Fast Start 支持引擎到引擎直接共享模型（#73272）；<code>runai_streamer</code> 把权重直接流到 GPU（#71321）；<code>VLLM_RELOAD_MODE=auto</code> 下默认打开直接权重重载（#71565）；Sleep Mode 把加载后的运行时状态与权重池隔离（#73765）；<code>--release-weight-page-cache</code> 在权重加载后丢掉 OS page cache（#58625）。</p>
+    <p>安装入口：CUDA 13.2 默认 <code>pip install vllm</code>；Docker 默认镜像 <code>vllm/vllm-openai:v0.36.0</code>。Wheel 改为 <code>cp311-abi3</code> 标签（#61283）。CUDA 13 发布镜像锁定与 CI 同步的运行时依赖（#74256），并用 NCCL 2.32.3 修复 multi-segment VMM IPC（#73672）。完整依赖与镜像列表见 Release 原文，这里不重复抄写。</p>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 破坏性变更与弃用</h2>
+    <h3>弃用</h3>
+    <ul>
+      <li><code>LLM(chat_template=...)</code> 弃用，改为 <code>ChatTemplateConfig</code>（#73329）。</li>
+      <li>KV offload tiering lookup 的 sync delay histogram 弃用，改为 sync time counters（#67535）。</li>
+    </ul>
+    <h3>移除</h3>
+    <ul>
+      <li>Rust 前端的 gRPC <code>Render</code> 服务被移除（#71801）。</li>
+      <li>旧的 <code>gptq_gemm</code> 和 <code>ExllamaLinearKernel</code> 由 Humming 替换（#73517）。</li>
+      <li>去掉 <code>oss-harmony</code> 依赖，改用原生 Rust Harmony parser（#71095）；CUDA 13 发布镜像去掉 <code>nixl-cu12</code>（#71639）。</li>
+    </ul>
+    <h3>行为与校验变化</h3>
+    <ul>
+      <li>Mamba 模型的 <code>prefix_cache_retention_interval</code> 只允许 <code>0</code> 或 <code>None</code>（#72081）。</li>
+      <li>多组 layer-compact KV 布局里混用不同 page size 会被拒绝（#73321）。</li>
+      <li>同时打开 EPLB 和 LoRA 时，启动即失败（#72374）。</li>
+      <li>不可达媒体 URL 在重试后返回 HTTP 422（#63916）；越界 <code>top_k</code> / <code>stream_interval</code> 返回 HTTP 400（#71061）。</li>
+      <li>Rust 前端在 <code>auto</code> 下对 Mistral tokenizer 回退到 Python（#73338）；拒绝为正的 <code>--video-pruning-rate</code>（#73036）；不再仅因模型 ID 含 <code>"nano"</code> 就自动选择 <code>nemotron_v3</code>（#73696）。</li>
+    </ul>
+    <h3>已知事项</h3>
+    <div class="callout warn">Hopper SM90 + FP8 KV Cache，且 head_dim 属于 {64, 96, 128, 192, 256} 时，FlashAttention 4（#63139）可能在第一次 prefix-cached prefill 触发一次性 CuTeDSL JIT。灰度时要把第一次请求和后续请求分开看。</div>
+  </section>
+
+  <section class="card" id="s9">
+    <h2>9. 生产升级评估与落地建议</h2>
+    <p>v0.36.0 值得升的理由，取决于你现在卡在哪一层。下面按场景给建议，全部对应 Release 里写明的改动。</p>
+    <table>
+      <thead><tr><th>场景</th><th>建议</th><th>升级前要核对</th></tr></thead>
+      <tbody>
+        <tr><td>Hopper 长上下文，KV 已是容量瓶颈</td><td>评估 FA4 原生 FP8 KV（#63139）；混合注意力模型再评估全注意力 NVFP4 + 滑动窗口 FP8（#69031）</td><td>第一次 prefix-cached prefill 的 JIT；head_dim 是否落在已知集合</td></tr>
+        <tr><td>GPTQ / Exllama / 每次前向反量化</td><td>Humming WNA16 是本版最明确的吞吐项（1.1–3.4×，#69020）</td><td>#73517 替换了旧 kernel，必须做精度与吞吐回归，不能只改包版本</td></tr>
+        <tr><td>采样在关键路径上占比高</td><td>精确 Triton top-k/top-p 约 3×（#66792）</td><td>确认走的是精确路径，而不是近似采样</td></tr>
+        <tr><td>GLM-5.3-Flash on Hopper</td><td>专用 decode +11.8–12.0%（#70003），MoE 分组再 +4.2%（#73101）</td><td>数字绑定该模型与 Hopper，其他模型不要直接套用</td></tr>
+        <tr><td>Kimi K3 低延迟 decode</td><td>评估 TP8×DCP8 / DCP16（#69998）</td><td>Notes 未给百分比，要用自己的 SLA 测</td></tr>
+        <tr><td>P/D 分离 + NIXL / Mooncake / LMCache / FlexKV</td><td>打开 connector 无关 KV checksum；按所用 connector 核对切片、PP 复用和 API 版本</td><td>LMCache 对齐到 v0.5.8；FlexKV 走 ConnectorV1；Mooncake 跨 PP 复用</td></tr>
+        <tr><td>Claude Code / Anthropic SDK</td><td>Rust 前端已接 <code>/v1/messages</code> 与 P/D 转发</td><td>gRPC Render 服务已移除；先跑 <code>vllm-rs frontend --dry-run</code></td></tr>
+        <tr><td>投机解码</td><td>按模型选择 ZAYA1.5 自投机、Cohere DSpark 独立草稿或层级 LM Head</td><td>Release 未给这些新方法的端到端倍数，需要自测接受率与 TPOT</td></tr>
+        <tr><td>Mamba / 混合页大小 / EPLB+LoRA</td><td>先改配置再升</td><td>retention interval、混合 page size、EPLB+LoRA 都会在启动期失败或被拒绝</td></tr>
+      </tbody>
+    </table>
+    <p>建议的升级顺序：先在预发环境用当前流量形状做正确性（尤其是量化替换、P/D checksum、Anthropic 工具调用），再单独测量冷启动 JIT 和稳态 TPOT，最后才切默认流量。CUDA 13 镜像不再带 <code>nixl-cu12</code>，分离式部署要确认自己的 NIXL 轮子来源。Python 包与 Docker 的默认 CUDA 版本以 Release 的 Artifacts 表为准。</p>
+    <div class="callout teal">对推理系统团队，v0.36.0 的主线是：KV 可以按层类型混用更低精度；量化线性层不再每次前向反量化；投机解码接住更多草稿形态；Rust 前端能把 Anthropic 请求送进 P/D 分离。它不是一次“所有模型默认快一截”的发布，倍数只在 Notes 写明的路径上成立。</div>
+  </section>
+
+  <section class="card" id="s10">
+    <h2>10. 数字与 PR 速查</h2>
+    <table>
+      <thead><tr><th>项目</th><th>Release 给出的数字或事实</th><th>PR</th></tr></thead>
+      <tbody>
+        <tr><td>规模</td><td>1,055 commits，427 contributors，107 位首次贡献</td><td>—</td></tr>
+        <tr><td>Humming WNA16</td><td>端到端吞吐 1.1–3.4×，取代每次前向反量化</td><td>#69020；旧 kernel 替换 #73517</td></tr>
+        <tr><td>精确 Triton 采样</td><td>top-k/top-p 约 3×</td><td>#66792</td></tr>
+        <tr><td>GLM-5.3-Flash</td><td>Hopper 专用 decode，端到端吞吐 +11.8–12.0%</td><td>#70003</td></tr>
+        <tr><td>分组 CuTeDSL MoE</td><td>端到端吞吐 +4.2%</td><td>#73101</td></tr>
+        <tr><td>Kimi K3 decode</td><td>低延迟 TP8×DCP8 / DCP16；Notes 未给百分比</td><td>#69998</td></tr>
+        <tr><td>FA4 FP8 KV</td><td>Hopper SM90 原生 FP8 KV 注意力</td><td>#63139</td></tr>
+        <tr><td>混合 KV 精度</td><td>全注意力 NVFP4 + 滑动窗口 FP8</td><td>#69031</td></tr>
+        <tr><td>CAKE</td><td><code>--attention-backend CAKE</code>（FlashInfer Cake FMHA）</td><td>#71023</td></tr>
+        <tr><td>P/D checksum</td><td>与 connector 无关，支持 Mamba / PCP / DCP</td><td>#72296 等</td></tr>
+        <tr><td>LMCache / FlexKV / Mooncake / NIXL</td><td>LMCache MP 到 v0.5.8；FlexKVConnectorV1；Mooncake 跨 PP 复用；NIXL TP 切片</td><td>#68540、#70788、#67532、#67559</td></tr>
+        <tr><td>投机解码</td><td>ZAYA1.5 自投机；独立 Cohere DSpark；层级 LM Head</td><td>#73426、#73757、#67300</td></tr>
+        <tr><td>Rust 前端</td><td>Anthropic Messages + P/D 转发；gRPC KV 事件；<code>--dry-run</code></td><td>#64998、#69539、#72400</td></tr>
+        <tr><td>破坏性替换</td><td>Humming 取代 gptq_gemm / Exllama；移除 gRPC Render；去掉 oss-harmony 与 nixl-cu12</td><td>#73517、#71801、#71095、#71639</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>
+    阅读笔记依据 vLLM v0.36.0 官方 Release Notes（2026-12-25，对照 v0.35.0）。倍数与 PR 编号均来自该 Notes；未给出百分比的条目只记录功能，不补造测量结果。
+  </footer>
+</div>
+</body>
+</html>

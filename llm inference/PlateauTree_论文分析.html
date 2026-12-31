@@ -1,0 +1,477 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PlateauTree 论文分析 | 对齐 Ascend 硬件 tile 平台期的草稿树投机解码</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.DC · 2026-12-24</span>
+      <span class="badge">arXiv:2612.40521v1</span>
+      <span class="badge">投机解码 · 草稿树 · 混合注意力</span>
+      <span class="badge ok">华为研发 · 已上游提交 vllm-ascend</span>
+      <span class="badge warn">75% GDN / 细粒度 MoE 上多数配置会回退</span>
+    </div>
+    <h1>PlateauTree：把草稿树预算钉在 Ascend 的矩阵乘平台期上</h1>
+    <p class="subtitle">PlateauTree: Hardware-Tile-Aligned Draft-Tree Speculative Decoding on Ascend NPUs</p>
+    <p class="meta">
+      <strong>作者：</strong>Ahmet Emin Yetkin（华为土耳其研发，SADC）、Huang Zijun、Li Jinxi（华为研发，Ascend Compute）<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2612.40521" target="_blank" rel="noopener">arXiv:2612.40521</a>
+      · <a href="https://arxiv.org/pdf/2612.40521" target="_blank" rel="noopener">PDF</a>
+      · 许可 CC BY-SA 4.0<br />
+      本文是阅读笔记，不是译文。图是根据论文结构重画的示意，不是原文插图。实现位于 vllm-ascend Model Runner V2，论文写明不改 vLLM 调度器。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：静态图上的树投机为什么会变慢</a></li>
+      <li><a href="#s3">硬件 tile 平台期</a></li>
+      <li><a href="#s4">Comb 树、置信度门控与盈亏平衡</a></li>
+      <li><a href="#s5">只读 Split-KV 与单次 KV 提交</a></li>
+      <li><a href="#s6">片上 GDN 树验证</a></li>
+      <li><a href="#s7">无损采样与零回绕起草</a></li>
+      <li><a href="#s8">实验怎么做的</a></li>
+      <li><a href="#s9">结果怎么读</a></li>
+      <li><a href="#s10">落地可行性</a></li>
+      <li><a href="#s11">局限</a></li>
+      <li><a href="#s12">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">草稿树能提高每步接受 token 数 τ，但在 Ascend 的静态图服务里，均匀扩树会跨过矩阵乘的 tile 悬崖，细粒度 MoE 会扇出更多专家，混合注意力还要把分页 KV 和 GDN 循环状态一起回滚。PlateauTree 是免训练、无损的草稿树运行时：用置信度门控的 Comb 树把验证 token 预算对齐到标定过的硬件平台期，用只读 Split-KV FAV3 做树注意力并一次 launch 只提交被接受的 KV，把不规则 GDN 树验证整段放进片上 Unified Buffer。相对线性投机基线，GDN-free 的 Muse Glimmer 1.5 30B 最高端到端提速 15.7%；75% GDN 的 Qwen3.8-27B 最高 +6.0%。片上验证相对全状态快照把活跃 HBM 占用降低 63.8 倍，相对 RecoverSSM-Tree 快 1.16–1.31 倍。</p>
+    <div class="kpi">
+      <div><div class="n">最高 +15.7%</div><div class="k">相对线性投机的端到端吞吐（Muse Glimmer，c=1–16）</div></div>
+      <div><div class="n">63.8×</div><div class="k">GDN 回放活跃 HBM 相对全状态快照的降低</div></div>
+      <div><div class="n">1.16–1.31×</div><div class="k">相对并发 RecoverSSM-Tree 的 48 层 GDN 验证加速</div></div>
+      <div><div class="n">0 行</div><div class="k">vLLM 调度器改动；TREE_MODE=auto 关闭时开销 0.0%</div></div>
+    </div>
+    <div class="callout warn">+15.7% 出现在 Muse Glimmer 1.5 30B、T=0.6、top_p=0.95、MT-Bench、c=1。同一模型 greedy GSM8K 在 c=16 是 +14.9%。Qwen3.8-27B 的 +6.0% 只在 FULL_DECODE_ONLY、c=1、BF16、MMMU 上测到。细粒度 MoE Qwen4-35B-A3B 即使 τ 上升，端到端仍慢 13.6–39.5%。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：静态图上的树投机为什么会变慢</h2>
+    <p>投机解码用一次前向验证多个草稿 token，不改变输出分布。线性草稿链一旦前面某个 token 没被接受，后面整段作废。树投机并行验证分叉延续，提高每步接受数 τ。把线性链扩成树，在 eager 原型里相对容易；在生产静态图里要同时过三关。</p>
+    <div class="grid-3">
+      <div class="tile"><h4>Tile 悬崖与 MoE 扇出</h4><p>Ascend 的 Cube 矩阵乘（MatMulV3）按离散 M-tile 平台期走，平台之间是陡台阶。均匀扩树会跨过这些悬崖。细粒度 MoE 路由让每层独特专家数大约变成 2.3 倍，B=1 时平台期也会塌掉。</p></div>
+      <div class="tile"><h4>静态图里的多状态一致性</h4><p>混合模型把分页注意力 KV、GDN 循环状态、因果 conv1d 历史，以及 Qwen4 的 Layer-2 PLE 状态绑在一起。Ascend 融合分页注意力拒绝自定义树 mask；写入被拒绝的 KV 分支就要做压缩；按节点做全状态 GDN 快照在中等 batch 就会吃掉几十 GB HBM（B=64 时到 72 GB）。</p></div>
+      <div class="tile"><h4>图安全的起草</h4><p>无论是冻结的内置 1 层 MTP 头，还是一遍并行的 DFlash2 头，多层树都要在静态图里生成，KV 不能回绕污染，树选择必须在设备侧完成，不能做主机同步。</p></div>
+    </div>
+    <p>论文还排除了两条“看起来够用”的替代。外部起草器质量不稳定：1.86B 的 DSpark 在 Ascend 950DT 上相对 Qwen3.8-27B 内置 MTP 反而回退；轻量 DFlash2（block_size=8）在 c=1 相对 MTP-5 最多 +21%，到 c=8 和长上下文又失去优势。量化（FP8 或 INT8）加快线性投影，但不提高 τ。免训练地抬高每步接受数，剩下的杠杆就是分叉。</p>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 硬件 tile 平台期</h2>
+    <p>对固定 batch B 和精度，硬件 tile 平台期是一个标定过的 token 预算 \(M^{*}(B)\ge M_{\text{stock}}\)：稠密矩阵乘延迟相对线性验证的存量预算仍在 ≤2% 以内，再加 1 个 token 就会跳到下一道悬崖。平台边缘 56、108、192 并不都落在 16 的倍数上，因为有两件事在起作用：16×16 Cube 尾 tile 惩罚，使未对齐的 M=11、12 在真实服务里比 M=16 更慢；以及 CANN MatMulV3 的 wave 悬崖和模板切换，延迟在 M=20、60、196 处跳升，M=176→192 还会因为从 split-K 切到 multi-wave Cube tiling 而局部下降 7.74 ms。</p>
+    <p>论文在 Ascend 950DT、TP=1、Qwen3.8-27B 上扫了 64 层 BF16 稠密线性投影，M∈[4,352]，刻意排除顺序 GDN 和 MoE 路由：</p>
+    <table>
+      <thead><tr><th>并发 B</th><th>存量 M / 延迟</th><th>平台 M* / 延迟</th><th>Δ MatMul</th><th>Uniform-11 的 M 与惩罚</th></tr></thead>
+      <tbody>
+        <tr><td>1</td><td>6 / 14.65 ms</td><td>16 / 14.94 ms</td><td>+0.29 ms（+2.0%）</td><td>11 / +0.09 ms（+0.6%）</td></tr>
+        <tr><td>8</td><td>48 / 16.09 ms</td><td>56 / 16.35 ms</td><td>+0.26 ms（+1.6%）</td><td>88 / +8.40 ms（+52.2%）</td></tr>
+        <tr><td>16</td><td>96 / 24.55 ms</td><td>108 / 24.53 ms</td><td>−0.02 ms（FREE）</td><td>176 / +8.78 ms（+35.8%）</td></tr>
+        <tr><td>32</td><td>192 / 25.58 ms</td><td>192 / 25.58 ms</td><td>0.00 ms（+0 token）</td><td>352 / +30.03 ms（+117.4%）</td></tr>
+      </tbody>
+    </table>
+    <p>B=1 时从 M=6 扩到 M=16 仍在第一块 16 行 Cube tile 里；中间的 M=11、12 吃尾 tile 惩罚，M=20 跨过第一道 wave 悬崖。B=32 时存量 M=192 正好坐在 split-K→multi-wave 的凹陷里，紧接着 M=196 有约 +20% 的悬崖，再加几个 token 就会伤吞吐。平台期随精度和 NPU 代际移动，PlateauTree 对每个硬件配置大约用 10 秒标定 \(M^{*}(B)\)。</p>
+    <div class="fig">
+      <svg viewBox="0 0 760 176" role="img" aria-label="tile 平台期示意">
+        <rect x="20" y="36" width="90" height="70" rx="4" fill="#ccfbf1" stroke="#0f766e"/>
+        <text x="65" y="66" text-anchor="middle" font-size="12" font-weight="700">M=16</text>
+        <text x="65" y="86" text-anchor="middle" font-size="11" fill="#57534e">B=1 平台</text>
+        <rect x="130" y="28" width="70" height="86" rx="4" fill="#ffedd5" stroke="#c2410c"/>
+        <text x="165" y="62" text-anchor="middle" font-size="12" font-weight="700">M=20</text>
+        <text x="165" y="82" text-anchor="middle" font-size="11" fill="#57534e">wave 悬崖</text>
+        <rect x="220" y="36" width="90" height="70" rx="4" fill="#ccfbf1" stroke="#0f766e"/>
+        <text x="265" y="66" text-anchor="middle" font-size="12" font-weight="700">M*=56</text>
+        <text x="265" y="86" text-anchor="middle" font-size="11" fill="#57534e">B=8</text>
+        <rect x="330" y="22" width="70" height="92" rx="4" fill="#ffedd5" stroke="#c2410c"/>
+        <text x="365" y="58" text-anchor="middle" font-size="12" font-weight="700">M=60</text>
+        <text x="365" y="78" text-anchor="middle" font-size="11" fill="#57534e">悬崖</text>
+        <rect x="420" y="36" width="90" height="70" rx="4" fill="#ccfbf1" stroke="#0f766e"/>
+        <text x="465" y="66" text-anchor="middle" font-size="12" font-weight="700">M*=108</text>
+        <text x="465" y="86" text-anchor="middle" font-size="11" fill="#57534e">B=16</text>
+        <rect x="530" y="36" width="90" height="70" rx="4" fill="#ccfbf1" stroke="#0f766e"/>
+        <text x="575" y="66" text-anchor="middle" font-size="12" font-weight="700">M*=192</text>
+        <text x="575" y="86" text-anchor="middle" font-size="11" fill="#57534e">B=32</text>
+        <rect x="640" y="22" width="90" height="92" rx="4" fill="#ffedd5" stroke="#c2410c"/>
+        <text x="685" y="58" text-anchor="middle" font-size="12" font-weight="700">M=196</text>
+        <text x="685" y="78" text-anchor="middle" font-size="11" fill="#57534e">+20% 悬崖</text>
+        <text x="380" y="150" text-anchor="middle" font-size="12" fill="#57534e">青绿是标定平台，橙色是悬崖。均匀扩树会从平台掉进悬崖。</text>
+      </svg>
+      <p class="figcap">MatMulV3 延迟随验证 token 数 M 呈台阶。PlateauTree 把预算钉在平台上，而不是按请求均匀加 token。</p>
+    </div>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. Comb 树、置信度门控与盈亏平衡</h2>
+    <h3>4.1 为什么不用只在深度 0 分叉</h3>
+    <p>经典小预算树模板（例如 top2_then_chains，11 个 token）只在深度 0 分叉，再跑两条平行链。论文在 14,067 个真实 Qwen3.8-27B 多模态解码锚点上看到：存量 MTP 头在深度 0 接受 rank-1 token 的比例约 87%，多数拒绝发生在链中段的深度 1、2、3。只在深度 0 分叉，平均 τ 只从 3.408 升到 3.606（+5.8%）。</p>
+    <p>Comb 树族 \(\text{Comb}(K,[b_0,b_1,b_2,b_3])\) 用一条深度 K 的 rank-1 主脊，再在脊的深度 0–3 挂上长度为 \(b_d\) 的 rank-2 侧枝。对 MTP-5（K=5），穷尽形状消融显示 Comb-16 [3,3,2,2]（1 个根 + 5 个脊节点 + 10 个侧枝节点 = 16 token）在这组锚点的每个基准上都赢，平均 τ 升到 3.921（+15.1%），大约是只在深度 0 分叉的 3 倍接受增益，静态 MTP-5 还不需要运行时排序。</p>
+    <div class="fig">
+      <svg viewBox="0 0 760 200" role="img" aria-label="Comb-16 拓扑">
+        <circle cx="40" cy="100" r="14" fill="#ffedd5" stroke="#c2410c"/>
+        <text x="40" y="104" text-anchor="middle" font-size="11">根</text>
+        <circle cx="120" cy="100" r="12" fill="#f0fdfa" stroke="#0f766e"/>
+        <circle cx="190" cy="100" r="12" fill="#f0fdfa" stroke="#0f766e"/>
+        <circle cx="260" cy="100" r="12" fill="#f0fdfa" stroke="#0f766e"/>
+        <circle cx="330" cy="100" r="12" fill="#f0fdfa" stroke="#0f766e"/>
+        <circle cx="400" cy="100" r="12" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="260" y="78" text-anchor="middle" font-size="11" fill="#57534e">rank-1 主脊，深度 1–5</text>
+        <circle cx="120" cy="40" r="10" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <circle cx="155" cy="40" r="10" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <circle cx="190" cy="40" r="10" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <circle cx="190" cy="160" r="10" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <circle cx="225" cy="160" r="10" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <circle cx="260" cy="160" r="10" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <circle cx="330" cy="40" r="10" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <circle cx="365" cy="40" r="10" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <circle cx="400" cy="160" r="10" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <circle cx="435" cy="160" r="10" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="560" y="70" font-size="13" font-weight="700">Comb-16 [3,3,2,2]</text>
+        <text x="560" y="94" font-size="12" fill="#57534e">侧枝长度 3,3,2,2</text>
+        <text x="560" y="116" font-size="12" fill="#57534e">总预算 16，对齐 M=16</text>
+        <text x="560" y="138" font-size="12" fill="#57534e">覆盖链中段拒绝</text>
+        <path d="M54 100 H108" stroke="#1c1917"/>
+        <path d="M132 100 H178" stroke="#1c1917"/>
+        <path d="M202 100 H248" stroke="#1c1917"/>
+        <path d="M272 100 H318" stroke="#1c1917"/>
+        <path d="M342 100 H388" stroke="#1c1917"/>
+      </svg>
+      <p class="figcap">侧枝挂在主脊的多个深度上，专门接住 MTP 在链中段的拒绝。预算钉在 16，落在 B=1 的 Cube 平台里。</p>
+    </div>
+
+    <h3>4.2 置信度门控</h3>
+    <p>固定浅 Comb 适合深度 5 的 MTP。更深的一遍并行起草器（DFlash2，block_size=8 或 16）若在极高置信度步仍把 token 花在侧枝上，会截断主干深度，τ 反而下降。PlateauTree 用置信度门控的动态 Markov 选择：设备侧 151 项查找表（&lt;40 KB）存放 150 种动态 3 枝 Comb-16 形状，外加第 150 项全深度线性链。起草器 rank-1 置信度超过 CONF_GATE=0.85 时，直接走第 150 项，保住 K=15 的全深度；否则由一次 16 μs 的 Triton kernel 用成对 16×16 Markov 转移概率给 150 种形状打分，选期望 τ 最高的拓扑。</p>
+
+    <h3>4.3 盈亏平衡不等式</h3>
+    <div class="callout navy">
+      树要赢过线性投机，需要
+      \(\dfrac{\tau_{\text{tree}}}{\tau_{\text{lin}}} &gt; 1 + \dfrac{\Delta t_{\text{MatMul}}(M)+\Delta t_{\text{MoE}}(M)+\Delta t_{\text{GDN}}(B,T)+\Delta t_{\text{Attn+Host}}}{t_{\text{step}}^{\text{lin}}}\)。
+      启动时的 TREE_MODE=auto 按这条式子决定开还是关。
+    </div>
+    <ul>
+      <li>把 M 钉在 Cube 平台上，\(\Delta t_{\text{MatMul}}(M)\approx 0\)。</li>
+      <li>256 专家的细粒度 MoE 即使 B=1 也会把 \(\Delta t_{\text{MoE}}\) 抬高 41.8%，不等式不成立。</li>
+      <li>顺序 AIV FP32 循环让 \(\Delta t_{\text{GDN}}\) 随 B 线性涨，大约从 B=1 的 1.8 ms 到 B=16 的 9.5 ms，把 75% GDN 模型限制在 B=1；FP8 让 \(t_{\text{step}}^{\text{lin}}\) 变短，树的余量更窄。</li>
+      <li>Muse Glimmer 1.5 30B 去掉 GDN 后 \(\Delta t_{\text{GDN}}=0\)，每步总开销降到 +0.65 ms（+2.3%），c=1、2、4 和 T&gt;0 都能赢。</li>
+      <li>小的纯注意力模型 Qwen3-8B 上，\(t_{\text{step}}^{\text{lin}}=8.76\) ms 摊不掉固定的 Split-KV 与主机开销。</li>
+    </ul>
+
+    <h3>4.4 高并发的零额外 token 再分配</h3>
+    <p>若将来 AIC Cube 加速 GDN，或服务本身没有 GDN，高并发下总验证 token 数 M 不能再涨，否则会跨过 M=196 悬崖。在固定平台预算 \(\sum_b |S_b|\le M^{*}(B)\) 下，前缀闭合节点集上的期望 batch 接受数可加。因为路径权重沿树单调不增，贪心 best-first 最大堆扩展（<code>plan_batch_trees</code>）对这个目标全局最优，时间 \(O(M^{*}\log M^{*})\)。离线零先知轨迹模拟在 c=32、M=192、额外 token 为 0、MatMul 增量为 0 时，把低概率尾槽（w(u)&lt;0.05）让给不确定请求的 rank-2 枝（w(u)≈0.19–0.42），45% 的请求（14.4/32）发生分叉，模拟吞吐 +1.9–5.3%。今天的 FULL_DECODE_ONLY 服务仍派发匹配的均匀桶，并在 GDN 模型上把 B&gt;16 自动关掉，所以算法 1 目前是扩展，不是线上默认路径。</p>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 只读 Split-KV 树注意力与单次 KV 提交</h2>
+    <p>Ascend 融合分页注意力在 sparse_mode=0 下拒绝自定义树 mask。PlateauTree 把每个树 token 的注意力拆成两段精确计算：一段对已经提交的分页 KV 做无 mask 前缀，走 <code>flash_attn_npu_3</code>（FAV3，causal=False，返回 softmax LSE），scheduler_metadata 用不可再分配的 4096 元素缓冲；另一段用单个 GQA 分组 Triton kernel <code>fused_tree_attn_merge</code>，处理 T≤16 的本地草稿 K/V。两段输出用精确 FP32 online softmax 合并：</p>
+    <div class="callout navy">
+      \(m=\max(\ell_p,\ell_t)\)，\(\mathbf{o}=(e^{\ell_p-m}\mathbf{o}_p+e^{\ell_t-m}\mathbf{o}_t)/(e^{\ell_p-m}+e^{\ell_t-m})\)。
+    </div>
+    <p>接受之后，<code>tree_commit_kv_cache</code> 一次 launch 把获胜 token scatter 进所有注意力层，被拒绝的 KV 从未写入，因此也不需要压缩。为了迁到 Ascend 910 系列，<code>TREE_USE_FAV3=0</code> 可把前缀后端换成 FIA，合并 kernel 不变。</p>
+    <p>滑动窗口混合模型 Muse Glimmer 1.5 30B（39 层 Local-2048 RoPE + 13 层 Global NoPE）走同一条路径。局部层给 FAV3 传 <code>window_size=(2047,-1)</code>，全局 NoPE 层传 <code>(-1,-1)</code>。目标和 DFlash2 起草器的 KV head 数不同（32Q/2KV 对 32Q/8KV），因此关掉 <code>fuse_qknorm_rope</code>。树内部 T≤16≪2048，<code>tree_mask_i8</code> 是精确的；前缀长度 P&gt;2048 时，T≤16 个查询共享同一个前缀窗口 [P−2048, P−1]，换来静态图 FAV3 不用改，代价是有界的 &lt;0.7% 前缀边缘重叠（2048 里最多 15 个边界 token）。独立测量在 P=2560、W=2048、T=16 时，注意力输出误差 L∞=4.97×10⁻³（均值 4.73×10⁻⁴）。线上主动分叉服务里，CONF_GATE=0.0 时 16 条提示、P≈2,900、生成 8,192 token，两边都保持 16/16 的早期和近期标签检索，512 token 开放续写上 65.7% 的 greedy 前缀完全一致；CONF_GATE=0.85 在高置信度 3K 检索上保持逐位一致。</p>
+    <div class="fig">
+      <svg viewBox="0 0 760 168" role="img" aria-label="Split-KV 流程">
+        <rect x="16" y="28" width="200" height="100" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="116" y="58" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">前缀：FAV3</text>
+        <text x="116" y="82" text-anchor="middle" font-size="12">只读已提交分页 KV</text>
+        <text x="116" y="102" text-anchor="middle" font-size="12" fill="#57534e">返回 LSE，不写拒绝枝</text>
+        <rect x="250" y="28" width="220" height="100" rx="6" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="360" y="58" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">树内：Triton merge</text>
+        <text x="360" y="82" text-anchor="middle" font-size="12">T≤16 本地草稿 K/V</text>
+        <text x="360" y="102" text-anchor="middle" font-size="12" fill="#57534e">16 层 0.104 ms</text>
+        <rect x="504" y="28" width="236" height="100" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="622" y="58" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">FP32 online softmax</text>
+        <text x="622" y="82" text-anchor="middle" font-size="12">接受后一次 launch 提交</text>
+        <text x="622" y="102" text-anchor="middle" font-size="12" fill="#57534e">graph_diff = 0.00000，验到 45K</text>
+        <path d="M216 78 H250" stroke="#1c1917" marker-end="url(#d)"/>
+        <path d="M470 78 H504" stroke="#1c1917" marker-end="url(#d)"/>
+        <defs><marker id="d" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0 0 L6 3 L0 6 Z" fill="#1c1917"/></marker></defs>
+      </svg>
+      <p class="figcap">前缀注意力继续用存量分页 kernel；树 mask 只作用在最多 16 个本地草稿 token 上。拒绝枝不写 KV。</p>
+    </div>
+    <p>一步解码走三次静态 NPUGraph 回放，不改 vLLM 异步调度器。TreeVerifyRuntime 先检查 TREE_MODE=auto，填静态设备元数据，再派发不改写的 ACL 图桶（M∈{16,64,112,192}，B&gt;16 自动回到存量 K=5）。部署桶在 B∈{8,16} 用 M∈{64,112}，而不是原始 MatMul 平台 M*∈{56,108}，因为静态图要求每请求树大小均匀（8 和 7 token）且 M 能被 16 整除。c=8 时 M=64 跨过 M=60 悬崖，这是表 7 里 c=8 差距的一部分。连续 batching 时，中间 batch 填到下一个已捕获桶，用 <code>null_block_id=0</code> 哨兵，避免填充通道覆盖 slot-0 的 GDN 状态或分页 KV。</p>
+    <p>论文选择 FULL_DECODE_ONLY 而不是 PIECEWISE：后者在每个自定义注意力或线性注意力算子周围拆图，75% GDN 的 Qwen3.8-27B 每步留下 64 个 eager 启动边界，基线已经比 FULL_DECODE_ONLY 慢约 25%，还会放大额外的树 kernel 启动。因此 75% GDN 模型在 PIECEWISE 下把 TREE_MODE=auto 关掉；GDN-free 的 Muse Glimmer 在 PIECEWISE 下仍能靠单图提交赢 +15.4%。</p>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 片上 GDN 树验证</h2>
+    <p>循环 GDN 层维护因果短卷积历史和 FP32 矩阵状态，没有随长度增长的 KV。验证分叉树必须分叉并回滚这份状态。按节点做全状态快照，B=64 时要 72 GB，96 GiB 卡在装上 54 GB BF16 权重后已经放不下。</p>
+    <p>PlateauTree 的 <code>_gdn_tree_verify_kernel</code>（BV=128，每 head 一个 program）把完整的 [128,128] FP32 状态（64 KB）和片上 rank-1 修正缓冲 <code>corr_buf[T_max=16,128]</code>（8 KB）留在 Ascend 950DT 的 256 KB Unified Buffer 里。<code>gdn_tree_conv1d</code> 沿 <code>anc[t]</code> 收集因果抽头。kernel 按 DFS 走 token：同一枝上连续节点（parent == t−1）就地更新状态，并把 \(\mathbf{u}_t=(\mathbf{v}_t-(g_t S)\mathbf{k}_t)\beta_t\) 写入 corr_buf[t]；换枝时只重载一份 L2 热的根检查点 \(S_0\)，再从片上 corr_buf 回放短祖先路径（d≤5），跳过全部 v/q/β 加载和内积投影。任意不规则 DFS 树都不需要 HBM 分叉点快照。kernel 打满 AIV FP32 计算地板（42.90 μs，向量利用率 69.7%），与全快照回放的最大绝对误差 ≤1.22×10⁻⁴（纯 FP32 FMA 重结合）。UB 更紧的 tile 上，<code>_gdn_comb_fast_kernel</code>（BV=64）提供双寄存器 Comb 回退，脊和当前枝状态都留在片上，零重载。</p>
+    <p>每个 token 只向哨兵填充的 <code>replay_cache[B+1, H_V, T_max, 257]</code> 写入一条 257 个 float 的 FP32 记录 \((\mathbf{u}_t,\mathbf{k}_t,g_t)\)，活跃回放内存相对全快照降低 63.8 倍，且与线性层是否量化无关。采样选出获胜路径后，<code>gdn_tree_commit</code> 从叶向根回走，按 \(S_{\text{final}}=(\prod_t g_t)S_0+\sum_t(\prod_{s&gt;t}g_s)\mathbf{u}_t\mathbf{k}_t^{\top}\) 逐位重建（最大绝对误差 0.0），一次多层 launch 完成。</p>
+    <p>接到 Qwen4-35B-A3B 只加三个孤立钩子：10 层 QSA 走 Split-KV FAV3、树祖先 2/3-gram 哈希（<code>ple_tree_ngram_ids</code>）、宽度 4 的 PLE 短卷积验证与提交。把全部 GDN conv/SSM 提交、注意力 KV scatter 和 Qwen4 PLE 提交收进一张 NPUGraph（B∈{1,2,4,8,16}）后，B=1 提交延迟降低 4.5 倍。混合 prefill+decode 步上，传入 <code>eff_n_acc=1</code> 只按根 token 推进滑动窗口，不覆盖 prefill 状态。</p>
+    <div class="fig">
+      <svg viewBox="0 0 760 176" role="img" aria-label="片上 GDN 验证">
+        <rect x="20" y="24" width="340" height="128" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="190" y="52" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">256 KB Unified Buffer</text>
+        <text x="190" y="78" text-anchor="middle" font-size="12">[128,128] FP32 状态 64 KB</text>
+        <text x="190" y="100" text-anchor="middle" font-size="12">corr_buf 8 KB，DFS 就地更新</text>
+        <text x="190" y="122" text-anchor="middle" font-size="12" fill="#57534e">换枝只重载根检查点并回放祖先</text>
+        <rect x="400" y="24" width="340" height="128" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="570" y="52" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">HBM 只留紧凑记录</text>
+        <text x="570" y="78" text-anchor="middle" font-size="12">每 token 257 个 FP32</text>
+        <text x="570" y="100" text-anchor="middle" font-size="12">活跃占用相对快照 63.8× 更低</text>
+        <text x="570" y="122" text-anchor="middle" font-size="12" fill="#57534e">B=64 快照 72 GB 会 OOM</text>
+      </svg>
+      <p class="figcap">不规则 GDN 树验证整段在片上完成。HBM 不再按节点保存完整状态矩阵。</p>
+    </div>
+    <table>
+      <thead><tr><th>Batch / 形状</th><th>快照 HBM</th><th>RecoverSSM-Tree</th><th>PlateauTree BV=128</th><th>相对 RecoverSSM</th></tr></thead>
+      <tbody>
+        <tr><td>B=1（M=16，T=16）</td><td>2.25 GB</td><td>2.03 / 2.05 ms（0.059 GB）</td><td>1.75 ms（分配 0.079 / 活跃 0.035 GB）</td><td>1.16× / 1.17×</td></tr>
+        <tr><td>B=8（M=64，T=8）</td><td>9.00 GB</td><td>6.85 / 5.99 ms（0.329 GB）</td><td>5.42 ms（0.159 / 0.141 GB）</td><td>1.26× / 1.10×</td></tr>
+        <tr><td>B=16（M=112，T=7）</td><td>15.75 GB</td><td>12.44 / 10.78 ms（0.622 GB）</td><td>9.47 ms（0.263 / 0.247 GB）</td><td>1.31× / 1.14×</td></tr>
+        <tr><td>B=16（M=128，T=8）</td><td>18.00 GB</td><td>13.65 / 11.89 ms（0.657 GB）</td><td>10.69 ms（0.312 / 0.282 GB）</td><td>1.28× / 1.11×</td></tr>
+        <tr><td>B=32（M=256，T=8）</td><td>36.00 GB*</td><td>27.99 / 25.07 ms（1.315 GB）</td><td>21.40 ms（0.582 / 0.565 GB）</td><td>1.31× / 1.17×</td></tr>
+        <tr><td>B=64（M=512，T=8）</td><td>72.00 GB*</td><td>—</td><td>41.80 ms（1.147 / 1.129 GB）</td><td>—</td></tr>
+      </tbody>
+    </table>
+    <p>这是 48 层、图内（NPUGraph）GDN 树验证微基准，Qwen3.8-27B，H_K=16、H_V=48、K=V=128、FP32 状态、Comb 拓扑。带 * 的全状态快照在 96 GiB 卡装上 54 GB BF16 权重后超出剩余 HBM。活跃 HBM 降低在所有 batch 上都是 63.8 倍。B=8–32 时相对 RecoverSSM-Tree 的 HBM 低 2 倍以上。</p>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 无损采样与零回绕起草</h2>
+    <h3>7.1 双路径树采样</h3>
+    <p><code>accept_tree_logits</code> 查看驻留 CPU 的 <code>sampling_states</code>（零 D2H 同步）。全部请求都是 greedy 且没有 logit 处理时，走零开销的 <code>logits[:T].argmax(dim=-1)</code>。否则调用 <code>self.sampler.sample(...)</code>，底层是 vllm-ascend 的 Triton <code>categorical_sample</code>（Gumbel-max），按逻辑树位置 <code>positions[logits_indices]</code> 取键，再把精确抽样送进 <code>greedy_accept_tree_device</code>。被接受的根到叶路径上，每个节点的逻辑位置严格递增，跨深度的抽样相互独立，匹配目标联合分布。T=0.7、20,000 次合成 Comb-16 抽样上，TV 距离 0.0079；V=202,048、B=1、M=16 时独立测量只多 +0.145 ms/步。</p>
+
+    <h3>7.2 零回绕起草</h3>
+    <p>内置 1 层 MTP：Pass 0 只把 L 个已接受 token 压进 MTP 的分页 KV，Pass 1–4 在约 1 MB 草稿缓冲上跑 Draft Split-KV FAV3。为去掉 Commit 与 Draft 之间的主机同步，捕获一张右对齐 N=6 的零同步 Pass-0 NPUGraph，并配合钉住的 H2D 元数据传输，Qwen3.8-27B BF16 上每步少 3.2 ms。FP8 服务的全轨迹分析发现树元数据检查里有 405 次多余的按层启动，去重后才收回 FP8 文本上的收益。</p>
+    <p>一遍并行 DFlash2（Qwen3.8-27B 上 block_size=8，Muse Glimmer 上 block_size=16）共用同一套验证与提交。<code>_fused_dflash2_comb3_kernel</code> 把 Markov 树选择、置信度门控和每请求 6 次运行时元数据表拷贝收进一次 NPUGraph 安全的 Triton kernel（grid=(B,)），树构建从 190.2 μs 降到 16.0 μs（11.9 倍），B∈{1..16} 上保持 O(1)，混合线性+Comb 的 batch 上 40/40 逐位一致。</p>
+
+    <h3>7.3 静态图里修过的五个运行时隐患</h3>
+    <ul>
+      <li>多层之间的多组 GDN KV Cache 划分。</li>
+      <li>把 <code>clear_conv_compacted</code> 里每次 prefill 96 次 D2H 同步换成去重的零同步 <code>index_fill_</code>。</li>
+      <li>精简的 M=16 ACL 图捕获（num_reqs=2 而不是 8）。</li>
+      <li>不可再分配的 FAV3 元数据缓冲。</li>
+      <li>不改写的 <code>ModelAclGraphManager.dispatch()</code>，以保住 vLLM 异步调度器。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 实验怎么做的</h2>
+    <p>线上 <code>vllm serve</code>，vllm-ascend v0.34，FULL_DECODE_ONLY ACL Graph，TP=1，BF16 与 FP8，greedy T=0 与随机 T=0.6，profiling 关闭。硬件是 Ascend 950DT（96 GiB）。三条 3:1 交错混合架构，外加 Qwen3.6-27B 和纯注意力 Qwen3-8B 的边界研究：</p>
+    <table>
+      <thead><tr><th>模型</th><th>结构</th><th>起草器</th></tr></thead>
+      <tbody>
+        <tr><td>Qwen3.8-27B</td><td>64 层，16×[3 GDN → 1 全注意力]；GDN H_V=48，K=V=128 FP32，conv1d W=4；注意力 24Q/4KV，D=256</td><td>内置 1 层 MTP-5，或 DFlash2 block_size=8</td></tr>
+        <tr><td>Qwen4-35B-A3B</td><td>40 层，10×[3 GDN → 1 QSA 全注意力]；256 专家 top-8 MoE（激活 3B）；Layer-2 PLE</td><td>内置 1 层 QSA MTP-5</td></tr>
+        <tr><td>Muse Glimmer 1.5 30B</td><td>52 层，13×[3 Local-2048 RoPE → 1 Global NoPE]；32Q/2KV，D=128；50 层 ViT；零 GDN</td><td>5 层 DFlash2，block_size=16，32Q/8KV，W=2048</td></tr>
+      </tbody>
+    </table>
+    <p>对照是各模型自己的强线性投机基线（存量 K=5 或 DFlash2 线性块），不是“不开投机”。论文同时报告 τ、TPOT、端到端 tok/s 和准确率，避免只看接受率。</p>
+  </section>
+
+  <section class="card" id="s9">
+    <h2>9. 结果怎么读</h2>
+    <h3>9.1 主战场：Muse Glimmer 1.5 30B</h3>
+    <p>去掉 48 层 GDN 循环地板，再配上匹配的 block_size=16 成对 Markov 起草器之后，FULL_DECODE_ONLY 在测过的每个负载、并发（c=1–16）和温度上都有加速。存量 DFlash2（b=16）每请求已经验证 16 个 token，Comb-16 不再增加验证 token，每个并发上 MatMul 开销都是 0.00 ms。16 μs 融合 Triton 构建器扩到 B∈{1..16} 后，greedy GSM8K 吞吐从 c=2 的 +6.1% 升到 c=16 的 +14.9%（1,306.6 对 1,137.2 tok/s）。</p>
+    <table>
+      <thead><tr><th>负载</th><th>并发</th><th>存量 tok/s</th><th>Comb-16 tok/s</th><th>端到端</th><th>τ</th></tr></thead>
+      <tbody>
+        <tr><td>MT-Bench，T=0</td><td>c=1 / n=40</td><td>144.35</td><td>161.59</td><td>+11.9%</td><td>4.069 → 4.657（+14.5%）</td></tr>
+        <tr><td>MathVista，视觉开，T=0</td><td>c=1 / n=20</td><td>175.11</td><td>192.27</td><td>+9.8%</td><td>5.103 → 5.769（+13.1%）</td></tr>
+        <tr><td>GSM8K，T=0，1024 tok</td><td>c=16 / n=32</td><td>1137.19</td><td>1306.60</td><td>+14.9%</td><td>5.943 → 6.287（+5.8%）</td></tr>
+        <tr><td>长上下文 3K&gt;W=2048，T=0</td><td>c=1 / n=8</td><td>132.63</td><td>133.66</td><td>+0.8%</td><td>12.70 → 12.70</td></tr>
+        <tr><td>MT-Bench，T=0.6，p=0.95</td><td>c=1 / n=20</td><td>112.95</td><td>130.64</td><td>+15.7%</td><td>3.241 → 3.793（+17.0%）</td></tr>
+        <tr><td>GSM8K，T=0.6，p=0.95</td><td>c=8 / n=32</td><td>858.62</td><td>985.00</td><td>+14.7%</td><td>5.553 → 6.030（+8.6%）</td></tr>
+        <tr><td>GSM8K，T=0.6，p=0.95</td><td>c=16 / n=32</td><td>1108.51</td><td>1236.10</td><td>+11.5%</td><td>5.441 → 5.942（+9.2%）</td></tr>
+      </tbody>
+    </table>
+    <p>随机采样下优势更大：存量线性接受率下降，因为目标更常抽到 rank-2 token，Comb-16 的 rank-2 侧枝正好接住这些未命中。GSM8K 完成准确率在 c=1、2、4、16 上两边都是 100%；c=8、16 上 31/32 对 31/32。完整 profiler 显示 NPU 活跃利用率 97.2%（存量 96.5%），52 层 Split-KV 加一次 KV 提交每步只多 0.377 ms。MT-Bench 三次重复（n=20，c=1，T=0）为 136.4±0.9 对 117.8±1.6 tok/s（+15.8%，RSD 0.68%）。MathVista 上中位每请求 TPOT 的变化小于合计端到端 tok/s（+9.8%），因为长的高接受回复主导了总生成 token。</p>
+
+    <h3>9.2 75% GDN：Qwen3.8-27B 只在 c=1 稳定获利</h3>
+    <p>FULL_DECODE_ONLY 里，单 NPUGraph 提交加上右对齐 N=6 零同步 Pass-0（每步 −3.2 ms），把异步化之前的盈亏平衡翻成 BF16 上 n=50/25 基准的 +4.1% 到 +6.0%。去重 405 次多余启动后，FP8 在文本上领先存量 +2.6%，MathVista 上 −0.75%，论文标成平手。DocVQA 上 BF16 为 −1.3%。</p>
+    <table>
+      <thead><tr><th>精度 / 基准</th><th>存量 tok/s</th><th>Comb-16 tok/s</th><th>端到端</th><th>准确率</th></tr></thead>
+      <tbody>
+        <tr><td>BF16 MMMU，max_tok=1024，n=49</td><td>127.8</td><td>135.5</td><td>+6.0%</td><td>0.429 / 0.408</td></tr>
+        <tr><td>BF16 MathVista think=on，n=25</td><td>128.1</td><td>135.4</td><td>+5.7%</td><td>0.400 / 0.400</td></tr>
+        <tr><td>BF16 TextVQA，n=49</td><td>91.7</td><td>96.9</td><td>+5.7%</td><td>0.776 / 0.776</td></tr>
+        <tr><td>BF16 MathVista think=off，n=49</td><td>119.0</td><td>123.9</td><td>+4.1%</td><td>0.204 / 0.204</td></tr>
+        <tr><td>FP8 文本，n=20</td><td>182.4</td><td>187.2</td><td>+2.6%</td><td>开放生成，未报准确率</td></tr>
+        <tr><td>FP8 MathVista，n=20</td><td>198.9</td><td>197.4</td><td>−0.75%（平手）</td><td>0.500 / 0.550</td></tr>
+      </tbody>
+    </table>
+    <div class="callout warn">MMMU think=on（n=25）准确率从 0.160 掉到 0.040，think=off（n=50）从 0.100 掉到 0.080。论文脚注写明：旧的 256 token CoT 上限会截断多步 MMMU 答案，完整 1024 token 准确率见上表第一行。读 MMMU 时不要把截断切片和完整生成混在一起。</div>
+    <p>多并发上，静态 B&gt;1 草稿图和不改写桶派发，相对未优化树基线最多把吞吐抬 32.7%，但存量 K=5 在 c≥8 仍然更快。表 7 的 MMMU 吞吐切片（max_tokens=256）：c=1 时 τ +15.3%，tok/s −2.3%；c=8 时 τ +4.1%，tok/s −19.7%；c=16 时 τ +1.0%，tok/s −13.5%。三件事叠在一起：AIV FP32 GDN 循环随 B 线性涨（5.42–9.47 ms，存量约 1.2–2.2 ms）；c=8 的均匀 M=64 桶跨过 M=60 悬崖；7–8 token 的窄树在 Qwen3.8-27B 已经很高的基线接受率上只能带来 modest 的 τ 提升。因此 TREE_MODE=auto 把 GDN 混合树限制在 B=1。</p>
+
+    <h3>9.3 细粒度 MoE 与其他负结果</h3>
+    <p>Qwen4-35B-A3B 上 Comb-16 保持 greedy 逐位一致，各并发 τ 都上升，但即使 c=1 也把稠密平台期打塌：每步时间 +41.8%，稠密 Qwen3.8-27B 只有 +12.4%。M 从 6 扩到 16，稠密模型读的是同一份权重；256 专家 top-8 MoE 每层独特专家数大约变成 2.3 倍。表 7：c=1 时 tok/s −15.9%，c=8 时 −36.0%，c=16 时 −39.5%。TREE_MODE=auto 因此关掉细粒度 MoE，直到超长上下文 KV 读或专家已饱和的 batch 成为主导。</p>
+    <p>其他自动关闭的配置：Qwen3.8-27B + DFlash2-8 在 1K–45K 上 −1.9% 到 −9.4%（容易文本 −13% 到 −29%）；Qwen3.6-27B + DFlash v1 为 −3.4% 到 −3.5%（τ 仍 +9.6% 到 +10.0%）；纯注意力 Qwen3-8B + DFlash-b16 在 GPQA 上 −14.2%（280.6 对 327.1 tok/s，τ +15.4%）；Muse Glimmer 在 eager 下 −42.0%（37.0 对 63.8）。文本-only 高接受任务上，固定浅 Comb-16 会截断主干：Qwen3.8-27B + DFlash2-8 的 GSM8K 上 τ −8.3%、端到端 −26.4%，HumanEval 上 τ −17.8%、端到端 −29.1%。这正是 CONF_GATE=0.85 要处理的深度–宽度边界。</p>
+
+    <h3>9.4 硬件屋顶线与自动门控</h3>
+    <p>msprof 显示 BV=128 验证 kernel 是 AIV FP32 计算受限（69.7% 向量利用率，GM→UB 带宽只用 2.06%），优于 BV=64（33.3% SFU 开销来自 2D <code>tl.where</code>），并达到或超过手写 AscendC AIV。融合 AscendC MIX-core（1 AIC : 2 AIV）的 Tree-WY 原型独立测量更快（1.619 ms），线上却从 138.6 掉到 122.5 tok/s，因为 80–85% 的标量循环停顿和 BF16 Cube 状态漂移。未对齐的 M=11、12 步时 35.64/36.30 ms（122.3 tok/s），M=16 为 34.28 ms（130.9 tok/s）。TREE_MODE=auto 关闭的区间与存量逐位一致，回退开销 0.0%；c=1 时 144.8 对 144.2，c=4 时 392.5 对 391.4；合计浸泡 66.6M token，0 错误，预热后 HBM 漂移 0 MB。</p>
+    <p>与并发的 vllm-ascend MegaTree 对照：75% GDN 模型上大约 15% 的 τ 才够盈亏平衡。MegaTree 在 budget=16、spec_len=7 时 GSM8K TPOT 回退 +3.7–8.6%，只有配上深度 15 的并行起草器才到 −16% 到 −20% TPOT；budget=64 即使 τ +70% 仍回退，侧面印证 M=16 平台甜点。其稀疏 MoE DSv4-Flash 树跑 TPOT 回退 +15.5%，与本文 Qwen4 的专家扇出下降方向一致。</p>
+  </section>
+
+  <section class="card" id="s10">
+    <h2>10. 落地可行性：对 vLLM / vllm-ascend 意味着什么</h2>
+    <ul>
+      <li><strong>侵入性：</strong>实现全部在 vllm-ascend Model Runner V2 内，vLLM 调度器零改动。关闭或 auto 门控关掉时开销 0.0%。验证、提交、起草 kernel 同时支持 eager 和静态 FULL_DECODE_ONLY ACL 图。这对上游意味着：树投机可以做成 Model Runner 插件，不必先改调度器。</li>
+      <li><strong>必须开对执行模式：</strong>生产路径是 FULL_DECODE_ONLY。75% GDN 模型在 PIECEWISE 下应保持关闭。eager 下 Muse Glimmer 会大幅变慢，因为 52 层未捕获的 Split-KV 加提交摊不掉。</li>
+      <li><strong>硬件前提：</strong>主结果在 Ascend 950DT、96 GiB、TP=1。FAV3 是 950 路径；910 系列要用 TREE_USE_FAV3=0 换 FIA 前缀后端。平台期要按硬件配置重新标定，论文给的数字是约 10 秒。NVIDIA GPU 上的自定义 mask 分页注意力、统一 Tensor Core 上的 TreeWY、以及更平滑的 batch 成本曲线，都不能直接搬过来。</li>
+      <li><strong>模型边界：</strong>当前稳定获利的是 GDN-free 的滑动窗口混合模型，以及 75% GDN 稠密模型的 c=1。细粒度 256 专家 MoE、小纯注意力模型、短视野 DFlash2-8 配 75% GDN，都应默认关掉。</li>
+      <li><strong>MoE 高并发：</strong>专家扇出让“多验证几个 token 几乎免费”这条稠密模型直觉失效。在专家流量成为主导之前，树预算即使对齐 tile 平台，也会因为多读专家权重而变慢。论文把这条写成 auto 门控条件，而不是继续加树宽。</li>
+      <li><strong>上游状态：</strong>任务说明写明该工作已上游提交至 vllm-project/vllm-ascend。论文自己的下一步是把 Split-KV FAV3（含 W=2048 滑动窗口）、单 NPUGraph 提交、融合 Triton 树构建器、双路径采样和 BV=128 GDN 验证器接到上游 async_scheduling 与 custom-mask FAV3，并在 910 系列上用 FIA 后端标定。</li>
+    </ul>
+    <div class="callout teal">对 vLLM 主线的启示不是“所有模型都该开树投机”，而是：静态图加速器上，树预算必须跟硬件 tile 平台期一起标定；混合模型的 KV 提交必须只写接受 token；循环状态必须留在片上；并且要用零开销自动门控，在不等式不成立时退回线性投机。</div>
+  </section>
+
+  <section class="card" id="s11">
+    <h2>11. 局限</h2>
+    <ul>
+      <li><strong>75% GDN 的 AIV FP32 循环地板。</strong>它限制 FP8 收益，并阻止 c≥2 或短视野 DFlash2-8 获得加速。长上下文 15K–45K 上 τ 仍升 17.7–20.0%，但每步多出的 9.2–9.4 ms GDN 开销超过 16 层 KV 能省下的时间：15K 时 106.5 对 116.0 tok/s，45K 时 83.7 对 89.8。</li>
+      <li><strong>PIECEWISE 会放大 75% GDN 的树开销。</strong>64 个 eager 拆分边界先把基线打慢约 25%。</li>
+      <li><strong>细粒度 MoE 的专家扇出。</strong>短上下文平台期在 c=1 就会塌。高并发只会更差。</li>
+      <li><strong>小纯注意力模型摊不掉固定 Split-KV 与主机成本。</strong>Qwen3-8B 步时只有 8.76 ms。</li>
+      <li><strong>静态图今天仍派发均匀桶。</strong>B=8、16 用每请求 8 和 7 token，而不是算法 1 的不规则形状；M=64 还会跨过 M=60 悬崖。</li>
+      <li><strong>滑动窗口前缀共享有界近似。</strong>P&gt;2048 时共享单一前缀窗口，CONF_GATE=0.0 的开放续写只有 65.7% greedy 前缀完全一致；高置信度门控打开后，论文报告 3K 检索逐位一致。</li>
+      <li><strong>主实验 TP=1、单卡 950DT。</strong>没有给出多卡张量并行或 910 系列上的端到端数字。</li>
+      <li><strong>部分准确率切片受生成长度上限影响。</strong>MMMU 的 256 token 截断、MathVista 的 512 token 上限，读表时要看脚注。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="s12">
+    <h2>12. 数字速查</h2>
+    <table>
+      <thead><tr><th>项目</th><th>数字</th><th>对照与条件</th></tr></thead>
+      <tbody>
+        <tr><td>相对线性投机</td><td>最高 +15.7% E2E</td><td>Muse Glimmer，T=0.6，top_p=0.95，MT-Bench，c=1；c=16 greedy GSM8K 为 +14.9%</td></tr>
+        <tr><td>75% GDN 稠密</td><td>最高 +6.0%</td><td>Qwen3.8-27B BF16 + MTP-5，c=1，MMMU；c≥8 时存量 K=5 更快</td></tr>
+        <tr><td>GDN 回放 HBM</td><td>活跃占用降低 63.8×</td><td>相对全状态快照；B=64 快照 72 GB 会 OOM</td></tr>
+        <tr><td>vs RecoverSSM-Tree</td><td>1.16–1.31×</td><td>48 层图内 GDN 验证；B=8–32 时 HBM 低 2× 以上</td></tr>
+        <tr><td>Comb-16 接受率</td><td>τ 3.408 → 3.921（+15.1%）</td><td>14,067 个 MTP-5 多模态锚点；只在深度 0 分叉只有 +5.8%</td></tr>
+        <tr><td>平台期 MatMul</td><td>B=16 时 −0.02 ms；Uniform-11 为 +35.8% 到 +117.4%</td><td>64 层 BF16 线性投影，排除 GDN 与 MoE</td></tr>
+        <tr><td>MoE 扇出</td><td>独特专家约 2.3×；c=1 每步 +41.8%；tok/s −15.9% 到 −39.5%</td><td>Qwen4-35B-A3B，256 专家 top-8</td></tr>
+        <tr><td>树构建</td><td>190.2 → 16.0 μs（11.9×）</td><td>融合 Triton kernel，B∈{1..16}</td></tr>
+        <tr><td>每步树开销</td><td>Glimmer +0.65 ms；Qwen3.8 +2.70 ms</td><td>后者含 48 层 GDN 净 +1.51 ms</td></tr>
+        <tr><td>自动门控</td><td>回退开销 0.0%；66.6M token，0 错误</td><td>TREE_MODE=auto</td></tr>
+        <tr><td>调度器改动</td><td>0</td><td>全部在 vllm-ascend Model Runner V2</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>
+    阅读笔记依据 arXiv:2612.40521v1（2026-12-24）。数字均来自论文摘要、第 2–5 节、表 1–11 与附录。正收益与回退配置在第 9–11 节分开写出，避免把 τ 上升误读成端到端加速。
+  </footer>
+</div>
+</body>
+</html>
