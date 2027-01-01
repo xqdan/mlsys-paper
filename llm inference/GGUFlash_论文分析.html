@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GGUFlash 论文分析 | 量化 GGUF 模型的无损投机解码</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.CL · 2026-12-30</span>
+      <span class="badge">arXiv:2612.48743v1</span>
+      <span class="badge">LLM 推理 · GGUF 投机解码</span>
+      <span class="badge ok">PayPal</span>
+      <span class="badge warn">单卡 CUDA，三个 Qwen 检查点</span>
+    </div>
+    <h1>GGUFlash：让量化 GGUF 的块验证既快又逐 token 相同</h1>
+    <p class="subtitle">An Inference Engine for Fast, Lossless Speculative Decoding of Quantized GGUF LLMs</p>
+    <p class="meta">
+      <strong>作者：</strong>Chi Liu、Xin Chen、Yuchuan Weng（PayPal, China）；Srinivasan Manoharan（PayPal, USA）<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2612.48743" target="_blank" rel="noopener">arXiv:2612.48743</a>
+      · <a href="https://arxiv.org/html/2612.48743v1" target="_blank" rel="noopener">HTML</a>
+      · <a href="https://arxiv.org/pdf/2612.48743" target="_blank" rel="noopener">PDF</a>
+      · 代码 <a href="https://github.com/chi2liu/gguflash" target="_blank" rel="noopener">chi2liu/gguflash</a><br />
+      本文是阅读笔记，不是译文。图是根据论文结构重画的示意，不是原文插图。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：带宽墙与验证漂移</a></li>
+      <li><a href="#s3">和现有运行时差在哪</a></li>
+      <li><a href="#s4">锚点滞后的投机周期</a></li>
+      <li><a href="#s5">行不变验证与回滚</a></li>
+      <li><a href="#s6">实验设置</a></li>
+      <li><a href="#s7">吞吐、精确性与质量</a></li>
+      <li><a href="#s8">接受率、prefill 与跨 GPU</a></li>
+      <li><a href="#s9">落地可行性与局限</a></li>
+      <li><a href="#s10">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">GGUF 量化检查点把开源模型装进消费级和单卡环境，但单流解码仍被“每个 token 读一遍权重”卡住。投机解码可以把一次权重读取摊到一块候选 token 上；在带 Gated DeltaNet 和 MoE 的新架构上，并行多行验证会改浮点归约顺序，草稿被拒绝后还会污染就地更新的递推状态，输出被悄悄改掉。GGUFlash 在装载时把混合量化重排成 INT8 Tensor Core 布局，用固定顺序归约、按位置取样，以及 tape-and-fold 回滚，让稠密、GDN 混合和 MoE 三条路径上的投机解码与逐步解码逐 token 相同。H100 上相对纯 llama.cpp 快 2.96–6.21 倍，相对 llama.cpp 原生 DFlash(2) 快 1.29–1.88 倍；H100、A100、RTX PRO 6000 上 5,400 次贪心与随机运行全部 token 一致。</p>
+    <div class="kpi">
+      <div><div class="n">2.96–6.21×</div><div class="k">H100 上相对纯 llama.cpp 的投机解码吞吐</div></div>
+      <div><div class="n">1.29–1.88×</div><div class="k">相对 llama.cpp 原生 DFlash(2)，草稿相同</div></div>
+      <div><div class="n">100%</div><div class="k">5,400 次运行与逐步解码 token 一致（5,040 贪心 + 360 随机）</div></div>
+      <div><div class="n">2.0–3.8×</div><div class="k">1K–11K 长 prompt 的 prefill，相对 llama.cpp</div></div>
+    </div>
+    <div class="callout warn">论文把“无损”定义得很窄：检查点、GPU、prefill 路径、KV 精度和种子固定后，发出的每个 token ID 都与逐步生成相同。它不声称跨引擎、跨量化、跨 KV 布局仍然一致。GSM8K / HumanEval 上 GGUFlash 的 plain 与 speculative 解题数相同，但和 llama.cpp 并不处处相同：8B 的 GSM8K 是 1,236 对 1,232，27B 是 356 对 358。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：单流解码卡在带宽，块验证会改输出</h2>
+    <p>GGUF 是本地跑开源权重的常用格式。交互任务——写代码、多步推理、可复现的基准扫描——仍然受内存带宽限制，因为自回归解码每个 token 都要读完整模型。即便在峰值带宽 3.35 TB/s 的 H100 上，读一份 16.6 GB 的 4-bit 27B 检查点，也会把单流解码压在 200 token/s 以下；论文测到 llama.cpp 为 86–88 token/s。跨请求 batch 降不了单请求延迟。</p>
+    <p>投机解码用一次目标权重读取验证一块候选 token，从而抬高这个上限。要在现代 GGUF 模型上既快又严格无损，有两道系统障碍。</p>
+    <div class="grid-2">
+      <div class="tile"><h4>多行验证改数值</h4><p>GPU Tensor Core 上候选行数一变，浮点归约顺序或随机数消耗就可能变，接近的 token 决策被翻转，可复现性断开。低比特权重在多行之间共享时，一行单独算和放在块里算必须给出同一结果。</p></div>
+      <div class="tile"><h4>递推状态被草稿污染</h4><p>新检查点把注意力和 Gated DeltaNet 这类线性注意力层、以及稀疏 MoE 路由配在一起。KV cache 在拒绝时回退指针即可；递推层就地覆盖状态，被拒绝的草稿会改写后续 token 看见的状态。</p></div>
+    </div>
+    <p>一份 GGUF 文件常常混用多种块格式：Q4_K、Q5_K、Q6_K、Q8_0、IQ4_XS。若每步反量化，权重读取和格式分支都会进关键路径。GGUFlash 选择在装载时一次性重排。</p>
+    <table>
+      <thead><tr><th>模型（量化）</th><th>架构</th><th>GGUF</th><th>最大草稿块 k</th><th>H100 峰值显存 普通/投机</th></tr></thead>
+      <tbody>
+        <tr><td>Qwen3-8B（Q4_K_M）</td><td>稠密</td><td>5.0 GB</td><td>15</td><td>6.3 / 8.3 GiB</td></tr>
+        <tr><td>Qwen3.8-27B（UD-Q4）</td><td>GDN 混合</td><td>16.6 GB</td><td>7</td><td>21.9 / 25.3 GiB</td></tr>
+        <tr><td>Qwen3.6-35B-A3B（UD-Q4）</td><td>GDN + MoE</td><td>22.1 GB</td><td>7</td><td>22.0 / 22.8 GiB</td></tr>
+      </tbody>
+    </table>
+    <p>显存按上下文 2,048、含 prefill 缓冲测量。UD-Q4 即 UD-Q4_K_M。评测钉死三份 Unsloth GGUF 目标快照，分别搭配 8B 的 DFlash、27B 的 DFlash 2、35B-A3B 的 DFlash 2 草稿检查点，均为 Apache-2.0。两个递推混合模型关闭了 learned block-length selector。</p>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 现有运行时各自缺哪一块</h2>
+    <p>llama.cpp 已经支持 prompt lookup 和原生 DFlash(2) 投机。论文测试的 vLLM 0.11.0 与 SGLang 0.5.21 构建，在三份 GGUF 检查点里只装上了稠密 8B。Splash 在 Apple Metal 上把 GGUF、DFlash 2 和递推回滚放在一起，是最接近的前作。GGUFlash 把同类能力做到 CUDA Tensor Core 上，并在计时命令里直接做输出对照。</p>
+    <table>
+      <thead><tr><th>能力</th><th>llama.cpp（f5100a8）</th><th>vLLM / SGLang</th><th>Splash</th><th>GGUFlash</th></tr></thead>
+      <tbody>
+        <tr><td>加速器</td><td>CPU / GPU</td><td>CUDA</td><td>Metal</td><td>CUDA</td></tr>
+        <tr><td>混合 + MoE 的 GGUF</td><td>有</td><td>测试构建中无</td><td>有</td><td>有</td></tr>
+        <tr><td>DFlash(2) 草稿</td><td>有</td><td>无</td><td>有</td><td>有</td></tr>
+        <tr><td>CLI 一致性检查</td><td>无</td><td>无</td><td>无</td><td>有</td></tr>
+        <tr><td>投机 lane</td><td>无</td><td>无</td><td>无</td><td>有</td></tr>
+      </tbody>
+    </table>
+    <p>草稿可以来自辅助头、目标特征，验证也可以检查整棵 token 树。GGUFlash 只验证单条序列：后缀查找，或已发布的 DFlash / DFlash 2 块起草器。接口走少量命令，类似把优化后端暴露成 CLI 的系统演示论文。</p>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 锚点滞后：发出的 token 比提交的状态超前一步</h2>
+    <p>GGUFlash 在已发出输出和已提交模型状态之间保持一个 token 的滞后。每个周期开始时，用户已经拿到 token <code>x<sub>t</sub></code>——锚点——但目标模型还没有把它吃进去。起草器先在上下文里找匹配后缀；找不到，就用神经块起草器从抽出的目标隐状态一次预测 <code>x̂<sub>t+1:t+k</sub></code>。目标验证器在因果掩码下一起计算 <code>(x<sub>t</sub>, x̂<sub>t+1</sub>, …, x̂<sub>t+k</sub>)</code>。</p>
+    <div class="fig">
+      <svg viewBox="0 0 760 200" role="img" aria-label="锚点滞后的投机周期">
+        <rect x="16" y="28" width="120" height="56" rx="6" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="76" y="52" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">锚点 x_t</text>
+        <text x="76" y="70" text-anchor="middle" font-size="11" fill="#57534e">已发给用户</text>
+        <rect x="160" y="28" width="160" height="56" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="240" y="52" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">起草 k 个候选</text>
+        <text x="240" y="70" text-anchor="middle" font-size="11" fill="#57534e">后缀查找或 DFlash</text>
+        <rect x="344" y="28" width="180" height="56" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="434" y="52" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">一次验证 k+1 行</text>
+        <text x="434" y="70" text-anchor="middle" font-size="11" fill="#57534e">权重只读一遍</text>
+        <rect x="548" y="28" width="196" height="56" rx="6" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="646" y="52" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">接受前缀 a，发出 a+1</text>
+        <text x="646" y="70" text-anchor="middle" font-size="11" fill="#57534e">纠正 token 成为下一锚点</text>
+        <rect x="80" y="118" width="600" height="58" rx="6" fill="#faf7f2" stroke="#e7e0d4"/>
+        <text x="380" y="142" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">例：接受 x̂_{t+1}、x̂_{t+2}，拒绝 x̂_{t+3}，改发 y_{t+3}</text>
+        <text x="380" y="162" text-anchor="middle" font-size="12" fill="#57534e">提交三个有效输入 (x_t, x̂_{t+1}, x̂_{t+2})；y_{t+3} 要等下一周期当锚点才进入状态</text>
+      </svg>
+      <p class="figcap">接受长度为 a∈[0,k] 的前缀时，提交 a+1 个输入、发出 a+1 个 token。即便 a=0，周期仍向前走一步。纠正 token 要等到作为下一锚点被模型处理时，才写入已保存状态。</p>
+    </div>
+    <p>系统由 C++/CUDA 后端和 Python 的 CLI / HTTP 前端组成。后端包括装载时 GGUF 重排器、graph 捕获的块验证器、混合 KV / 递推状态管理器，以及可插拔起草器。前端是 <code>gguflash run</code> 与 OpenAI 兼容的 <code>gguflash serve</code>。</p>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 方法：装载重排、行不变归约、tape-and-fold、按位置取样</h2>
+    <h3>5.1 装载时 INT8 Tensor Core 重排</h3>
+    <p>GGUFlash 不在每步反量化，而是在装载时把混合 GGUF 量化重排成 16 字节 lane 对齐的 tile，对齐 INT8 Tensor Core 指令 <code>mma.m16n8k32</code>。scale 和 minima 放在单独数组里，激活在运行时量化。验证 8 行或 16 行时，每个稠密权重矩阵在按桶捕获的执行图里只读一次。</p>
+    <h3>5.2 行不变归约</h3>
+    <p>为了不让块大小扰动舍入，点积分严格沿内维 K 切开，再按固定顺序跨 warp 归约。27B 上，1 到 64 行的投影比特一致。Flash-Decoding 注意力同样按固定串行顺序合并 split-K 块。35B MoE 每个 token 走 1 个共享专家加 256 个路由专家中的 8 个：路由器在分数并列时取更小的专家下标，在设备上按专家把活跃行分组以合并权重读取，并按固定槽位顺序累加专家输出。</p>
+    <h3>5.3 tape-and-fold 回滚</h3>
+    <p>注意力层在拒绝时回退有效 KV 长度即可。每个 Gated DeltaNet 头则就地改写 128×128 的递推状态和一小段因果卷积历史。为避免给每个候选快照整份状态矩阵，验证阶段不动已提交状态 <code>S<sub>t</sub></code>，只把每行的卷积输入和递推增量记到草稿磁带上；接受长度 <code>a</code> 已知后，第二个 kernel（fold）只把锚点和 <code>a</code> 个被接受的行重放到 <code>S<sub>t+a+1</sub></code>。该机制改编自 Splash。</p>
+    <p>长 prompt 上，编译器的 FMA 收缩起初让验证与重放之间出现轻微漂移。两边 kernel 都改用显式的就近舍入内建函数 <code>__fmaf_rn</code>、<code>__fmul_rn</code> 之后，差异消失。30K token 的 27B 输入上也因此保持一致。</p>
+    <h3>5.4 按位置取样</h3>
+    <p>随机验证的每一次抽签直接由 (seed, position) 导出，不用带状态的计数器。被拒绝的提议因此不会挪动后续采样抽签。</p>
+    <div class="fig">
+      <svg viewBox="0 0 760 168" role="img" aria-label="验证与回滚数据流">
+        <rect x="16" y="30" width="170" height="100" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="101" y="62" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">装载重排</text>
+        <text x="101" y="84" text-anchor="middle" font-size="12" fill="#57534e">混合 GGUF → INT8 tile</text>
+        <text x="101" y="104" text-anchor="middle" font-size="12" fill="#57534e">scale / min 分开放</text>
+        <rect x="206" y="30" width="170" height="100" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="291" y="62" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">多行验证</text>
+        <text x="291" y="84" text-anchor="middle" font-size="12" fill="#57534e">固定 K 切分与归约</text>
+        <text x="291" y="104" text-anchor="middle" font-size="12" fill="#57534e">MoE 按专家分组</text>
+        <rect x="396" y="30" width="170" height="100" rx="6" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="481" y="62" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">tape</text>
+        <text x="481" y="84" text-anchor="middle" font-size="12" fill="#57534e">S_t 保持不动</text>
+        <text x="481" y="104" text-anchor="middle" font-size="12" fill="#57534e">记下卷积输入与增量</text>
+        <rect x="586" y="30" width="158" height="100" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="665" y="62" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">fold</text>
+        <text x="665" y="84" text-anchor="middle" font-size="12" fill="#57534e">只重放锚点 + a 行</text>
+        <text x="665" y="104" text-anchor="middle" font-size="12" fill="#57534e">得到 S_{t+a+1}</text>
+      </svg>
+      <p class="figcap">稠密路径靠一次权重读取验证多行；混合路径额外要求拒绝后的递推状态与逐步解码相同。取样随机数按位置取，不按已消耗的草稿数取。</p>
+    </div>
+    <h3>5.5 使用界面</h3>
+    <p>Apache-2.0 发布。pip 轮子带 CUDA 12 与 13 的预编译二进制，面向 Linux x86-64、sm_80 及以上，无需本地编译。<code>gguflash check</code> 检查 GPU、驱动和 cuBLAS。首次运行会从 Hugging Face 解析并缓存 GGUF 与匹配的 DFlash(2) 草稿，也可离线加载本地文件。Qwen3-8B、上下文 2,048 时从 8.3 GiB 显存起步。<code>gguflash run</code> 用一个只跑 CPU 的 llama-server 边车先套一次聊天模板，再把同一组 input token ID 先后交给逐步解码和投机解码；任何 token 不一致都以非零退出码结束，方便放进 CI。<code>gguflash serve</code> 提供 <code>/v1/chat/completions</code> 与 <code>/v1/completions</code>，支持流式、reasoning_content、增量 tool_calls、混合模型上的 <code>--mmproj</code>，以及并发投机 <code>--lanes</code>。多轮会话的前缀缓存同时快照注意力 KV 和 GDN 递推状态：35B-A3B 上一条 5,538 token 的后续轮次复用 5,537 个已缓存 token，prefill 从 510 ms 降到 4 ms，输出相同。</p>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 实验怎么做的</h2>
+    <p>对照 llama.cpp 提交 f5100a8，打开 <code>-fa</code>、<code>-ngl 99</code>，分纯解码和原生 DFlash(2) 两种模式，草稿与 GGUFlash 相同。主实验在 H100 80 GB、CUDA 13.0 上。三个模型各跑 MT-Bench、HumanEval、GSM8K 的 80 条 prompt；聊天模板只套一次。8B 关闭 thinking，两个混合模型打开。上下文 2,048，<code>gguflash --list</code> 贪心生成 256 个 token，核对全部 256 个 ID，并对 prefill 之后的 255 个 token 计时。GGUFlash 每条 prompt 跑三次，报均值 ± 标准差；纯 llama.cpp 同样三次；带 BF16 草稿的 llama.cpp 跑一次。</p>
+    <p>llama.cpp 服务端参数：8B 用 <code>--spec-type draft-dflash</code>、<code>--spec-draft-n-max 15</code>；混合模型用 <code>draft-dflash2</code>、草稿上限 7。请求 <code>n_predict=256</code>、<code>temperature=0</code>、<code>top_k=1</code>、<code>cache_prompt=false</code>。解码速度不含模型装载和网络 I/O。</p>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 吞吐、精确性与任务质量</h2>
+    <h3>7.1 H100 解码吞吐</h3>
+    <p>九个格子里，GGUFlash 在两种模式下都领先 llama.cpp。装载时 INT8 重排和 graph 捕获让纯 GGUFlash 比纯 llama.cpp 快 1.26–1.44 倍；batch 到 16 时仍有 1.05–1.32 倍。打开投机后，相对纯 llama.cpp 为 2.96–6.21 倍，8B / 27B / 35B-A3B 的峰值分别是 1,481、383、869 token/s；相对 llama.cpp + DFlash(2) 为 1.29–1.88 倍。相对自家纯解码为 2.16–4.40 倍。</p>
+    <table>
+      <thead><tr><th>模型</th><th>数据</th><th>ll. 纯</th><th>ll. + DF</th><th>GF 纯</th><th>GF 投机</th><th>对 ll. 纯</th><th>对 ll.+DF</th><th>tok/cyc</th></tr></thead>
+      <tbody>
+        <tr><td>Qwen3-8B</td><td>MT-Bench</td><td>238.0</td><td>429</td><td>343.1±7.7</td><td>805±391</td><td>3.38×</td><td>1.88×</td><td>4.2</td></tr>
+        <tr><td></td><td>HumanEval</td><td>238.5</td><td>802</td><td>337.2±5.3</td><td>1481±276</td><td>6.21×</td><td>1.85×</td><td>7.8</td></tr>
+        <tr><td></td><td>GSM8K</td><td>239.4</td><td>640</td><td>342.1±2.0</td><td>977±136</td><td>4.08×</td><td>1.53×</td><td>5.1</td></tr>
+        <tr><td>Qwen3.8-27B</td><td>MT-Bench</td><td>87.9</td><td>230</td><td>110.9±0.5</td><td>312±82</td><td>3.56×</td><td>1.36×</td><td>3.7</td></tr>
+        <tr><td></td><td>HumanEval</td><td>87.8</td><td>250</td><td>110.4±0.4</td><td>349±53</td><td>3.98×</td><td>1.40×</td><td>4.1</td></tr>
+        <tr><td></td><td>GSM8K</td><td>86.2</td><td>296</td><td>110.9±0.2</td><td>383±65</td><td>4.44×</td><td>1.29×</td><td>4.5</td></tr>
+        <tr><td>Qwen3.6-35B-A3B</td><td>MT-Bench</td><td>242.9</td><td>434</td><td>331.8±1.5</td><td>718±171</td><td>2.96×</td><td>1.65×</td><td>4.6</td></tr>
+        <tr><td></td><td>HumanEval</td><td>242.7</td><td>487</td><td>332.2±1.4</td><td>814±102</td><td>3.36×</td><td>1.67×</td><td>5.3</td></tr>
+        <tr><td></td><td>GSM8K</td><td>242.4</td><td>506</td><td>331.2±2.1</td><td>869±94</td><td>3.58×</td><td>1.72×</td><td>5.6</td></tr>
+      </tbody>
+    </table>
+    <p>单位 token/s，不含 prefill。“对 ll. 纯 / 对 ll.+DF”用 GGUFlash 投机均值去除以对应 llama.cpp 数字。表 3 里“vs. Plain”是另一口径：每条 prompt 上投机相对 GGUFlash 纯解码的配对加速，再取平均，范围是 2.16–4.40×。</p>
+    <div class="callout navy">720 次投机 llama.cpp 服务请求里，有 147 次在 256 token 之前停下。表 3 保留每任务全部 80 条 prompt。若只保留 llama-server 发满 256 token 的子集，GGUFlash 相对 llama.cpp + DFlash(2) 的领先收窄到 1.44–1.80×：8B 聊天从 1.88× 变为 1.63×，27B 数学从 1.29× 变为 1.44×。读摘要里的 1.29–1.88× 时，要记得它含早停请求。</div>
+    <p>若按 240 次生成的总纯解码时间除以总投机解码时间（每次 255 个计时 token），工作负载墙钟加速是 1.95–4.26×。慢 prompt 主导总时间，所以平均加速高于按 prompt 等权的部分格子。8B 聊天 240 次运行从 178.49 s 降到 91.45 s，总加速 1.95×。</p>
+    <h3>7.2 精确性</h3>
+    <p>全部 5,040 对贪心运行在 100% 的 token 上匹配：H100 2,160、A100 720、RTX PRO 6000 2,160。H100 上温度 0.7、top-p 0.95，每个模型 30 条 prompt、种子 {3, 5, 7, 11}，每条 prompt 得到四条不同续写，360 对全部 256 个 ID 一致。摘要与结论把贪心和随机合计写成 5,400 次。</p>
+    <h3>7.3 任务质量</h3>
+    <p>关闭 thinking 后，GGUFlash 的 plain 与 speculative 在 GSM8K 和 HumanEval 上解出完全相同的题数。GSM8K 允许 640 token，HumanEval 768 token，按沙箱 pass@1 计。</p>
+    <table>
+      <thead><tr><th>基准（N）</th><th>模型</th><th>llama.cpp</th><th>GGUFlash plain</th><th>GGUFlash spec.</th></tr></thead>
+      <tbody>
+        <tr><td>GSM8K（1,319）</td><td>8B</td><td>1,232（93.4%）</td><td>1,236（93.7%）</td><td>1,236（93.7%）</td></tr>
+        <tr><td>GSM8K（400）</td><td>27B</td><td>358（89.5%）</td><td>356（89.0%）</td><td>356（89.0%）</td></tr>
+        <tr><td>GSM8K（400）</td><td>35B-A3B</td><td>365（91.2%）</td><td>371（92.8%）</td><td>371（92.8%）</td></tr>
+        <tr><td>HumanEval（164）</td><td>8B</td><td>139（84.8%）</td><td>139（84.8%）</td><td>139（84.8%）</td></tr>
+        <tr><td>HumanEval（164）</td><td>27B</td><td>153（93.3%）</td><td>152（92.7%）</td><td>152（92.7%）</td></tr>
+        <tr><td>HumanEval（164）</td><td>35B-A3B</td><td>153（93.3%）</td><td>152（92.7%）</td><td>152（92.7%）</td></tr>
+      </tbody>
+    </table>
+    <p>无损保证的是 GGUFlash 内部 plain 与 speculative 一致，不是与 llama.cpp 的跨引擎一致。质量表里两边解题数差 1–6 题，方向并不固定。</p>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 接受率、验证代价、prefill、并发与跨 GPU</h2>
+    <h3>8.1 加速跟着可预测性走</h3>
+    <p>8B 上 HumanEval 每周期发出 7.8 个 token，MT-Bench 为 4.2，配对平均加速 4.40×（区间 [4.22, 4.61]）对 2.36×（[2.11, 2.63]）。图 4 在 2× 门槛上，27B 有 73/80 条聊天 prompt 达标，8B 为 42，35B-A3B 为 44；但 8B 的聊天吞吐仍更高，805 对 312 token/s。20 条 HumanEval 上，只做后缀查找把 8B 从 325.5 提到 557.1 token/s，神经 DFlash 到 1,301.5，两者串联到 1,396.7；27B 上幅度类似。</p>
+    <table>
+      <thead><tr><th>模型</th><th>数据</th><th>plain</th><th>仅 lookup</th><th>仅 draft</th><th>两者</th></tr></thead>
+      <tbody>
+        <tr><td>8B</td><td>MT-Bench</td><td>330.6</td><td>395.1</td><td>507.5</td><td>519.5</td></tr>
+        <tr><td>8B</td><td>HumanEval</td><td>325.5</td><td>557.1</td><td>1301.5</td><td>1396.7</td></tr>
+        <tr><td>27B</td><td>MT-Bench</td><td>110.8</td><td>117.5</td><td>273.2</td><td>276.6</td></tr>
+        <tr><td>27B</td><td>HumanEval</td><td>110.3</td><td>118.2</td><td>335.5</td><td>345.1</td></tr>
+      </tbody>
+    </table>
+    <p>单位 token/s，各任务前 20 条 prompt，各跑一次。</p>
+    <h3>8.2 多行验证几乎不贵，MoE 例外</h3>
+    <p>稠密层在候选行之间共享权重 tile，八行验证相对一行：8B 只多 8.7% 延迟，27B 多 6.2%。Qwen3.6-35B-A3B 每行路由到 256 个专家中的 8 个，HBM 权重读取变宽；设备侧按专家分组把八行从 5.9 ms 降到 5.1 ms，相对一行仍多 70.3%。</p>
+    <h3>8.3 Prefill</h3>
+    <p>解码之前，Hopper 的 wgmma 投影和分块 WY GDN prefill，在 1K–11K prompt 上达到 llama.cpp 的 2.0–3.8 倍。35B-A3B 在 2,699 token 时到 26.2K token/s。长度 ≥ 128 的 prompt，两种模式都走分块 FP16/INT8 投影，GDN 层走 64 行 WY 求解器。</p>
+    <table>
+      <thead><tr><th>模型</th><th>引擎</th><th>945</th><th>2,699</th><th>5,999</th><th>10,999</th></tr></thead>
+      <tbody>
+        <tr><td>8B</td><td>GGUFlash / llama.cpp</td><td>26.3 / 9.9</td><td>23.9 / 9.9</td><td>21.1 / 9.6</td><td>17.7 / 9.0</td></tr>
+        <tr><td>27B</td><td>GGUFlash / llama.cpp</td><td>6.66 / 2.04</td><td>6.60 / 2.46</td><td>6.56 / 2.65</td><td>6.20 / 2.68</td></tr>
+        <tr><td>35B-A3B</td><td>GGUFlash / llama.cpp</td><td>18.2 / 5.06</td><td>26.2 / 6.90</td><td>25.9 / 7.71</td><td>25.5 / 7.89</td></tr>
+      </tbody>
+    </table>
+    <p>单位为千输入 token/s，相同 token 序列上三次取最好。</p>
+    <h3>8.4 并发</h3>
+    <p>27B、H100 上，四路并发时多 lane 投机为 459–557 token/s，纯 batch 为 421；纯 batch 相对 llama-batched-bench 快 1.17–1.32 倍。六路时纯 batch 反而赢，612 对 476–596，因为目标验证可以跨 lane 组 batch，起草仍是串行的。论文把“跨并发 lane 批量起草”列为未来工作。</p>
+    <table>
+      <thead><tr><th>B</th><th>27B GGUFlash / llama</th><th>35B-A3B GGUFlash / llama</th><th>比值</th></tr></thead>
+      <tbody>
+        <tr><td>1</td><td>109.5 / 90.5</td><td>329 / 260</td><td>1.21 / 1.27</td></tr>
+        <tr><td>4</td><td>414.6 / 314</td><td>900 / 820</td><td>1.32 / 1.10</td></tr>
+        <tr><td>8</td><td>804 / 616</td><td>1319 / 1133</td><td>1.31 / 1.16</td></tr>
+        <tr><td>16</td><td>1097 / 936</td><td>1671 / 1594</td><td>1.17 / 1.05</td></tr>
+      </tbody>
+    </table>
+    <p>这是纯 batch 解码的合计吞吐，不是投机。每条序列仍与单流输出一致。KV 布局可在连续 FP16、32-token 分页、INT8 之间选。</p>
+    <h3>8.5 跨 GPU</h3>
+    <p>每周期 token 数跨 GPU 最多移动约 0.1，吞吐比则反映 kernel 是否调过。A100（sm_80）上相对 llama.cpp + DFlash(2) 为 1.26–2.04×。未针对 Blackwell 调优的 RTX PRO 6000（sm_120）上，8B 仍有 1.25–1.57×，35B-A3B 为 1.33–1.34×，27B 落到 1.00–1.07×（相对纯 llama.cpp 仍有 2.8–3.5×）。A100 上 720 对、RTX PRO 6000 上 2,160 对，plain 与 speculative 全部逐 token 相同。</p>
+    <table>
+      <thead><tr><th>GPU</th><th>对照</th><th>8B</th><th>27B</th><th>35B-A3B</th></tr></thead>
+      <tbody>
+        <tr><td>H100 sm_90</td><td>纯 / ll. 纯</td><td>1.41–1.44×</td><td>1.26–1.29×</td><td>1.37×</td></tr>
+        <tr><td></td><td>投机 / ll.+DF(2)</td><td>1.53–1.88×</td><td>1.29–1.40×</td><td>1.65–1.72×</td></tr>
+        <tr><td>A100 80 GB sm_80</td><td>纯 / ll. 纯</td><td>1.37–1.38×</td><td>1.21–1.23×</td><td>1.36–1.38×</td></tr>
+        <tr><td></td><td>投机 / ll.+DF(2)</td><td>1.63–2.04×</td><td>1.26–1.34×</td><td>1.81–1.86×</td></tr>
+        <tr><td>RTX PRO 6000 sm_120</td><td>纯 / ll. 纯</td><td>1.10–1.11×</td><td>1.03×</td><td>1.02–1.03×</td></tr>
+        <tr><td></td><td>投机 / ll.+DF(2)</td><td>1.25–1.57×</td><td>1.00–1.07×</td><td>1.33–1.34×</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="card" id="s9">
+    <h2>9. 工程落地可行性与局限</h2>
+    <p>GGUFlash 不要求把检查点转换成另一种格式，直接吃现有 GGUF。对已经在用 llama.cpp 的本地部署，替换成本主要是：接受一套新的 CUDA 引擎、准备匹配的 DFlash(2) 草稿、为草稿缓冲和长上下文 KV 留出额外显存。它提供 OpenAI 兼容服务和前缀复用，但论文测试的 vLLM / SGLang 构建装不上这两份混合 GGUF，所以它补的是 llama.cpp 这条本地栈，不是数据中心引擎。</p>
+    <div class="grid-2">
+      <div class="tile"><h4>和 llama.cpp 怎么共存</h4><p>对照实验把 llama.cpp 当质量与速度基线，并用 CPU 边车保证两边吃到同一组 token ID。生产上若继续用 llama.cpp 做模板或工具链，需要自己保证 tokenizer、聊天模板和采样参数一致；论文的无损是引擎内 plain 对 speculative，不是对 llama.cpp。</p></div>
+      <div class="tile"><h4>适合什么场景</h4><p>单卡、单流或低并发、输出需要可复现的本地推理：代码、数学、基准扫描。HumanEval 这类可预测输出收益最大。开放闲聊的接受长度更短，加速更靠近区间下沿。</p></div>
+    </div>
+    <ul>
+      <li><strong>模型与并行范围窄。</strong>目前单 GPU，三个 Qwen 家族。需要兼容的 DFlash 草稿。多 GPU 并行和非 Qwen 骨干尚未支持。</li>
+      <li><strong>并发一高，投机让位给纯 batch。</strong>27B 上超过四路并发流之后，串行神经起草让纯 batch 反超。</li>
+      <li><strong>Blackwell 未调优。</strong>当前 kernel 面向 Ampere / Hopper。sm_120 上 27B 相对 llama.cpp + DFlash(2) 几乎没有稳定领先。</li>
+      <li><strong>计时不含装载与网络。</strong>交互服务的端到端延迟还会加上这些项。</li>
+      <li><strong>采样一致有前提。</strong>KV 精度、prefill 分块固定，并且使用 GGUFlash 的 64 候选 top-p 预过滤。</li>
+      <li><strong>服务默认不安全。</strong><code>gguflash serve</code> 默认绑在 127.0.0.1，无认证，保留前缀缓存，非离线时会拉取缺失权重，并接受图片 URL。共享或对网络暴露时需要认证、缓存隔离和 URL 过滤。</li>
+      <li><strong>演示数字不要外推。</strong>图 2 的 27B 抽样运行：每周期 3.94 token，325.8 对 109.3 token/s，墙钟 2.98×。8B 录屏：353.4 到 451.8 token/s，1.28×，每周期 2.29 token。这些是单次演示，不是表 3 的均值。</li>
+    </ul>
+    <div class="callout teal">和 InvariKV 那类“调度不变”工作相比，GGUFlash 的不变性范围更窄、也更贴本地栈：同一检查点、同一 GPU、同一 KV 精度下，块大小从 1 变到验证宽度，输出仍与逐步解码相同。它不处理跨请求 batch 形状，也不做 4-bit KV 驱逐。它要解决的是量化权重 + 混合递推状态上，投机解码会不会悄悄改答案。</div>
+  </section>
+
+  <section class="card" id="s10">
+    <h2>10. 数字速查</h2>
+    <table>
+      <thead><tr><th>项目</th><th>数字</th><th>对照对象</th></tr></thead>
+      <tbody>
+        <tr><td>H100 投机 vs 纯 llama.cpp</td><td>2.96–6.21×</td><td>九宫格；峰值 1,481 / 383 / 869 tok/s（8B / 27B / 35B-A3B）</td></tr>
+        <tr><td>H100 投机 vs ll.+DFlash(2)</td><td>1.29–1.88×；满 256 token 子集 1.44–1.80×</td><td>草稿相同；147/720 次 llama.cpp 请求早停</td></tr>
+        <tr><td>相对自家纯解码</td><td>2.16–4.40×（配对均值）</td><td>墙钟总时间口径 1.95–4.26×</td></tr>
+        <tr><td>纯 GGUFlash vs 纯 llama.cpp</td><td>1.26–1.44×</td><td>装载重排 + graph 捕获；B=16 时 1.05–1.32×</td></tr>
+        <tr><td>Prefill</td><td>2.0–3.8×</td><td>1K–11K；35B-A3B 在 2,699 token 达 26.2K tok/s</td></tr>
+        <tr><td>精确性</td><td>5,400 / 5,400 token 一致</td><td>5,040 贪心 + 360 随机；三款 GPU</td></tr>
+        <tr><td>八行验证代价</td><td>8B +8.7%，27B +6.2%，35B-A3B +70.3%</td><td>相对一行；MoE 分组后 5.9 → 5.1 ms</td></tr>
+        <tr><td>27B 并发</td><td>4 路投机 459–557 vs 纯 batch 421；6 路纯 batch 612 胜出</td><td>H100，tok/s</td></tr>
+        <tr><td>前缀复用</td><td>5,537 / 5,538 token，prefill 510 → 4 ms</td><td>35B-A3B 后续轮次，输出相同</td></tr>
+        <tr><td>质量</td><td>plain 与 spec 解题数相同</td><td>thinking 关闭；与 llama.cpp 可差 1–6 题</td></tr>
+        <tr><td>软件</td><td>Apache-2.0；pip 0.1.1；CUDA 12/13</td><td>Linux x86-64，sm_80+</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>
+    阅读笔记依据 arXiv:2612.48743v1（2026-12-30）。吞吐、一致性与硬件来自论文摘要、第 5–6 节及附录表 3–12。跨引擎质量差与早停敏感性在第 7 节单独写出。
+  </footer>
+</div>
+</body>
+</html>

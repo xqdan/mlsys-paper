@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AgentSession 论文分析 | 把 Agent 会话做成一等服务对象</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.DC · 2026-12-30</span>
+      <span class="badge">arXiv:2612.48137v1</span>
+      <span class="badge">LLM 推理 · Agent 服务协议</span>
+      <span class="badge ok">Di Hu 等</span>
+      <span class="badge warn">单卡 A100 原型，decode 仍占主导</span>
+    </div>
+    <h1>AgentSession：给多轮 Agent 一条可验证的会话协议</h1>
+    <p class="subtitle">A Session Protocol for Low-Overhead LLM Agent Serving</p>
+    <p class="meta">
+      <strong>作者：</strong>Di Hu（通讯作者，812791840@qq.com）、Yige Xue、Shan Yang、Xinwei Zheng；论文未列出机构<br />
+      <strong>原文：</strong><a href="https://arxiv.org/abs/2612.48137" target="_blank" rel="noopener">arXiv:2612.48137</a>
+      · <a href="https://arxiv.org/html/2612.48137v1" target="_blank" rel="noopener">HTML</a>
+      · <a href="https://arxiv.org/pdf/2612.48137" target="_blank" rel="noopener">PDF</a><br />
+      本文是阅读笔记，不是译文。图是根据论文结构重画的示意，不是原文插图。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">一句话结论</a></li>
+      <li><a href="#s2">问题：无状态请求边界</a></li>
+      <li><a href="#s3">前缀缓存解决不了什么</a></li>
+      <li><a href="#s4">五条不变量与增量</a></li>
+      <li><a href="#s5">租约、模式与适配器</a></li>
+      <li><a href="#s6">实现与实验设置</a></li>
+      <li><a href="#s7">38k、BFCL、pi、舰队</a></li>
+      <li><a href="#s8">正确性门与设计取舍</a></li>
+      <li><a href="#s9">落地可行性与局限</a></li>
+      <li><a href="#s10">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="s1">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">Agent 的多轮轨迹是追加式的：每一轮只在几乎不变的前缀后面加上几百个 token。现有服务边界却把每一轮当成独立请求：harness 重发不断变长的 transcript，网关重新渲染、重新分词，引擎虽然能按 token 前缀复用 KV，却没有关于增量、寿命、准入和安全重同步的会话合同。AgentSession 把 Agent 会话提升为一等服务对象：规范化消息增量（含 tool-call JSON）、ContextLease 生命周期、引擎原生后缀拼接、严格 token 回声校验与确定性全量重同步，以及建立在规范系统定义上的 harness 适配器。单卡 A100、Qwen4-35B-A3B BF16 上，38k 上下文的客户端线路从 121.7 KB 降到 1.69 KB（72.2 倍），引擎请求体缩小 34.1 倍，中位 TTFT 从 390.0 ms 降到 253.2 ms（−35.1%）。这些收益来自协议层；decode 和工具执行仍是互补项，论文没有改 kernel。</p>
+    <div class="kpi">
+      <div><div class="n">72.2×</div><div class="k">38k 上下文客户端线路：121.7 KB → 1.69 KB</div></div>
+      <div><div class="n">−35.1%</div><div class="k">同设置中位 TTFT：390.0 → 253.2 ms</div></div>
+      <div><div class="n">35.5×</div><div class="k">BFCL v4 前 20 题协议线路中位数；252/252 增量请求 state ok</div></div>
+      <div><div class="n">1.70–2.52×</div><div class="k">C=1–4、共享 12k 前缀舰队的 batch 墙钟；全轮 TTFT 3.51–5.55×</div></div>
+    </div>
+    <div class="callout warn">线路字节和 TTFT 的倍数不能直接读成端到端墙钟加速。BFCL 上全量臂墙钟 38.17 s，增量臂 39.09 s，decode 占主导，论文把墙钟写成观察而不是声称的加速。pi 1.12.0 上论文只声称线路下降，不声称墙钟加速。111,040 个 KV token 把同时运行请求上限压到 6，稳态 decode 为 46.5–50 ms/token。</div>
+  </section>
+
+  <section class="card" id="s2">
+    <h2>2. 问题：追加式轨迹撞上无状态请求</h2>
+    <p>编码助手、带工具的对话助手、API 调用工作流都在循环：调用语言模型，执行工具，把结果追加回去，再重复。跨轮之后，prompt 的主体是一段几乎不变的 token 前缀，每轮只追加几百个 token。服务引擎已经能为匹配的 token 前缀共享 KV 块（RadixAttention、session-radix KV），但服务接口仍是面向请求的。</p>
+    <div class="grid-3">
+      <div class="tile"><h4>客户端重传</h4><p>OpenAI 风格请求携带完整 transcript。客户端每一轮都重新序列化不断变长的历史。38k 时完整消息基线是 121.7 KB。</p></div>
+      <div class="tile"><h4>网关重做控制面</h4><p>JSON 校验、模板渲染、分词随 prompt 长度增长。即便 KV 已经命中，网关仍可能把整段历史再渲染一遍。</p></div>
+      <div class="tile"><h4>没有会话合同</h4><p>服务端不暴露租约、超时、预算准入、优先级、分叉，以及历史被压缩或改写后的确定性回退。前缀缓存失配时，客户端不知道该不该继续复用。</p></div>
+    </div>
+    <p>论文把缺口定义成协议问题，而不只是缓存问题。Agent 服务缺的是 harness 与引擎之间的会话协议：会话是什么，哪些消息变化构成合法增量，规范 token 前缀如何重建和校验，预算压力下 KV 活多久，前缀变化后客户端如何安全重同步。AgentSession 是架在现有前缀缓存原语之上的协议层。目标是去掉多轮服务里反复出现的负担——重复传输与序列化、多余的网关渲染与分词、无人管理的 KV 寿命与驱逐、历史改写后的不安全复用——同时不动 decode 和工具执行。</p>
+    <p>一轮代价被写成 <code>T<sub>turn</sub> = T<sub>wire</sub> + T<sub>gateway</sub> + T<sub>prefill</sub> + T<sub>decode</sub> + T<sub>tool</sub></code>。协议能压缩的是线路、网关渲染 / 控制面、以及多余的 prefill 准备；decode 和工具执行不在范围内。</p>
+  </section>
+
+  <section class="card" id="s3">
+    <h2>3. 前缀树、会话参数和厂商缓存各自停在哪</h2>
+    <p>SGLang 的 RadixAttention 在 token id 序列上维护基数树，共享精确前缀的请求复用 KV 块。vLLM 的分页 KV 提供底下的块分配器。Session-radix 加上引用钉扎和 open/close 生命周期；内部 session 参数允许请求从先前的 request id 在某个 token 偏移处继续。厂商 API 通过显式断点或 cache key 暴露前缀缓存，conversation-state API 在服务端保存历史。这些机制提供存储和复用原语，但不定义消息级服务合同：上一轮之后改了什么、增量是否只追加、工具和模板是否仍相同、预算压力下 KV 活多久、压缩或改写之后如何安全重同步。</p>
+    <p>网关控制面的工作量随 prompt 长度涨。原生拼接和网关侧 token 前缀缓存打的是这块成本；它们与前缀感知 kernel、CacheBlend 这类非前缀 KV 复用、CacheGen 这类 KV 压缩与流式传输正交。Parrot、Autellix、Preble、Mooncake、DistServe、Sarathi-Serve、Llumnix 分别贡献应用 / 程序抽象、前缀感知调度、分离式架构、分块 prefill 和优先级调度。论文认为这些系统提供存储、调度或产品缓存，但仍没有带追加增量、租约寿命 / 准入 / 分叉 / 墓碑、严格 token 等价、以及改写后确定性重同步的消息级会话合同。</p>
+    <p>Agent 框架如 SWE-agent、OpenHands、pi 通过 chat-completion API 工作，并重发不断变长的 transcript。MemGPT、AIOS、MCP 处理的是上下文分页、agent 操作系统或工具连接，不是服务边界上的规范 token 流与 KV 寿命。</p>
+  </section>
+
+  <section class="card" id="s4">
+    <h2>4. 协议：五条不变量、规范 token 流、tool-call JSON</h2>
+    <p>协议不替换、也不修改基数树算法。它是一层控制面，假定精确的 token 前缀等价，并让 KV 复用变得安全。五条不变量定义合同：</p>
+    <ul>
+      <li><strong>I1 只追加增量。</strong>增量只包含追加到父租约上的 assistant / user / tool 消息；system / developer 消息被拒绝。工具、模板、分词器或底座一变，就强制全量重同步。</li>
+      <li><strong>I2 token 等价。</strong>严格模式下，本地缝合的增量 token 必须等于对 transcript 的全量渲染；对预分词请求，引擎回声必须匹配期望的 prompt token 哈希和长度。</li>
+      <li><strong>I3 纪元隔离，先提交再关闭。</strong>原生续写使用单一纪元；旧引擎会话只在新请求提交之后关闭，失败请求因此保住父 KV 会话。</li>
+      <li><strong>I4 租约绑定。</strong>ContextLease 记录规范 token 长度和 SHA-256、父租约、消息条数、模板 / 分词器 / 工具指纹、以及过期时间。过期、陈旧或外来租约以可操作的 409/412 拒绝。</li>
+      <li><strong>I5 有界、单调的寿命。</strong>回绕的偏移从不走原生续写。TTL、受保护 token 预算、确定性牺牲者、墓碑和 pending-close 日志给资源寿命加上界。</li>
+    </ul>
+    <p>引擎基数缓存把精确 token 前缀映射到 KV 块，并跨请求保留前缀节点；会话寿命和钉扎由 ContextLease 与引擎会话引用跟踪叠加上去。基数缓存对首轮 / 冷启动、跨会话或跨模板前缀、分叉、全量重同步、流式回退、以及默认非流式路径仍然必要。流式会话槽只在同会话续写时跳过树遍历。</p>
+    <div class="fig">
+      <svg viewBox="0 0 760 188" role="img" aria-label="租约中的规范 token 流">
+        <rect x="12" y="36" width="130" height="100" rx="6" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="77" y="72" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">钉扎前缀</text>
+        <text x="77" y="94" text-anchor="middle" font-size="11" fill="#57534e">模板 / 工具 / 分词器</text>
+        <rect x="154" y="36" width="150" height="100" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="229" y="72" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">已关闭 token</text>
+        <text x="229" y="94" text-anchor="middle" font-size="11" fill="#57534e">长度 + SHA-256</text>
+        <rect x="316" y="36" width="130" height="100" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="381" y="72" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">本轮增量</text>
+        <text x="381" y="94" text-anchor="middle" font-size="11" fill="#57534e">只含追加消息</text>
+        <rect x="458" y="36" width="140" height="100" rx="6" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="528" y="72" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">生成后缀</text>
+        <text x="528" y="94" text-anchor="middle" font-size="11" fill="#57534e">assistant 开头</text>
+        <rect x="610" y="36" width="136" height="100" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="678" y="72" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">原生只发后缀</text>
+        <text x="678" y="94" text-anchor="middle" font-size="11" fill="#57534e">offset 之后的 id</text>
+      </svg>
+      <p class="figcap">租约保存的是规范关闭 token id，而不只是消息。网关因此能对照引擎缓存的精确前缀检查增量是否只追加，计算原生拼接的后缀偏移，并做严格重渲染等价，而不必每轮重渲染、重分词整段 transcript。模板、工具或分词器漂移靠指纹抓住，避免 token 位置被悄悄挪动。</p>
+    </div>
+    <h3>增量请求与全量请求</h3>
+    <p>增量请求只提供追加的消息。网关执行角色、空消息、底座长度 / SHA 规则，否则返回可操作的 409/412，触发全量重同步。全量请求携带整段 transcript，可以重同步任何状态。响应报告 <code>token_len</code>、<code>input_ids_sha256</code>、<code>appended_tokens</code>、<code>usage</code> 和网关微秒级计时。AgentSession 扩展 chat completions，不替换它：普通全量文本消息仍然合法；增量只携带追加的消息 / tool-call 记录；预分词 <code>input_ids</code> 在网关到引擎这一段是可选的。</p>
+    <p>严格模式下，网关还检查本地缝合的增量 token 是否等于全量渲染，并可要求引擎回声精确的 input token id。回声不变量是必要的：若前端静默忽略 <code>input_ids</code>，它仍可能返回一个错误答案，只是 token 计数碰巧与重建 prompt 相同。</p>
+    <h3>规范 tool-call 参数</h3>
+    <p>不同渲染器对 <code>tool_calls[].function.arguments</code> 的 JSON 写法不同。按默认空格解析再序列化，会改变相对原始紧凑字符串的 token 数。pi 这类 JavaScript 客户端使用紧凑的 <code>JSON.stringify</code>；一个嵌套的 edit 参数可以差 6 个 token。网关因此在租约存储、缝合和派发之前，把每个 assistant tool-call 参数规范成 <code>json.dumps(obj, ensure_ascii=False)</code>。非法 JSON 以 400 <code>render_failed</code> 拒绝。这条规则是线路合同的一部分。</p>
+  </section>
+
+  <section class="card" id="s5">
+    <h2>5. 租约生命周期、四种模式、harness 适配器</h2>
+    <h3>5.1 状态机与准入</h3>
+    <p>会话状态为 active、reclaiming、closed；租约状态为 active、released、expired。TTL 跟随会话默认值和滑动提示。keepalive 取空闲截止时间与所有活跃租约过期时间的最大值，再加一段宽限。墓碑环记录回收原因（<code>ttl_expired</code>、<code>budget_evicted</code>、<code>session_closed</code>），客户端因此收到可操作的 409。准入在任何关闭之前原子地选出并提交牺牲者；引擎关闭失败则经 pending-close 日志重试。优先级（background=0、normal=1、interactive=2）转发给引擎调度器。</p>
+    <div class="fig">
+      <svg viewBox="0 0 760 160" role="img" aria-label="会话与租约生命周期">
+        <rect x="20" y="28" width="140" height="48" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="90" y="58" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">session active</text>
+        <rect x="200" y="28" width="150" height="48" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="275" y="58" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">reclaiming</text>
+        <rect x="390" y="28" width="140" height="48" rx="6" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="460" y="58" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700">closed</text>
+        <rect x="20" y="96" width="140" height="44" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="90" y="124" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13">lease active</text>
+        <rect x="200" y="96" width="150" height="44" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="275" y="124" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13">released / expired</text>
+        <rect x="390" y="96" width="340" height="44" rx="6" fill="#faf7f2" stroke="#e7e0d4"/>
+        <text x="560" y="124" text-anchor="middle" font-size="13">409/412 → 客户端全量重同步，不走负偏移续写</text>
+      </svg>
+      <p class="figcap">预算压力下先按受保护 token 预算做确定性准入，再关闭牺牲会话。回绕或负偏移从不继续原生路径；压缩由桥接层改写成全量请求。</p>
+    </div>
+    <h3>5.2 四种网关–引擎模式</h3>
+    <p>客户端到网关这一段始终携带全量请求或消息增量；变的只是网关到引擎这一段。首轮或重同步时回退到全量。</p>
+    <table>
+      <thead><tr><th>模式</th><th>网关发给引擎什么</th><th>角色</th></tr></thead>
+      <tbody>
+        <tr><td>Native</td><td>后缀 token id，外加 session_params（epoch / rid / offset）</td><td>评测中的参考无损路径，带严格校验</td></tr>
+        <tr><td>messages/full</td><td>规范消息，并做 prompt-token 记账</td><td>前端渲染回退</td></tr>
+        <tr><td>legacy</td><td>全量 token id</td><td>38k 引擎请求体基线</td></tr>
+        <tr><td>passthrough</td><td>原始 OpenAI 端点</td><td>消融与兼容基线</td></tr>
+      </tbody>
+    </table>
+    <p>不用增量的客户端完全兼容，因为全量文本聊天请求原样接受。客户端线路基线是完整 OpenAI messages，38k 时 121.7 KB。</p>
+    <h3>5.3 规范系统定义 S 与适配器合同</h3>
+    <p>所有前缀复用、租约有效性和拼接安全，都相对一份规范系统定义 <code>S</code>：前导 system 消息、有序工具 schema 与 tool choice、模板 / 分词器指纹与生成后缀、增量规则、引擎映射、被忽略的客户端字段，以及每个适配器的质量门。harness 适配器必须把自己的 system / tools / messages 映射进同一个 <code>S</code>，不能留下未入账的 token。任何指纹不匹配都返回 409/412，并强制全量重同步。</p>
+    <p>网关通过 <code>GET /v1/agent/harnesses</code> 与 <code>/schema</code> 暴露配置。<code>POST /v1/agent/templates</code> 接受一份 harness profile，返回分开的输入侧 <code>definition_sha256</code> 与服务端渲染的 <code>rendered_sha256</code>，以及 <code>prefix_token_len</code> / <code>prefix_sha256</code>，同时不改已有的 template / tools / prefix 指纹。模板预热、system 前缀 token 缓存、增量租约、原生拼接和流式插件因此都可以按 harness 扩展，前提是通过该适配器的质量门。</p>
+    <h3>5.4 范围与信任假设</h3>
+    <p>参考部署假定可信的 loopback / 私有客户端：没有认证、TLS、租户隔离或崩溃恢复守护进程。SHA-256 前缀检查发现的是偶然失配，不是对抗碰撞。网关租约在该可信命名空间内使用随机标识。多租户部署必须另加认证代理、命名空间划分，以及适配器侧剥离易变元数据。</p>
+  </section>
+
+  <section class="card" id="s6">
+    <h2>6. 实现与实验设置</h2>
+    <p>参考网关是带线程的 Python HTTP 服务器，为的是快速迭代协议；合同本身与语言无关，由 <code>/v1/agent/schema</code> 暴露，另有 health、stats、reaper 端点。独立模块 <code>ags_protocol.py</code> 定义错误表、增量规则、原生规则、规范化、哈希和 JSON 编码。网关 CPU 开销被测量，并计入所有增量结果。</p>
+    <p>一个小的 Node 客户端桥挂到 pi 的 OpenAI-completions 路径上，维护每会话租约状态，把只追加请求转成增量，从末尾 SSE meta 块捕获租约，并在 409/412 时透明地用全量请求重试。基准客户端使用等价的语言无关垫片。</p>
+    <p>核心引擎 diff 只有一行补丁：把 chat 请求里的 <code>session_params</code> 向前传。父租约在当前纪元里持有引擎 rid 时，网关规划原生续写。偏移是 <code>lcp(parent_closed_ids + gen_suffix, new_prompt_ids)</code>，只传输 offset 之后的 token。纪元在全量请求时轮换，在分叉后某分支继续时懒轮换，并受最大轮数约束；旧纪元只在提交后关闭。只追加的增量构造表达不了回绕，所以压缩由桥接层转成全量；规划器再加一道纵深下界：仅当 <code>offset ≥ len(parent_closed_ids)</code> 才续写。</p>
+    <p>可选的正偏移流式改写和 <code>share_history</code> 做成树外插件，经官方 <code>sglang.srt.plugins</code> 入口和 HookRegistry 加载：两个 AROUND 钩子（<code>Session.create_req</code>、<code>StreamingSession.try_match_prefix</code>），一个 AFTER 钩子（<code>Session.finish_req</code>）。默认路径停在非流式原生拼接。论文写参考实现、树外 SGLang 插件、基准脚本和论文源码维护在 Github，将随论文公开；正文没有给出可点击的仓库 URL。</p>
+    <div class="fig">
+      <svg viewBox="0 0 760 150" role="img" aria-label="harness 到引擎的路径">
+        <rect x="12" y="40" width="120" height="64" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="72" y="68" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">Harness</text>
+        <text x="72" y="86" text-anchor="middle" font-size="11" fill="#57534e">pi / 基准垫片</text>
+        <rect x="156" y="40" width="140" height="64" rx="6" fill="#f0f4f8" stroke="#1e3a5f"/>
+        <text x="226" y="68" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">客户端桥</text>
+        <text x="226" y="86" text-anchor="middle" font-size="11" fill="#57534e">追加轮 → 增量</text>
+        <rect x="320" y="40" width="160" height="64" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+        <text x="400" y="68" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">AgentSession 网关</text>
+        <text x="400" y="86" text-anchor="middle" font-size="11" fill="#57534e">租约 / 校验 / 模式</text>
+        <rect x="504" y="40" width="240" height="64" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+        <text x="624" y="68" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">SGLang 引擎</text>
+        <text x="624" y="86" text-anchor="middle" font-size="11" fill="#57534e">一行补丁转发 session_params</text>
+      </svg>
+      <p class="figcap">默认非流式路径用 rid 找回上一轮，但仍重建 token 数组并遍历基数树；session_ref 只影响驱逐优先级。流式路径把 session_id 直接绑到 SessionSlot，从而跳过遍历。库存 SGLang 拒绝正偏移，树外插件把它放开。流式保持可选，因为它走另一条 KV / prefill 数值路径。</p>
+    </div>
+    <h3>实验平台</h3>
+    <p>全部服务实验使用 Qwen/Qwen4-35B-A3B BF16（总量 35B，激活 3B；混合 Gated DeltaNet 与稀疏注意力，20B n-gram PLE 表，2B MTP 头），单卡 NVIDIA A100 80GB PCIe（SM80），<code>sglang:v1.0.1-cu130</code>，TP=1，loopback 网络。SGLang 把 113.6 GB 检查点中的 66.7 GB 放在 GPU 上，把 38 GiB PLE 表卸载到主机钉扎内存，留下 111,040 个 KV token 和 31 个 mamba 状态槽（<code>max_running_requests=6</code>）。上下文 40,960，tool-call-parser 为 qwen4，<code>enable_thinking=false</code>，<code>--chunked-prefill-size 4096</code>，关闭 prefill CUDA-graph 捕获。稳态 decode 46.5–50 ms/token；冷 38k prefill 需 2.81–2.83 s。除非注明，计时取中位数。网络结果测量序列化 / 引擎请求体字节和 loopback 延迟。</p>
+    <p>三条基线：B1 冷启动、无前缀种子的独特全量重发；B2 带标准 SGLang 前缀缓存的全量重发；B3 经 AgentSession 的增量–原生拼接。</p>
+    <p>工作负载：BFCL v4 <code>multi_turn_base</code> 前 20 题，固定 id 顺序，温度 0.001，每臂一次，官方工具模拟器，当作流量 / tool-call 负载而不是打分基准。全量臂经只记日志的透传代理把标准 OpenAI 聊天请求直接发给引擎，绕过网关。增量臂用同一引擎和工具解析器，外加把只追加请求转成增量的垫片；网关 CPU 开销记在增量臂上。温度 0.001 下轨迹会分叉，所以新 token 数和墙钟比较是工作负载观察。真实 pi 1.12.0 用两行 provider 钩子调用增量桥（3 次重复 × 2 臂）。冷启动舰队跑 C=1–4 个并发会话，共享 12k token 的 system prompt，每轮使用独特盐（每个 C 两次重复）。协议门覆盖 14 个场景 / 284 项检查，外加边界、生命周期、桥和 harness 合同套件，使用本地 Qwen 家族分词器夹具。</p>
+  </section>
+
+  <section class="card" id="s7">
+    <h2>7. 结果：38k 传输、BFCL、pi、共享前缀舰队</h2>
+    <h3>7.1 38k 上每轮传输与准备负担</h3>
+    <p>Qwen4-35B-A3B、38k 上下文，中位数来自 2 轮 × 2 个 turn。全量直连请求（A）携带 121.7 KB，中位 TTFT 390.0 ms（总计 391.1 ms）。网关增量加预分词最小消息（C）把客户端线路降到 1.69 KB（72.2×）；原生拼接把引擎请求体从经网关的 121.8 KB 降到 3.56 KB（34.1×）；中位 TTFT 降到 253.2 ms（−35.1%；总计 325.0 ms）。38,410 token 的冷状态 0 需要 2,812 ms TTFT。</p>
+    <p>网关给全量消息 TTFT 加上 52.8 ms（B：442.9 对 A：390.0），内部 resolve / stitch 阶段为 46.5 / 44.7 ms。增量轮若仍发送引擎渲染的全量消息（E：383.1 ms），或发送带预分词 id 的全量消息（D：324.6 ms），说明线路字节和引擎侧渲染 / 分词都要紧。Qwen4 上 C 与 E 的严格重渲染检查通过（38,880 → 39,348 / 39,334 token；校验 45–48 ms；回声关闭）。</p>
+    <table>
+      <thead><tr><th>臂</th><th>含义</th><th>中位 TTFT</th></tr></thead>
+      <tbody>
+        <tr><td>A</td><td>直连全量重发</td><td>390.0 ms</td></tr>
+        <tr><td>B</td><td>全量请求经网关</td><td>442.9 ms</td></tr>
+        <tr><td>C</td><td>增量 + 原生拼接</td><td>253.2 ms</td></tr>
+        <tr><td>D</td><td>全量消息 + 预分词 id</td><td>324.6 ms</td></tr>
+        <tr><td>E</td><td>增量，但引擎仍渲染全量消息</td><td>383.1 ms</td></tr>
+      </tbody>
+    </table>
+    <p>只剥线路、不改引擎侧渲染（E），或省略原生拼接（D），大部分负担还在。C 才把准备阶段压下来。</p>
+    <h3>7.2 BFCL 多轮流量</h3>
+    <p>前 20 题、固定顺序，全量臂 257 次 LLM 请求，增量臂 252 次（20 次初始全量 + 232 次增量），因为轨迹分叉。协议线路中位数从 25,379 B 降到 714 B（35.5×；合计 6.35 MB → 0.61 MB，10.4×）。增量臂 p95 线路为 22.0 KB，因为初始请求仍是全量。引擎请求体中位数 25.4 对 22.8 KB（工具 schema 仍在），新 prefill 中位数 100 对 96.5 token，请求延迟中位数 2926 对 2647 ms。全量臂 256/257 成功（一次引擎 500）；增量臂 252/252 state ok，零错误、零重同步。</p>
+    <table>
+      <thead><tr><th>臂</th><th>请求数</th><th>线路 B/req</th><th>请求体 B/req</th><th>新 token</th><th>请求 ms</th><th>墙钟 s</th><th>ok/err/resync</th></tr></thead>
+      <tbody>
+        <tr><td>全量重发（B2）</td><td>257</td><td>25.4K</td><td>25.4K</td><td>100</td><td>2926</td><td>38.17</td><td>256/1/0</td></tr>
+        <tr><td>AgentSession（B3）</td><td>252</td><td>0.71K</td><td>22.8K</td><td>96.5</td><td>2647</td><td>39.09</td><td>252/0/0</td></tr>
+      </tbody>
+    </table>
+    <p>decode 占主导，所以墙钟是观察，不是声称的加速。增量臂请求更少，是轨迹分叉的结果，不能读成协议减少了工具轮数。</p>
+    <h3>7.3 真实 harness：pi 1.12.0</h3>
+    <p>18 次运行全部完成（3 次重复 × 2 臂）。增量臂 40 次请求（9 次初始全量 + 31 次增量轮）全部 HTTP 200，租约有效，无网关错误。增量轮线路在 1.4k 时缩小 3.1–12.1×，14k 时 28.8–78.7×，23k 时 38.8–101.6×；累计为 3.1× / 4.8× / 4.8×。墙钟受 decode / 工具限制，中位数 14.34 对 11.48 s、14.60 对 14.55 s、40.10 对 17.15 s，论文因此只声称线路下降。真实 harness 也促成了规范 tool-call JSON 这条规则。</p>
+    <h3>7.4 跨会话前缀播种与网关分词缓存</h3>
+    <p>会话共享很长的 system 上下文时，基数树仍需要预热共享前缀，网关仍要重分词完整 prompt。C=1–4 的舰队共享 12k token system prompt，每会话一个独特用户问题，两轮增量，两次重复。无前缀种子（B1）的平均 batch 墙钟为 1.719 / 3.017 / 3.955 / 4.054 s，全轮 TTFT 中位数 961.4 / 1857.5 / 2896.8 / 2410.6 ms。模板预热加上经渲染校验的网关 system 前缀分词缓存后，变为 1.014 / 1.534 / 1.568 / 1.627 s 与 274.2 / 513.7 / 522.0 / 544.8 ms（墙钟 1.70–2.52×，TTFT 3.51–5.55×），全部请求 state ok。模板预热通过 <code>POST /v1/agent/templates</code> 暴露。</p>
+    <p>C=4 的单因素消融把增益主要记到模板预热：冷启动 3.981 s / 2,903 ms 降到 1.642 s / 503 ms（2.42× / 5.78×）；分词缓存是次要项，到 1.545 s / 480 ms（1.06× / 4.6%）。图 4 注明：冷轮次已复用 448 个前导缓存 token，每个 C=4 冷轮在同伴完成 prefill 后可复用 12,416 个 token；模板预热时间不计入。图 5(b) 的汇总倍数是：38k TTFT 1.54×、C=4 batch 墙钟 2.49×、全轮 TTFT 4.42×，分别相对 A、以及舰队的 B1。</p>
+  </section>
+
+  <section class="card" id="s8">
+    <h2>8. 正确性门与设计取舍</h2>
+    <p>严格无损门覆盖 14 个场景、284 项检查：默认路径与原生路径 284/284 通过；可选流式路径 282/284，两处 completion 失配来自某一个 BF16 场景里 top-1 / top-2 恰好 0.0 nat 的并列，四次运行都确定性地出现。给流式改写加上 <code>share_history</code> 后，三次运行 284/284。Qwen4 上 38k 的严格本地重渲染检查在四个增量轮（C 与 E）通过；回声关闭。单元套件通过 15/15 边界情况、11/11 生命周期测试、harness 合同检查，以及包括 409/412 重试、工具变更回退、错误 meta 导致租约重置在内的桥测试。夹具门使用本地 Qwen 家族分词器。这些检查合在一起，验证增量请求交给引擎的 token id 与全量渲染相同。</p>
+    <h3>为什么做成协议，而不只是缓存功能</h3>
+    <div class="grid-3">
+      <div class="tile"><h4>合同对着 S</h4><p>适配器把原生 prompt 和工具映射进同一份 S，就能复用同一套增量、租约和校验，前提是通过 token 级等价检查。</p></div>
+      <div class="tile"><h4>默认路径保守</h4><p>规范关闭 token id 让只追加检查、LCP 偏移和严格相等变成 O(1) 的哈希 / 长度操作。失配、陈旧租约或非追加改写，确定性地回退到全量重同步。</p></div>
+      <div class="tile"><h4>引擎改动轻</h4><p>核心 diff 是一行 session_params 转发。实验能力走树外插件，默认路径保持不变。decode kernel 优化是互补项。</p></div>
+    </div>
+    <p>默认非流式 <code>session_params</code> 路径里，会话身份并不直接寻址 KV 块：SGLang 用 rid 找回上一轮，但仍重建 token 数组并遍历基数树。流式会话提供真正的 session_id → SessionSlot 绑定，跳过遍历。直接槽绑定优化的是会话内遍历，在基数路径碎片化时才看得见：128 / 256 / 512 次分裂时分别多 2.5 / 7.1 / 15.8 ms；插件拼接在 256 / 512 时为 −22% / −34%。基数树仍是冷启动、共享前缀、分叉、重同步和默认路径的真相来源。流式保持可选，因为它在一个近并列场景里翻转了两项 completion 检查（282/284 对 284/284）。</p>
+  </section>
+
+  <section class="card" id="s9">
+    <h2>9. 工程落地可行性与局限</h2>
+    <p>AgentSession 要插在现有 harness 与 SGLang 之间，而不是替换 RadixAttention。对已经用 OpenAI chat completions 的 Agent 框架，客户端仍可发全量请求；要拿到线路和 TTFT 收益，需要桥接层把只追加轮次改成增量，并在 409/412 时回退全量。引擎侧最小改动是转发 <code>session_params</code>。流式直连槽和 <code>share_history</code> 是可选插件。</p>
+    <div class="grid-2">
+      <div class="tile"><h4>和 vLLM / SGLang 网关</h4><p>论文实现绑在 SGLang 的 session-radix 与 session_params 上。vLLM 有分页 KV 和前缀缓存，但正文没有给出 vLLM 引擎补丁或对照实验。接到 vLLM 网关需要另做会话续写与 token 回声；现有前缀缓存本身不够，因为缺的是消息级合同。</p></div>
+      <div class="tile"><h4>和现有 Agent 框架</h4><p>pi 1.12.0 用两行 provider 钩子接入，18 次运行无网关错误。SWE-agent、OpenHands 这类重发 transcript 的框架，理论上可走同一适配器合同，但论文没有测它们。适配器必须把工具 schema 和模板映射进 S，否则指纹失败并全量重同步。</p></div>
+    </div>
+    <ul>
+      <li><strong>评测面窄。</strong>一个模型、一台服务器、一个 harness；BFCL 只取前 20 题、每臂一次。轨迹分叉，新 token 与墙钟不是受控加速。</li>
+      <li><strong>正确性门不完整。</strong>协议门用本地 Qwen 家族分词器夹具；Qwen4 的 38k 严格重渲染检查在回声关闭下进行。</li>
+      <li><strong>舰队证据有限。</strong>C ≤ 4，两次重复（消融三次），不含模板预热时间，冷轮次已经复用缓存前缀。增益由模板预热主导。</li>
+      <li><strong>pi 的墙钟受 decode / 工具限制，</strong>并有 ±10% 摆动。不能把 3.1–101.6× 的线路下降读成任务完成时间下降。</li>
+      <li><strong>硬预算超卖会抖动。</strong>120k 预算下六个顺序 32k 会话产生九次驱逐、零个稳定幸存者。准入反压留作未来工作。</li>
+      <li><strong>流式可选路径有数值风险。</strong>一个精确 0.0 nat 的 BF16 并列导致 282/284。优先级调度没有在 Qwen4 上重测。</li>
+      <li><strong>网关是单进程原型。</strong>内存日志，无认证 / TLS，无崩溃恢复。<code>share_history</code> 仍为可选。</li>
+      <li><strong>信任模型不适合公网多租户。</strong>SHA-256 防的是偶然失配。参考部署假定 loopback。</li>
+      <li><strong>工件尚未给出公开 URL。</strong>正文写仓库将随论文公开。一行引擎补丁的说法目前无法对照开源 diff 核对。</li>
+    </ul>
+    <div class="callout teal">和只打开引擎前缀缓存相比，AgentSession 多出来的是：增量是否合法、租约是否仍绑定同一规范 token 流、引擎是否真的吃进了这些 token、以及历史被改写后如何确定性地回到全量。38k 上若只减线路、仍让引擎渲染全量消息，TTFT 几乎不动（E：383.1 ms 对 A：390.0 ms）。协议收益要线路、网关渲染和原生后缀拼接一起出现。</div>
+  </section>
+
+  <section class="card" id="s10">
+    <h2>10. 数字速查</h2>
+    <table>
+      <thead><tr><th>项目</th><th>数字</th><th>对照对象</th></tr></thead>
+      <tbody>
+        <tr><td>38k 客户端线路</td><td>121.7 KB → 1.69 KB，72.2×</td><td>全量直连 A 对增量+原生 C</td></tr>
+        <tr><td>38k 引擎请求体</td><td>121.8 KB → 3.56 KB，34.1×</td><td>经网关的全量对原生后缀</td></tr>
+        <tr><td>38k 中位 TTFT</td><td>390.0 → 253.2 ms，−35.1%（1.54×）</td><td>A 对 C；经网关全量 B 为 442.9 ms</td></tr>
+        <tr><td>BFCL 前 20 题</td><td>协议线路中位 35.5×；252/252 ok</td><td>墙钟 38.17 vs 39.09 s，不作加速声称</td></tr>
+        <tr><td>pi 1.12.0 增量轮线路</td><td>1.4k：3.1–12.1×；14k：28.8–78.7×；23k：38.8–101.6×</td><td>只声称线路；墙钟受 decode/工具限制</td></tr>
+        <tr><td>共享 12k 前缀舰队</td><td>batch 墙钟 1.70–2.52×；全轮 TTFT 3.51–5.55×</td><td>C=1–4；C=4 消融显示模板预热为主</td></tr>
+        <tr><td>正确性门</td><td>默认/原生 284/284；流式 282/284</td><td>流式失配来自 0.0 nat 并列；加 share_history 后 284/284</td></tr>
+        <tr><td>平台</td><td>A100 80GB PCIe，Qwen4-35B-A3B BF16</td><td>SGLang v1.0.1-cu130，111,040 KV token，最多 6 路</td></tr>
+        <tr><td>decode / 冷 prefill</td><td>46.5–50 ms/token；38k 冷 prefill 2.81–2.83 s</td><td>解释为何线路节省不自动变成墙钟节省</td></tr>
+        <tr><td>引擎改动</td><td>一行 session_params 转发</td><td>流式与 share_history 为树外插件</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>
+    阅读笔记依据 arXiv:2612.48137v1（2026-12-30）。作者名单与通讯邮箱来自论文首页；机构未列出。字节、延迟与正确性门来自摘要、第 5–9 节。BFCL 与 pi 的墙钟按论文口径只作观察。
+  </footer>
+</div>
+</body>
+</html>
