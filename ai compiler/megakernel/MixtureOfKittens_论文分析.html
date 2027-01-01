@@ -1,0 +1,415 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mixture-of-Kittens 论文分析 | NVL72 上的 MoE 训练 Megakernel</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table {
+      width: 100%; border-collapse: collapse; font-size: 13.5px; margin: 12px 0 18px;
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    th, td { border: 1px solid var(--line); padding: 8px 10px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    .eq {
+      background: #f8fafc; border: 1px dashed #cbd5e1; padding: 14px 16px; margin: 12px 0 16px;
+      overflow-x: auto; font-family: "Cambria Math", "Times New Roman", serif; text-align: center;
+      font-size: 15.5px; line-height: 1.7;
+    }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 26px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.15;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 20px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+    @media print {
+      body { background: #fff; }
+      header.hero, section.card, nav.toc { box-shadow: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="hero">
+      <div class="badge-row">
+        <span class="badge hot">arXiv cs.LG · v2 2026-12-28</span>
+        <span class="badge">arXiv:2609.36070</span>
+        <span class="badge">MoE · Megakernel · 训练</span>
+        <span class="badge ok">Stanford × SpaceX Super Intelligence</span>
+        <span class="badge ok">Apache-2.0 · ★662</span>
+        <span class="badge warn">强依赖 GB200/GB300 NVL72</span>
+      </div>
+      <h1>把 MoE 的 dispatch / expert / combine 融成一颗确定性训练核：Mixture-of-Kittens 专攻 NVL72 scale-up</h1>
+      <p class="subtitle">Mixture-of-Kittens: MoE Megakernel for NVL72s</p>
+      <p class="meta">
+        <strong>作者：</strong>Stuart H. Sul、Nash Brown、Henry Wildermuth、William Lin、Federico Cassano、Christopher Ré（Stanford University &amp; SpaceX Super Intelligence）。已在 Cursor 生产训练 Composer 中使用。<br />
+        <strong>原文：</strong><a href="https://arxiv.org/abs/2609.36070" target="_blank" rel="noopener">arXiv:2609.36070</a>
+        · v1：2026-09-28 · <strong>v2 重大更新：2026-12-28</strong><br />
+        <strong>开源：</strong><a href="https://github.com/cursor/mixture-of-kittens" target="_blank" rel="noopener">github.com/cursor/mixture-of-kittens</a>（Apache-2.0，★662）
+        · 博客 <a href="https://cursor.com/blog/mixture-of-kittens" target="_blank" rel="noopener">cursor.com/blog/mixture-of-kittens</a><br />
+        本文是阅读笔记，不是译文。数字均来自核实素材（论文 v2 与官方仓库/博客口径）；不要把单层 MoE 加速直接读成任意集群上的端到端吞吐。
+      </p>
+    </header>
+
+    <nav class="toc">
+      <h2>目录</h2>
+      <ol>
+        <li><a href="#s1">一句话结论</a></li>
+        <li><a href="#s2">问题：scale-out MoE 栈搬到 NVL72 反而更慢</a></li>
+        <li><a href="#s3">做法：单一确定性训练 Megakernel</a></li>
+        <li><a href="#s4">关键机制：Pull/Push、可调重叠、设备端 Ring</a></li>
+        <li><a href="#s5">生产级特性：确定性、CLC、MXFP8</a></li>
+        <li><a href="#s6">实验结果怎么读</a></li>
+        <li><a href="#s7">落地可行性与边界</a></li>
+        <li><a href="#s8">数字速查</a></li>
+      </ol>
+    </nav>
+
+    <section class="card" id="s1">
+      <h2>1. 一句话结论</h2>
+      <p class="lead">Mixture-of-Kittens（MoK）不是又一个「把通信塞进 CUDA Graph」的 MoE 通信库。它针对 NVIDIA GB200/GB300 NVL72 这类<strong>机架内全互联 scale-up</strong> 域，把 token dispatch、shared/routed expert FFN 与 token combine 融成<strong>单个确定性训练 megakernel</strong>（前向与反向均支持）：用 pull-based dispatch + push-based combine 消灭跨 GPU 交接信号；把 minibatch 重叠粒度做成可调一等参数；再用设备端 macrobatch 环形缓冲彻底去掉 CPU-GPU 同步与动态分配。在 GB300 NVL72 上，相对最强基线，单层 MXFP8 前向最高 <strong>2.37×</strong>；512 GPU 多机架生产训练吞吐从 761.0 提到 <strong>1,070.2 tokens/s/GPU（+41% / 1.41×）</strong>。</p>
+      <div class="kpi">
+        <div>
+          <div class="n">2.37×</div>
+          <div class="k">MXFP8 前向相对最强基线（单层，EP=64）</div>
+        </div>
+        <div>
+          <div class="n">1.78×</div>
+          <div class="k">MXFP8 反向相对最强基线</div>
+        </div>
+        <div>
+          <div class="n">1,070.2</div>
+          <div class="k">tokens/s/GPU · 512 GPU 生产训练（+41%）</div>
+        </div>
+        <div>
+          <div class="n">≤4 μs</div>
+          <div class="k">pull dispatch 后 GPU 本地 signaling 开销</div>
+        </div>
+      </div>
+      <div class="callout">
+        定位要写硬：同目录 <a href="Weave_论文分析.html">Weave</a> 管 MoE 层内运行时 warp 比例；DeepEP / HybridEP 等栈面向 scale-out 网络。MoK 的主张是——在 NVL72 的 5 代 NVLink 全互联上，<strong>通信方向、重叠粒度、宿主机同步</strong> 三者都要按 scale-up 重写，而不是把 DeepEP 原样搬过来。
+      </div>
+    </section>
+
+    <section class="card" id="s2">
+      <h2>2. 问题：scale-out MoE 栈搬到 NVL72 反而更慢</h2>
+      <p>AI 加速器正迅速向大尺度 <strong>scale-up</strong> 架构演进：NVIDIA GB200/GB300 NVL72 在单机架内用 5 代 NVLink 把 72 张 GPU 全互联。传统为 scale-out（IB / RoCE 等）设计的 MoE 训练系统——DeepEP + Megatron/TE、HybridEP 等——迁到 NVL72 后表现不佳，甚至<strong>慢于朴素 PyTorch + NCCL</strong>。</p>
+
+      <h3>端到端延迟成本模型</h3>
+      <p>作者把一层 MoE 的端到端延迟写成：</p>
+      <div class="eq">
+        C = max(T<sub>comp</sub>, T<sub>mem</sub>, T<sub>comm</sub>) + T<sub>non-overlap</sub> + T<sub>sync</sub> + T<sub>host</sub>
+      </div>
+      <p>前三项可重叠；后三项是「重写系统」真正要砍的：无法重叠的串行段、同步信号、以及宿主机路径。NVL72 上三大痛点分别打在不同项上。</p>
+
+      <div class="grid-3">
+        <div class="tile">
+          <h4>(a) Push dispatch 的跨 GPU 信号</h4>
+          <p>细粒度计算-通信重叠下，传统 push-based dispatch 要每个 peer 发跨 GPU 完成信号。EP=4..64 时信号开销高达 <strong>39–135 μs</strong>（占 dispatch 时间 <strong>8–18%</strong>），且随 EP 度增长。</p>
+        </div>
+        <div class="tile">
+          <h4>(b) 重叠粒度写死</h4>
+          <p>现有系统把 minibatch 大小钉死在极细（如 Comet 单条 MMA）或极粗（如 DeepEP 数万 token）。实测最优 minibatch 随模型与 token 数在 <strong>512–32,768</strong> 间变化，最优与最差吞吐差 <strong>1.38×–3.53×</strong>。</p>
+        </div>
+        <div class="tile">
+          <h4>(c) 宿主机路径变慢</h4>
+          <p>GB300 NVL72 宿主机路径比传统 DGX 慢 <strong>1.46×–2.97×</strong>。EP 动态路由长度触发的 CPU-GPU 同步与动态 buffer 分配成为严重瓶颈；固定容量 drop token 又会损精度。</p>
+        </div>
+      </div>
+
+      <div class="callout warn">
+        读问题的正确姿势：不是「DeepEP 实现差」，而是假设变了——scale-out 上划算的 push 信号、粗粒度 overlap、以及 host 侧动态路由，在 NVL72 的高带宽、低延迟、高 EP 度、慢 host 组合下，会把 <code>T<sub>sync</sub></code> 与 <code>T<sub>host</sub></code> 顶成主瓶颈。
+      </div>
+    </section>
+
+    <section class="card" id="s3">
+      <h2>3. 做法：单一确定性训练 Megakernel</h2>
+      <p>MoK 的核心交付物是一颗<strong>融了整个 MoE 层数据面</strong>的训练 megakernel：token dispatch → shared/routed expert FFN → token combine；前向与反向都支持。SM 在核内划分为两类角色：</p>
+      <ul>
+        <li><strong>Compute SMs：</strong>跑 expert GEMM / 激活等计算。</li>
+        <li><strong>Communication SMs：</strong>负责跨 GPU pull/push 与本地交接信号。</li>
+      </ul>
+
+      <div class="fig">
+        <svg viewBox="0 0 880 220" role="img" aria-label="MoK 单 megakernel 内计算与通信 SM 流水">
+          <defs>
+            <marker id="arr" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+              <path d="M0 0 L6 3 L0 6 Z" fill="#1c1917"/>
+            </marker>
+          </defs>
+          <rect x="20" y="20" width="840" height="180" rx="8" fill="#fffdf8" stroke="#e7e0d4"/>
+          <text x="440" y="48" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700" fill="#1e3a5f">单一确定性训练 Megakernel（前向示意）</text>
+
+          <rect x="40" y="70" width="160" height="100" rx="6" fill="#f0f4f8" stroke="#1e3a5f"/>
+          <text x="120" y="100" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">Comm SMs</text>
+          <text x="120" y="122" text-anchor="middle" font-size="12" fill="#57534e">Pull Dispatch</text>
+          <text x="120" y="142" text-anchor="middle" font-size="12" fill="#57534e">主动拉取远端 token</text>
+          <text x="120" y="160" text-anchor="middle" font-size="11" fill="#9a3412">本地信号 ≤4 μs</text>
+
+          <rect x="250" y="70" width="180" height="100" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+          <text x="340" y="100" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">Compute SMs</text>
+          <text x="340" y="122" text-anchor="middle" font-size="12" fill="#57534e">Shared Expert · BF16</text>
+          <text x="340" y="142" text-anchor="middle" font-size="12" fill="#57534e">Routed Experts · MXFP8/BF16</text>
+          <text x="340" y="160" text-anchor="middle" font-size="11" fill="#57534e">可调 minibatch 重叠</text>
+
+          <rect x="480" y="70" width="160" height="100" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+          <text x="560" y="100" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">Comm SMs</text>
+          <text x="560" y="122" text-anchor="middle" font-size="12" fill="#57534e">Push Combine</text>
+          <text x="560" y="142" text-anchor="middle" font-size="12" fill="#57534e">推回源 GPU</text>
+          <text x="560" y="160" text-anchor="middle" font-size="11" fill="#57534e">无跨 GPU 交接信号</text>
+
+          <rect x="690" y="70" width="150" height="100" rx="6" fill="#faf7f2" stroke="#e7e0d4"/>
+          <text x="765" y="100" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">设备端 Ring</text>
+          <text x="765" y="122" text-anchor="middle" font-size="12" fill="#57534e">Macrobatch</text>
+          <text x="765" y="142" text-anchor="middle" font-size="12" fill="#57534e">固定容量缓冲</text>
+          <text x="765" y="160" text-anchor="middle" font-size="11" fill="#57534e">零 host 同步</text>
+
+          <path d="M200 120 H250" stroke="#1c1917" stroke-width="1.6" marker-end="url(#arr)"/>
+          <path d="M430 120 H480" stroke="#1c1917" stroke-width="1.6" marker-end="url(#arr)"/>
+          <path d="M640 120 H690" stroke="#1c1917" stroke-width="1.6" marker-end="url(#arr)"/>
+        </svg>
+        <p class="figcap">示意：核内 SM 分工 + 设备端 macrobatch ring 形成 dispatch → expert → combine 生产者-消费者流水。反向对称采用 pull reverse-combine + push reverse-dispatch。</p>
+      </div>
+    </section>
+
+    <section class="card" id="s4">
+      <h2>4. 关键机制：按算子选通信方向、可调重叠、设备端 Ring</h2>
+
+      <h3>4.1 Pull Dispatch + Push Combine</h3>
+      <p>在 scale-up 域内，MoK <strong>按算子选择通信方向</strong>，而不是一律 push：</p>
+      <table>
+        <thead>
+          <tr><th>阶段</th><th>前向</th><th>反向</th><th>信号语义</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Dispatch 侧</td>
+            <td><strong>Pull-based dispatch</strong>：接收端通信 SM 主动拉取远端 token</td>
+            <td>Push-based reverse-dispatch</td>
+            <td>完成后仅发 <strong>GPU 本地信号</strong>给计算 SM</td>
+          </tr>
+          <tr>
+            <td>Combine 侧</td>
+            <td>Push-based combine</td>
+            <td><strong>Pull-based reverse-combine</strong></td>
+            <td>计算-通信交接<strong>不再需要跨 GPU 完成信号</strong></td>
+          </tr>
+        </tbody>
+      </table>
+      <p>效果：把 signaling 开销压到 <strong>≤4 μs</strong>（对照传统 push 在 EP=4..64 时的 39–135 μs）。</p>
+
+      <h3>4.2 可调重叠粒度 + Maximally Deferred Synchronization</h3>
+      <p>minibatch 大小被提升为<strong>可调一等参数</strong>，不再写死在「单条 MMA」或「数万 token」两端。配合 <strong>Maximally Deferred Synchronization</strong>（最大延迟同步）：通信与计算可按不同顺序提前推进，仅在真正的数据依赖点交汇；并在单 megakernel 内融合，消除 kernel launch 间隙。</p>
+      <div class="callout teal">
+        实测提醒：最优 minibatch 在 <strong>512–32,768</strong> 之间随模型形状与 token 数漂移；最优与最差吞吐可差 <strong>1.38×–3.53×</strong>。落地时必须把该旋钮纳入调优，而不是抄一个默认值。
+      </div>
+
+      <h3>4.3 设备端 Macrobatch Ring Buffer + Ring-Aware Forward Replay</h3>
+      <p>完全在设备端维护<strong>固定容量</strong>的 macrobatch 环形缓冲区，形成 dispatch → expert FFN → combine 的生产者-消费者流水线：</p>
+      <ul>
+        <li><strong>不 drop token</strong>（避免固定容量丢弃带来的精度损失）；</li>
+        <li><strong>彻底消除</strong> CPU-GPU 同步与动态 buffer 分配（直接砍 <code>T<sub>host</sub></code>）；</li>
+        <li><strong>Ring-Aware Forward Replay</strong>：配合环形缓冲语义做前向重放，支撑训练路径的确定性与反向所需状态。</li>
+      </ul>
+    </section>
+
+    <section class="card" id="s5">
+      <h2>5. 生产级特性：确定性、CLC 重叠、MXFP8</h2>
+      <div class="grid-3">
+        <div class="tile">
+          <h4>完全确定性</h4>
+          <p>通过软件调度固定原子操作顺序，或用临时缓冲做确定性归约，消除原子操作非确定性。适配训练消融与 on-policy RL。</p>
+        </div>
+        <div class="tile">
+          <h4>Blackwell CLC 重叠</h4>
+          <p>基于 Cluster Launch Control（CLC）做 RDMA 重叠：megakernel 可自然让出 SM 给高优先级流的机架间通信（如 FSDP all-gather），避免串行化。</p>
+        </div>
+        <div class="tile">
+          <h4>MXFP8 + BF16</h4>
+          <p>Routed experts 支持 MXFP8（激活量化融合进 dispatch 与 grouped GEMM）；shared expert 保持 BF16，保障训练稳定性。</p>
+        </div>
+      </div>
+      <p>这三项把 MoK 从「benchmark 专用融合核」拉到「可进生产训练栈」：确定性服务实验可复现，CLC 与 FSDP 共存，混合精度覆盖主流 MoE 训练配方。</p>
+    </section>
+
+    <section class="card" id="s6">
+      <h2>6. 实验结果怎么读</h2>
+      <p>评测平台：<strong>GB300 NVL72</strong>，CUDA 13.0，PyTorch 2.13。对照栈：NCCL+PyTorch、DeepEP+PyTorch、DeepEP+TE、HybridEP+Megatron。</p>
+
+      <h3>6.1 单层 MoE（EP=64）</h3>
+      <p>每 GPU 2,048 tokens；覆盖四种开源模型 MoE 形状：Kimi K2.7 Code / GLM-5.2 / Qwen3.5-397B-A17B / DeepSeek-V4-Pro。相对<strong>最强基线</strong>：</p>
+      <table>
+        <thead>
+          <tr><th>精度 / 方向</th><th>相对最强基线加速</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>MXFP8 前向</td><td><strong>最高 2.37×</strong></td></tr>
+          <tr><td>MXFP8 反向</td><td><strong>1.78×</strong></td></tr>
+          <tr><td>BF16 前向</td><td><strong>1.92×</strong></td></tr>
+          <tr><td>BF16 反向</td><td><strong>1.58×</strong></td></tr>
+        </tbody>
+      </table>
+
+      <h3>6.2 512 GPU 多机架端到端生产训练</h3>
+      <p>EP=32，MXFP8 routed + BF16 shared。相对 DeepEP-based 栈：</p>
+      <div class="eq">
+        761.0 → 1,070.2 tokens/s/GPU （+41% / 1.41×）
+      </div>
+      <div class="callout navy">
+        单层倍数回答「数据面融合 + 通信方向重写」在 NVL72 上能不能赢；512 GPU 数字回答「加上 FSDP/CLC 与生产配方后，端到端还有没有剩」。两者口径不同，不要混用。
+      </div>
+    </section>
+
+    <section class="card" id="s7">
+      <h2>7. 落地可行性与边界</h2>
+
+      <h3>优势（为什么值得跟）</h3>
+      <ul>
+        <li><strong>Apache-2.0 开源</strong>，仓库活跃，并有官方博客说明生产语境。</li>
+        <li>已在 <strong>Cursor 生产训练 Composer</strong> 中使用——不是纯实验室 PoC。</li>
+        <li>覆盖前向 + 反向、MXFP8、确定性、FSDP CLC 重叠，贴合大规模 MoE 训练真实需求。</li>
+      </ul>
+
+      <h3>限制与收益边界</h3>
+      <ul>
+        <li><strong>硬件强绑定：</strong>NVIDIA Blackwell SM100/SM103（GB200/GB300 NVL72）、CUDA 13.0+、5 代 NVLink 全互联 scale-up 域，以及硬件 CLC 特性。</li>
+        <li><strong>不能直接套到 Hopper / 常规 8 卡 PCIe/IB scale-out：</strong>pull-based NVLink 假设与信号模型在那些拓扑上不成立。</li>
+        <li><strong>仍需调优：</strong>计算/通信 SM 比例、minibatch / macrobatch 大小，必须针对模型形状与 token 数扫一遍；默认值不是「到处 2×」。</li>
+        <li><strong>与同目录笔记的分工：</strong>MoK 是<strong>训练侧、机架内 MoE 数据面 megakernel</strong>；Weave 偏层内 warp 比例；MPK / MAGOS / MegaBake 偏推理 decode 或通用编译。不要把它们当成可互换的加速器。</li>
+      </ul>
+
+      <div class="callout">
+        若只保留一句：NVL72 上 MoE 训练的瓶颈已从「网络带宽不够」转向「信号、重叠粒度与宿主机同步」——MoK 用一颗确定性 megakernel 把这三项一起改掉，并在生产训练里证明了 +41% 的端到端收益；前提是你真的在跑 Blackwell NVL72。
+      </div>
+    </section>
+
+    <section class="card" id="s8">
+      <h2>8. 数字速查</h2>
+      <table>
+        <thead>
+          <tr><th>项目</th><th>数字</th><th>条件与对照</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>论文</td><td>arXiv:2609.36070</td><td>v1 2026-09-28；v2 重大更新 2026-12-28</td></tr>
+          <tr><td>开源</td><td>Apache-2.0 · ★662</td><td>github.com/cursor/mixture-of-kittens</td></tr>
+          <tr><td>Push 信号开销</td><td>39–135 μs（8–18% dispatch）</td><td>EP=4..64；随 EP 增长</td></tr>
+          <tr><td>Pull 本地信号</td><td>≤4 μs</td><td>接收端完成后只通知本 GPU 计算 SM</td></tr>
+          <tr><td>最优 minibatch 范围</td><td>512–32,768</td><td>最优 vs 最差吞吐 1.38×–3.53×</td></tr>
+          <tr><td>Host 路径变慢</td><td>1.46×–2.97×</td><td>GB300 NVL72 vs 传统 DGX</td></tr>
+          <tr><td>单层 MXFP8</td><td>前向最高 2.37×；反向 1.78×</td><td>EP=64，2048 tok/GPU；相对最强基线</td></tr>
+          <tr><td>单层 BF16</td><td>前向 1.92×；反向 1.58×</td><td>同上</td></tr>
+          <tr><td>512 GPU 生产训练</td><td>761.0 → 1,070.2 tok/s/GPU（+41% / 1.41×）</td><td>EP=32，MXFP8 routed + BF16 shared；vs DeepEP-based 栈</td></tr>
+          <tr><td>软件栈</td><td>CUDA 13.0 · PyTorch 2.13</td><td>GB300 NVL72</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <footer>
+      阅读笔记依据 arXiv:2609.36070（v1 2026-09-28 / v2 2026-12-28）、官方仓库 cursor/mixture-of-kittens（Apache-2.0）与 Cursor 博客。倍数与 μs 均来自核实素材，勿外推到非 NVL72 拓扑。同目录：
+      <a href="Weave_论文分析.html">Weave</a> ·
+      <a href="MAGOS_论文分析.html">MAGOS</a> ·
+      <a href="MegaBake_开源分析.html">MegaBake</a> ·
+      <a href="MPK_论文分析.html">MPK</a>
+    </footer>
+  </div>
+</body>
+</html>

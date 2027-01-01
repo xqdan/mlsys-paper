@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MegaBake 开源分析 | PyTorch 原生自动 Megakernel 编译器</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table {
+      width: 100%; border-collapse: collapse; font-size: 13.5px; margin: 12px 0 18px;
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    th, td { border: 1px solid var(--line); padding: 8px 10px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    .eq {
+      background: #f8fafc; border: 1px dashed #cbd5e1; padding: 14px 16px; margin: 12px 0 16px;
+      overflow-x: auto; font-family: "Cambria Math", "Times New Roman", serif; text-align: center;
+      font-size: 15.5px; line-height: 1.7;
+    }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 26px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.15;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    .fig {
+      margin: 18px 0 8px; background: #faf8f4; border: 1px solid var(--line);
+      padding: 16px 12px 10px; overflow-x: auto;
+    }
+    .fig svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+    .figcap {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px; color: var(--muted); text-align: center; margin: 4px 0 16px;
+    }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 20px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+    @media print {
+      body { background: #fff; }
+      header.hero, section.card, nav.toc { box-shadow: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="hero">
+      <div class="badge-row">
+        <span class="badge hot">开源项目 · 2026-12-30/31 里程碑</span>
+        <span class="badge">torch.compile 后端</span>
+        <span class="badge">Megakernel · 自动编译</span>
+        <span class="badge ok">MIT · ★48</span>
+        <span class="badge ok">H200 132-SM SOL 基准</span>
+        <span class="badge warn">当前仅单卡 decode</span>
+      </div>
+      <h1>不改模型、不泄漏 CUDA：MegaBake 把 Hugging Face 推理图自动烤成一颗持久化 Megakernel</h1>
+      <p class="subtitle">MegaBake — PyTorch-native automatic megakernel compiler</p>
+      <p class="meta">
+        <strong>项目：</strong>MegaBake<br />
+        <strong>开源：</strong><a href="https://github.com/megabake/megabake" target="_blank" rel="noopener">github.com/megabake/megabake</a>（MIT，★48）
+        · 官网 <a href="https://megabake.github.io" target="_blank" rel="noopener">megabake.github.io</a>
+        · 相关 <a href="https://github.com/megabake/megakernels" target="_blank" rel="noopener">github.com/megabake/megakernels</a><br />
+        <strong>近期关键里程碑：</strong>2026-12-30 ~ 2026-12-31 完成三层硬件隔离架构重构、Quack turnstiles 与 wave-fill 扩展、warp-row dynamic-tail/split-K、CUDAGraph ring 优化，并发布完整 132-SM NVIDIA H200（135M → 30B 模型）decode Speed-of-Light (SOL) 实测基准。<br />
+        本文是开源项目深度分析笔记。数字均来自核实素材（官方 SOL 基准口径）；所有 MegaBake 行仅执行 <strong>1 个持久化 megakernel / token</strong>。
+      </p>
+    </header>
+
+    <nav class="toc">
+      <h2>目录</h2>
+      <ol>
+        <li><a href="#s1">一句话结论</a></li>
+        <li><a href="#s2">问题：手工 megakernel 难维护，Inductor 仍碎核</a></li>
+        <li><a href="#s3">做法：三层严格硬件隔离 + 自动编译</a></li>
+        <li><a href="#s4">前端/中端：区域识别、覆盖搜索、屏障安全验证</a></li>
+        <li><a href="#s5">CUDA 后端与 Kernel Bodies</a></li>
+        <li><a href="#s6">H200 SOL 实测怎么读</a></li>
+        <li><a href="#s7">落地可行性与边界</a></li>
+        <li><a href="#s8">数字速查</a></li>
+      </ol>
+    </nav>
+
+    <section class="card" id="s1">
+      <h2>1. 一句话结论</h2>
+      <p class="lead">MegaBake 把入口钉死在 <code>torch.compile(model, backend="megabake")</code>：捕获未修改的 PyTorch / Hugging Face 推理图，经目标无关的 IR 与语义区域覆盖，再落到 CUDA/Hopper 后端，生成<strong>单颗持久化 megakernel</strong>。核心工程主张是<strong>三层严格硬件隔离</strong>——核心前端/中端零 CUDA 泄漏（AST 护栏 + mock TPU），硬件原语只出现在后端与 DSL bodies。在 132-SM NVIDIA H200、BF16 decode 上，小中规模模型相对 TorchInductor 约 <strong>1.15×–1.70×</strong>，部分配置达到约 <strong>90% kern SOL</strong>；到 27B–30B 收益收窄到约 1.0×，且 Qwen3.8-27B 的 <code>relL2</code> 偏高被官方列为 P0。</p>
+      <div class="kpi">
+        <div>
+          <div class="n">1</div>
+          <div class="k">持久化 megakernel / token（对照 Inductor 243–1,028 kernels）</div>
+        </div>
+        <div>
+          <div class="n">~90%</div>
+          <div class="k">8B–14B 若干配置的 kern SOL（H200）</div>
+        </div>
+        <div>
+          <div class="n">1.70×</div>
+          <div class="k">Qwen3-4B ctx=4096 sdpa vs Inductor</div>
+        </div>
+        <div>
+          <div class="n">0.98×</div>
+          <div class="k">Llama-30B ctx=1024：收益边界已触顶</div>
+        </div>
+      </div>
+      <div class="callout">
+        与同目录分工：<a href="MPK_论文分析.html">MPK</a> / <a href="MAGOS_论文分析.html">MAGOS</a> 偏任务图或联合搜调度；手工 CuTe megakernel 偏单模型极致。MegaBake 赌的是——<strong>通用编译入口 + 硬隔离后端</strong>，让 HF 模型不改代码也能吃到 persistent kernel。
+      </div>
+    </section>
+
+    <section class="card" id="s2">
+      <h2>2. 问题：手工 megakernel 难维护，Inductor 仍碎核</h2>
+      <p>现有 megakernel 路线大多二选一：</p>
+      <ul>
+        <li><strong>手工重写：</strong>针对特定模型写 CUDA/CuTe；性能可以冲高，但模型一变、图一变就要重写，移植成本巨大。</li>
+        <li><strong>图编译器泄漏硬件原语：</strong>为了挤性能，把 Hopper 原子、SMEM 布局等细节渗进中端，导致难以维护与跨目标移植。</li>
+      </ul>
+      <p>另一侧，通用 <code>torch.compile</code> / TorchInductor 在 LLM <strong>decode</strong> 阶段仍会发射 <strong>243–1,028 个独立 kernel</strong>，带来三连击：</p>
+      <div class="grid-3">
+        <div class="tile">
+          <h4>Launch gap</h4>
+          <p>核与核之间的启动空隙在短 decode 步上占比显著，尤其小模型 / 短上下文。</p>
+        </div>
+        <div class="tile">
+          <h4>中间张量 HBM 往返</h4>
+          <p>未融合的 epilogue / norm / residual 反复写回 HBM，浪费带宽。</p>
+        </div>
+        <div class="tile">
+          <h4>SM 空闲</h4>
+          <p>细碎调度与同步让 SM 吃不满；单看峰值算力/带宽，实际 SOL 差距仍大。</p>
+        </div>
+      </div>
+      <div class="callout warn">
+        MegaBake 要同时回答两件事：自动融成一颗核（解决碎核），以及<strong>不把 CUDA 泄漏进核心 IR</strong>（解决可维护性）。只做前者会变成又一个难移植的 codegen；只做后者会停在「很干净但跑不快」的 IR 玩具。
+      </div>
+    </section>
+
+    <section class="card" id="s3">
+      <h2>3. 做法：三层严格硬件隔离 + 自动编译</h2>
+      <p><strong>入口契约</strong>：直接通过 <code>torch.compile(model, backend="megabake")</code> 捕获未修改的 PyTorch / Hugging Face 推理图——不 monkeypatch 模型、不硬编码模型名分支、不静默改写精度语义。</p>
+
+      <div class="fig">
+        <svg viewBox="0 0 900 250" role="img" aria-label="MegaBake 三层硬件隔离架构">
+          <defs>
+            <marker id="a1" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+              <path d="M0 0 L6 3 L0 6 Z" fill="#1c1917"/>
+            </marker>
+          </defs>
+          <rect x="20" y="18" width="860" height="214" rx="8" fill="#fffdf8" stroke="#e7e0d4"/>
+          <text x="450" y="44" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="14" font-weight="700" fill="#1e3a5f">三层严格硬件隔离</text>
+
+          <rect x="40" y="64" width="260" height="140" rx="6" fill="#f0f4f8" stroke="#1e3a5f"/>
+          <text x="170" y="92" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">① 目标无关核心</text>
+          <text x="170" y="114" text-anchor="middle" font-size="12" fill="#57534e">src/megabake/（除 backends/）</text>
+          <text x="170" y="136" text-anchor="middle" font-size="12" fill="#57534e">Dynamo/AOT → TensorProgram</text>
+          <text x="170" y="156" text-anchor="middle" font-size="12" fill="#57534e">区域识别 · DAG 覆盖</text>
+          <text x="170" y="176" text-anchor="middle" font-size="12" fill="#57534e">barrier 消除安全验证</text>
+          <text x="170" y="194" text-anchor="middle" font-size="11" fill="#9a3412">AST 护栏：零 CUDA 泄漏</text>
+
+          <rect x="330" y="64" width="260" height="140" rx="6" fill="#fff7ed" stroke="#c2410c"/>
+          <text x="460" y="92" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">② CUDA 硬件后端</text>
+          <text x="460" y="114" text-anchor="middle" font-size="12" fill="#57534e">backends/cuda/</text>
+          <text x="460" y="136" text-anchor="middle" font-size="12" fill="#57534e">代价模型 · CTA 调度</text>
+          <text x="460" y="156" text-anchor="middle" font-size="12" fill="#57534e">SMEM 规划 · CodeWriter</text>
+          <text x="460" y="176" text-anchor="middle" font-size="12" fill="#57534e">CUDAGraph ring · PlanCache</text>
+          <text x="460" y="194" text-anchor="middle" font-size="11" fill="#57534e">emit 前 verify_cuda_schedule</text>
+
+          <rect x="620" y="64" width="240" height="140" rx="6" fill="#f0fdfa" stroke="#0f766e"/>
+          <text x="740" y="92" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700">③ 目标 DSL Bodies</text>
+          <text x="740" y="114" text-anchor="middle" font-size="12" fill="#57534e">backends/cuda/bodies/</text>
+          <text x="740" y="136" text-anchor="middle" font-size="12" fill="#57534e">CuTe：GEMV / QuackGemm</text>
+          <text x="740" y="156" text-anchor="middle" font-size="12" fill="#57534e">FlashDecodeSm90 · RoPE</text>
+          <text x="740" y="176" text-anchor="middle" font-size="12" fill="#57534e">TileBlock 三模式</text>
+          <text x="740" y="194" text-anchor="middle" font-size="11" fill="#57534e">Hopper 原语落在此层</text>
+
+          <path d="M300 134 H330" stroke="#1c1917" stroke-width="1.6" marker-end="url(#a1)"/>
+          <path d="M590 134 H620" stroke="#1c1917" stroke-width="1.6" marker-end="url(#a1)"/>
+        </svg>
+        <p class="figcap">示意：核心层只做图与安全验证；硬件调度与 CuTe 算子体分居后两层。TPU 后端目前以 mock 验证隔离性，尚未完善。</p>
+      </div>
+    </section>
+
+    <section class="card" id="s4">
+      <h2>4. 前端/中端：区域识别、覆盖搜索、屏障安全验证</h2>
+      <p>目标无关核心（<code>src/megabake/</code> 除 <code>backends/&lt;target&gt;/</code> 外）流水大致为：</p>
+      <ol>
+        <li><strong>捕获与常量外提：</strong>Dynamo / AOT FX 捕获图，参数常量 hoisting。</li>
+        <li><strong>封闭式 IR：</strong><code>TensorProgram</code> + 代数规范化 / 验证（<code>ir_verify.py</code>, <code>canonicalize.py</code>）。</li>
+        <li><strong>语义区域识别：</strong>
+          <ul>
+            <li><code>RMSNorm</code></li>
+            <li><code>Rope</code></li>
+            <li><code>Attention</code>（SDPA / Flex / eager + 吸收 StaticCache scatter）</li>
+            <li><code>GemmEpilogue</code>（含 paired gate+up 与残差加）</li>
+            <li><code>TileBlock</code>（混合线性注意力 / SSM）</li>
+          </ul>
+        </li>
+        <li><strong>精确加权 DAG 覆盖：</strong><code>O(|R|+|C|)</code> 覆盖与 Pareto 搜索。</li>
+        <li><strong>依赖与内存：</strong><code>O(R+E)</code> 依赖 DAG；<code>O(W log W)</code> 多存储空间扫描线内存分配器。</li>
+        <li><strong>物理 barrier 消除安全验证：</strong><code>safety.verify_barrier_elisions</code> / <code>PhysicalWorkspaceAnalyzer</code>，确保目标级 barrier 消除（如 Hopper L0 原子 turnstile）不会引入 WAR / RAW / WAW 竞争。</li>
+      </ol>
+      <div class="callout teal">
+        隔离不是口号：通过 <code>test_hardware_isolation.py</code> 的 AST 护栏和 mock TPU 测试，强制核心层<strong>零 CUDA 泄漏</strong>。这是 MegaBake 相对「把硬件细节塞进图重写」方案的核心工程差异。
+      </div>
+    </section>
+
+    <section class="card" id="s5">
+      <h2>5. CUDA 后端与 Kernel Bodies</h2>
+
+      <h3>5.1 硬件优化后端（<code>backends/cuda/</code>）</h3>
+      <ul>
+        <li>设备标定与代价模型；</li>
+        <li>持久化 CTA 调度器：frozen <code>CudaExecutionPlan</code>、Hopper L0 atomic turnstiles、folded RMSNorm/argmax、horizontal sibling grouping、free-CTA co-scheduling；</li>
+        <li>统一 SMEM 规划；</li>
+        <li><code>CodeWriter</code> 代码生成（emit 前运行 <code>verify_cuda_schedule</code>）；</li>
+        <li>低开销运行时：静态设备地址表 + <strong>64 槽 pinned dynamic ring</strong> + direct-ring CUDAGraph 回放 + SHA-256 PlanCache。</li>
+      </ul>
+
+      <h3>5.2 目标 DSL Kernel Bodies（<code>backends/cuda/bodies/</code>）</h3>
+      <p>CuTe DSL 设备端算子体覆盖：</p>
+      <table>
+        <thead>
+          <tr><th>区域</th><th>实现要点</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>B=1 warp-row GEMV</td><td>cp.async / direct_ldg / intra-CTA &amp; inter-CTA split-K；含 dynamic-tail</td></tr>
+          <tr><td>B=2..64 QuackGemmSm90</td><td>stream-K / hybrid tail split-K / TMA reduce-add 残差别名；Quack turnstiles 与 wave-fill</td></tr>
+          <tr><td>FlashDecodeSm90</td><td>统一 8-warp <code>swap_qk</code></td></tr>
+          <tr><td>RoPE + TileBlock</td><td>融合 RoPE；三模式 TileBlock（混合线性注意力 / SSM）</td></tr>
+        </tbody>
+      </table>
+      <p>2026-12-30 ~ 12-31 里程碑把这些后端能力与 H200 全模型 SOL 基准一起推到前台：隔离重构完成后，才敢宣称「核心可移植、后端可冲 SOL」。</p>
+    </section>
+
+    <section class="card" id="s6">
+      <h2>6. H200 SOL 实测怎么读</h2>
+      <p>平台：<strong>132-SM NVIDIA H200</strong>，BF16；除非注明，B=1。所有 MegaBake 行仅执行 <strong>1 个持久化 megakernel / token</strong>。</p>
+
+      <h3>6.1 小模型：launch 开销主导，megakernel 收益清晰</h3>
+      <table>
+        <thead>
+          <tr><th>模型 / 配置</th><th>MegaBake</th><th>对照 Inductor</th><th>加速</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>SmolLM-135M，ctx=1024，sdpa</td>
+            <td>657.8 μs (pipe) / 599.1 μs (kern)</td>
+            <td>907.8 μs，453 kernels</td>
+            <td><strong>1.38×</strong>（flex_attention <strong>1.48×</strong>）</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h3>6.2 1B–14B：加速稳定，SOL 逼近 90%</h3>
+      <table>
+        <thead>
+          <tr><th>模型</th><th>配置</th><th>加速</th><th>kern SOL 等备注</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Llama-3.2-1B-Instruct</td><td>ctx=1024 sdpa</td><td><strong>1.29×</strong></td><td>66.9% kern SOL</td></tr>
+          <tr><td>Llama-3.2-1B-Instruct</td><td>ctx=4096 sdpa</td><td><strong>1.57×</strong></td><td>长上下文更吃融合</td></tr>
+          <tr><td>Llama-3.2-1B-Instruct</td><td>B=32，ctx=1024 flex_attention</td><td><strong>1.25×</strong></td><td>批处理仍有收益</td></tr>
+          <tr><td>Qwen3-4B</td><td>ctx=1024 sdpa</td><td><strong>1.29×</strong></td><td>70.5% kern SOL</td></tr>
+          <tr><td>Qwen3-4B</td><td>ctx=4096 sdpa</td><td><strong>1.70×</strong></td><td>vs Inductor 543 kernels</td></tr>
+          <tr><td>Llama-3.1-8B-Instruct</td><td>ctx=1024 sdpa</td><td><strong>1.24×</strong></td><td><strong>88.9% kern SOL</strong></td></tr>
+          <tr><td>Qwen3-8B</td><td>ctx=1024</td><td><strong>1.26×</strong></td><td><strong>89.9% kern SOL</strong></td></tr>
+          <tr><td>Qwen3-8B</td><td>ctx=4096</td><td><strong>1.43×</strong></td><td>—</td></tr>
+          <tr><td>Qwen3-14B</td><td>ctx=1024</td><td><strong>1.15×</strong></td><td><strong>89.9% kern SOL</strong></td></tr>
+          <tr><td>Qwen3-14B</td><td>ctx=4096</td><td><strong>1.28×</strong></td><td>—</td></tr>
+        </tbody>
+      </table>
+
+      <h3>6.3 27B–30B：收益收窄，数值风险要单独记账</h3>
+      <table>
+        <thead>
+          <tr><th>模型</th><th>配置</th><th>加速</th><th>读法</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Qwen3.8-27B</td>
+            <td>ctx=1024 / 4096</td>
+            <td>1.03×–1.08×</td>
+            <td><code>relL2</code> 偏高 <strong>0.244–0.260</strong>；官方路线图已列为 <strong>P0 数值审计项</strong></td>
+          </tr>
+          <tr>
+            <td>Llama-30B</td>
+            <td>ctx=1024 sdpa</td>
+            <td><strong>0.98×</strong></td>
+            <td>Inductor 已达 87.2% SOL，launch 开销占比极小</td>
+          </tr>
+          <tr>
+            <td>Llama-30B</td>
+            <td>ctx=1920 flex_attention</td>
+            <td><strong>1.03×</strong></td>
+            <td>带宽主导区，单核融合空间有限</td>
+          </tr>
+        </tbody>
+      </table>
+      <div class="callout navy">
+        读 SOL 表的正确姿势：小模型看「少发射核」带来的倍数；8B–14B 看「是否摸到 ~90% SOL」；≥27B 要同时看倍数<strong>和</strong>数值误差。Qwen3.8-27B 的高 <code>relL2</code> 说明混合线性注意力路径还不能当生产默认。
+      </div>
+    </section>
+
+    <section class="card" id="s7">
+      <h2>7. 落地可行性与边界</h2>
+
+      <h3>优势</h3>
+      <ul>
+        <li><strong>MIT 开源</strong>；对 PyTorch / HF 模型<strong>零侵入</strong>（标准 <code>torch.compile</code> 后端）。</li>
+        <li>三层架构隔离清晰，带形式化/静态物理竞争验证与 AST 护栏。</li>
+        <li>在小中规模（135M–14B）及长上下文 decode 上，已实测接近约 <strong>90% H200 SOL</strong>。</li>
+      </ul>
+
+      <h3>限制与收益边界</h3>
+      <ul>
+        <li><strong>场景窄：</strong>当前仅落地<strong>单卡单机 decode</strong>；尚未覆盖多卡 TP/EP，也尚未覆盖 prefill / 训练。</li>
+        <li><strong>超大模型收益收窄：</strong>≥27B–30B 本身受 HBM 带宽主导，相对 Inductor 约 ~1.0×；Llama-30B ctx=1024 甚至 <strong>0.98×</strong>。</li>
+        <li><strong>数值风险（P0）：</strong>Qwen3.8-27B 混合线性注意力 <code>relL2</code> 0.244–0.260，需等待官方数值审计。</li>
+        <li><strong>生态早期：</strong>社区体量 ★48；目前仅 CUDA/Hopper 后端完善，TPU 后端尚在 mock 验证阶段。</li>
+        <li><strong>与同目录笔记：</strong>不要拿 MegaBake 去对标 <a href="MixtureOfKittens_论文分析.html">Mixture-of-Kittens</a> 的 NVL72 训练数据面；也不要指望它替代 MAGOS 的 G/O/S 联合搜索——它解决的是「自动从 FX 图生成 persistent decode 核」。</li>
+      </ul>
+
+      <div class="callout">
+        若只保留一句：MegaBake 证明了「<code>torch.compile</code> 后端 + 硬隔离 IR」可以在 H200 上把 HF decode 烤成单核并摸到 ~90% SOL；但今天它仍是<strong>单卡 decode 编译器</strong>，超大模型与混合线性注意力的数值问题决定了落地边界。
+      </div>
+    </section>
+
+    <section class="card" id="s8">
+      <h2>8. 数字速查</h2>
+      <table>
+        <thead>
+          <tr><th>项目</th><th>数字</th><th>条件与对照</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>许可证 / 星标</td><td>MIT · ★48</td><td>github.com/megabake/megabake</td></tr>
+          <tr><td>里程碑窗口</td><td>2026-12-30 ~ 2026-12-31</td><td>三层隔离重构 + H200 SOL 基准发布</td></tr>
+          <tr><td>Inductor 碎核</td><td>243–1,028 kernels</td><td>LLM decode 阶段</td></tr>
+          <tr><td>MegaBake 核数</td><td>1 megakernel / token</td><td>所有官方 SOL 行</td></tr>
+          <tr><td>SmolLM-135M</td><td>1.38×（flex 1.48×）</td><td>ctx=1024；pipe 657.8 / kern 599.1 μs vs 907.8 μs、453 kernels</td></tr>
+          <tr><td>1B–4B</td><td>1.25×–1.70×</td><td>含 B=32 flex；Qwen3-4B ctx=4096 达 1.70×</td></tr>
+          <tr><td>8B–14B SOL</td><td>88.9%–89.9% kern SOL</td><td>加速 1.15×–1.43×</td></tr>
+          <tr><td>Qwen3.8-27B</td><td>1.03×–1.08×；relL2 0.244–0.260</td><td>P0 数值审计</td></tr>
+          <tr><td>Llama-30B</td><td>0.98× / 1.03×</td><td>ctx=1024 sdpa / ctx=1920 flex；Inductor 已 87.2% SOL</td></tr>
+          <tr><td>硬件后端</td><td>CUDA/Hopper 完善；TPU mock</td><td>132-SM H200 基准</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <footer>
+      阅读笔记依据官方仓库 megabake/megabake（MIT）、官网 megabake.github.io、相关 megakernels 仓库，以及 2026-12-30/31 公布的 132-SM H200 decode SOL 基准。倍数与 μs 均来自核实素材。同目录：
+      <a href="MixtureOfKittens_论文分析.html">Mixture-of-Kittens</a> ·
+      <a href="MAGOS_论文分析.html">MAGOS</a> ·
+      <a href="MPK_论文分析.html">MPK</a> ·
+      <a href="Weave_论文分析.html">Weave</a>
+    </footer>
+  </div>
+</body>
+</html>
