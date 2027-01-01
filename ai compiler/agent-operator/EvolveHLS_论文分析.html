@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>EvolveHLS 论文分析 | 跨设计家族演化 HLS 编译器启发式</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.AR · 2026-12-31</span>
+      <span class="badge">arXiv:2612.48893</span>
+      <span class="badge">HLS 编译器 · LLM 代码演化</span>
+      <span class="badge ok">ASU · PNNL · Politecnico di Milano</span>
+      <span class="badge warn">线上零 token，靠家族迁移</span>
+    </div>
+    <h1>EvolveHLS：把昂贵的编译器代码演化做成一次性离线投资</h1>
+    <p class="subtitle">Evolving HLS Algorithms with LLMs Across Design Families。先用仓库级分阶段 MCTS 改 PandA-Bambu 启发式，再按设计家族迁移；未见新设计只需一次原生编译分类，即可零 token 复用演化结果。</p>
+    <p class="meta">
+      <strong>论文</strong>：Qihang Wu, Atmadip Dey, Nicolas Bohm Agostini, Ankur M Limaye, Fabrizio Ferrandi, Antonino Tumeo, Aman Arora, Vidya A. Chhabria（ASU / PNNL / Politecnico di Milano 等）.
+      <em>EvolveHLS: Evolving HLS Algorithms with LLMs Across Design Families</em>.
+      <a href="https://arxiv.org/abs/2612.48893">arXiv:2612.48893</a>。
+      2026-12-31 公告，cs.AR。
+      代码：<a href="https://github.com/ASU-VDA-Lab/EvolveHLS">github.com/ASU-VDA-Lab/EvolveHLS</a>。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#takeaway">一句话结论</a></li>
+      <li><a href="#problem">痛点：固定启发式与单设计演化成本</a></li>
+      <li><a href="#part1">Part 1：仓库级分阶段 MCTS 演化</a></li>
+      <li><a href="#case">典型案例：ChainedPathDelay</a></li>
+      <li><a href="#part2">Part 2：跨设计家族零 token 迁移</a></li>
+      <li><a href="#results">关键实验数据</a></li>
+      <li><a href="#deploy">工程落地评估</a></li>
+      <li><a href="#numbers">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="takeaway">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">EvolveHLS 把 LLM-for-Compiler 最贵的一步——直接改编译器启发式源码——从“每个新设计都重跑一遍”变成“离线按设计家族投一次、线上分钟级复用”。设计级演化相对原生 Bambu 平均加权成本降 45.1%，但单设计要 39.3 小时、817M tokens；家族级迁移对未见设计只需 23.3 分钟、0 tokens、1 次 HLS 运行，平均成本仍降 29.9%。</p>
+    <div class="kpi">
+      <div><div class="n">45.1%</div><div class="k">设计级演化相对原生 Bambu 的平均成本降幅（1.00→0.549）</div></div>
+      <div><div class="n">29.9%</div><div class="k">家族迁移对未见设计的平均成本降幅（0 tokens）</div></div>
+      <div><div class="n">101×</div><div class="k">家族迁移相对设计级演化的速度优势</div></div>
+      <div><div class="n">87.7%</div><div class="k">相对 OpenTuner 降幅的保留比例</div></div>
+    </div>
+    <div class="callout teal">最大工程含义：昂贵的仓库级 LLM 演化可以变成一次性离线投资；线上只做特征提取与家族分类。这一范式同样适用于 MLIR / TorchInductor / XLA 一类 AI 编译器 pass 启发式演化。</div>
+  </section>
+
+  <section class="card" id="problem">
+    <h2>2. 痛点：固定启发式与单设计演化成本</h2>
+    <p>高层次综合（HLS）编译器（如 PandA-Bambu）的分配、调度、绑定等阶段依赖固定人工启发式。传统超参调优（如 OpenTuner）只能拧外部开关，无法突破启发式代码本身的 QoR 上限。反过来，如果让 LLM 为每个新设计单独演化编译器代码，成本会立刻失控：文中给出的单设计数字是 39.3 小时、817M tokens、超过 1,000 次 HLS 运行。</p>
+    <p>于是问题变成两段：</p>
+    <ul>
+      <li>如何在编译器仓库里联合演化启发式 C++ 代码与超参数，真正改掉 QoR 上限？</li>
+      <li>如何避免每个新设计都重新支付这笔 LLM 账单？</li>
+    </ul>
+  </section>
+
+  <section class="card" id="part1">
+    <h2>3. Part 1：仓库级分阶段 MCTS 演化</h2>
+    <p>对象是开源 HLS 编译器 PandA-Bambu（commit <code>380f327c</code>）。前端为 Clang 16.0.4，C/RTL 联合仿真用 Verilator 5.026，综合 / STA 用 Yosys 0.67 与 OpenROAD Nangate45，时序约束 5 ns。加权成本定义为：</p>
+    <p><code>0.6 × Latency + 0.4 × Area</code></p>
+    <p>流程先用 OpenTuner 做 300 次初始调参，再由 Claude Code + Claude Opus 5 驱动分阶段 MCTS（select / expand / evaluate / backpropagate），联合演化 4 个编译器阶段的启发式 C++ 代码与 27 个超参数（9 个高层算法选择 + 18 个底层参数）。“分阶段”很关键：不是一次性改整仓，而是按编译器阶段推进，降低单次搜索空间与回归风险。</p>
+    <div class="grid-2">
+      <div class="tile">
+        <h4>能改什么</h4>
+        <p>不只是外部开关，而是调度 / 分配 / 绑定等阶段里真正决定 QoR 的启发式实现，外加与之配套的超参。</p>
+      </div>
+      <div class="tile">
+        <h4>怎么验收</h4>
+        <p>每次候选都走完整 C/RTL 仿真与 Nangate45 综合 / STA，用加权成本决定是否接受代码改动与超参。</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="card" id="case">
+    <h2>4. 典型案例：ChainedPathDelay</h2>
+    <p>floyd-warshall 第 3 代调度阶段给出了一个很直观的演化例子。原版 Bambu 用简单线性累加估计链式操作延迟，偏保守。LLM agent 写了 <code>ChainedPathDelay</code>，把累加延迟 <code>d</code> 替换为：</p>
+    <p><code>T · ln(1 + d / T)</code>，其中 <code>T</code> 是单控制步预算。</p>
+    <p>效果是：控制步从 13 降到 11，延迟降 42.2%，面积降 10.4%，成本从 0.698 降到 0.524。这说明收益并不只来自“拧旋钮”，而确实来自改写了编译器内部估计逻辑。</p>
+  </section>
+
+  <section class="card" id="part2">
+    <h2>5. Part 2：跨设计家族零 token 迁移</h2>
+    <p>单设计演化再强，也付不起每个新设计 39.3 小时 / 817M tokens。Part 2 的做法是：</p>
+    <ol>
+      <li>离线在源设计集上构建超参迁移响应矩阵；</li>
+      <li>用 K-means 聚类划分出 4 个设计家族；</li>
+      <li>每个家族只选 1 个代表设计做昂贵演化；</li>
+      <li>面对未见新设计时，仅运行 1 次原生编译器提取特征，分类到某家族后，直接套用该家族已演化好的编译器代码与超参。</li>
+    </ol>
+    <div class="callout">线上路径明确写死了三个“零”：无需调优、无需再演化、无需 LLM token。代价被挪到一次性离线投资（文中为 539 小时、3.89B tokens）。</div>
+  </section>
+
+  <section class="card" id="results">
+    <h2>6. 关键实验数据</h2>
+    <p>基准为 30 个 PolyBench/C，机器是 AMD EPYC 7713 64 核服务器。</p>
+
+    <h3>6.1 设计级 EvolveHLS（100 代）</h3>
+    <table>
+      <thead>
+        <tr><th>对比</th><th>平均加权成本</th><th>说明</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>原生 Bambu</td><td>1.00</td><td>基线</td></tr>
+        <tr><td>仅 OpenTuner 初始调参</td><td>0.733</td><td>只拧外部开关</td></tr>
+        <tr><td>设计级 EvolveHLS</td><td>0.549（−45.1%）</td><td>后续降幅中超参占 62.2%，接受的代码改动占 37.8%</td></tr>
+      </tbody>
+    </table>
+    <p>全部 30 个基准延迟降低，29/30 面积降低。单设计耗时 39.3 小时，消耗 817M tokens，超过 1,000 次 HLS 运行。</p>
+
+    <h3>6.2 等时对比（11.4 小时 cutoff）</h3>
+    <p>在同样 11.4 小时预算下，EvolveHLS 比 OpenTuner（3,000 次 trial，成本 0.659）平均成本再降 10.8%。说明即便不看家族迁移，仓库级代码演化在等时条件下也优于纯超参搜索。</p>
+
+    <h3>6.3 家族级 EvolveHLS（未见设计，留一交叉验证）</h3>
+    <table>
+      <thead>
+        <tr><th>路径</th><th>时间 / Token</th><th>平均成本效果</th><th>备注</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>离线一次性投资</td><td>539 小时 · 3.89B tokens</td><td>—</td><td>构建家族与代表演化</td></tr>
+        <tr><td>未见新设计（家族迁移）</td><td>23.3 分钟 · 0 tokens · 1 次 HLS</td><td>相对原生 −29.9%</td><td>失败率 0.00%；比设计级快 101×，比 OpenTuner 快约 30×</td></tr>
+        <tr><td>保留 OpenTuner 降幅</td><td>—</td><td>87.7%</td><td>用接近零在线成本换大部分超参调优收益</td></tr>
+        <tr><td>Best of four</td><td>56.0 分钟</td><td>平均成本优于 OpenTuner</td><td>跑全部 4 个家族代表取最优；比 OpenTuner 快约 12×</td></tr>
+      </tbody>
+    </table>
+
+    <h3>6.4 分阶段消融</h3>
+    <p>在 10 个跨类基准上，分阶段推进在全部 10 个基准上降低成本，均值降 22.1%。这支持“按编译器阶段推进 MCTS”不是装饰，而是有效降低搜索难度的结构选择。</p>
+  </section>
+
+  <section class="card" id="deploy">
+    <h2>7. 工程落地评估</h2>
+    <p>EvolveHLS 最打动人的不是又一次展示“LLM 能改编译器”，而是把成本结构改对了：把 LLM 用在可摊销的离线资产上，把线上推理路径收成特征分类。</p>
+    <ul>
+      <li><strong>高可迁移范式</strong>：设计家族 + 代表演化 + 零 token 复用，直接对应 AI 编译器里“按算子 / 图模式家族演化 pass 启发式”的想象空间。</li>
+      <li><strong>基准仍偏规整</strong>：当前验证限于 30 个 PolyBench/C 循环内核与开源 PandA-Bambu + Nangate45，对大规模工业 RTL、控制密集型设计、商业 HLS（如 Vitis HLS）的泛化性仍待验证。</li>
+      <li><strong>演化代码的长期维护与安全</strong>：接受 LLM 写入的编译器启发式后，如何做回归、审计与版本治理，论文没有给出生产级答案。</li>
+      <li><strong>离线账单不小</strong>：539 小时 / 3.89B tokens 适合研究与内部工具链摊销，不适合把“每个团队临时试一次”当成默认动作。</li>
+    </ul>
+    <div class="callout navy">对仓库读者的建议：若你在做 LLM 改 MLIR / Inductor / XLA pass，优先借它的成本结构，而不是只借 MCTS 外壳——先定义可迁移的设计/图家族，再决定哪些演化结果值得沉淀成离线资产。</div>
+  </section>
+
+  <section class="card" id="numbers">
+    <h2>8. 数字速查</h2>
+    <table>
+      <thead>
+        <tr><th>条目</th><th>数字</th><th>口径</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>工具链</td><td>Bambu commit 380f327c；Clang 16.0.4；Verilator 5.026；Yosys 0.67；OpenROAD Nangate45；5 ns</td><td>加权成本 0.6×Latency + 0.4×Area</td></tr>
+        <tr><td>搜索对象</td><td>4 个编译器阶段；27 超参（9 高层 + 18 底层）</td><td>先 300 次 OpenTuner，再分阶段 MCTS</td></tr>
+        <tr><td>ChainedPathDelay 例</td><td>控制步 13→11；延迟 −42.2%；面积 −10.4%；成本 0.698→0.524</td><td>floyd-warshall 第 3 代调度阶段</td></tr>
+        <tr><td>设计级演化</td><td>成本 1.00→0.549（−45.1%）；超参 62.2% / 代码 37.8%；30/30 延迟降，29/30 面积降</td><td>100 代；单设计 39.3 h、817M tokens、&gt;1,000 HLS runs</td></tr>
+        <tr><td>等时对比</td><td>相对 OpenTuner（0.659，3,000 trials）再降 10.8%</td><td>11.4 小时 cutoff</td></tr>
+        <tr><td>家族迁移</td><td>离线 539 h / 3.89B tokens；在线 23.3 min / 0 tokens / 1 HLS；成本 −29.9%</td><td>留一交叉验证；失败率 0.00%</td></tr>
+        <tr><td>速度对比</td><td>比设计级快 101×；比 OpenTuner 快约 30×；保留 OpenTuner 降幅 87.7%</td><td>Best of four 为 56.0 分钟，约快 12× 且优于 OpenTuner</td></tr>
+        <tr><td>分阶段消融</td><td>10/10 基准降成本；均值 −22.1%</td><td>跨类基准</td></tr>
+      </tbody>
+    </table>
+    <p>本笔记根据 <a href="https://arxiv.org/abs/2612.48893">arXiv:2612.48893</a> 原文整理，数字均来自论文，未另行复现实验。</p>
+  </section>
+
+  <footer>AI 编译器跟踪笔记 · EvolveHLS · 2027-01-01 · 原文：arXiv:2612.48893</footer>
+</div>
+</body>
+</html>

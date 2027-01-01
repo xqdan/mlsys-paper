@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SNLIR 论文分析 | 修复依赖能否指导 LLM 辅助 GPU 调度搜索</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.PL · 2026-12-31</span>
+      <span class="badge">arXiv:2612.48983</span>
+      <span class="badge">AI 编译器 · 多 kernel 调度搜索</span>
+      <span class="badge ok">Youngstown State · Penn State · I Machines</span>
+      <span class="badge warn">依赖图对搜索排序帮助有限</span>
+    </div>
+    <h1>SNLIR：修复依赖能保证多 kernel 正确性，却不该直接拿来惩罚调度搜索</h1>
+    <p class="subtitle">Can Repair Dependencies Guide Schedule Search in LLM-Assisted GPU Programming? 把 trial assignment 与 lasting commitment 拆开，用结构化自然语言中间表示跟踪语义块依赖；结论是：依赖图对传播与校验不可或缺，但对搜索启发式几乎没有额外预测力。</p>
+    <p class="meta">
+      <strong>论文</strong>：Hailong Jiang (Youngstown State University), Jianfeng Zhu (Pennsylvania State University), Feng Yu (Youngstown State University), Siddharth Swain (I Machines, Inc.).
+      <em>SNLIR: Can Repair Dependencies Guide Schedule Search in LLM-Assisted GPU Programming?</em>
+      <a href="https://arxiv.org/abs/2612.48983">arXiv:2612.48983</a>。
+      2026-12-31 公告，cs.PL，12 页，3 图，7 表。文中未给出公开代码仓库链接。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#takeaway">一句话结论</a></li>
+      <li><a href="#problem">核心痛点：改一个调度参数会拖垮下游 kernel</a></li>
+      <li><a href="#method">方法：SNLIR 与 trial / commitment 分离</a></li>
+      <li><a href="#search">CBR 控制器与对照设定</a></li>
+      <li><a href="#results">关键实验数据</a></li>
+      <li><a href="#insight">核心洞见：正确性用途 ≠ 搜索用途</a></li>
+      <li><a href="#deploy">工程落地评估</a></li>
+      <li><a href="#numbers">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="takeaway">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">SNLIR 是一篇“祛魅”式实证工作：在 LLM 辅助的多 kernel GPU 编程里，跟踪修复依赖（repair dependencies）对<strong>正确性传播与陈旧模块检出</strong>极有价值，但把同一张依赖图直接当作搜索代价去惩罚高耦合修改，往往会损害全局调度搜索。</p>
+    <div class="kpi">
+      <div><div class="n">93%</div><div class="k">选择性降级相对全量重发节省的源码发射量（98 vs 1,410 bytes）</div></div>
+      <div><div class="n">8.41%</div><div class="k">GAT 上 10 次提案预算下 SNLIR 平均 gap（落后 Matched 4.03 pp）</div></div>
+      <div><div class="n">0.00%</div><div class="k">3DGS 上 CBR 与随机置换依赖图都能 50/50 命中最优</div></div>
+      <div><div class="n">896</div><div class="k">三个应用合计合法调度规模（576+256+64）</div></div>
+    </div>
+    <div class="callout warn">作者在 41,088 条有向修订分析中发现：受影响模块集合（affected set）在被编辑字段本身之外，几乎不提供额外的性能预测力。依赖图该用来“改对”，不该用来“少改”。</div>
+  </section>
+
+  <section class="card" id="problem">
+    <h2>2. 核心痛点：改一个调度参数会拖垮下游 kernel</h2>
+    <p>多 kernel GPU 程序里，布局、分块、共享内存容量这类调度参数常常跨模块耦合。论文用 Qwen attention 举例：packing kernel 与 score kernel 共享 query group 配置；在 H100 上为避开 227 KiB shared memory 溢出，把 query group 从 128 降到 32 时，若只改 reader 不改 packer，kernel 仍能跑通，但首层有 28.9% 的输出元素超差。3DGS 渲染器等应用里也存在同类“改一处、坏多处”的修复依赖。</p>
+    <p>现有 LLM / agent 写核流程通常能拿到编译错误或数值校验失败，却缺少结构化中间态去回答两个不同问题：</p>
+    <ul>
+      <li><strong>正确性修复</strong>：这次改动必须同步修复哪些下游模块？哪些模块已经陈旧？</li>
+      <li><strong>搜索排序</strong>：下一步该试哪个调度候选？高耦合修改是否该被自动惩罚？</li>
+    </ul>
+    <p>SNLIR 的核心研究问题正是：repair dependencies 对第一类用途显然有用，那它们能否同时有效指导第二类用途？</p>
+  </section>
+
+  <section class="card" id="method">
+    <h2>3. 方法：SNLIR 与 trial / commitment 分离</h2>
+    <p>作者提出 Structured Natural Language Intermediate Representation（SNLIR），把调度状态拆成两层：</p>
+    <div class="grid-2">
+      <div class="tile">
+        <h4>Trial assignment <code>b̂_t</code></h4>
+        <p>这一轮实际跑了什么。它是试探性赋值，允许失败、允许被插件驳回，不自动成为后续提案必须遵守的约束。</p>
+      </div>
+      <div class="tile">
+        <h4>Lasting commitment / binding <code>b_t</code></h4>
+        <p>已被接受并持久化的承诺。后续提案必须遵守；只有在插件发现约束违反或更强性能证据时，才会 reopen 并传播到受影响用户模块。</p>
+      </div>
+    </div>
+    <p>每个语义块（semantic block）保留自然语言语义描述、接口、依赖用户（users）与作用域证据（scoped evidence）。布局、资源与实测性能分析等插件可以对部分绑定做分析；一旦发现违反约束或出现需要回退的证据，就重新打开早期选择，并把变更选择性降级 / 局部重生成到受影响模块，而不是整图重写。</p>
+    <div class="callout teal">架构上最可迁移的一点，不是某一种具体依赖图算法，而是接口分离：系统同时返回“修复清单”和“搜索证据”，两者不要混成同一个标量代价。</div>
+  </section>
+
+  <section class="card" id="search">
+    <h2>4. CBR 控制器与对照设定</h2>
+    <p>搜索控制器用成本-收益比（CBR，cost–benefit ratio）排序候选：估计每单位修订工作量可换来的期望改进。作者系统对比了修复依赖在两种用途上的效果：</p>
+    <ul>
+      <li><strong>正确性修复</strong>：选择性降级只重发受影响模块，并做陈旧模块变异检出与数值校验。</li>
+      <li><strong>搜索排序</strong>：把受影响集合规模、修订量等依赖信息喂给 CBR / GP / 期望改进等控制器，看是否更能逼近最优调度。</li>
+    </ul>
+    <p>评测在 NVIDIA H100 NVL、FP32 上进行，三个应用共 896 个合法调度：GAT on ogbn-arxiv 为 <code>24²=576</code>，DGCNN on ModelNet40 为 <code>4⁴=256</code>，3DGS on Mip-NeRF 360 为 <code>8²=64</code>。任务适配器提供离散合法域，便于做受控回放与配对起点实验。</p>
+  </section>
+
+  <section class="card" id="results">
+    <h2>5. 关键实验数据</h2>
+
+    <h3>5.1 受控修复：选择性降级省源码，端到端收益被编译吃掉</h3>
+    <p>在 <code>N=32</code> 模块、修改 <code>K_aff=2</code> 个受影响模块的设定下，选择性降级仅重发 98 bytes，而全量重发为 1,410 bytes，源码发射量节省 93%；更新阶段省 18.5 μs。但把完整编译与 GPU 校验算进去后，端到端时间仅从 2.314 ms 降到 2.141 ms（差值 −172 μs，置信区间较宽）。正确性侧很干净：260 组数值校验全部通过，580 组陈旧模块变异 100% 检出。</p>
+
+    <h3>5.2 历史工作流回放（Table 2，10 次提案预算）</h3>
+    <table>
+      <thead>
+        <tr><th>应用</th><th>方法</th><th>平均 gap</th><th>命中（gap≤5%）</th><th>读法</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>GAT</td><td>SNLIR</td><td>8.41%</td><td>3/10</td><td>落后同插件源码生成器 Matched（4.38%，8/10）共 4.03 pp</td></tr>
+        <tr><td>GAT</td><td>Matched</td><td>4.38%</td><td>8/10</td><td>作者拆解：2.49 pp 来自访问到的调度集合，1.54 pp 来自候选选择</td></tr>
+        <tr><td>DGCNN</td><td>SNLIR</td><td>1.49%</td><td>10/10</td><td>小域上表现稳定</td></tr>
+        <tr><td>3DGS</td><td>SNLIR</td><td>0.52%</td><td>9/10</td><td>合法域仅 64，接近最优较容易</td></tr>
+      </tbody>
+    </table>
+
+    <h3>5.3 修订分析：affected set 几乎不加性能预测力</h3>
+    <p>在 41,088 条有向修订分析中，受影响模块集合在“被编辑字段本身”之外几乎不提供额外性能预测力。也就是说，知道还会波及哪些模块，并不能显著帮助判断这次改动能带来多少加速。</p>
+
+    <h3>5.4 控制器回放（Table 6，50 组配对起点，10 次付费提案）</h3>
+    <table>
+      <thead>
+        <tr><th>设定</th><th>结果</th><th>含义</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>3DGS · CBR</td><td>gap 0.00%，50/50 命中最优</td><td>看上去很强，但随机置换后的依赖图同样能做到</td></tr>
+        <tr><td>GAT · CBR（按修订量收费）</td><td>gap 6.28%，27/50 命中</td><td>惩罚高耦合修改会损害全局搜索</td></tr>
+        <tr><td>GAT · 无约束 GP / 期望改进</td><td>均值 gap 从 6.28% 降到 3.78%；GP 为 4.44%，35/50 命中</td><td>去掉“修得多就贵”的惩罚后，搜索反而更好</td></tr>
+      </tbody>
+    </table>
+    <div class="callout">3DGS 上“CBR 全中最优”不能解读成依赖启发式有效——对照是随机置换依赖图也能 50/50。真正有信息量的是 GAT：按修订量收费会把均值 gap 留在 6.28%，而无约束期望改进可压到 3.78%。</div>
+  </section>
+
+  <section class="card" id="insight">
+    <h2>6. 核心洞见：正确性用途 ≠ 搜索用途</h2>
+    <div class="grid-3">
+      <div class="tile">
+        <h4>依赖图：做传播</h4>
+        <p>告诉生成器必须同步修复哪些模块，并检出陈旧模块。没有它，多 kernel 修改很容易“能跑但不对”。</p>
+      </div>
+      <div class="tile">
+        <h4>依赖图：不做搜索税</h4>
+        <p>把高耦合修改自动标贵，会让控制器回避那些真正可能接近全局最优的调度跳跃。</p>
+      </div>
+      <div class="tile">
+        <h4>工程直觉</h4>
+        <p>多修几个 kernel 的工程成本，通常远低于错过全局最优调度带来的性能损失。</p>
+      </div>
+    </div>
+    <p>因此，对多 kernel LLM 编译器 / agent 更稳妥的接口设计是：依赖图输出修复清单与校验义务；搜索侧单独看性能证据、访问覆盖与候选选择质量，不要把“受影响模块数”直接乘进代价。</p>
+  </section>
+
+  <section class="card" id="deploy">
+    <h2>7. 工程落地评估</h2>
+    <p>这篇工作的落地价值主要在架构原则，而不是给出可直接套用的通用调度器。</p>
+    <ul>
+      <li><strong>值得直接借鉴的接口思想</strong>：分离 trial vs commitment；插件可 reopen 早期绑定；独立返回修复清单与搜索证据。这对构建多 kernel LLM 编译器 / agent 很有参考价值。</li>
+      <li><strong>硬件与搜索域仍窄</strong>：目前只在单款 GPU（H100 NVL）和任务适配器提供的有限离散域（合计 896 调度）上验证，不能直接外推到开放式全编译搜索空间。</li>
+      <li><strong>端到端时间优势尚未拉开</strong>：选择性降级在源码发射上省 93%，但完整编译与 GPU 校验仍主导端到端耗时（2.314 → 2.141 ms）。适配器编写成本与真实全编译耗时之间的差距，论文也尚未完全拉开。</li>
+      <li><strong>不要把“依赖惩罚”当成默认搜索策略</strong>：GAT 上按修订量收费损害全局搜索；3DGS 上随机置换依赖图也能打满最优，说明依赖启发式的表面成功可能是假象。</li>
+    </ul>
+    <div class="callout navy">对仓库读者的建议：把它读成一篇多 kernel agent 的架构与评测论文。正确性侧学它的 commitment / reopen / 选择性降级；搜索侧记住它的负面结果——修多几个 kernel 往往比错过最优调度更便宜。</div>
+  </section>
+
+  <section class="card" id="numbers">
+    <h2>8. 数字速查</h2>
+    <table>
+      <thead>
+        <tr><th>条目</th><th>数字</th><th>口径</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>合法调度规模</td><td>GAT 576 + DGCNN 256 + 3DGS 64 = 896</td><td>H100 NVL，FP32；适配器离散域</td></tr>
+        <tr><td>Qwen attention 动机例</td><td>query group 128→32；首层 28.9% 输出超差</td><td>只改 reader 不改 packer；H100 227 KiB shared memory</td></tr>
+        <tr><td>选择性降级发射量</td><td>98 vs 1,410 bytes（−93%）</td><td>N=32，K_aff=2</td></tr>
+        <tr><td>更新阶段 / 端到端</td><td>更新 −18.5 μs；端到端 2.314→2.141 ms（−172 μs）</td><td>含完整编译与 GPU 校验时收益有限</td></tr>
+        <tr><td>正确性校验</td><td>260/260 数值通过；580/580 陈旧变异检出</td><td>受控修复实验</td></tr>
+        <tr><td>Table 2 回放</td><td>GAT 8.41%（3/10）；DGCNN 1.49%（10/10）；3DGS 0.52%（9/10）</td><td>10 次提案预算；GAT 落后 Matched 4.03 pp</td></tr>
+        <tr><td>修订分析</td><td>41,088 条有向修订</td><td>affected set 几乎无额外性能预测力</td></tr>
+        <tr><td>Table 6 控制器</td><td>3DGS CBR 0.00%（50/50，随机依赖图同样）；GAT CBR 6.28%→无约束 3.78%</td><td>50 组配对起点，10 次付费提案</td></tr>
+      </tbody>
+    </table>
+    <p>本笔记根据 <a href="https://arxiv.org/abs/2612.48983">arXiv:2612.48983</a> 原文整理，数字均来自论文，未另行复现实验。</p>
+  </section>
+
+  <footer>AI 编译器跟踪笔记 · SNLIR · 2027-01-01 · 原文：arXiv:2612.48983</footer>
+</div>
+</body>
+</html>
