@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Intel-AMX-Ozaki-FP64 论文分析 | 用 AMX INT8 兑现 FP64 线性代数</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --paper: #fffdf8;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --line: #e7e0d4;
+      --accent: #9a3412;
+      --teal: #0f766e;
+      --navy: #1e3a5f;
+      --shadow: 0 12px 40px rgba(28, 25, 23, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #fde68a33, transparent 50%),
+        radial-gradient(900px 500px at 100% 0%, #99f6e433, transparent 45%),
+        var(--bg);
+      line-height: 1.75;
+    }
+    a { color: var(--navy); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+    header.hero {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 42px 48px 36px; margin-bottom: 28px; position: relative; overflow: hidden;
+    }
+    header.hero::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px;
+      background: linear-gradient(180deg, #c2410c, #0f766e);
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .badge {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 999px;
+      background: #f5f5f4; color: var(--muted); border: 1px solid var(--line);
+    }
+    .badge.hot { background: #ffedd5; color: #9a3412; border-color: #fdba74; }
+    .badge.ok { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
+    .badge.warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    h1 { font-size: 30px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.02em; }
+    .subtitle { font-size: 16px; color: var(--muted); margin: 0 0 18px; }
+    .meta {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13.5px; color: var(--muted);
+    }
+    .meta strong { color: var(--ink); }
+    nav.toc {
+      background: var(--paper); border: 1px solid var(--line); padding: 22px 28px; margin-bottom: 28px;
+    }
+    nav.toc h2 {
+      margin: 0 0 10px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted); font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    nav.toc ol { margin: 0; padding-left: 22px; columns: 2; font-size: 14.5px; }
+    nav.toc a { text-decoration: none; }
+    nav.toc a:hover { text-decoration: underline; }
+    section.card {
+      background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow);
+      padding: 34px 42px 38px; margin-bottom: 22px;
+    }
+    h2 { margin: 0 0 16px; font-size: 23px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+    h3 { margin: 26px 0 10px; font-size: 18px; color: var(--navy); }
+    h4 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 0 0 14px; }
+    ul, ol { margin: 0 0 14px; padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    .lead { font-size: 17.5px; color: #292524; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 16px 0; }
+    .tile { background: #faf7f2; border: 1px solid var(--line); padding: 16px 16px 14px; }
+    .tile h4 { margin: 0 0 6px; font-size: 15px; }
+    .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+    .callout {
+      border-left: 4px solid var(--accent); background: #fff7ed; padding: 12px 16px;
+      margin: 16px 0 18px; font-size: 15px;
+    }
+    .callout.teal { border-left-color: var(--teal); background: #f0fdfa; }
+    .callout.warn { border-left-color: #d97706; background: #fffbeb; }
+    .callout.navy { border-left-color: var(--navy); background: #f0f4f8; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0 20px; font-size: 14px; }
+    th, td { border: 1px solid var(--line); padding: 9px 11px; text-align: left; vertical-align: top; }
+    th { background: #f5f0e6; font-weight: 650; }
+    tr:nth-child(even) td { background: #faf8f4; }
+    footer { margin-top: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0 8px; }
+    .kpi .n {
+      font-size: 22px; font-weight: 700; color: var(--accent);
+      font-family: "Segoe UI", sans-serif; line-height: 1.2;
+    }
+    .kpi .k { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+    .kpi > div { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px 12px 10px; }
+    code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.92em; background: #f5f0e6; padding: 1px 5px; }
+    @media (max-width: 860px) {
+      header.hero, section.card { padding: 24px 18px; }
+      nav.toc ol, .grid-2, .grid-3, .kpi { columns: 1; grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="badge-row">
+      <span class="badge hot">arXiv cs.PF / cs.DC / cs.MS · 2026-12-31</span>
+      <span class="badge">arXiv:2612.49098</span>
+      <span class="badge">CPU 算子 · AMX + Ozaki-II</span>
+      <span class="badge ok">开源库 Intel-AMX-Ozaki-FP64</span>
+      <span class="badge warn">依赖手写 x86 汇编</span>
+    </div>
+    <h1>Intel-AMX-Ozaki-FP64：让没有 FP64 的 AMX 跑出超过 AVX-512 峰值的双精度线性代数</h1>
+    <p class="subtitle">Boosting FP64 Linear Algebra on Intel Xeon with AMX via the Ozaki-II Scheme。用 CRT 把 FP64 GEMM 拆成多模 INT8 乘，再靠 AMX–AVX-512 异构微内核把取模开销几乎完全藏进矩阵乘流水线。</p>
+    <p class="meta">
+      <strong>论文</strong>：Huanyu Zhang.
+      <em>Boosting FP64 Linear Algebra on Intel Xeon with AMX via the Ozaki-II Scheme</em>.
+      <a href="https://arxiv.org/abs/2612.49098">arXiv:2612.49098</a>。
+      2026-12-31 公告，cs.PF / cs.DC / cs.MS，22 页，8 图，6 表。
+      开源库名：Intel-AMX-Ozaki-FP64（论文以该库实现为主）。
+    </p>
+  </header>
+
+  <nav class="toc">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#takeaway">一句话结论</a></li>
+      <li><a href="#problem">痛点：AMX 有 INT8 算力，没有原生 FP64</a></li>
+      <li><a href="#method">方法：Ozaki-II + 融合微内核 + 缓存分块</a></li>
+      <li><a href="#kernel">异构流水线如何藏住取模</a></li>
+      <li><a href="#ext">复数 2M 与求解器扩展</a></li>
+      <li><a href="#results">关键实验数据</a></li>
+      <li><a href="#deploy">工程落地评估</a></li>
+      <li><a href="#numbers">数字速查</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="takeaway">
+    <h2>1. 一句话结论</h2>
+    <p class="lead">这篇工作证明：在 Sapphire / Emerald Rapids 起的 Xeon 上，即便 AMX 没有原生 FP64，也可以通过 Ozaki-II（CRT + 多模 INT8 GEMM）加上微架构级异构流水重叠，把双精度线性代数推到远超 AVX-512 FP64 峰值与 oneMKL 的吞吐。16k 阶实数 DGEMM 达 12.99 TFLOPS（oneMKL 的 3.21×）；良态系统上 BF16-AMX 分解 + FP64 精化的 Cholesky 甚至到 31.55 TFLOPS（11.36×）。</p>
+    <div class="kpi">
+      <div><div class="n">3.21×</div><div class="k">16k DGEMM vs oneMKL（12.99 / 4.05 TFLOPS）</div></div>
+      <div><div class="n">5.05×</div><div class="k">16k ZGEMM 2M（s=18）vs oneMKL</div></div>
+      <div><div class="n">11.36×</div><div class="k">64k Cholesky：BF16-AMX + FP64 精化</div></div>
+      <div><div class="n">67.5</div><div class="k">融合微内核 cycles/step（几乎藏住 14.2 的取模）</div></div>
+    </div>
+    <div class="callout teal">对 AI 编译器的启发不在“再手写一个核”，而在：如何自动生成 / 调度矩阵单元与向量单元的异构协同流水，用低精度矩阵引擎去模拟高精度 GEMM。</div>
+  </section>
+
+  <section class="card" id="problem">
+    <h2>2. 痛点：AMX 有 INT8 算力，没有原生 FP64</h2>
+    <p>自 Sapphire / Emerald Rapids 起，Intel Xeon 每个 P-core 都内置 AMX 矩阵加速单元。其 INT8 算力可达 AVX-512 FP64 的 64 倍，但没有原生 FP64 支持。论文评测平台是双路 64 核 Xeon Gold 6548Y+（2.50 GHz 基频，250W PL1/socket）：AVX-512 FP64 理论峰值仅 5.12 TFLOPS，oneMKL 在 16k 阶实测 4.05 TFLOPS。</p>
+    <p>Ozaki-II 基于中国剩余定理（CRT），把 FP64 矩阵乘分解为 <code>s</code> 个互素模数（≤256）下的精确 INT8 矩阵乘。理论上 <code>s=16</code> 时有约 4× 潜力；但在 CPU 上，缩放、取模、CRT 重构与数据搬运开销极大，以往很难把理论倍数兑现成端到端 TFLOPS。</p>
+  </section>
+
+  <section class="card" id="method">
+    <h2>3. 方法：Ozaki-II + 融合微内核 + 缓存分块</h2>
+    <p>开源库 Intel-AMX-Ozaki-FP64 的工程核心可以拆成三层：</p>
+    <div class="grid-3">
+      <div class="tile">
+        <h4>数值算法</h4>
+        <p>Ozaki-II / CRT 把 FP64 GEMM 变成多组 INT8 乘与残差重构；复数走 2M，必要时回退 4M。</p>
+      </div>
+      <div class="tile">
+        <h4>微内核</h4>
+        <p>手写汇编让 AMX TMUL 与 AVX-512 在同一核上并发：一边算当前 micro-tile，一边给上一块做 Barrett 取模并压回 INT8。</p>
+      </div>
+      <div class="tile">
+        <h4>缓存分块</h4>
+        <p>因为取模几乎免费，残差可长期保持 INT8，缩小 L2 中的 C 块与 DRAM 工作区，缓解双路 DDR5 带宽瓶颈。</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="card" id="kernel">
+    <h2>4. 异构流水线如何藏住取模</h2>
+    <p>关键观察是：单核内 AMX TMUL 与 AVX-512 向量单元可以并发。融合微内核在 AMX 执行 micro-tile <code>j</code> 的 4 条 <code>TDPBSSD</code> 时，同步让 AVX-512 对上一个 micro-tile <code>j-1</code> 位于 L1 4 KiB 缓冲区的 INT32 累加和执行 25 条向量指令：</p>
+    <ul>
+      <li>4 Load</li>
+      <li>12 Fast Barrett reduction</li>
+      <li>3 Pack</li>
+      <li>5 Add old residues</li>
+      <li>1 Store</li>
+    </ul>
+    <p>单核实测非常说明问题：纯 AMX 为 64.1 cycles/step，纯取模为 14.2 cycles/step，融合后仅 67.5 cycles/step——取模开销几乎被完全隐藏。</p>
+    <p>因为取模变得“几乎免费”，实现可以在 <code>K</code> 维每块持续取模，并把 <code>C</code> 累加残差保持在 INT8 而非 INT32。配合 L3 共享 <code>A</code> strip、L2 私有 <code>B</code> panel 与 <code>C</code> block、L1 驻留 <code>A</code> micro-panel 与 4 KiB 残差缓冲区，工作集显著收缩，从而缓解 459 GB/s 双路 DDR5 的带宽压力。</p>
+    <div class="callout warn">若没有这层异构重叠，Ozaki-II 的取模与搬运很容易把理论 4× 吃光。论文最硬的工程贡献，正是把“算法上正确”推进到“微架构上可兑现”。</div>
+  </section>
+
+  <section class="card" id="ext">
+    <h2>5. 复数 2M 与求解器扩展</h2>
+    <ul>
+      <li><strong>ZGEMM / 2M</strong>：仅需 2 次实数乘；使用 18 个含 <code>−1</code> 模平方根的奇模数表，提供 129.4 signed bits。当实虚部量级悬殊时自动回退 4M。</li>
+      <li><strong>外部分块</strong>：支持 <code>K</code> 维外部分块，把工作区内存砍半后仍保持 ≥95% 吞吐。</li>
+      <li><strong>求解器</strong>：基于上述 GEMM 构建全精度以及 BF16-AMX 分解 + FP64 迭代精化的 LU / Cholesky。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="results">
+    <h2>6. 关键实验数据</h2>
+    <p>平台：双路 64 核 Intel Xeon Gold 6548Y+，关闭 SMT，1 TiB DDR5；对照 Intel oneMKL。</p>
+
+    <h3>6.1 实数 DGEMM</h3>
+    <table>
+      <thead>
+        <tr><th>规模</th><th>吞吐</th><th>相对 oneMKL</th><th>备注</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>16k，s=16</td><td>12.99 TFLOPS</td><td>3.21×（oneMKL 4.05）</td><td>约达基频 AVX-512 理论峰值 5.12 TFLOPS 的 2.5 倍</td></tr>
+        <tr><td>8192</td><td>11.18 TFLOPS</td><td>2.76×</td><td>—</td></tr>
+        <tr><td>4096</td><td>7.21 TFLOPS</td><td>1.86×</td><td>小矩阵摊销变差，收益下降</td></tr>
+        <tr><td>单路→双路</td><td>—</td><td>扩展比 1.98×</td><td>接近线性</td></tr>
+      </tbody>
+    </table>
+
+    <h3>6.2 复数 ZGEMM 与 DSYRK</h3>
+    <ul>
+      <li>16k 阶 ZGEMM（2M，s=18）：22.86 TFLOPS，为 oneMKL 的 <strong>5.05×</strong>；s=17 可达 5.33×，4M 回退为 2.67×。</li>
+      <li>下三角 DSYRK：2.22–2.55× oneMKL。</li>
+    </ul>
+
+    <h3>6.3 精度</h3>
+    <p>相对 IEEE-754 <code>__float128</code>：s=16 在 <code>φ ≤ 2</code> 的分布上达到或超过 oneMKL 精度，Frobenius 相对误差达 <code>3–6 × 10⁻¹⁷</code>，为 oneMKL 的 0.06–0.07×。宽指数分布 <code>φ=4</code> 需要 s=18–20，或启用可选 accu scaling。</p>
+
+    <h3>6.4 LU / Cholesky（64k 阶）</h3>
+    <table>
+      <thead>
+        <tr><th>求解器</th><th>路径</th><th>吞吐</th><th>相对 oneMKL</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>LU</td><td>全精度</td><td>8.47 TFLOPS</td><td>3.75×</td></tr>
+        <tr><td>Cholesky</td><td>全精度</td><td>8.57 TFLOPS</td><td>3.09×</td></tr>
+        <tr><td>LU</td><td>BF16-AMX 分解 + FP64 精化</td><td>23.97 TFLOPS</td><td>10.52×</td></tr>
+        <tr><td>Cholesky</td><td>BF16-AMX 分解 + FP64 精化</td><td>31.55 TFLOPS</td><td>11.36×</td></tr>
+      </tbody>
+    </table>
+    <p>BF16 路径明确限定在良态系统。全量工作区在 16k 阶约 16 GiB；砍半工作区内存后仍维持 ≥95% 吞吐。</p>
+  </section>
+
+  <section class="card" id="deploy">
+    <h2>7. 工程落地评估</h2>
+    <p>这是一篇工程密度很高的底层算子论文：数值算法、微架构重叠、缓存分块与求解器扩展被串成一条可测量的产品线。</p>
+    <ul>
+      <li><strong>高价值示范</strong>：证明“矩阵引擎算低精度 + 向量单元做规约/重构”可以突破指令集字面限制，对 AMX / SME / Tensor Core 上的高精度模拟都有启发。</li>
+      <li><strong>小矩阵收益下降</strong>：&lt;4096 时编码与 CRT 摊销不足，4096 阶已降到 1.86×。</li>
+      <li><strong>数值边界要看分布</strong>：极端宽指数范围或病态矩阵需要更多模数、accu scaling，或 4M 回退；BF16 精化路径也只适用于良态系统。</li>
+      <li><strong>可移植性有限</strong>：依赖手写 x86 AMX+AVX-512 汇编，迁到未来 AVX10 / Granite Rapids / ARM SME 都需要重做微内核，不是“换编译选项”就能带走。</li>
+    </ul>
+    <div class="callout navy">对仓库读者的建议：把它当作异构微内核与数值分解协同的案例库。若你在做 AI 编译器自动生成高精度 GEMM，优先关注“如何把规约塞进矩阵单元空档”和“残差为何能继续以 INT8 驻留”，而不是只看最终 TFLOPS 倍数。</div>
+  </section>
+
+  <section class="card" id="numbers">
+    <h2>8. 数字速查</h2>
+    <table>
+      <thead>
+        <tr><th>条目</th><th>数字</th><th>口径</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>平台峰值</td><td>AVX-512 FP64 理论 5.12 TFLOPS；oneMKL 16k 实测 4.05</td><td>双路 64 核 Gold 6548Y+，2.50 GHz，250W PL1/socket</td></tr>
+        <tr><td>融合微内核</td><td>纯 AMX 64.1；纯取模 14.2；融合 67.5 cycles/step</td><td>4×TDPBSSD 与 25 条 AVX-512 向量指令重叠</td></tr>
+        <tr><td>DGEMM</td><td>16k 12.99（3.21×）；8k 11.18（2.76×）；4k 7.21（1.86×）；双路扩展 1.98×</td><td>s=16</td></tr>
+        <tr><td>ZGEMM</td><td>22.86 TFLOPS（5.05×）；s=17 可达 5.33×；4M 回退 2.67×</td><td>16k，2M，s=18</td></tr>
+        <tr><td>DSYRK</td><td>2.22–2.55× oneMKL</td><td>下三角</td></tr>
+        <tr><td>精度</td><td>Frobenius 相对误差 3–6×10⁻¹⁷（oneMKL 的 0.06–0.07×）</td><td>相对 __float128；φ≤2，s=16</td></tr>
+        <tr><td>求解器 64k</td><td>全精度 LU/Chol 8.47/8.57（3.75×/3.09×）；BF16+精化 23.97/31.55（10.52×/11.36×）</td><td>良态系统才适用 BF16 路径</td></tr>
+        <tr><td>内存</td><td>16k 全量工作区约 16 GiB；砍半仍 ≥95% 吞吐</td><td>K 维外部分块</td></tr>
+        <tr><td>带宽背景</td><td>双路 DDR5 459 GB/s</td><td>INT8 残差驻留用于缓解带宽</td></tr>
+      </tbody>
+    </table>
+    <p>本笔记根据 <a href="https://arxiv.org/abs/2612.49098">arXiv:2612.49098</a> 原文整理，数字均来自论文，未另行复现实验。</p>
+  </section>
+
+  <footer>AI 编译器跟踪笔记 · Intel-AMX-Ozaki-FP64 · 2027-01-01 · 原文：arXiv:2612.49098</footer>
+</div>
+</body>
+</html>
